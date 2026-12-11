@@ -424,6 +424,21 @@ class TunerApp:
         self.inspector_preview_time_var = None
         self.preview_phase = 0.0
         self.is_preview_paused = False
+        # Scene表示品質。実モデルは合計ポリゴン数で上限を決め、
+        # ドラッグ中はさらに粗くして操作の軽さを優先する。
+        self.scene_quality = "standard"
+        self.scene_show_real_models = True
+        self.scene_quality_var = None
+        self.scene_real_models_var = None
+        self.scene_draw_stats = {"milliseconds": 0.0, "modelPolygons": 0,
+                                 "primitives": 0}
+        self._scene_model_polygon_count = 0
+        self._scene_model_budgets = {}
+        self._config_revision = 0
+        self._last_scene_signature = None
+        self._last_scene_draw_at = 0.0
+        self._scene_redraw_timer = None
+        self._scene_redraw_pending_force = False
         # Play／ゲーム起動で開いたプロセスは1つだけ管理する。
         # 多重起動するとEscapeで1つ閉じても次のウィンドウが残り、
         # 勝手に再起動したように見えるため。
@@ -539,6 +554,7 @@ class TunerApp:
 
     def mark_dirty(self):
         self.is_dirty = True
+        self._config_revision += 1
         self.save_state_label.configure(text="● 未保存の変更")
 
     def schedule_history(self):
@@ -672,6 +688,28 @@ class TunerApp:
         self.scene_view_button = ttk.Button(
             scene_header, text="2D上面図", command=self.toggle_scene_view)
         self.scene_view_button.pack(side=tk.RIGHT, padx=2)
+        quality = self.editor_settings.get("sceneQuality", "standard")
+        if quality not in ("light", "standard", "detail"):
+            quality = "standard"
+        self.scene_quality = quality
+        self.scene_show_real_models = bool(
+            self.editor_settings.get("sceneShowRealModels", True))
+        self.scene_quality_var = tk.StringVar(value={
+            "light": "軽量", "standard": "標準", "detail": "詳細"}[quality])
+        quality_combo = ttk.Combobox(
+            scene_header, textvariable=self.scene_quality_var,
+            state="readonly", values=("軽量", "標準", "詳細"), width=7)
+        quality_combo.pack(side=tk.RIGHT, padx=2)
+        quality_combo.bind(
+            "<<ComboboxSelected>>",
+            lambda _e: self._on_scene_quality_changed())
+        ttk.Label(scene_header, text="品質").pack(side=tk.RIGHT)
+        self.scene_real_models_var = tk.BooleanVar(
+            value=self.scene_show_real_models)
+        ttk.Checkbutton(
+            scene_header, text="実モデル",
+            variable=self.scene_real_models_var,
+            command=self._on_scene_quality_changed).pack(side=tk.RIGHT)
         ttk.Button(scene_header, text="Home",
                    command=self.reset_scene_view).pack(side=tk.RIGHT)
         ttk.Button(scene_header, text="F フォーカス",
@@ -802,18 +840,21 @@ class TunerApp:
     def _tick_preview(self):
         self._drain_ui_queue()
         self._poll_game_process()
-        if not self.is_preview_paused:
+        # 変化がないのにScene全体を描き直さない。コインの回転だけの
+        # ために数千ポリゴンを再描画すると、実モデル表示時に
+        # エディタ全体が重くなるため、アニメーション再生中だけ描く。
+        if not self.is_preview_paused and \
+                self.inspector_preview_playing and \
+                self.inspector_preview_kind is not None:
             self.preview_phase += 0.05
-            if self.inspector_preview_playing and \
-                    self.inspector_preview_kind is not None:
-                duration = self._inspector_preview_duration(
-                    self.inspector_preview_kind)
-                self.inspector_preview_time = (
-                    self.inspector_preview_time + 0.12) % max(duration, 0.1)
-                if self.inspector_preview_time_var is not None:
-                    self.inspector_preview_time_var.set(
-                        self.inspector_preview_time)
-                self._update_inspector_model_preview()
+            duration = self._inspector_preview_duration(
+                self.inspector_preview_kind)
+            self.inspector_preview_time = (
+                self.inspector_preview_time + 0.12) % max(duration, 0.1)
+            if self.inspector_preview_time_var is not None:
+                self.inspector_preview_time_var.set(
+                    self.inspector_preview_time)
+            self._update_inspector_model_preview()
             self.draw_preview()
         self.root.after(120, self._tick_preview)
 
@@ -2655,6 +2696,8 @@ class TunerApp:
     def _scene_model_billboard(self, primitives, kind, base, body_height,
                                basis, width, height, pick):
         """実モデル画像をビルボードとして深度順描画へ積む。成功時True。"""
+        if not self.scene_show_real_models:
+            return False
         # メッシュ生成中は画像も並行生成せず、仮形状で待つ。
         if any(key.startswith(str(self.model_mesh_cache_dir / kind))
                for key in self.model_mesh_in_progress):
@@ -2762,9 +2805,15 @@ class TunerApp:
         self._log_generation_guidance(kind)
         return None
 
-    @staticmethod
-    def _normalize_mesh(vertices, triangles):
-        """頂点と三角形を検証し、上限まで間引いて辞書へまとめる。"""
+    @classmethod
+    def _normalize_mesh(cls, vertices, triangles):
+        """頂点と三角形を検証し、LODごとの描画用キャッシュを作る。
+
+        間引き後の三角形だけを残しても、元の全頂点を毎フレーム
+        変換すると重い。そのためLODごとに使う頂点だけを切り出し、
+        高さ1へ正規化した座標、法線、陰影付きの色まで前処理する。
+        描画時は選んだLODの頂点だけを変換すればよい。
+        """
         if not vertices or not triangles:
             return None
         clean_vertices = []
@@ -2794,8 +2843,63 @@ class TunerApp:
             return None
         minimum = tuple(min(v[i] for v in clean_vertices) for i in range(3))
         maximum = tuple(max(v[i] for v in clean_vertices) for i in range(3))
+        model_height = maximum[1] - minimum[1]
+        if model_height <= 0.0001:
+            return None
+        center_x = (minimum[0] + maximum[0]) / 2
+        center_z = (minimum[2] + maximum[2]) / 2
+        # 巻き方向が逆のモデルでも裏面カリングで表が消えないよう、
+        # 符号付き体積で法線の向きをそろえる。
+        signed_volume = 0.0
+        for triangle in clean_triangles[::max(1, len(clean_triangles) // 500)]:
+            a, b, c = (clean_vertices[triangle[i]] for i in range(3))
+            signed_volume += (
+                a[0] * (b[1] * c[2] - b[2] * c[1]) -
+                a[1] * (b[0] * c[2] - b[2] * c[0]) +
+                a[2] * (b[0] * c[1] - b[1] * c[0]))
+        normal_sign = -1.0 if signed_volume < 0 else 1.0
+        light = (-0.35, 0.82, -0.45)
+        lods = []
+        for cap in (200, 400, 800, 1600, 3200, 6000):
+            if lods and cap >= len(clean_triangles) and \
+                    len(lods[-1]["triangles"]) >= len(clean_triangles):
+                break
+            lod_stride = max(1, math.ceil(len(clean_triangles) / cap))
+            remap = {}
+            lod_vertices = []
+            lod_triangles = []
+            for triangle in clean_triangles[::lod_stride]:
+                points = [clean_vertices[triangle[i]] for i in range(3)]
+                a = tuple(points[1][i] - points[0][i] for i in range(3))
+                b = tuple(points[2][i] - points[0][i] for i in range(3))
+                normal = (a[1] * b[2] - a[2] * b[1],
+                          a[2] * b[0] - a[0] * b[2],
+                          a[0] * b[1] - a[1] * b[0])
+                length = math.sqrt(sum(v * v for v in normal))
+                if length <= 0.000001:
+                    continue
+                normal = tuple(normal_sign * v / length for v in normal)
+                diffuse = abs(sum(normal[i] * light[i] for i in range(3)))
+                fill = cls._shade_rgb(triangle[3:6], 0.42 + 0.62 * diffuse)
+                indices = []
+                for index in triangle[:3]:
+                    if index not in remap:
+                        x, y, z = clean_vertices[index]
+                        remap[index] = len(lod_vertices)
+                        lod_vertices.append((
+                            (x - center_x) / model_height,
+                            (y - minimum[1]) / model_height,
+                            (z - center_z) / model_height))
+                    indices.append(remap[index])
+                lod_triangles.append(tuple(indices) + (fill, normal))
+            if lod_triangles:
+                lods.append({"vertices": lod_vertices,
+                             "triangles": lod_triangles})
+        if not lods:
+            return None
         return {"vertices": clean_vertices, "triangles": clean_triangles,
-                "minimum": minimum, "maximum": maximum}
+                "minimum": minimum, "maximum": maximum, "lods": lods,
+                "sourceTriangles": len(triangles)}
 
     def _load_model_mesh_file(self, cache_path):
         cache_key = str(cache_path)
@@ -2813,8 +2917,10 @@ class TunerApp:
         return mesh
 
     def _scene_model_mesh(self, primitives, kind, base, body_height,
-                          basis, width, height, pick):
-        """実モデルメッシュを3Dポリゴンとして積む。成功時True。"""
+                          basis, width, height, pick, budget=800):
+        """実モデルメッシュをLOD付き3Dポリゴンとして積む。成功時True。"""
+        if not self.scene_show_real_models:
+            return False
         animation_key = ""
         animation_time = 0.0
         if self.inspector_preview_kind == kind and \
@@ -2824,64 +2930,80 @@ class TunerApp:
         mesh = self.ensure_model_mesh(kind, animation_key, animation_time)
         if mesh is None:
             return False
-        minimum = mesh["minimum"]
-        maximum = mesh["maximum"]
-        model_height = maximum[1] - minimum[1]
-        if model_height <= 0.0001:
-            return False
-        scale = body_height / model_height
-        center_x = (minimum[0] + maximum[0]) / 2
-        center_z = (minimum[2] + maximum[2]) / 2
-        yaw = math.radians(self._model_preview_info(kind)["yawOffset"])
-        cos_yaw, sin_yaw = math.cos(yaw), math.sin(yaw)
-        world_points = []
-        projected_points = []
-        for x, y, z in mesh["vertices"]:
-            local_x = (x - center_x) * scale
-            local_z = (z - center_z) * scale
-            point = (base[0] + local_x * cos_yaw + local_z * sin_yaw,
-                     base[1] + (y - minimum[1]) * scale,
-                     base[2] - local_x * sin_yaw + local_z * cos_yaw)
-            world_points.append(point)
-            projected_points.append(
-                self._project_3d(point, basis, width, height))
         bottom = self._project_3d(base, basis, width, height)
         top = self._project_3d(
             (base[0], base[1] + body_height, base[2]), basis, width, height)
         if bottom is None or top is None:
             return False
-        # 画面上の大きさに応じて描く三角形数を抑える。
-        pixel_height = max(18.0, bottom[1] - top[1])
-        target = int(max(400, min(6000, pixel_height * 10)))
-        triangles = mesh["triangles"]
-        stride = max(1, math.ceil(len(triangles) / target))
-        light = (-0.35, 0.82, -0.45)
+        pixel_height = abs(bottom[1] - top[1])
+        # 画面上で小さいモデルは予算をさらに絞る。
+        if pixel_height < 40:
+            budget = min(budget, 200)
+        elif pixel_height < 90:
+            budget = min(budget, 400)
+        elif pixel_height < 180:
+            budget = min(budget, 900)
+        lods = mesh.get("lods") or []
+        if not lods:
+            return False
+        lod = lods[0]
+        for candidate in lods:
+            if len(candidate["triangles"]) <= budget:
+                lod = candidate
+            else:
+                break
+        yaw = math.radians(self._model_preview_info(kind)["yawOffset"])
+        cos_yaw, sin_yaw = math.cos(yaw), math.sin(yaw)
+        projected_points = []
+        for x, y, z in lod["vertices"]:
+            local_x = x * body_height
+            local_z = z * body_height
+            point = (base[0] + local_x * cos_yaw + local_z * sin_yaw,
+                     base[1] + y * body_height,
+                     base[2] - local_x * sin_yaw + local_z * cos_yaw)
+            projected_points.append(
+                self._project_3d(point, basis, width, height))
+        forward = basis[3]
+        dragging = self.scene_drag_mode is not None or \
+            self.drag_target is not None
+        min_area = {"light": 0.5, "standard": 0.25,
+                    "detail": 0.05}.get(self.scene_quality, 0.25)
+        if pixel_height < 60:
+            # 遠景では三角形が subpixel になるため面積では省略しない
+            # （枚数自体は予算とLODで抑えてある）。
+            min_area = 0.0
+        if dragging:
+            min_area *= 2.0
         drawn = 0
-        for triangle in triangles[::stride]:
+        for triangle in lod["triangles"]:
+            # 裏面カリング（法線は前処理で向きをそろえてある）。
+            nx, ny, nz = triangle[4]
+            world_normal = (nx * cos_yaw + nz * sin_yaw, ny,
+                            -nx * sin_yaw + nz * cos_yaw)
+            if sum(world_normal[i] * forward[i] for i in range(3)) > 0.02:
+                continue
             projected = [projected_points[triangle[i]] for i in range(3)]
             if any(item is None for item in projected):
                 continue
-            points = [world_points[triangle[i]] for i in range(3)]
-            a = tuple(points[1][i] - points[0][i] for i in range(3))
-            b = tuple(points[2][i] - points[0][i] for i in range(3))
-            normal = (a[1] * b[2] - a[2] * b[1],
-                      a[2] * b[0] - a[0] * b[2],
-                      a[0] * b[1] - a[1] * b[0])
-            length = math.sqrt(sum(v * v for v in normal))
-            if length <= 0.000001:
+            xs = [item[0] for item in projected]
+            ys = [item[1] for item in projected]
+            # 画面外カリング。
+            if max(xs) < -20 or min(xs) > width + 20 or \
+                    max(ys) < -20 or min(ys) > height + 20:
                 continue
-            diffuse = abs(sum(normal[i] / length * light[i]
-                              for i in range(3)))
-            fill = self._shade_rgb(triangle[3:6], 0.42 + 0.62 * diffuse)
-            coords = []
-            for item in projected:
-                coords.extend((item[0], item[1]))
+            # 小さすぎる三角形は省略する。
+            area = abs((xs[1] - xs[0]) * (ys[2] - ys[0]) -
+                       (xs[2] - xs[0]) * (ys[1] - ys[0])) / 2
+            if area < min_area:
+                continue
+            coords = [xs[0], ys[0], xs[1], ys[1], xs[2], ys[2]]
             depth = sum(item[2] for item in projected) / 3
-            primitives.append((depth, "poly", coords, fill, "", 1, ""))
+            primitives.append((depth, "poly", coords, triangle[3], "", 1, ""))
             drawn += 1
         if drawn == 0:
             return False
-        half_width = pixel_height * 0.35
+        self._scene_model_polygon_count += drawn
+        half_width = max(18.0, pixel_height) * 0.35
         center_screen_x = (bottom[0] + top[0]) / 2
         self.scene_pick_items.append((
             (bottom[2] + top[2]) / 2,
@@ -3264,17 +3386,76 @@ class TunerApp:
             fill=COLORS["muted"])
         self._draw_side_preview()
 
-    def draw_preview(self):
+    def _scene_signature(self):
+        return (
+            id(self.config), self._config_revision, self.selected_node,
+            self.selected_obstacle, self.selected_spawn_index,
+            self.selected_enemy_type, self.selected_ui_element,
+            self.scene_view_mode, self.scene_quality,
+            self.scene_show_real_models,
+            round(self.scene_orbit_yaw, 4), round(self.scene_orbit_pitch, 4),
+            round(self.scene_orbit_distance, 2),
+            tuple(round(v, 3) for v in self.scene_orbit_target),
+            self.scene_canvas.winfo_width(),
+            self.scene_canvas.winfo_height(),
+            self.side_canvas.winfo_width(), self.side_canvas.winfo_height(),
+            round(self.preview_phase, 3),
+            len(self.model_meshes), len(self.model_preview_images),
+            tuple(sorted(self.model_generation_enabled)),
+            self.inspector_preview_kind, self.inspector_preview_animation,
+            round(self.inspector_preview_time, 2),
+            self.scene_drag_mode is not None,
+        )
+
+    def draw_preview(self, force=False):
+        """Scene再描画を依頼する。連打・ドラッグ時は間引く。"""
         if not hasattr(self, "scene_canvas"):
             return
+        if not force and self._scene_signature() == \
+                self._last_scene_signature:
+            return
+        dragging = self.scene_drag_mode is not None or \
+            self.drag_target is not None
+        interval = 1 / 30 if dragging else 1 / 60
+        elapsed = time.monotonic() - self._last_scene_draw_at
+        if not force and elapsed < interval:
+            self._scene_redraw_pending_force = \
+                self._scene_redraw_pending_force or force
+            if self._scene_redraw_timer is None:
+                delay = max(1, int((interval - elapsed) * 1000))
+                self._scene_redraw_timer = self.root.after(
+                    delay, self._flush_scene_redraw)
+            return
+        self._draw_preview_now()
+
+    def _flush_scene_redraw(self):
+        self._scene_redraw_timer = None
+        force = self._scene_redraw_pending_force
+        self._scene_redraw_pending_force = False
+        self.draw_preview(force=force)
+
+    def _draw_preview_now(self):
+        if not hasattr(self, "scene_canvas"):
+            return
+        if self._scene_redraw_timer is not None:
+            self.root.after_cancel(self._scene_redraw_timer)
+            self._scene_redraw_timer = None
+        started = time.perf_counter()
+        self._scene_model_polygon_count = 0
         if self.selected_node == "ui":
             self._draw_ui_preview()
-            return
-        if self.scene_view_mode == "3d":
+        elif self.scene_view_mode == "3d":
             self._draw_preview_3d()
             self._draw_side_preview()
-            return
-        self._draw_preview_2d()
+        else:
+            self._draw_preview_2d()
+        self.scene_draw_stats = {
+            "milliseconds": (time.perf_counter() - started) * 1000,
+            "modelPolygons": self._scene_model_polygon_count,
+            "primitives": len(self.scene_canvas.find_all()),
+        }
+        self._last_scene_draw_at = time.monotonic()
+        self._last_scene_signature = self._scene_signature()
 
     def _draw_preview_2d(self):
         canvas = self.scene_canvas
@@ -3404,6 +3585,18 @@ class TunerApp:
     # ------------------------------------------------------------------
     # Scene 3Dビュー（ソフトウェア描画）
     # ------------------------------------------------------------------
+    def _on_scene_quality_changed(self):
+        self.scene_quality = {"軽量": "light", "標準": "standard",
+                              "詳細": "detail"}.get(
+                                  self.scene_quality_var.get(), "standard")
+        self.scene_show_real_models = bool(
+            self.scene_real_models_var.get())
+        self.editor_settings["sceneQuality"] = self.scene_quality
+        self.editor_settings["sceneShowRealModels"] = \
+            self.scene_show_real_models
+        self.save_editor_settings()
+        self.draw_preview(force=True)
+
     def toggle_scene_view(self):
         self.scene_view_mode = "2d" if self.scene_view_mode == "3d" else "3d"
         if self.scene_view_mode == "3d":
@@ -3443,11 +3636,20 @@ class TunerApp:
         return "#%02x%02x%02x" % tuple(
             max(0, min(255, int(round(value)))) for value in color)
 
+    _shade_cache = {}
+
     @classmethod
     def _shade_rgb(cls, color, factor):
         if isinstance(color, str):
             color = tuple(int(color[i:i + 2], 16) for i in (1, 3, 5))
-        return cls._rgb_hex(tuple(value * factor for value in color))
+        key = (tuple(round(value) for value in color), round(factor, 2))
+        cached = cls._shade_cache.get(key)
+        if cached is None:
+            cached = cls._rgb_hex(tuple(value * factor for value in color))
+            if len(cls._shade_cache) > 4096:
+                cls._shade_cache.clear()
+            cls._shade_cache[key] = cached
+        return cached
 
     def _scene_camera_basis(self):
         yaw = self.scene_orbit_yaw
@@ -3469,13 +3671,18 @@ class TunerApp:
 
     def _project_3d(self, point, basis, width, height):
         camera, right, up, forward = basis
-        rel = tuple(point[i] - camera[i] for i in range(3))
-        depth = sum(rel[i] * forward[i] for i in range(3))
+        rel_x = point[0] - camera[0]
+        rel_y = point[1] - camera[1]
+        rel_z = point[2] - camera[2]
+        depth = rel_x * forward[0] + rel_y * forward[1] + \
+            rel_z * forward[2]
         if depth < 0.8:
             return None
-        focal = height * 0.92
-        x = width / 2 + sum(rel[i] * right[i] for i in range(3)) * focal / depth
-        y = height / 2 - sum(rel[i] * up[i] for i in range(3)) * focal / depth
+        scale = height * 0.92 / depth
+        x = width / 2 + (rel_x * right[0] + rel_y * right[1] +
+                         rel_z * right[2]) * scale
+        y = height / 2 - (rel_x * up[0] + rel_y * up[1] +
+                          rel_z * up[2]) * scale
         return x, y, depth
 
     def _add_poly_3d(self, primitives, points, color, basis, width, height,
@@ -3672,6 +3879,25 @@ class TunerApp:
         basis = self._scene_camera_basis()
         primitives = []
         self.scene_pick_items = []
+        # 実モデルの合計ポリゴン予算。選択中を詳しく、他は粗くする。
+        total_budget = {"light": 1200, "standard": 2400,
+                        "detail": 6000}.get(self.scene_quality, 2400)
+        if self.scene_drag_mode is not None or self.drag_target is not None:
+            total_budget = int(total_budget * 0.35)
+        if self.scene_orbit_distance > 50:
+            total_budget = int(total_budget * 0.6)
+        weights = {"player": 1.0, "melee": 1.0, "shooter": 1.0,
+                   "heavy": 1.0, "gun": 0.5}
+        selected_key = {"player": "player", "gun": "gun"}.get(
+            self.selected_node)
+        if self.selected_node == "enemy":
+            selected_key = self.selected_enemy_type
+        if selected_key in weights:
+            weights[selected_key] = 3.0
+        weight_total = sum(weights.values())
+        self._scene_model_budgets = {
+            key: max(120, int(total_budget * weight / weight_total))
+            for key, weight in weights.items()}
         arena = self.config["arena"]
         floor = arena["floorColor"]
         floor_rgb = (floor["red"], floor["green"], floor["blue"])
@@ -3786,7 +4012,8 @@ class TunerApp:
         player_ratio = self.config["player"]["scale"] / 0.04
         if not self._scene_model_mesh(
                 primitives, "player", player, 1.8 * player_ratio,
-                basis, width, height, ("player",)) and \
+                basis, width, height, ("player",),
+                self._scene_model_budgets["player"]) and \
                 not self._scene_model_billboard(
                     primitives, "player", player, 1.8 * player_ratio,
                     basis, width, height, ("player",)):
@@ -3806,7 +4033,8 @@ class TunerApp:
             ratio = self.config["enemy"]["types"][type_key]["scale"] / 0.04
             if not self._scene_model_mesh(
                     primitives, "enemy", position, body_height * ratio,
-                    basis, width, height, ("enemy", type_key)) and \
+                    basis, width, height, ("enemy", type_key),
+                    self._scene_model_budgets[type_key]) and \
                     not self._scene_model_billboard(
                         primitives, "enemy", position, body_height * ratio,
                         basis, width, height, ("enemy", type_key)):
@@ -3824,7 +4052,8 @@ class TunerApp:
         gun_base = (gun[0], gun[1] - 0.45 * gun_scale, gun[2])
         if not self._scene_model_mesh(
                 primitives, "gun", gun_base, 0.9 * gun_scale,
-                basis, width, height, ("gun",)) and \
+                basis, width, height, ("gun",),
+                self._scene_model_budgets["gun"]) and \
                 not self._scene_model_billboard(
                     primitives, "gun", gun_base, 0.9 * gun_scale,
                     basis, width, height, ("gun",)):
@@ -3906,6 +4135,12 @@ class TunerApp:
                                    font=("Yu Gothic UI", 8, "bold"))
         self._draw_scene_gizmo(basis, width, height)
         self._draw_scene_compass(basis, width)
+        canvas.create_text(
+            width - 10, height - 12, anchor=tk.E, fill=COLORS["muted"],
+            text=f"モデル {self._scene_model_polygon_count}枚 / "
+                 f"{self.scene_draw_stats['milliseconds']:.0f}ms / "
+                 f"{ {'light': '軽量', 'standard': '標準', 'detail': '詳細'}.get(self.scene_quality, '') }",
+            font=("Yu Gothic UI", 8))
         canvas.create_text(
             10, height - 12, anchor=tk.W, fill=COLORS["muted"],
             text="クリック: 選択 / XYZ軸ドラッグ: 移動 / 右・中ドラッグ: 回転 / "
@@ -4083,6 +4318,8 @@ class TunerApp:
     def _on_scene_orbit_release(self, _event):
         if self.scene_drag_mode in ("orbit", "pan"):
             self.scene_drag_mode = None
+            # ドラッグ中の粗いLODから通常品質へ戻す。
+            self.draw_preview(force=True)
 
     def _on_scene_wheel(self, event):
         if self.selected_node == "ui":
@@ -4232,6 +4469,7 @@ class TunerApp:
             return
         if self.scene_drag_mode in ("orbit", "pan"):
             self.scene_drag_mode = None
+            self.draw_preview(force=True)
             return
         if self.drag_target is not None:
             self.push_history()
