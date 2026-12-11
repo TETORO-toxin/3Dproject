@@ -164,8 +164,12 @@ void Player::UpdateCoinThrow(float dt, const InputState& in, const std::vector<E
             targetYaw_ = atan2f(forward.x, forward.z);
             currentYaw_ = targetYaw_;
             reflectCandidate_ = nullptr;
-            VECTOR muzzlePos = VAdd(GetPosition(), VGet(0.0f, 1.5f, 0.0f));
-            muzzlePos = VAdd(muzzlePos, VScale(forward, 1.5f));
+            // Spawn over the right shoulder, matching the aim camera, so
+            // the coin does not start hidden behind the player model.
+            VECTOR right = VGet(forward.z, 0.0f, -forward.x);
+            VECTOR muzzlePos = VAdd(GetPosition(), VGet(0.0f, 1.55f, 0.0f));
+            muzzlePos = VAdd(muzzlePos, VScale(forward, 1.2f));
+            muzzlePos = VAdd(muzzlePos, VScale(right, 0.55f));
 
             coinPos_ = muzzlePos;
             coinVel_ = VGet(forward.x * Game::Params::COIN_FORWARD_SPEED,

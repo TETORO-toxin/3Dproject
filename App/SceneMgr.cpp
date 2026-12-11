@@ -282,7 +282,14 @@ void SceneMgr::Update()
     const bool locked = lockTarget_ != nullptr;
 
     if (player_->IsThrowCharging() || player_->HasCoinInAir()) {
-        camera_->Update(ppos, player_->GetCoinPosition(), true, dt);
+        // Shoulder-aim framing: look between the coin and its reflect
+        // candidate so both stay near the crosshair, clear of the model.
+        VECTOR aimLook = player_->GetCoinPosition();
+        if (player_->HasReflectCandidate()) {
+            VECTOR candidate = player_->GetReflectCandidatePosition();
+            aimLook = VAdd(VScale(aimLook, 0.45f), VScale(candidate, 0.55f));
+        }
+        camera_->Update(ppos, aimLook, true, dt, true);
     } else if (locked) {
         camera_->Update(ppos, VAdd(lockTarget_->GetPosition(), VGet(0.0f, 1.2f, 0.0f)), true, dt);
     } else {

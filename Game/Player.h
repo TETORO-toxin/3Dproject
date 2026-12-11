@@ -68,6 +68,7 @@ public:
     void SetCoinFocusTarget(const VECTOR& coinPos);
     void UpdateCoinThrow(float dt, const InputState& in, const std::vector<Enemy*>& enemies, Enemy* preferredTarget = nullptr);
     bool HasReflectCandidate() const { return reflectCandidate_ != nullptr; }
+    VECTOR GetReflectCandidatePosition() const { return reflectCandidatePos_; }
     void DrawCoinThrowEffect() const;
     void DrawReflectTrajectory() const;
 
