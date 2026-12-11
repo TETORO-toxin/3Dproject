@@ -1063,7 +1063,8 @@ class TunerApp:
         refresh_swatch()
 
     def _path_row(self, parent, label, path, file_types, source_path=None,
-                  allow_fbx=False, allow_vrm=False):
+                  allow_fbx=False, allow_vrm=False, import_dir=None,
+                  attach_label=None):
         ttk.Label(parent, text=label).pack(anchor=tk.W, pady=(4, 0))
         row = ttk.Frame(parent, style="Panel.TFrame")
         row.pack(fill=tk.X, pady=1)
@@ -1099,8 +1100,48 @@ class TunerApp:
                 filetypes=file_types)
             if not chosen:
                 return
-            variable.set(self.to_relative_path(Path(chosen)))
+            source = Path(chosen)
+            if not source.is_file():
+                self.log(f"アタッチ失敗（{attach_label or label}）: "
+                         f"ファイルが見つかりません: {chosen}", "error")
+                return
+            attached = source
+            if import_dir is not None:
+                # 音声はプロジェクト内へ取り込んで相対パスで保持する。
+                # 外部フォルダへの絶対パス参照のままだと、配布時や
+                # 作業フォルダが違う起動でゲーム側が読めず、
+                # アタッチされていないように見えるため。
+                try:
+                    folder = self.repository_root / import_dir
+                    folder.mkdir(parents=True, exist_ok=True)
+                    destination = folder / source.name
+                    if source.resolve() != destination.resolve():
+                        if destination.exists() and \
+                                destination.read_bytes() != \
+                                source.read_bytes():
+                            stem = source.stem
+                            suffix = source.suffix
+                            index = 2
+                            while destination.exists():
+                                destination = folder / \
+                                    f"{stem}_{index}{suffix}"
+                                index += 1
+                        shutil.copy2(source, destination)
+                    attached = destination
+                except OSError as error:
+                    self.log(f"取り込み失敗（{attach_label or label}）: "
+                             f"{error}。元のパスをそのまま設定します。",
+                             "warning")
+            value = self.to_relative_path(attached)
+            variable.set(value)
             commit()
+            if self.get_value(path) == value and \
+                    self.resolve_path(value).exists():
+                self.log(f"アタッチしました（{attach_label or label}）: "
+                         f"{value}。保存すると設定へ残ります。", "ok")
+            else:
+                self.log(f"アタッチ失敗（{attach_label or label}）: "
+                         f"設定へ反映できませんでした: {value}", "error")
 
         ttk.Button(row, text="選択", command=browse).pack(side=tk.LEFT, padx=2)
         ttk.Button(row, text="空欄",
@@ -1582,7 +1623,9 @@ class TunerApp:
         body = self._section(parent, f"AudioSource: {label}")
         self._path_row(body, "音声ファイル（空欄で合成音）", (*path, "path"),
                        [("音声", "*.wav *.mp3 *.ogg"),
-                        ("すべてのファイル", "*.*")])
+                        ("すべてのファイル", "*.*")],
+                       import_dir=Path("assets") / "audio",
+                       attach_label=label)
         self._number_row(body, "音量", (*path, "volume"), 0, 2, 0.05)
         ttk.Button(body, text="試聴",
                    command=lambda: self.audition_audio(path)).pack(
@@ -1695,6 +1738,13 @@ class TunerApp:
                          ("title", "rushTimeLimitSeconds"), 10, 3600, 10)
         self._number_row(rush, "スコア倍率", ("title", "rushScoreScale"),
                          0, 20, 0.1)
+        # タイトル系SEはAudioとここ、どちらからでも差し替えられる。
+        # 同じ設定キーへ書くため、片方で設定すれば両方に反映される。
+        for key in ("titleIntroShoot", "titleIntroReflect",
+                    "titleLogoLand", "menuMove", "menuConfirm",
+                    "menuCancel", "modeSelect"):
+            label = dict(AUDIO_EFFECT_KEYS)[key]
+            self._audio_rows(parent, label, ("audio", "effects", key))
 
     def _inspector_loading(self, parent):
         note = self._section(parent, "Loading")
@@ -1724,6 +1774,9 @@ class TunerApp:
                          ("loading", "absoluteTimeoutSeconds"), 1, 180, 1)
         self._note(timing, "進まない項目は同期読み込みへ切り替えて"
                            "先へ進みます。無限に待つことはありません。")
+        for key in ("loadingStart", "loadingComplete", "battleStart"):
+            label = dict(AUDIO_EFFECT_KEYS)[key]
+            self._audio_rows(parent, label, ("audio", "effects", key))
 
     def _inspector_ui(self, parent):
         body = self._section(parent, "UI全体")
