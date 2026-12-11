@@ -15,6 +15,11 @@
     "dodgeSpeed": 24.0,
     "dodgeDurationSeconds": 0.24,
     "maxHitPoints": 100.0,
+    "springBones": {
+      "enabled": true,
+      "unitScale": 100.0,
+      "chains": []
+    },
     "animations": {
       "idle": {
         "path": "assets/models/mirai_Idle.mv1",
@@ -46,6 +51,11 @@
   "enemy": {
     "modelPath": "assets/models/NX.mv1",
     "modelSourcePath": "",
+    "springBones": {
+      "enabled": true,
+      "unitScale": 100.0,
+      "chains": []
+    },
     "animations": {
       "idle": {
         "path": "assets/models/NX_idle.mv1",
@@ -153,7 +163,7 @@
         "volume": 1.0
       },
       "battle": {
-        "path": "",
+        "path": "C:\\Users\\korok\\Downloads\\Cybernetic.wav",
         "volume": 1.0
       }
     },
