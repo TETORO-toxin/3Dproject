@@ -7,26 +7,22 @@
 #include <cmath>
 
 #include "../Sys/AudioManager.h"
+#include "../Sys/EffectManager.h"
+#include "../Sys/TuningConfig.h"
 #include "../Sys/Input.h"
 #include "Arena.h"
 #include "CameraRig.h"
 
 namespace {
 
-constexpr float kMoveSpeed = 9.6f;
-/// @brief コインが空にある間や射撃中の移動速度。少し落とすが位置調整は止めない。
-constexpr float kAimingMoveSpeed = 8.6f;
 /// @brief 地上での加速・減速。短く反応し、入力を離すとすぐ止まる。
 constexpr float kGroundAcceleration = 72.0f;
 constexpr float kGroundDeceleration = 96.0f;
 /// @brief 空中での加速・減速。地上より弱く、跳んだ勢いを残す。
 constexpr float kAirAcceleration = 30.0f;
 constexpr float kAirDeceleration = 10.0f;
-constexpr float kDodgeSpeed = 24.0f;
-constexpr float kDodgeDurationSeconds = 0.24f;
 constexpr float kDodgeCooldownSeconds = 0.45f;
 constexpr float kHurtInvulnerableSeconds = 1.0f;
-constexpr float kJumpVelocity = 10.5f;
 /// @brief 上昇時と落下時で重力を変え、滞空感を抑えて着地を速くする。
 constexpr float kRisingGravity = -30.0f;
 constexpr float kFallingGravity = -42.0f;
@@ -80,6 +76,7 @@ void Player::ResetForBattle()
     jumpBufferTimer_ = 0.0f;
     currentYaw_ = 0.0f;
     targetYaw_ = 0.0f;
+    maxHitPoints_ = tuningConfig_->GetValues().player.maxHitPoints;
     hitPoints_ = maxHitPoints_;
     dodgeTimer_ = 0.0f;
     dodgeCooldownTimer_ = 0.0f;
@@ -124,6 +121,11 @@ bool Player::TakeDamage(float damage)
     if (audioManager_ != nullptr) {
         audioManager_->Play(SoundEffect::PlayerHurt);
     }
+    if (effectManager_ != nullptr) {
+        effectManager_->Play(EffectEvent::PlayerHurt,
+                             VAdd(position_, VGet(0.0f, 1.2f, 0.0f)),
+                             currentYaw_);
+    }
     // 被弾でコンボとスタイルを落とす。空中のコインはそのまま使える。
     comboCount_ = 0;
     comboTimer_ = 0.0f;
@@ -132,8 +134,27 @@ bool Player::TakeDamage(float damage)
     return true;
 }
 
+void Player::PreviewPlayAnimation(int animationIndex)
+{
+    if (animationIndex < 0 ||
+        animationIndex >= static_cast<int>(PlayerAnimation::Count)) {
+        return;
+    }
+    const PlayerAnimation animation =
+        static_cast<PlayerAnimation>(animationIndex);
+    const bool isLooping = animation == PlayerAnimation::Idle ||
+                           animation == PlayerAnimation::Move;
+    PlayAnimation(animation, isLooping, AnimationLayer::Full);
+}
+
+void Player::UpdatePreviewAnimation(float deltaTime)
+{
+    UpdateAnimation(deltaTime);
+}
+
 void Player::UpdateLogic(float deltaTime, const InputState& input)
 {
+    const PlayerTuning& tuning = tuningConfig_->GetValues().player;
     dodgeTimer_ = std::max(0.0f, dodgeTimer_ - deltaTime);
     dodgeCooldownTimer_ = std::max(0.0f, dodgeCooldownTimer_ - deltaTime);
     hurtInvulnerableTimer_ = std::max(0.0f, hurtInvulnerableTimer_ - deltaTime);
@@ -153,20 +174,26 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
     if (input.isDodgePressed && !IsDead() && dodgeCooldownTimer_ <= 0.0f &&
         dodgeTimer_ <= 0.0f) {
         dodgeDirection_ = isMoving ? NormalizeXZ(desiredMove, cameraForward) : cameraForward;
-        dodgeTimer_ = kDodgeDurationSeconds;
+        dodgeTimer_ = tuning.dodgeDurationSeconds;
         dodgeCooldownTimer_ = kDodgeCooldownSeconds;
         if (audioManager_ != nullptr) {
             audioManager_->Play(SoundEffect::Dodge);
+        }
+        if (effectManager_ != nullptr) {
+            effectManager_->Play(EffectEvent::Dodge, position_, currentYaw_);
         }
         PlayAnimation(PlayerAnimation::Dodge, false, AnimationLayer::Full);
     }
 
     if (IsDodging()) {
-        horizontalVelocity_ = VScale(dodgeDirection_, kDodgeSpeed);
+        horizontalVelocity_ = VScale(dodgeDirection_, tuning.dodgeSpeed);
     } else {
         const VECTOR targetVelocity = IsDead()
             ? VGet(0.0f, 0.0f, 0.0f)
-            : VScale(desiredMove, (HasCoinInAir() || input.isShootHeld) ? kAimingMoveSpeed : kMoveSpeed);
+            : VScale(desiredMove,
+                     (HasCoinInAir() || input.isShootHeld)
+                         ? tuning.aimingMoveSpeed
+                         : tuning.moveSpeed);
         const float acceleration = isOnGround_
             ? (isMoving ? kGroundAcceleration : kGroundDeceleration)
             : (isMoving ? kAirAcceleration : kAirDeceleration);
@@ -222,19 +249,22 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
                            : std::max(0.0f, jumpBufferTimer_ - deltaTime);
     if (jumpBufferTimer_ > 0.0f && coyoteTimer_ > 0.0f && !IsDead() &&
         !IsDodging()) {
-        verticalVelocity_ = kJumpVelocity;
+        verticalVelocity_ = tuning.jumpVelocity;
         isOnGround_ = false;
         coyoteTimer_ = 0.0f;
         jumpBufferTimer_ = 0.0f;
         if (audioManager_ != nullptr) {
             audioManager_->Play(SoundEffect::Jump);
         }
+        if (effectManager_ != nullptr) {
+            effectManager_->Play(EffectEvent::Jump, position_, currentYaw_);
+        }
         PlayAnimation(PlayerAnimation::Jump, false, AnimationLayer::Full);
     }
     if (!input.isJumpHeld && verticalVelocity_ > 0.0f) {
         // ボタンを離したら上昇速度に上限を掛け、小ジャンプを使い分ける。
-        verticalVelocity_ = std::min(verticalVelocity_,
-                                     kJumpVelocity * kJumpCutMultiplier);
+        verticalVelocity_ = std::min(
+            verticalVelocity_, tuning.jumpVelocity * kJumpCutMultiplier);
     }
 
     if (!isOnGround_) {
@@ -244,8 +274,14 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
         position_.y += verticalVelocity_ * deltaTime;
         if (position_.y <= 0.0f) {
             // 落下速度が十分なときだけ着地音を出し、小さな段差では鳴らさない。
-            if (audioManager_ != nullptr && verticalVelocity_ < -3.0f) {
-                audioManager_->Play(SoundEffect::Land);
+            if (verticalVelocity_ < -3.0f) {
+                if (audioManager_ != nullptr) {
+                    audioManager_->Play(SoundEffect::Land);
+                }
+                if (effectManager_ != nullptr) {
+                    effectManager_->Play(EffectEvent::Land, position_,
+                                         currentYaw_);
+                }
             }
             position_.y = 0.0f;
             verticalVelocity_ = 0.0f;

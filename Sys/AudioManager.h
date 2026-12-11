@@ -6,6 +6,8 @@
 #include <array>
 #include <cstddef>
 
+class TuningConfig;
+
 /// @brief 効果音の種類。
 enum class SoundEffect {
     Shoot,
@@ -38,9 +40,9 @@ enum class MusicMode {
 };
 
 /// @brief BGMと効果音を所有する音声管理クラス。
-/// @details 音声ファイルは使わず、起動時に一度だけPCMを合成して
-///          メモリ上のWAVとしてDxLibへ読み込ませる。読み込みに失敗した
-///          ハンドルは無効として扱い、ゲーム進行には影響させない。
+/// @details 既定では起動時に一度だけPCMを合成してメモリ上のWAVとして
+///          DxLibへ読み込ませる。設定で音声ファイルが指定された項目は
+///          そのファイルを使い、読み込みに失敗した場合は合成音へ戻す。
 ///          効果音は複製ハンドルをボイスプールとして使い、同じ音が
 ///          連射などで重なりすぎないよう同時再生数と間隔を制限する。
 class AudioManager {
@@ -51,8 +53,12 @@ public:
     AudioManager(const AudioManager&) = delete;
     AudioManager& operator=(const AudioManager&) = delete;
 
-    /// @brief 全ての音を合成して読み込む。二度目以降は何もしない。
-    void Initialize();
+    /// @brief 全ての音を読み込む。二度目以降は何もしない。
+    /// @param tuningConfig 外部設定。所有者はSceneManager。音量は実行中に反映される。
+    void Initialize(const TuningConfig& tuningConfig);
+
+    /// @brief 音声ファイルを読み直す。プレビューの再読み込みで使う。
+    void Reload(const TuningConfig& tuningConfig);
 
     /// @brief BGM音量のフェードと、効果音の再生間隔判定を進める。
     /// @param deltaTime 実時間の経過秒。
@@ -90,6 +96,7 @@ private:
     void ApplyMusicVolumes();
     void ReleaseAll();
 
+    const TuningConfig* tuningConfig_ = nullptr; ///< 借用。所有者はSceneManager。
     bool isInitialized_ = false;
     bool isMuted_ = false;
     float masterVolume_ = 0.8f;

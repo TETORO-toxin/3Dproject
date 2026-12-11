@@ -15,6 +15,7 @@
 #include <cstring>
 
 #include "DxLib.h"
+#include "TuningConfig.h"
 
 namespace UiDraw {
 
@@ -79,6 +80,112 @@ inline unsigned int ColorShadow() { return GetColor(2, 6, 12); }
 
 namespace detail {
 
+/// @brief 現在描画中のUI要素の変換。BeginElementで設定する。
+struct ElementState {
+    bool isActive = false;
+    bool isSuspended = false;
+    float offsetX = 0.0f;
+    float offsetY = 0.0f;
+    float scale = 1.0f;
+    float opacity = 1.0f;
+    int anchorX = 0;
+    int anchorY = 0;
+    TuningColor baseColor{10, 18, 30};
+    TuningColor accentColor{70, 230, 255};
+    std::string fontFamily;
+    float fontSizeScale = 1.0f;
+};
+
+inline ElementState& CurrentElement()
+{
+    static ElementState state;
+    return state;
+}
+
+inline const TuningConfig*& Tuning()
+{
+    static const TuningConfig* tuningConfig = nullptr;
+    return tuningConfig;
+}
+
+inline bool IsTransformActive()
+{
+    const ElementState& state = CurrentElement();
+    return state.isActive && !state.isSuspended;
+}
+
+/// @brief 要素の基準点を中心に座標を変換する。オフセットは画面スケール換算。
+inline void TransformPoint(int& x, int& y)
+{
+    if (!IsTransformActive()) {
+        return;
+    }
+    const ElementState& state = CurrentElement();
+    const Layout layout = GetLayout();
+    const float offsetX = state.offsetX * layout.scale;
+    const float offsetY = state.offsetY * layout.scale;
+    x = static_cast<int>(std::round(state.anchorX + offsetX +
+                                    (x - state.anchorX) * state.scale));
+    y = static_cast<int>(std::round(state.anchorY + offsetY +
+                                    (y - state.anchorY) * state.scale));
+}
+
+inline int TransformSize(int size)
+{
+    if (!IsTransformActive()) {
+        return size;
+    }
+    return std::max(1, static_cast<int>(
+                           std::round(size * CurrentElement().scale)));
+}
+
+inline int TransformAlpha(int alpha)
+{
+    if (!IsTransformActive()) {
+        return alpha;
+    }
+    return std::clamp(static_cast<int>(std::round(
+                          alpha * CurrentElement().opacity)),
+                      0, 255);
+}
+
+/// @brief 基調色・アクセント色への置き換え。既定色と一致するものだけ替える。
+inline unsigned int TransformColor(unsigned int color)
+{
+    if (!IsTransformActive()) {
+        return color;
+    }
+    const ElementState& state = CurrentElement();
+    if (color == ColorPanel() || color == ColorPanelLight()) {
+        return GetColor(state.baseColor.red, state.baseColor.green,
+                        state.baseColor.blue);
+    }
+    const bool isAccent = color == ColorCyan() || color == ColorMagenta() ||
+                          color == ColorGold();
+    const bool isAccentDim = color == ColorCyanDim() ||
+                             color == ColorMagentaDim() ||
+                             color == ColorGoldDark();
+    if (isAccent || isAccentDim) {
+        const float rate = isAccent ? 1.0f : 0.6f;
+        return GetColor(
+            static_cast<int>(state.accentColor.red * rate),
+            static_cast<int>(state.accentColor.green * rate),
+            static_cast<int>(state.accentColor.blue * rate));
+    }
+    return color;
+}
+
+/// @brief 内部呼び出しで二重変換しないための一時停止。
+struct ScopedSuspendTransform {
+    bool wasSuspended;
+    ScopedSuspendTransform()
+        : wasSuspended(CurrentElement().isSuspended)
+    {
+        CurrentElement().isSuspended = true;
+    }
+    ~ScopedSuspendTransform() { CurrentElement().isSuspended = wasSuspended; }
+};
+
 /// @brief 不透明度に応じてブレンドモードを設定する。
 inline void SetAlpha(int alpha)
 {
@@ -100,15 +207,62 @@ inline void ResetBlend()
 struct FontCacheEntry {
     int size = 0;
     int thickness = 0;
+    std::string family;
     int handle = -1;
 };
+
+/// @brief 役割に対応するフォントグループ設定。設定が無ければ既定値。
+inline FontGroupTuning FontGroupForRole(FontRole role)
+{
+    const TuningConfig* tuningConfig = Tuning();
+    if (tuningConfig == nullptr) {
+        return FontGroupTuning{};
+    }
+    const UiTuning& ui = tuningConfig->GetValues().ui;
+    switch (role) {
+    case FontRole::Caption:
+        return ui.captionFont;
+    case FontRole::Body:
+        return ui.hudFont;
+    case FontRole::Heading:
+    case FontRole::Display:
+    case FontRole::Hero:
+    default:
+        return ui.headingFont;
+    }
+}
+
+/// @brief 使うフォント名を決める。要素＞グループ＞全体＞既定の順。
+inline std::string ResolveFontFamily(FontRole role)
+{
+    const FontGroupTuning group = FontGroupForRole(role);
+    const ElementState& state = CurrentElement();
+    if (state.isActive && !state.fontFamily.empty()) {
+        return state.fontFamily;
+    }
+    if (!group.fontFamily.empty()) {
+        return group.fontFamily;
+    }
+    const TuningConfig* tuningConfig = Tuning();
+    if (tuningConfig != nullptr) {
+        const UiTuning& ui = tuningConfig->GetValues().ui;
+        if (!ui.fontFilePath.empty() && !ui.fontFileFamily.empty()) {
+            return ui.fontFileFamily;
+        }
+        if (!ui.fontFamily.empty()) {
+            return ui.fontFamily;
+        }
+    }
+    return "Meiryo UI";
+}
 
 /// @brief 役割とスケールからフォントハンドルを取得する。
 /// @details 解像度が変わるたびに作り直すと毎フレーム確保になるため、
 ///          サイズと太さをキーにキャッシュする。保持数は上限で抑え、
 ///          上限に達したら最も近いサイズを再利用する。
 ///          ハンドルは画面表示全体で共有し、アプリ終了まで保持する。
-inline int GetFontHandle(FontRole role, float scale)
+inline int GetFontHandle(FontRole role, float scale,
+                         const std::string& family, float thicknessScale)
 {
     int baseSize = 16;
     int baseThickness = 4;
@@ -135,13 +289,15 @@ inline int GetFontHandle(FontRole role, float scale)
         break;
     }
     const int size = std::max(10, static_cast<int>(std::round(baseSize * scale)));
-    const int thickness =
-        std::max(2, static_cast<int>(std::round(baseThickness * scale)));
+    const int thickness = std::max(
+        1, static_cast<int>(std::round(baseThickness * scale *
+                                       thicknessScale)));
 
-    static std::array<FontCacheEntry, 24> cache{};
+    static std::array<FontCacheEntry, 48> cache{};
     static size_t cacheCount = 0;
     for (size_t i = 0; i < cacheCount; ++i) {
-        if (cache[i].size == size && cache[i].thickness == thickness) {
+        if (cache[i].size == size && cache[i].thickness == thickness &&
+            cache[i].family == family) {
             return cache[i].handle;
         }
     }
@@ -158,14 +314,67 @@ inline int GetFontHandle(FontRole role, float scale)
         }
         return cache[nearestIndex].handle;
     }
-    const int handle = CreateFontToHandle("Meiryo UI", size, thickness,
-                                          DX_FONTTYPE_ANTIALIASING_8X8);
-    cache[cacheCount] = {size, thickness, handle};
+    int handle = CreateFontToHandle(family.c_str(), size, thickness,
+                                    DX_FONTTYPE_ANTIALIASING_8X8);
+    if (handle == -1 && family != "Meiryo UI") {
+        // 存在しないフォント名は既定へ戻す。
+        handle = CreateFontToHandle("Meiryo UI", size, thickness,
+                                    DX_FONTTYPE_ANTIALIASING_8X8);
+    }
+    cache[cacheCount] = {size, thickness, family, handle};
     ++cacheCount;
     return handle;
 }
 
 } // namespace detail
+
+/// @brief 外部設定を借用する。フォントファイルがあれば読み込む。
+inline void SetTuningConfig(const TuningConfig* tuningConfig)
+{
+    detail::Tuning() = tuningConfig;
+#ifdef _WIN32
+    static std::string loadedFontFile;
+    if (tuningConfig != nullptr) {
+        const std::string& fontFile =
+            tuningConfig->GetValues().ui.fontFilePath;
+        if (!fontFile.empty() && fontFile != loadedFontFile) {
+            // 取り込んだフォントをこのプロセス内だけで使えるようにする。
+            // 失敗した場合は既定フォントのまま進む。
+            if (AddFontResourceExA(fontFile.c_str(), 0x10, nullptr) > 0) {
+                loadedFontFile = fontFile;
+            }
+        }
+    }
+#endif
+}
+
+/// @brief UI要素の描画を開始する。表示しない設定なら false を返す。
+/// @param anchorX 要素の拡大縮小の基準点X。
+/// @param anchorY 要素の拡大縮小の基準点Y。
+inline bool BeginElement(const UiElementTuning& element, int anchorX,
+                         int anchorY)
+{
+    detail::ElementState& state = detail::CurrentElement();
+    state.isActive = element.isVisible;
+    state.isSuspended = false;
+    state.offsetX = element.offsetX;
+    state.offsetY = element.offsetY;
+    state.scale = element.scale;
+    state.opacity = element.opacity;
+    state.anchorX = anchorX;
+    state.anchorY = anchorY;
+    state.baseColor = element.baseColor;
+    state.accentColor = element.accentColor;
+    state.fontFamily = element.fontFamily;
+    state.fontSizeScale = element.fontSizeScale;
+    return element.isVisible;
+}
+
+/// @brief UI要素の描画を終了し、変換を解除する。
+inline void EndElement()
+{
+    detail::CurrentElement().isActive = false;
+}
 
 /// @brief 文字列の描画幅を取得する。中央・右寄せの計算に使う。
 inline int TextWidth(const char* text, FontRole role, float scale)
@@ -173,7 +382,9 @@ inline int TextWidth(const char* text, FontRole role, float scale)
     if (text == nullptr) {
         return 0;
     }
-    const int handle = detail::GetFontHandle(role, scale);
+    const FontGroupTuning group = detail::FontGroupForRole(role);
+    const int handle = detail::GetFontHandle(
+        role, scale, detail::ResolveFontFamily(role), group.thicknessScale);
     const int length = static_cast<int>(std::strlen(text));
     if (handle == -1) {
         return GetDrawStringWidth(text, length);
@@ -191,28 +402,63 @@ inline void DrawText(int x, int y, const char* text, unsigned int color,
     if (text == nullptr || alpha <= 0) {
         return;
     }
+    const FontGroupTuning group = detail::FontGroupForRole(role);
+    float fontScale = scale * group.sizeScale;
+    const TuningConfig* tuningConfig = detail::Tuning();
+    if (tuningConfig != nullptr) {
+        fontScale *= tuningConfig->GetValues().ui.fontScale;
+    }
+    if (detail::IsTransformActive()) {
+        fontScale *= detail::CurrentElement().scale *
+                     detail::CurrentElement().fontSizeScale;
+    }
+    detail::TransformPoint(x, y);
+    alpha = detail::TransformAlpha(alpha);
+    color = detail::TransformColor(color);
+    if (alpha <= 0) {
+        return;
+    }
     int drawX = x;
     if (align != TextAlign::Left) {
-        const int width = TextWidth(text, role, scale);
+        const int width = TextWidth(text, role, fontScale);
         drawX = align == TextAlign::Center ? x - width / 2 : x - width;
     }
-    const int handle = detail::GetFontHandle(role, scale);
-    const int shadowOffset = std::max(1, static_cast<int>(std::round(2.0f * scale)));
-
-    // 明るい背景の上でも読めるよう、まず影を落としてから本体を描く。
-    detail::SetAlpha(alpha * 3 / 4);
-    if (handle == -1) {
-        DrawString(drawX + shadowOffset, y + shadowOffset, text, ColorShadow());
-    } else {
-        DrawStringToHandle(drawX + shadowOffset, y + shadowOffset, text,
-                           ColorShadow(), handle);
+    const int handle = detail::GetFontHandle(
+        role, fontScale, detail::ResolveFontFamily(role),
+        group.thicknessScale);
+    const auto drawAt = [handle, text](int drawPosX, int drawPosY,
+                                       unsigned int drawColor) {
+        if (handle == -1) {
+            DrawString(drawPosX, drawPosY, text, drawColor);
+        } else {
+            DrawStringToHandle(drawPosX, drawPosY, text, drawColor, handle);
+        }
+    };
+    // 縁取り。太さの分だけ周囲へずらして描く。
+    const int outlineWidth =
+        static_cast<int>(std::round(group.outlineWidth * fontScale));
+    if (outlineWidth > 0) {
+        detail::SetAlpha(alpha);
+        const unsigned int outlineColor = GetColor(
+            group.outlineColor.red, group.outlineColor.green,
+            group.outlineColor.blue);
+        for (int offsetY = -outlineWidth; offsetY <= outlineWidth; ++offsetY) {
+            for (int offsetX = -outlineWidth; offsetX <= outlineWidth;
+                 ++offsetX) {
+                if (offsetX != 0 || offsetY != 0) {
+                    drawAt(drawX + offsetX, y + offsetY, outlineColor);
+                }
+            }
+        }
+    }
+    if (group.hasShadow) {
+        const int shadowOffset =
+            std::max(1, static_cast<int>(std::round(2.0f * fontScale)));
+        detail::SetAlpha(alpha * 3 / 4);
+        drawAt(drawX + shadowOffset, y + shadowOffset, ColorShadow());
     }
     detail::SetAlpha(alpha);
-    if (handle == -1) {
-        DrawString(drawX, y, text, color);
-    } else {
-        DrawStringToHandle(drawX, y, text, color, handle);
-    }
+    drawAt(drawX, y, color);
     detail::ResetBlend();
 }
 
@@ -234,6 +480,12 @@ inline void DrawTextFormat(int x, int y, unsigned int color, FontRole role,
 inline void DrawSlantedQuad(int x, int y, int width, int height, int slant,
                             unsigned int color, int alpha)
 {
+    detail::TransformPoint(x, y);
+    width = detail::TransformSize(width);
+    height = detail::TransformSize(height);
+    slant = detail::TransformSize(slant);
+    alpha = detail::TransformAlpha(alpha);
+    color = detail::TransformColor(color);
     if (width <= 0 || height <= 0 || alpha <= 0) {
         return;
     }
@@ -254,6 +506,22 @@ inline void DrawSlantedPanel(int x, int y, int width, int height, int cut,
                              unsigned int fillColor, int fillAlpha,
                              unsigned int edgeColor, int edgeAlpha)
 {
+    detail::TransformPoint(x, y);
+    width = detail::TransformSize(width);
+    height = detail::TransformSize(height);
+    cut = detail::TransformSize(cut);
+    fillAlpha = detail::TransformAlpha(fillAlpha);
+    edgeAlpha = detail::TransformAlpha(edgeAlpha);
+    fillColor = detail::TransformColor(fillColor);
+    edgeColor = detail::TransformColor(edgeColor);
+    const TuningConfig* tuningConfig = detail::Tuning();
+    if (tuningConfig != nullptr) {
+        const UiTuning& ui = tuningConfig->GetValues().ui;
+        cut = static_cast<int>(std::round(cut * ui.panelCornerCut));
+        edgeAlpha = std::clamp(
+            static_cast<int>(std::round(edgeAlpha * ui.panelEdgeStrength)),
+            0, 255);
+    }
     if (width <= 0 || height <= 0) {
         return;
     }
@@ -296,6 +564,11 @@ inline void DrawGauge(int x, int y, int width, int height, float rate,
                       unsigned int fillColor, int alpha = 255,
                       int segmentCount = 0)
 {
+    detail::TransformPoint(x, y);
+    width = detail::TransformSize(width);
+    height = detail::TransformSize(height);
+    alpha = detail::TransformAlpha(alpha);
+    fillColor = detail::TransformColor(fillColor);
     if (width <= 0 || height <= 0 || alpha <= 0) {
         return;
     }
@@ -307,7 +580,11 @@ inline void DrawGauge(int x, int y, int width, int height, float rate,
     const float span = static_cast<float>(width - slant);
 
     // 土台は暗く沈め、充填部分だけが光って見えるようにする。
-    DrawSlantedQuad(x, y, width, height, slant, ColorPanel(), alpha * 3 / 4);
+    {
+        const detail::ScopedSuspendTransform suspend;
+        DrawSlantedQuad(x, y, width, height, slant,
+                        detail::TransformColor(ColorPanel()), alpha * 3 / 4);
+    }
 
     if (clampedRate > 0.0f) {
         const float fillTopRight = left + slant + span * clampedRate;
@@ -353,6 +630,10 @@ inline void DrawDiamond(int centerX, int centerY, int radius,
                         unsigned int color, bool isFilled, float thickness,
                         int alpha)
 {
+    detail::TransformPoint(centerX, centerY);
+    radius = detail::TransformSize(radius);
+    alpha = detail::TransformAlpha(alpha);
+    color = detail::TransformColor(color);
     if (radius <= 0 || alpha <= 0) {
         return;
     }
@@ -370,6 +651,12 @@ inline void DrawCornerBrackets(int centerX, int centerY, int halfWidth,
                                int halfHeight, int cornerLength,
                                unsigned int color, float thickness, int alpha)
 {
+    detail::TransformPoint(centerX, centerY);
+    halfWidth = detail::TransformSize(halfWidth);
+    halfHeight = detail::TransformSize(halfHeight);
+    cornerLength = detail::TransformSize(cornerLength);
+    alpha = detail::TransformAlpha(alpha);
+    color = detail::TransformColor(color);
     if (alpha <= 0) {
         return;
     }
@@ -432,6 +719,9 @@ inline void DrawWarningMarker(int centerX, int centerY, int size, int alpha)
 inline void DrawCoinIcon(int centerX, int centerY, int radius, bool isAvailable,
                          bool isRecharging, float rechargeRate, int alpha)
 {
+    detail::TransformPoint(centerX, centerY);
+    radius = detail::TransformSize(radius);
+    alpha = detail::TransformAlpha(alpha);
     if (radius <= 2 || alpha <= 0) {
         return;
     }
@@ -489,8 +779,12 @@ inline void DrawCoinIcon(int centerX, int centerY, int radius, bool isAvailable,
     detail::SetAlpha(alpha);
     DrawCircleAA(cx, cy, r * 0.66f, 32, patternColor, FALSE,
                  std::max(1.4f, r * 0.1f));
-    DrawDiamond(centerX, centerY, std::max(3, static_cast<int>(r * 0.34f)),
-                patternColor, isAvailable, std::max(1.4f, r * 0.1f), alpha);
+    {
+        const detail::ScopedSuspendTransform suspend;
+        DrawDiamond(centerX, centerY,
+                    std::max(3, static_cast<int>(r * 0.34f)), patternColor,
+                    isAvailable, std::max(1.4f, r * 0.1f), alpha);
+    }
     detail::SetAlpha(alpha);
     for (int i = 0; i < 4; ++i) {
         const float angle = 0.7853982f + static_cast<float>(i) * 1.5707963f;
@@ -511,6 +805,11 @@ inline void DrawCoinIcon(int centerX, int centerY, int radius, bool isAvailable,
 inline void DrawCrosshair(int centerX, int centerY, int gap, int length,
                           unsigned int color, float thickness, int alpha)
 {
+    detail::TransformPoint(centerX, centerY);
+    gap = detail::TransformSize(gap);
+    length = detail::TransformSize(length);
+    alpha = detail::TransformAlpha(alpha);
+    color = detail::TransformColor(color);
     if (alpha <= 0) {
         return;
     }
@@ -532,8 +831,11 @@ inline void DrawCrosshair(int centerX, int centerY, int gap, int length,
                    cy + outer + offset, drawColor, thickness);
     }
     detail::ResetBlend();
-    DrawDiamond(centerX, centerY, std::max(3, gap / 2), color, false,
-                thickness, alpha);
+    {
+        const detail::ScopedSuspendTransform suspend;
+        DrawDiamond(centerX, centerY, std::max(3, gap / 2), color, false,
+                    thickness, alpha);
+    }
     detail::SetAlpha(alpha);
     DrawCircleAA(cx, cy, 1.6f, 10, color, TRUE);
     detail::ResetBlend();

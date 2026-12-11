@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "../Sys/AssetManager.h"
+#include "../Sys/TuningConfig.h"
 #include "Arena.h"
 #include "NavMesh.h"
 
@@ -34,22 +35,26 @@ struct EnemyStats {
     float height;
 };
 
-EnemyStats GetStats(EnemyType type)
+const EnemyTypeTuning& TypeTuningFor(const TuningConfig& tuningConfig,
+                                     EnemyType type);
+
+EnemyStats GetStats(EnemyType type, const TuningConfig& tuningConfig)
 {
+    const EnemyTypeTuning& tuning = TypeTuningFor(tuningConfig, type);
     switch (type) {
     case EnemyType::Shooter:
         // 距離を保って撃つ。HPは中程度で、近づかれると下がる。
-        return {85.0f, 3.4f, 0.042f, 13.0f, 26.0f, 0.65f, 2.2f,
-                0.0f, 11.0f, 1.0f, 0.95f, 2.0f};
+        return {tuning.hitPoints, tuning.moveSpeed, tuning.scale, 13.0f, 26.0f, 0.65f, tuning.attackCooldownSeconds,
+                tuning.attackDamage, 11.0f, 1.0f, 0.95f, 2.0f};
     case EnemyType::Heavy:
         // 遅いが硬く、近接が重い。WEAKは溜まりにくく打ち上がりも低い。
-        return {280.0f, 2.3f, 0.066f, 2.8f, 3.2f, 0.70f, 2.0f,
-                26.0f, 6.5f, 0.5f, 1.45f, 3.1f};
+        return {tuning.hitPoints, tuning.moveSpeed, tuning.scale, 2.8f, 3.2f, 0.70f,
+                tuning.attackCooldownSeconds, tuning.attackDamage, 6.5f, 0.5f, 1.45f, 3.1f};
     case EnemyType::Melee:
     default:
         // 速く寄ってくるがHPは低い。反射1回と追撃で倒せる。
-        return {70.0f, 4.7f, 0.04f, 2.2f, 2.45f, 0.42f, 1.35f,
-                12.0f, 12.0f, 1.0f, 0.95f, 2.0f};
+        return {tuning.hitPoints, tuning.moveSpeed, tuning.scale, 2.2f, 2.45f, 0.42f,
+                tuning.attackCooldownSeconds, tuning.attackDamage, 12.0f, 1.0f, 0.95f, 2.0f};
     }
 }
 
@@ -72,22 +77,44 @@ float ApproachAngle(float current, float target, float maxDelta)
     return NormalizeAngle(current + difference);
 }
 
+/// @brief 敵タイプごとの見た目設定を選ぶ。
+const EnemyTypeTuning& TypeTuningFor(const TuningConfig& tuningConfig,
+                                     EnemyType type)
+{
+    const EnemyTuning& tuning = tuningConfig.GetValues().enemy;
+    switch (type) {
+    case EnemyType::Shooter:
+        return tuning.shooter;
+    case EnemyType::Heavy:
+        return tuning.heavy;
+    case EnemyType::Melee:
+    default:
+        return tuning.melee;
+    }
+}
+
 } // namespace
 
-Enemy::Enemy(AssetManager& assetManager, const VECTOR& position, EnemyType type)
-    : type_(type), position_(position), targetPosition_(position)
+Enemy::Enemy(AssetManager& assetManager, const VECTOR& position, EnemyType type,
+             const TuningConfig& tuningConfig)
+    : tuningConfig_(&tuningConfig), type_(type), position_(position),
+      targetPosition_(position)
 {
-    const EnemyStats stats = GetStats(type_);
-    hitPoints_ = stats.hitPoints;
-    maxHitPoints_ = stats.hitPoints;
+    const EnemyStats stats = GetStats(type_, *tuningConfig_);
+    hitPoints_ = stats.hitPoints *
+                 tuningConfig_->GetValues().gameplay.enemyHitPointScale;
+    maxHitPoints_ = hitPoints_;
     // 出現直後に即攻撃しないよう、最初の攻撃まで猶予を持たせる。
     attackCooldownTimer_ = 1.8f;
     strafeDirection_ = position.x >= 0.0f ? 1.0f : -1.0f;
+    // 設定モデルが読めない場合は、従来モデルへ戻して戦闘を続けられるようにする。
     const int baseModel = assetManager.LoadFirstAvailableModel(
-        {"assets/models/NX.mv1", "assets/models/mirai.mv1"});
+        std::vector<std::string>{tuningConfig_->GetValues().enemy.modelPath,
+                                 "assets/models/NX.mv1",
+                                 "assets/models/mirai.mv1"});
     modelHandle_ = assetManager.CreateModelInstance(baseModel);
     if (modelHandle_ != -1) {
-        const float modelScale = GetStats(type_).modelScale;
+        const float modelScale = TypeTuningFor(*tuningConfig_, type_).scale;
         MV1SetScale(modelHandle_, VGet(modelScale, modelScale, modelScale));
     }
     LoadAnimations(assetManager);
@@ -199,7 +226,7 @@ void Enemy::Update(float deltaTime,
         yaw_ = ApproachAngle(yaw_, targetYaw, kTurnSpeed * deltaTime);
     };
 
-    const EnemyStats stats = GetStats(type_);
+    const EnemyStats stats = GetStats(type_, *tuningConfig_);
     // 攻撃は予備動作（警告表示）を挟み、終了時に判定を1回だけ発生させる。
     if (attackWindupTimer_ > 0.0f) {
         attackWindupTimer_ -= deltaTime;
@@ -335,7 +362,7 @@ void Enemy::Update(float deltaTime,
 
 void Enemy::Draw() const
 {
-    const EnemyStats stats = GetStats(type_);
+    const EnemyStats stats = GetStats(type_, *tuningConfig_);
     // 足元の色リングで役割を判別できるようにする。
     const unsigned int typeColor = type_ == EnemyType::Shooter
                                        ? GetColor(60, 220, 255)
@@ -361,16 +388,25 @@ void Enemy::Draw() const
                      GetColor(255, 240, 200), TRUE);
         SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
     }
+    const EnemyTypeTuning& typeTuning = TypeTuningFor(*tuningConfig_, type_);
+    const VECTOR forward = VGet(std::sin(yaw_), 0.0f, std::cos(yaw_));
+    const VECTOR right = VGet(forward.z, 0.0f, -forward.x);
+    VECTOR drawPosition = position_;
+    drawPosition = VAdd(drawPosition, VScale(right, typeTuning.offset.x));
+    drawPosition.y += typeTuning.offset.y;
+    drawPosition = VAdd(drawPosition, VScale(forward, typeTuning.offset.z));
+    const float modelScale = typeTuning.scale;
     if (directAnimationModelHandle_ != -1) {
         MV1SetScale(directAnimationModelHandle_,
-                    VGet(stats.modelScale, stats.modelScale, stats.modelScale));
-        MV1SetPosition(directAnimationModelHandle_, position_);
+                    VGet(modelScale, modelScale, modelScale));
+        MV1SetPosition(directAnimationModelHandle_, drawPosition);
         MV1SetRotationXYZ(directAnimationModelHandle_, VGet(0.0f, yaw_, 0.0f));
         MV1DrawModel(directAnimationModelHandle_);
         return;
     }
     if (modelHandle_ != -1) {
-        MV1SetPosition(modelHandle_, position_);
+        MV1SetScale(modelHandle_, VGet(modelScale, modelScale, modelScale));
+        MV1SetPosition(modelHandle_, drawPosition);
         MV1SetRotationXYZ(modelHandle_, VGet(0.0f, yaw_, 0.0f));
         MV1DrawModel(modelHandle_);
         return;
@@ -413,17 +449,18 @@ bool Enemy::ConsumeShotRequest()
 
 float Enemy::GetAttackDamage() const
 {
-    return GetStats(type_).attackDamage;
+    return GetStats(type_, *tuningConfig_).attackDamage *
+           tuningConfig_->GetValues().gameplay.enemyDamageScale;
 }
 
 float Enemy::GetHitRadius() const
 {
-    return GetStats(type_).hitRadius;
+    return GetStats(type_, *tuningConfig_).hitRadius;
 }
 
 float Enemy::GetHeight() const
 {
-    return GetStats(type_).height;
+    return GetStats(type_, *tuningConfig_).height;
 }
 
 VECTOR Enemy::GetChestPosition() const
@@ -461,7 +498,7 @@ void Enemy::AddWeakGauge(float weakGain)
     if (isDead_ || isWeak_) {
         return;
     }
-    weakGauge_ = std::min(100.0f, weakGauge_ + weakGain * GetStats(type_).weakGainScale);
+    weakGauge_ = std::min(100.0f, weakGauge_ + weakGain * GetStats(type_, *tuningConfig_).weakGainScale);
     if (weakGauge_ >= 100.0f) {
         isWeak_ = true;
     }
@@ -473,7 +510,7 @@ void Enemy::Launch()
         return;
     }
     isAirborne_ = true;
-    verticalVelocity_ = GetStats(type_).launchVelocity;
+    verticalVelocity_ = GetStats(type_, *tuningConfig_).launchVelocity;
     attackWindupTimer_ = 0.0f;
     isAttackHitPending_ = false;
     isShotPending_ = false;

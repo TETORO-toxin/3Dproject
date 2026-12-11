@@ -1,0 +1,1015 @@
+﻿/// @file TuningConfig.cpp
+/// @brief 設定JSONの最小パーサーと、壊れた設定へのフォールバック。
+
+#include "TuningConfig.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <map>
+#include <sstream>
+#include <utility>
+#include <vector>
+
+#ifdef _WIN32
+#include <Windows.h>
+#endif
+
+#include "DebugLog.h"
+
+namespace {
+
+/// @brief JSONの値。必要な型だけを保持する小さな木構造。
+struct JsonValue {
+    enum class Type {
+        Null,
+        Boolean,
+        Number,
+        String,
+        Array,
+        Object,
+    };
+
+    Type type = Type::Null;
+    bool boolean = false;
+    double number = 0.0;
+    std::string string;
+    std::vector<JsonValue> array;
+    std::map<std::string, JsonValue> object;
+};
+
+/// @brief JSONテキストを再帰下降で読む。失敗時はfalseを返す。
+class JsonParser {
+public:
+    explicit JsonParser(const std::string& text) : text_(text) {}
+
+    bool Parse(JsonValue& value)
+    {
+        SkipWhitespace();
+        if (!ParseValue(value, 0)) {
+            return false;
+        }
+        SkipWhitespace();
+        return position_ == text_.size();
+    }
+
+private:
+    static constexpr int kMaximumDepth = 32;
+
+    void SkipWhitespace()
+    {
+        while (position_ < text_.size() &&
+               std::isspace(static_cast<unsigned char>(text_[position_])) != 0) {
+            ++position_;
+        }
+    }
+
+    bool Consume(char expected)
+    {
+        SkipWhitespace();
+        if (position_ < text_.size() && text_[position_] == expected) {
+            ++position_;
+            return true;
+        }
+        return false;
+    }
+
+    bool ConsumeLiteral(const char* literal)
+    {
+        const size_t length = std::char_traits<char>::length(literal);
+        if (text_.compare(position_, length, literal) != 0) {
+            return false;
+        }
+        position_ += length;
+        return true;
+    }
+
+    bool ParseValue(JsonValue& value, int depth)
+    {
+        if (depth > kMaximumDepth) {
+            return false;
+        }
+        SkipWhitespace();
+        if (position_ >= text_.size()) {
+            return false;
+        }
+        const char first = text_[position_];
+        if (first == '{') {
+            return ParseObject(value, depth);
+        }
+        if (first == '[') {
+            return ParseArray(value, depth);
+        }
+        if (first == '"') {
+            value.type = JsonValue::Type::String;
+            return ParseString(value.string);
+        }
+        if (ConsumeLiteral("true")) {
+            value.type = JsonValue::Type::Boolean;
+            value.boolean = true;
+            return true;
+        }
+        if (ConsumeLiteral("false")) {
+            value.type = JsonValue::Type::Boolean;
+            value.boolean = false;
+            return true;
+        }
+        if (ConsumeLiteral("null")) {
+            value.type = JsonValue::Type::Null;
+            return true;
+        }
+        return ParseNumber(value);
+    }
+
+    bool ParseObject(JsonValue& value, int depth)
+    {
+        value.type = JsonValue::Type::Object;
+        ++position_; // '{'
+        SkipWhitespace();
+        if (Consume('}')) {
+            return true;
+        }
+        while (true) {
+            SkipWhitespace();
+            std::string key;
+            if (!ParseString(key) || !Consume(':')) {
+                return false;
+            }
+            JsonValue child;
+            if (!ParseValue(child, depth + 1)) {
+                return false;
+            }
+            value.object[std::move(key)] = std::move(child);
+            if (Consume('}')) {
+                return true;
+            }
+            if (!Consume(',')) {
+                return false;
+            }
+        }
+    }
+
+    bool ParseArray(JsonValue& value, int depth)
+    {
+        value.type = JsonValue::Type::Array;
+        ++position_; // '['
+        SkipWhitespace();
+        if (Consume(']')) {
+            return true;
+        }
+        while (true) {
+            JsonValue child;
+            if (!ParseValue(child, depth + 1)) {
+                return false;
+            }
+            value.array.push_back(std::move(child));
+            if (Consume(']')) {
+                return true;
+            }
+            if (!Consume(',')) {
+                return false;
+            }
+        }
+    }
+
+    static void AppendUtf8(std::string& output, unsigned int codePoint)
+    {
+        if (codePoint <= 0x7F) {
+            output.push_back(static_cast<char>(codePoint));
+        } else if (codePoint <= 0x7FF) {
+            output.push_back(static_cast<char>(0xC0 | (codePoint >> 6)));
+            output.push_back(static_cast<char>(0x80 | (codePoint & 0x3F)));
+        } else if (codePoint <= 0xFFFF) {
+            output.push_back(static_cast<char>(0xE0 | (codePoint >> 12)));
+            output.push_back(
+                static_cast<char>(0x80 | ((codePoint >> 6) & 0x3F)));
+            output.push_back(static_cast<char>(0x80 | (codePoint & 0x3F)));
+        } else {
+            output.push_back(static_cast<char>(0xF0 | (codePoint >> 18)));
+            output.push_back(
+                static_cast<char>(0x80 | ((codePoint >> 12) & 0x3F)));
+            output.push_back(
+                static_cast<char>(0x80 | ((codePoint >> 6) & 0x3F)));
+            output.push_back(static_cast<char>(0x80 | (codePoint & 0x3F)));
+        }
+    }
+
+    bool ParseHex4(unsigned int& value)
+    {
+        if (position_ + 4 > text_.size()) {
+            return false;
+        }
+        value = 0;
+        for (int i = 0; i < 4; ++i) {
+            const char c = text_[position_++];
+            value <<= 4;
+            if (c >= '0' && c <= '9') {
+                value |= static_cast<unsigned int>(c - '0');
+            } else if (c >= 'a' && c <= 'f') {
+                value |= static_cast<unsigned int>(c - 'a' + 10);
+            } else if (c >= 'A' && c <= 'F') {
+                value |= static_cast<unsigned int>(c - 'A' + 10);
+            } else {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool ParseString(std::string& output)
+    {
+        SkipWhitespace();
+        if (position_ >= text_.size() || text_[position_] != '"') {
+            return false;
+        }
+        ++position_;
+        output.clear();
+        while (position_ < text_.size()) {
+            const char c = text_[position_++];
+            if (c == '"') {
+                return true;
+            }
+            if (static_cast<unsigned char>(c) < 0x20) {
+                return false;
+            }
+            if (c != '\\') {
+                output.push_back(c);
+                continue;
+            }
+            if (position_ >= text_.size()) {
+                return false;
+            }
+            const char escaped = text_[position_++];
+            switch (escaped) {
+            case '"': output.push_back('"'); break;
+            case '\\': output.push_back('\\'); break;
+            case '/': output.push_back('/'); break;
+            case 'b': output.push_back('\b'); break;
+            case 'f': output.push_back('\f'); break;
+            case 'n': output.push_back('\n'); break;
+            case 'r': output.push_back('\r'); break;
+            case 't': output.push_back('\t'); break;
+            case 'u': {
+                unsigned int codePoint = 0;
+                if (!ParseHex4(codePoint)) {
+                    return false;
+                }
+                // サロゲートペアは1つの文字へ戻す。単独の場合は置換文字にする。
+                if (codePoint >= 0xD800 && codePoint <= 0xDBFF) {
+                    const size_t savedPosition = position_;
+                    unsigned int low = 0;
+                    if (position_ + 1 < text_.size() &&
+                        text_[position_] == '\\' && text_[position_ + 1] == 'u') {
+                        position_ += 2;
+                        if (ParseHex4(low) && low >= 0xDC00 && low <= 0xDFFF) {
+                            codePoint = 0x10000 +
+                                        ((codePoint - 0xD800) << 10) +
+                                        (low - 0xDC00);
+                        } else {
+                            position_ = savedPosition;
+                            codePoint = 0xFFFD;
+                        }
+                    } else {
+                        codePoint = 0xFFFD;
+                    }
+                } else if (codePoint >= 0xDC00 && codePoint <= 0xDFFF) {
+                    codePoint = 0xFFFD;
+                }
+                AppendUtf8(output, codePoint);
+                break;
+            }
+            default:
+                return false;
+            }
+        }
+        return false;
+    }
+
+    bool ParseNumber(JsonValue& value)
+    {
+        const size_t start = position_;
+        if (position_ < text_.size() && text_[position_] == '-') {
+            ++position_;
+        }
+        if (position_ >= text_.size() ||
+            std::isdigit(static_cast<unsigned char>(text_[position_])) == 0) {
+            return false;
+        }
+        if (text_[position_] == '0') {
+            ++position_;
+        } else {
+            while (position_ < text_.size() &&
+                   std::isdigit(static_cast<unsigned char>(text_[position_])) != 0) {
+                ++position_;
+            }
+        }
+        if (position_ < text_.size() && text_[position_] == '.') {
+            ++position_;
+            if (position_ >= text_.size() ||
+                std::isdigit(static_cast<unsigned char>(text_[position_])) == 0) {
+                return false;
+            }
+            while (position_ < text_.size() &&
+                   std::isdigit(static_cast<unsigned char>(text_[position_])) != 0) {
+                ++position_;
+            }
+        }
+        if (position_ < text_.size() &&
+            (text_[position_] == 'e' || text_[position_] == 'E')) {
+            ++position_;
+            if (position_ < text_.size() &&
+                (text_[position_] == '+' || text_[position_] == '-')) {
+                ++position_;
+            }
+            if (position_ >= text_.size() ||
+                std::isdigit(static_cast<unsigned char>(text_[position_])) == 0) {
+                return false;
+            }
+            while (position_ < text_.size() &&
+                   std::isdigit(static_cast<unsigned char>(text_[position_])) != 0) {
+                ++position_;
+            }
+        }
+        const std::string token = text_.substr(start, position_ - start);
+        char* end = nullptr;
+        const double number = std::strtod(token.c_str(), &end);
+        if (end == token.c_str() || *end != '\0' || !std::isfinite(number)) {
+            return false;
+        }
+        value.type = JsonValue::Type::Number;
+        value.number = number;
+        return true;
+    }
+
+    const std::string& text_;
+    size_t position_ = 0;
+};
+
+const JsonValue* FindChild(const JsonValue* parent, const char* key)
+{
+    if (parent == nullptr || parent->type != JsonValue::Type::Object) {
+        return nullptr;
+    }
+    const auto iterator = parent->object.find(key);
+    return iterator == parent->object.end() ? nullptr : &iterator->second;
+}
+
+float ReadNumber(const JsonValue* parent, const char* key, float fallback,
+                 float minimum, float maximum)
+{
+    const JsonValue* child = FindChild(parent, key);
+    if (child == nullptr || child->type != JsonValue::Type::Number ||
+        !std::isfinite(child->number)) {
+        return fallback;
+    }
+    return std::clamp(static_cast<float>(child->number), minimum, maximum);
+}
+
+std::string ReadString(const JsonValue* parent, const char* key,
+                       const std::string& fallback)
+{
+    const JsonValue* child = FindChild(parent, key);
+    if (child == nullptr || child->type != JsonValue::Type::String) {
+        return fallback;
+    }
+    return child->string;
+}
+
+bool ReadBool(const JsonValue* parent, const char* key, bool fallback)
+{
+    const JsonValue* child = FindChild(parent, key);
+    return child != nullptr && child->type == JsonValue::Type::Boolean
+               ? child->boolean
+               : fallback;
+}
+
+TuningVector3 ReadVector(const JsonValue* parent, const char* key,
+                         const TuningVector3& fallback, float limit)
+{
+    const JsonValue* child = FindChild(parent, key);
+    TuningVector3 result = fallback;
+    result.x = ReadNumber(child, "x", fallback.x, -limit, limit);
+    result.y = ReadNumber(child, "y", fallback.y, -limit, limit);
+    result.z = ReadNumber(child, "z", fallback.z, -limit, limit);
+    return result;
+}
+
+AnimationTuning ReadAnimation(const JsonValue* parent, const char* key,
+                              const AnimationTuning& fallback,
+                              float minimumDuration)
+{
+    const JsonValue* child = FindChild(parent, key);
+    AnimationTuning result = fallback;
+    result.path = ReadString(child, "path", fallback.path);
+    result.durationSeconds = ReadNumber(child, "durationSeconds",
+                                        fallback.durationSeconds,
+                                        minimumDuration, 30.0f);
+    result.sourcePath =
+        ReadString(child, "sourcePath", fallback.sourcePath);
+    return result;
+}
+
+EnemyTypeTuning ReadEnemyType(const JsonValue* parent, const char* key,
+                              const EnemyTypeTuning& fallback)
+{
+    const JsonValue* child = FindChild(parent, key);
+    EnemyTypeTuning result = fallback;
+    result.scale = ReadNumber(child, "scale", fallback.scale, 0.0001f, 2.0f);
+    result.offset = ReadVector(child, "offset", fallback.offset, 10.0f);
+    result.hitPoints =
+        ReadNumber(child, "hitPoints", fallback.hitPoints, 1.0f, 100000.0f);
+    result.moveSpeed =
+        ReadNumber(child, "moveSpeed", fallback.moveSpeed, 0.0f, 50.0f);
+    result.attackDamage = ReadNumber(child, "attackDamage",
+                                     fallback.attackDamage, 0.0f, 10000.0f);
+    result.attackCooldownSeconds = ReadNumber(
+        child, "attackCooldownSeconds", fallback.attackCooldownSeconds,
+        0.05f, 30.0f);
+    return result;
+}
+
+TuningColor ReadColor(const JsonValue* parent, const char* key,
+                      const TuningColor& fallback)
+{
+    const JsonValue* child = FindChild(parent, key);
+    TuningColor result = fallback;
+    result.red = static_cast<int>(
+        ReadNumber(child, "red", static_cast<float>(fallback.red), 0.0f, 255.0f));
+    result.green = static_cast<int>(ReadNumber(
+        child, "green", static_cast<float>(fallback.green), 0.0f, 255.0f));
+    result.blue = static_cast<int>(ReadNumber(
+        child, "blue", static_cast<float>(fallback.blue), 0.0f, 255.0f));
+    return result;
+}
+
+std::vector<ObstacleTuning> ReadObstacles(
+    const JsonValue* parent, const char* key,
+    const std::vector<ObstacleTuning>& fallback)
+{
+    const JsonValue* child = FindChild(parent, key);
+    if (child == nullptr || child->type != JsonValue::Type::Array) {
+        return fallback;
+    }
+    std::vector<ObstacleTuning> result;
+    for (const JsonValue& item : child->array) {
+        if (result.size() >= 64 || item.type != JsonValue::Type::Object) {
+            continue;
+        }
+        ObstacleTuning obstacle;
+        obstacle.x = ReadNumber(&item, "x", 0.0f, -60.0f, 60.0f);
+        obstacle.z = ReadNumber(&item, "z", 0.0f, -60.0f, 60.0f);
+        obstacle.halfWidth =
+            ReadNumber(&item, "halfWidth", 1.0f, 0.05f, 20.0f);
+        obstacle.halfDepth =
+            ReadNumber(&item, "halfDepth", 1.0f, 0.05f, 20.0f);
+        obstacle.height = ReadNumber(&item, "height", 1.0f, 0.05f, 40.0f);
+        result.push_back(obstacle);
+    }
+    return result;
+}
+
+AudioFileTuning ReadAudioFile(const JsonValue* parent, const char* key,
+                              const AudioFileTuning& fallback)
+{
+    const JsonValue* child = FindChild(parent, key);
+    AudioFileTuning result = fallback;
+    result.path = ReadString(child, "path", fallback.path);
+    result.volume = ReadNumber(child, "volume", fallback.volume, 0.0f, 2.0f);
+    return result;
+}
+
+EffectTuning ReadEffect(const JsonValue* parent, const char* key,
+                        const EffectTuning& fallback)
+{
+    const JsonValue* child = FindChild(parent, key);
+    EffectTuning result = fallback;
+    result.path = ReadString(child, "path", fallback.path);
+    result.scale = ReadNumber(child, "scale", fallback.scale, 0.0001f, 100.0f);
+    result.offset = ReadVector(child, "offset", fallback.offset, 20.0f);
+    result.rotationDegrees =
+        ReadVector(child, "rotationDegrees", fallback.rotationDegrees, 360.0f);
+    result.speed = ReadNumber(child, "speed", fallback.speed, 0.01f, 10.0f);
+    return result;
+}
+
+/// @brief JSONの木から設定値を取り出す。欠けた項目は既定値のままにする。
+TuningValues ValuesFromJson(const JsonValue& root)
+{
+    TuningValues values;
+    const JsonValue* player = FindChild(&root, "player");
+    values.player.modelPath =
+        ReadString(player, "modelPath", values.player.modelPath);
+    values.player.modelSourcePath =
+        ReadString(player, "modelSourcePath", values.player.modelSourcePath);
+    values.player.scale =
+        ReadNumber(player, "scale", values.player.scale, 0.0001f, 2.0f);
+    values.player.offset =
+        ReadVector(player, "offset", values.player.offset, 10.0f);
+    values.player.yawOffsetDegrees = ReadNumber(
+        player, "yawOffsetDegrees", values.player.yawOffsetDegrees, -360.0f, 360.0f);
+    values.player.moveSpeed = ReadNumber(
+        player, "moveSpeed", values.player.moveSpeed, 0.0f, 50.0f);
+    values.player.aimingMoveSpeed = ReadNumber(
+        player, "aimingMoveSpeed", values.player.aimingMoveSpeed, 0.0f, 50.0f);
+    values.player.jumpVelocity = ReadNumber(
+        player, "jumpVelocity", values.player.jumpVelocity, 0.0f, 50.0f);
+    values.player.dodgeSpeed = ReadNumber(
+        player, "dodgeSpeed", values.player.dodgeSpeed, 0.0f, 100.0f);
+    values.player.dodgeDurationSeconds = ReadNumber(
+        player, "dodgeDurationSeconds", values.player.dodgeDurationSeconds,
+        0.01f, 5.0f);
+    values.player.maxHitPoints = ReadNumber(
+        player, "maxHitPoints", values.player.maxHitPoints, 1.0f, 100000.0f);
+    const JsonValue* playerAnimations = FindChild(player, "animations");
+    values.player.idle =
+        ReadAnimation(playerAnimations, "idle", values.player.idle, 0.05f);
+    values.player.move =
+        ReadAnimation(playerAnimations, "move", values.player.move, 0.05f);
+    values.player.jump =
+        ReadAnimation(playerAnimations, "jump", values.player.jump, 0.05f);
+    values.player.dodge =
+        ReadAnimation(playerAnimations, "dodge", values.player.dodge, 0.05f);
+    values.player.aim =
+        ReadAnimation(playerAnimations, "aim", values.player.aim, 0.05f);
+
+    const JsonValue* enemy = FindChild(&root, "enemy");
+    values.enemy.modelPath =
+        ReadString(enemy, "modelPath", values.enemy.modelPath);
+    values.enemy.modelSourcePath =
+        ReadString(enemy, "modelSourcePath", values.enemy.modelSourcePath);
+    const JsonValue* enemyAnimations = FindChild(enemy, "animations");
+    values.enemy.idle =
+        ReadAnimation(enemyAnimations, "idle", values.enemy.idle, 0.0f);
+    values.enemy.move =
+        ReadAnimation(enemyAnimations, "move", values.enemy.move, 0.0f);
+    values.enemy.attack =
+        ReadAnimation(enemyAnimations, "attack", values.enemy.attack, 0.0f);
+    const JsonValue* enemyTypes = FindChild(enemy, "types");
+    values.enemy.melee = ReadEnemyType(enemyTypes, "melee", values.enemy.melee);
+    values.enemy.shooter =
+        ReadEnemyType(enemyTypes, "shooter", values.enemy.shooter);
+    values.enemy.heavy = ReadEnemyType(enemyTypes, "heavy", values.enemy.heavy);
+
+    const JsonValue* gun = FindChild(&root, "gun");
+    values.gun.modelPath = ReadString(gun, "modelPath", values.gun.modelPath);
+    values.gun.modelSourcePath =
+        ReadString(gun, "modelSourcePath", values.gun.modelSourcePath);
+    values.gun.offset = ReadVector(gun, "offset", values.gun.offset, 5.0f);
+    values.gun.rotationDegrees =
+        ReadVector(gun, "rotationDegrees", values.gun.rotationDegrees, 360.0f);
+    values.gun.scale = ReadNumber(gun, "scale", values.gun.scale, 0.0001f, 10.0f);
+    values.gun.muzzleOffset =
+        ReadVector(gun, "muzzleOffset", values.gun.muzzleOffset, 5.0f);
+
+    const JsonValue* camera = FindChild(&root, "camera");
+    CameraTuning& cameraValues = values.camera;
+    cameraValues.normalDistance = ReadNumber(
+        camera, "normalDistance", cameraValues.normalDistance, 1.0f, 60.0f);
+    cameraValues.normalHeight = ReadNumber(
+        camera, "normalHeight", cameraValues.normalHeight, -5.0f, 20.0f);
+    cameraValues.normalSideOffset = ReadNumber(
+        camera, "normalSideOffset", cameraValues.normalSideOffset, -10.0f, 10.0f);
+    cameraValues.normalFieldOfViewDegrees = ReadNumber(
+        camera, "normalFieldOfViewDegrees",
+        cameraValues.normalFieldOfViewDegrees, 10.0f, 150.0f);
+    cameraValues.lockOnMinimumDistance = ReadNumber(
+        camera, "lockOnMinimumDistance", cameraValues.lockOnMinimumDistance,
+        1.0f, 60.0f);
+    cameraValues.lockOnMaximumDistance = ReadNumber(
+        camera, "lockOnMaximumDistance", cameraValues.lockOnMaximumDistance,
+        cameraValues.lockOnMinimumDistance, 80.0f);
+    cameraValues.lockOnHeight = ReadNumber(
+        camera, "lockOnHeight", cameraValues.lockOnHeight, -5.0f, 20.0f);
+    cameraValues.lockOnSideOffset = ReadNumber(
+        camera, "lockOnSideOffset", cameraValues.lockOnSideOffset, -10.0f, 10.0f);
+    cameraValues.lockOnFieldOfViewDegrees = ReadNumber(
+        camera, "lockOnFieldOfViewDegrees",
+        cameraValues.lockOnFieldOfViewDegrees, 10.0f, 150.0f);
+    cameraValues.mouseSensitivity = ReadNumber(
+        camera, "mouseSensitivity", cameraValues.mouseSensitivity, 0.0f, 0.05f);
+    cameraValues.stickYawSpeed = ReadNumber(
+        camera, "stickYawSpeed", cameraValues.stickYawSpeed, 0.0f, 20.0f);
+    cameraValues.stickPitchSpeed = ReadNumber(
+        camera, "stickPitchSpeed", cameraValues.stickPitchSpeed, 0.0f, 20.0f);
+    cameraValues.pitchMinimumDegrees = ReadNumber(
+        camera, "pitchMinimumDegrees", cameraValues.pitchMinimumDegrees,
+        -89.0f, 89.0f);
+    cameraValues.pitchMaximumDegrees = ReadNumber(
+        camera, "pitchMaximumDegrees", cameraValues.pitchMaximumDegrees,
+        cameraValues.pitchMinimumDegrees, 89.0f);
+
+    const JsonValue* coin = FindChild(&root, "coin");
+    values.coin.radius =
+        ReadNumber(coin, "radius", values.coin.radius, 0.02f, 2.0f);
+    values.coin.throwOffset =
+        ReadVector(coin, "throwOffset", values.coin.throwOffset, 10.0f);
+
+    const JsonValue* audio = FindChild(&root, "audio");
+    const JsonValue* bgm = FindChild(audio, "bgm");
+    values.audio.titleMusic =
+        ReadAudioFile(bgm, "title", values.audio.titleMusic);
+    values.audio.battleMusic =
+        ReadAudioFile(bgm, "battle", values.audio.battleMusic);
+    const JsonValue* audioEffects = FindChild(audio, "effects");
+    values.audio.shoot = ReadAudioFile(audioEffects, "shoot", values.audio.shoot);
+    values.audio.coinThrow =
+        ReadAudioFile(audioEffects, "coinThrow", values.audio.coinThrow);
+    values.audio.coinHit =
+        ReadAudioFile(audioEffects, "coinHit", values.audio.coinHit);
+    values.audio.reflect =
+        ReadAudioFile(audioEffects, "reflect", values.audio.reflect);
+    values.audio.justReflect =
+        ReadAudioFile(audioEffects, "justReflect", values.audio.justReflect);
+    values.audio.enemyHit =
+        ReadAudioFile(audioEffects, "enemyHit", values.audio.enemyHit);
+    values.audio.enemyKill =
+        ReadAudioFile(audioEffects, "enemyKill", values.audio.enemyKill);
+    values.audio.playerHurt =
+        ReadAudioFile(audioEffects, "playerHurt", values.audio.playerHurt);
+    values.audio.dodge = ReadAudioFile(audioEffects, "dodge", values.audio.dodge);
+    values.audio.jump = ReadAudioFile(audioEffects, "jump", values.audio.jump);
+    values.audio.land = ReadAudioFile(audioEffects, "land", values.audio.land);
+    values.audio.lockOn =
+        ReadAudioFile(audioEffects, "lockOn", values.audio.lockOn);
+    values.audio.waveStart =
+        ReadAudioFile(audioEffects, "waveStart", values.audio.waveStart);
+    values.audio.missionClear =
+        ReadAudioFile(audioEffects, "missionClear", values.audio.missionClear);
+    values.audio.gameOver =
+        ReadAudioFile(audioEffects, "gameOver", values.audio.gameOver);
+    values.audio.uiConfirm =
+        ReadAudioFile(audioEffects, "uiConfirm", values.audio.uiConfirm);
+    values.audio.enemyShoot =
+        ReadAudioFile(audioEffects, "enemyShoot", values.audio.enemyShoot);
+    values.audio.projectilePass = ReadAudioFile(
+        audioEffects, "projectilePass", values.audio.projectilePass);
+    values.audio.styleRankUp =
+        ReadAudioFile(audioEffects, "styleRankUp", values.audio.styleRankUp);
+
+    const JsonValue* effects = FindChild(&root, "effects");
+    values.effects.muzzle = ReadEffect(effects, "muzzle", values.effects.muzzle);
+    values.effects.coinThrow =
+        ReadEffect(effects, "coinThrow", values.effects.coinThrow);
+    values.effects.coinHit =
+        ReadEffect(effects, "coinHit", values.effects.coinHit);
+    values.effects.reflect =
+        ReadEffect(effects, "reflect", values.effects.reflect);
+    values.effects.justReflect =
+        ReadEffect(effects, "justReflect", values.effects.justReflect);
+    values.effects.enemyHit =
+        ReadEffect(effects, "enemyHit", values.effects.enemyHit);
+    values.effects.enemyKill =
+        ReadEffect(effects, "enemyKill", values.effects.enemyKill);
+    values.effects.playerHurt =
+        ReadEffect(effects, "playerHurt", values.effects.playerHurt);
+    values.effects.dodge = ReadEffect(effects, "dodge", values.effects.dodge);
+    values.effects.jump = ReadEffect(effects, "jump", values.effects.jump);
+    values.effects.land = ReadEffect(effects, "land", values.effects.land);
+    values.effects.lockOn = ReadEffect(effects, "lockOn", values.effects.lockOn);
+    values.effects.waveStart =
+        ReadEffect(effects, "waveStart", values.effects.waveStart);
+    values.effects.missionClear =
+        ReadEffect(effects, "missionClear", values.effects.missionClear);
+    values.effects.gameOver =
+        ReadEffect(effects, "gameOver", values.effects.gameOver);
+    values.effects.enemyShoot =
+        ReadEffect(effects, "enemyShoot", values.effects.enemyShoot);
+
+    const JsonValue* arena = FindChild(&root, "arena");
+    values.arena.pillars =
+        ReadObstacles(arena, "pillars", values.arena.pillars);
+    values.arena.covers = ReadObstacles(arena, "covers", values.arena.covers);
+    values.arena.floorColor =
+        ReadColor(arena, "floorColor", values.arena.floorColor);
+    values.arena.wallColor =
+        ReadColor(arena, "wallColor", values.arena.wallColor);
+    values.arena.neonCyanColor =
+        ReadColor(arena, "neonCyanColor", values.arena.neonCyanColor);
+    values.arena.neonMagentaColor =
+        ReadColor(arena, "neonMagentaColor", values.arena.neonMagentaColor);
+    values.arena.fogColor = ReadColor(arena, "fogColor", values.arena.fogColor);
+    values.arena.fogStart =
+        ReadNumber(arena, "fogStart", values.arena.fogStart, 0.0f, 1000.0f);
+    values.arena.fogEnd = ReadNumber(arena, "fogEnd", values.arena.fogEnd,
+                                     values.arena.fogStart + 1.0f, 2000.0f);
+
+    const JsonValue* lights = FindChild(&root, "lights");
+    values.lights.ambientColor =
+        ReadColor(lights, "ambientColor", values.lights.ambientColor);
+    values.lights.ambientIntensity = ReadNumber(
+        lights, "ambientIntensity", values.lights.ambientIntensity, 0.0f, 3.0f);
+    values.lights.directionalYawDegrees = ReadNumber(
+        lights, "directionalYawDegrees",
+        values.lights.directionalYawDegrees, -360.0f, 360.0f);
+    values.lights.directionalPitchDegrees = ReadNumber(
+        lights, "directionalPitchDegrees",
+        values.lights.directionalPitchDegrees, -90.0f, 90.0f);
+    values.lights.directionalColor =
+        ReadColor(lights, "directionalColor", values.lights.directionalColor);
+    values.lights.directionalIntensity = ReadNumber(
+        lights, "directionalIntensity", values.lights.directionalIntensity,
+        0.0f, 3.0f);
+    values.lights.neonColor =
+        ReadColor(lights, "neonColor", values.lights.neonColor);
+
+    const JsonValue* spawnPoints = FindChild(&root, "spawnPoints");
+    if (spawnPoints != nullptr &&
+        spawnPoints->type == JsonValue::Type::Array) {
+        std::vector<TuningVector3> points;
+        for (const JsonValue& item : spawnPoints->array) {
+            if (points.size() >= 32 || item.type != JsonValue::Type::Object) {
+                continue;
+            }
+            TuningVector3 point;
+            point.x = ReadNumber(&item, "x", 0.0f, -60.0f, 60.0f);
+            point.y = ReadNumber(&item, "y", 0.0f, 0.0f, 20.0f);
+            point.z = ReadNumber(&item, "z", 0.0f, -60.0f, 60.0f);
+            points.push_back(point);
+        }
+        if (!points.empty()) {
+            values.spawnPoints = points;
+        }
+    }
+
+    const JsonValue* waves = FindChild(&root, "waves");
+    if (waves != nullptr && waves->type == JsonValue::Type::Array) {
+        std::vector<WaveTuning> waveValues;
+        for (const JsonValue& item : waves->array) {
+            if (waveValues.size() >= 10 ||
+                item.type != JsonValue::Type::Object) {
+                continue;
+            }
+            WaveTuning wave;
+            wave.meleeCount = static_cast<int>(
+                ReadNumber(&item, "meleeCount", 0.0f, 0.0f, 50.0f));
+            wave.shooterCount = static_cast<int>(
+                ReadNumber(&item, "shooterCount", 0.0f, 0.0f, 50.0f));
+            wave.heavyCount = static_cast<int>(
+                ReadNumber(&item, "heavyCount", 0.0f, 0.0f, 50.0f));
+            if (wave.meleeCount + wave.shooterCount + wave.heavyCount > 0) {
+                waveValues.push_back(wave);
+            }
+        }
+        if (!waveValues.empty()) {
+            values.waves = waveValues;
+        }
+    }
+    const JsonValue* ui = FindChild(&root, "ui");
+    values.ui.fontScale =
+        ReadNumber(ui, "fontScale", values.ui.fontScale, 0.3f, 3.0f);
+    values.ui.panelCornerCut = ReadNumber(
+        ui, "panelCornerCut", values.ui.panelCornerCut, 0.0f, 4.0f);
+    values.ui.panelEdgeStrength = ReadNumber(
+        ui, "panelEdgeStrength", values.ui.panelEdgeStrength, 0.0f, 4.0f);
+    values.ui.vignetteStrength = ReadNumber(
+        ui, "vignetteStrength", values.ui.vignetteStrength, 0.0f, 4.0f);
+    values.ui.lowHitPointEdgeStrength =
+        ReadNumber(ui, "lowHitPointEdgeStrength",
+                   values.ui.lowHitPointEdgeStrength, 0.0f, 4.0f);
+    values.ui.fontFamily = ReadString(ui, "fontFamily", values.ui.fontFamily);
+    values.ui.fontFilePath =
+        ReadString(ui, "fontFilePath", values.ui.fontFilePath);
+    values.ui.fontFileFamily =
+        ReadString(ui, "fontFileFamily", values.ui.fontFileFamily);
+    const auto readFontGroup = [&ui](const char* key,
+                                     FontGroupTuning& group) {
+        const JsonValue* child = FindChild(ui, key);
+        group.fontFamily = ReadString(child, "fontFamily", group.fontFamily);
+        group.sizeScale =
+            ReadNumber(child, "sizeScale", group.sizeScale, 0.3f, 3.0f);
+        group.thicknessScale = ReadNumber(
+            child, "thicknessScale", group.thicknessScale, 0.1f, 4.0f);
+        group.outlineWidth =
+            ReadNumber(child, "outlineWidth", group.outlineWidth, 0.0f, 8.0f);
+        group.outlineColor =
+            ReadColor(child, "outlineColor", group.outlineColor);
+        group.hasShadow = ReadBool(child, "hasShadow", group.hasShadow);
+    };
+    readFontGroup("headingFont", values.ui.headingFont);
+    readFontGroup("hudFont", values.ui.hudFont);
+    readFontGroup("numbersFont", values.ui.numbersFont);
+    readFontGroup("captionFont", values.ui.captionFont);
+    const JsonValue* uiElements = FindChild(ui, "elements");
+    const auto readUiElement = [&uiElements](const char* key,
+                                             UiElementTuning& element) {
+        const JsonValue* child = FindChild(uiElements, key);
+        element.isVisible = ReadBool(child, "visible", element.isVisible);
+        element.offsetX =
+            ReadNumber(child, "offsetX", element.offsetX, -1280.0f, 1280.0f);
+        element.offsetY =
+            ReadNumber(child, "offsetY", element.offsetY, -720.0f, 720.0f);
+        element.scale = ReadNumber(child, "scale", element.scale, 0.1f, 4.0f);
+        element.opacity =
+            ReadNumber(child, "opacity", element.opacity, 0.0f, 1.0f);
+        element.baseColor = ReadColor(child, "baseColor", element.baseColor);
+        element.accentColor =
+            ReadColor(child, "accentColor", element.accentColor);
+        element.fontFamily =
+            ReadString(child, "fontFamily", element.fontFamily);
+        element.fontSizeScale = ReadNumber(
+            child, "fontSizeScale", element.fontSizeScale, 0.3f, 3.0f);
+    };
+    readUiElement("hitPointBar", values.ui.hitPointBar);
+    readUiElement("coinStock", values.ui.coinStock);
+    readUiElement("waveDisplay", values.ui.waveDisplay);
+    readUiElement("enemyCount", values.ui.enemyCount);
+    readUiElement("styleRank", values.ui.styleRank);
+    readUiElement("combo", values.ui.combo);
+    readUiElement("crosshair", values.ui.crosshair);
+    readUiElement("justDisplay", values.ui.justDisplay);
+    readUiElement("waveBanner", values.ui.waveBanner);
+    readUiElement("controlHint", values.ui.controlHint);
+    readUiElement("result", values.ui.result);
+    readUiElement("title", values.ui.title);
+
+    const JsonValue* gameplay = FindChild(&root, "gameplay");
+    values.gameplay.stylePointScale = ReadNumber(
+        gameplay, "stylePointScale", values.gameplay.stylePointScale,
+        0.0f, 10.0f);
+    values.gameplay.enemyHitPointScale = ReadNumber(
+        gameplay, "enemyHitPointScale", values.gameplay.enemyHitPointScale,
+        0.1f, 10.0f);
+    values.gameplay.enemyDamageScale = ReadNumber(
+        gameplay, "enemyDamageScale", values.gameplay.enemyDamageScale,
+        0.0f, 10.0f);
+    values.gameplay.playerDamageScale = ReadNumber(
+        gameplay, "playerDamageScale", values.gameplay.playerDamageScale,
+        0.0f, 10.0f);
+    values.gameplay.scorePerDefeat = static_cast<int>(ReadNumber(
+        gameplay, "scorePerDefeat",
+        static_cast<float>(values.gameplay.scorePerDefeat), 0.0f, 100000.0f));
+    values.gameplay.scorePerJust = static_cast<int>(ReadNumber(
+        gameplay, "scorePerJust",
+        static_cast<float>(values.gameplay.scorePerJust), 0.0f, 100000.0f));
+    values.gameplay.scorePerCombo = static_cast<int>(ReadNumber(
+        gameplay, "scorePerCombo",
+        static_cast<float>(values.gameplay.scorePerCombo), 0.0f, 100000.0f));
+    values.gameplay.showDebugHud =
+        ReadBool(gameplay, "showDebugHud", values.gameplay.showDebugHud);
+    values.gameplay.showFps =
+        ReadBool(gameplay, "showFps", values.gameplay.showFps);
+
+    const JsonValue* shader = FindChild(&root, "shader");
+    values.shader.isEnabled =
+        ReadBool(shader, "enabled", values.shader.isEnabled);
+    values.shader.path = ReadString(shader, "path", values.shader.path);
+    values.shader.sourcePath =
+        ReadString(shader, "sourcePath", values.shader.sourcePath);
+    values.shader.strength =
+        ReadNumber(shader, "strength", values.shader.strength, 0.0f, 2.0f);
+    values.shader.threshold =
+        ReadNumber(shader, "threshold", values.shader.threshold, 0.0f, 1.0f);
+    values.shader.vignette =
+        ReadNumber(shader, "vignette", values.shader.vignette, 0.0f, 2.0f);
+    values.shader.tintColor =
+        ReadColor(shader, "tintColor", values.shader.tintColor);
+    return values;
+}
+
+/// @brief 実行ファイルのあるフォルダ。取得できない場合は空を返す。
+std::filesystem::path ExecutableDirectory()
+{
+#ifdef _WIN32
+    std::wstring buffer(32768, L'\0');
+    const DWORD length = GetModuleFileNameW(
+        nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+    if (length == 0 || length >= buffer.size()) {
+        return {};
+    }
+    buffer.resize(length);
+    return std::filesystem::path(buffer).parent_path();
+#else
+    std::error_code error;
+    const std::filesystem::path executable =
+        std::filesystem::read_symlink("/proc/self/exe", error);
+    return error ? std::filesystem::path{} : executable.parent_path();
+#endif
+}
+
+bool IsRegularFile(const std::filesystem::path& path)
+{
+    std::error_code error;
+    return std::filesystem::is_regular_file(path, error) && !error;
+}
+
+} // namespace
+
+std::filesystem::path TuningConfig::FindConfigPath() const
+{
+    const std::filesystem::path relativePath =
+        std::filesystem::path("config") / "tuning.json";
+    std::vector<std::filesystem::path> candidates;
+
+    // 実行ファイルの隣を優先し、Visual Studioの出力フォルダから
+    // 起動した場合に備えて親フォルダも数段だけたどる。
+    std::filesystem::path directory = ExecutableDirectory();
+    for (int i = 0; i < 4 && !directory.empty(); ++i) {
+        candidates.push_back(directory / relativePath);
+        const std::filesystem::path parent = directory.parent_path();
+        if (parent == directory) {
+            break;
+        }
+        directory = parent;
+    }
+
+    std::error_code error;
+    const std::filesystem::path currentDirectory =
+        std::filesystem::current_path(error);
+    if (!error && !currentDirectory.empty()) {
+        candidates.push_back(currentDirectory / relativePath);
+    }
+
+    for (const std::filesystem::path& candidate : candidates) {
+        if (IsRegularFile(candidate)) {
+            return candidate;
+        }
+    }
+    return {};
+}
+
+bool TuningConfig::ReloadFromDisk()
+{
+    if (!hasConfigPath_) {
+        configPath_ = FindConfigPath();
+        hasConfigPath_ = !configPath_.empty();
+        hasWriteTime_ = false;
+    }
+    if (!hasConfigPath_) {
+        values_ = TuningValues{};
+        return false;
+    }
+
+    std::ifstream input(configPath_, std::ios::binary);
+    if (!input) {
+        values_ = TuningValues{};
+        hasConfigPath_ = false;
+        hasWriteTime_ = false;
+        return false;
+    }
+    std::ostringstream buffer;
+    buffer << input.rdbuf();
+    std::string text = buffer.str();
+    // UTF-8 BOMが付いていても読めるようにする。
+    if (text.size() >= 3 &&
+        static_cast<unsigned char>(text[0]) == 0xEF &&
+        static_cast<unsigned char>(text[1]) == 0xBB &&
+        static_cast<unsigned char>(text[2]) == 0xBF) {
+        text.erase(0, 3);
+    }
+
+    JsonValue root;
+    JsonParser parser(text);
+    if (!parser.Parse(root) || root.type != JsonValue::Type::Object) {
+        DebugLog::Write("TuningConfig: 設定を読めないため既定値を使う\n");
+        values_ = TuningValues{};
+        return false;
+    }
+    values_ = ValuesFromJson(root);
+
+    std::error_code error;
+    const std::filesystem::file_time_type writeTime =
+        std::filesystem::last_write_time(configPath_, error);
+    if (!error) {
+        lastWriteTime_ = writeTime;
+        hasWriteTime_ = true;
+    }
+    return true;
+}
+
+void TuningConfig::Load()
+{
+    values_ = TuningValues{};
+    hasConfigPath_ = false;
+    hasWriteTime_ = false;
+    reloadTimerSeconds_ = 0.0f;
+    ReloadFromDisk();
+}
+
+void TuningConfig::UpdateHotReload(float deltaTime)
+{
+    reloadTimerSeconds_ += std::max(0.0f, deltaTime);
+    if (reloadTimerSeconds_ < 0.5f) {
+        return;
+    }
+    reloadTimerSeconds_ = 0.0f;
+
+    if (!hasConfigPath_) {
+        // 起動後に設定ファイルが作られた場合も拾えるようにする。
+        ReloadFromDisk();
+        return;
+    }
+    std::error_code error;
+    const std::filesystem::file_time_type writeTime =
+        std::filesystem::last_write_time(configPath_, error);
+    if (error) {
+        values_ = TuningValues{};
+        hasConfigPath_ = false;
+        hasWriteTime_ = false;
+        return;
+    }
+    if (!hasWriteTime_ || writeTime != lastWriteTime_) {
+        ReloadFromDisk();
+    }
+}

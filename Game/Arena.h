@@ -5,6 +5,8 @@
 
 #include "DxLib.h"
 
+class TuningConfig;
+
 /// @brief アリーナの描画と、柱・遮蔽物・境界壁との衝突判定。
 /// @details モデルファイルを使わず、頂点色と加算ポリゴンだけで
 ///          夜空・ビル群・ネオンの反射まで含めた景観を構成する。
@@ -14,6 +16,9 @@ namespace Arena {
 
 /// @brief 戦闘エリアの半分の大きさ（m）。境界壁はこの位置に立つ。
 inline constexpr float kHalfSize = 34.0f;
+
+/// @brief 外部設定を借用する。配置と色は設定変更に追従する。
+void SetTuningConfig(const TuningConfig* tuningConfig);
 
 /// @brief アリーナ全体を描画する。
 /// @param elapsedSeconds ネオンの明滅に使う経過秒。

@@ -8,6 +8,8 @@
 
 #include "DxLib.h"
 
+class TuningConfig;
+
 struct InputState;
 
 /// @brief タイトル画面。
@@ -24,6 +26,12 @@ public:
     /// @brief 描画リソースを作成し、タイトル用の描画設定を行う。
     void Initialize();
 
+    /// @brief 外部設定を借用する。タイトル文字の見た目に使う。
+    void SetTuningConfig(const TuningConfig* tuningConfig)
+    {
+        tuningConfig_ = tuningConfig;
+    }
+
     /// @brief アニメーション時刻を進め、開始入力を受け付ける。
     /// @param deltaTime 実時間の経過秒。
     /// @param input このフレームの入力状態。
@@ -37,6 +45,7 @@ public:
     void Reset();
 
 private:
+    const TuningConfig* tuningConfig_ = nullptr; ///< 借用。
     int sceneGraphHandle_ = -1;
     int titleFontHandle_ = -1;
     int subFontHandle_ = -1;

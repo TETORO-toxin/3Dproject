@@ -3,6 +3,8 @@
 
 #include <Windows.h>
 
+#include <cstring>
+
 #include "../App/GameApplication.h"
 #include "DxLib.h"
 
@@ -35,6 +37,8 @@ void ConfigureFullscreenDisplay()
 bool InitializeDxLib()
 {
     ConfigureFullscreenDisplay();
+    // EffekseerとピクセルシェーダーのためDirect3D 11を使う。
+    SetUseDirect3DVersion(DX_DIRECT3D_11);
     if (DxLib_Init() == -1) {
         return false;
     }
@@ -46,15 +50,19 @@ bool InitializeDxLib()
 } // namespace
 
 /// @brief アプリケーションのエントリーポイント。
-int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int)
+int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR commandLine, int)
 {
     if (!InitializeDxLib()) {
         return -1;
     }
     {
+        // 外部ツールからのプレビュー起動だけ、開発用モードへ入る。
+        const bool isTuningPreview =
+            commandLine != nullptr &&
+            std::strstr(commandLine, "--tuning-preview") != nullptr;
         // DxLibの終了処理より前に、モデル等のリソースを解放させる。
         GameApplication application;
-        application.Run();
+        application.Run(isTuningPreview);
     }
     DxLib_End();
     return 0;

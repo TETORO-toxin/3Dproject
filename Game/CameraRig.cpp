@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "../Sys/Input.h"
+#include "../Sys/TuningConfig.h"
 #include "Arena.h"
 
 namespace {
@@ -16,12 +17,11 @@ constexpr float kSpringStiffness = 110.0f;
 constexpr float kSpringDamping = 21.0f;
 constexpr float kLockOnSpringStiffness = 140.0f;
 constexpr float kLockOnSpringDamping = 24.0f;
-constexpr float kControllerYawSpeed = 3.0f;
-constexpr float kControllerPitchSpeed = 2.3f;
-constexpr float kMouseSensitivity = 0.0028f;
-constexpr float kOrbitRadius = 14.5f;
-constexpr float kNormalFieldOfView = 1.08f;
-constexpr float kLockOnFieldOfView = 1.04f;
+/// @brief 度をラジアンへ変換する。
+float DegreesToRadians(float degrees)
+{
+    return degrees * DX_PI_F / 180.0f;
+}
 // アリーナは平坦な地面（y=0）を前提とする。
 constexpr float kMinimumHeightAboveGround = 1.0f;
 constexpr float kMinimumHeightAbovePlayer = 2.2f;
@@ -40,7 +40,10 @@ void CameraRig::ResetForBattle()
     hasMouseCenter_ = false;
     isFrozenAbovePlayer_ = false;
     wasTrackingTarget_ = false;
-    fieldOfView_ = kNormalFieldOfView;
+    fieldOfView_ = DegreesToRadians(
+        tuningConfig_ != nullptr
+            ? tuningConfig_->GetValues().camera.normalFieldOfViewDegrees
+            : CameraTuning{}.normalFieldOfViewDegrees);
     shakeTimer_ = 0.0f;
     shakeDuration_ = 0.0f;
     shakeAmount_ = 0.0f;
@@ -69,6 +72,9 @@ void CameraRig::Update(const VECTOR& playerPosition,
                        float deltaTime)
 {
     SetCameraNearFar(0.1f, 1200.0f);
+    const CameraTuning tuning = tuningConfig_ != nullptr
+                                    ? tuningConfig_->GetValues().camera
+                                    : CameraTuning{};
 
     VECTOR desiredPosition;
 
@@ -98,10 +104,13 @@ void CameraRig::Update(const VECTOR& playerPosition,
 
         // 対象が遠いほど引き、プレイヤーと対象が同時に入る距離に置く。
         const float targetDistance = VSize(playerToTargetXZ);
-        const float backDistance =
-            std::clamp(9.0f + targetDistance * 0.18f, 9.5f, 13.0f);
-        const VECTOR cameraOffset = VAdd(VScale(forwardXZ, -backDistance),
-                                VAdd(VScale(shoulderDirection, 1.7f), VGet(0.0f, 3.0f, 0.0f)));
+        const float backDistance = std::clamp(
+            9.0f + targetDistance * 0.18f, tuning.lockOnMinimumDistance,
+            tuning.lockOnMaximumDistance);
+        const VECTOR cameraOffset =
+            VAdd(VScale(forwardXZ, -backDistance),
+                 VAdd(VScale(shoulderDirection, tuning.lockOnSideOffset),
+                      VGet(0.0f, tuning.lockOnHeight, 0.0f)));
         desiredPosition = VAdd(playerPosition, cameraOffset);
         // 対象だけではなく、プレイヤーとの中間寄りを見る。
         VECTOR lookPosition = VAdd(playerPosition, VScale(VSub(targetPosition, playerPosition), 0.52f));
@@ -134,8 +143,8 @@ void CameraRig::Update(const VECTOR& playerPosition,
             desiredPosition = position_;
         } else {
             if (input.isCameraStickActive) {
-                yaw_ += input.cameraStickX * kControllerYawSpeed * deltaTime;
-                pitch_ += -input.cameraStickY * kControllerPitchSpeed * deltaTime;
+                yaw_ += input.cameraStickX * tuning.stickYawSpeed * deltaTime;
+                pitch_ += -input.cameraStickY * tuning.stickPitchSpeed * deltaTime;
             } else {
                 int screenWidth = 1280;
                 int screenHeight = 720;
@@ -160,25 +169,36 @@ void CameraRig::Update(const VECTOR& playerPosition,
 
                 // 右へ動かすと右を向き、上へ動かすと上を向く。
                 // 画面中央へ戻すことで、端に張り付いて回転が止まるのを防ぐ。
-                yaw_ += static_cast<float>(mouseDeltaX) * kMouseSensitivity;
-                pitch_ += static_cast<float>(mouseDeltaY) * kMouseSensitivity;
+                yaw_ += static_cast<float>(mouseDeltaX) * tuning.mouseSensitivity;
+                pitch_ += static_cast<float>(mouseDeltaY) * tuning.mouseSensitivity;
 
                 SetMousePoint(centerX, centerY);
             }
 
-            pitch_ = std::clamp(pitch_, -0.55f, 0.95f);
+            pitch_ = std::clamp(pitch_,
+                                DegreesToRadians(tuning.pitchMinimumDegrees),
+                                DegreesToRadians(tuning.pitchMaximumDegrees));
 
             const float cosPitch = std::cos(pitch_);
             const float sinPitch = std::sin(pitch_);
             const float cosYaw = std::cos(yaw_);
             const float sinYaw = std::sin(yaw_);
 
-            const VECTOR offset = VGet(kOrbitRadius * cosPitch * sinYaw,
-                                 kOrbitRadius * sinPitch,
-                                 kOrbitRadius * cosPitch * cosYaw);
-
-            desiredPosition = VAdd(playerPosition, VGet(offset.x, offset.y + 1.7f, offset.z));
-            targetPosition_ = VAdd(playerPosition, VGet(0.0f, 1.7f, 0.0f));
+            const float orbitRadius = tuning.normalDistance;
+            const VECTOR offset = VGet(orbitRadius * cosPitch * sinYaw,
+                                       orbitRadius * sinPitch,
+                                       orbitRadius * cosPitch * cosYaw);
+            // 左右オフセットは、注視方向に対して右肩側へ寄せる。
+            const VECTOR viewForwardXZ =
+                VGet(-sinYaw, 0.0f, -cosYaw);
+            const VECTOR viewRightXZ =
+                VGet(viewForwardXZ.z, 0.0f, -viewForwardXZ.x);
+            desiredPosition = VAdd(
+                playerPosition,
+                VAdd(VGet(offset.x, offset.y + tuning.normalHeight, offset.z),
+                     VScale(viewRightXZ, tuning.normalSideOffset)));
+            targetPosition_ =
+                VAdd(playerPosition, VGet(0.0f, tuning.normalHeight, 0.0f));
         }
     }
 
@@ -358,8 +378,9 @@ void CameraRig::Update(const VECTOR& playerPosition,
     }
 
     wasTrackingTarget_ = isTrackingTarget;
-    const float targetFieldOfView =
-        isTrackingTarget ? kLockOnFieldOfView : kNormalFieldOfView;
+    const float targetFieldOfView = DegreesToRadians(
+        isTrackingTarget ? tuning.lockOnFieldOfViewDegrees
+                         : tuning.normalFieldOfViewDegrees);
     const float fieldOfViewBlendRate = 1.0f - std::pow(0.001f, deltaTime);
     fieldOfView_ += (targetFieldOfView - fieldOfView_) * fieldOfViewBlendRate;
     SetupCamera_Perspective(fieldOfView_);

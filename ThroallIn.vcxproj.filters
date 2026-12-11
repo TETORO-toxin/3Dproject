@@ -78,6 +78,15 @@
     <ClCompile Include="Sys\Input.cpp">
       <Filter>Sys</Filter>
     </ClCompile>
+    <ClCompile Include="Sys\EffectManager.cpp">
+      <Filter>Sys</Filter>
+    </ClCompile>
+    <ClCompile Include="Sys\ShaderManager.cpp">
+      <Filter>Sys</Filter>
+    </ClCompile>
+    <ClCompile Include="Sys\TuningConfig.cpp">
+      <Filter>Sys</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="App\GameApplication.h">
@@ -129,6 +138,15 @@
       <Filter>Sys</Filter>
     </ClInclude>
     <ClInclude Include="Sys\UiDraw.h">
+      <Filter>Sys</Filter>
+    </ClInclude>
+    <ClInclude Include="Sys\EffectManager.h">
+      <Filter>Sys</Filter>
+    </ClInclude>
+    <ClInclude Include="Sys\ShaderManager.h">
+      <Filter>Sys</Filter>
+    </ClInclude>
+    <ClInclude Include="Sys\TuningConfig.h">
       <Filter>Sys</Filter>
     </ClInclude>
   </ItemGroup>

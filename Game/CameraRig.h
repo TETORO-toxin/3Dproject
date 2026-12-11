@@ -5,6 +5,7 @@
 
 #include "DxLib.h"
 
+class TuningConfig;
 struct InputState;
 
 /// @brief プレイヤーを追うカメラ。
@@ -14,6 +15,12 @@ struct InputState;
 class CameraRig {
 public:
     CameraRig() = default;
+
+    /// @brief 外部設定を借用する。数値は実行中に更新される。
+    void SetTuningConfig(const TuningConfig* tuningConfig)
+    {
+        tuningConfig_ = tuningConfig;
+    }
 
     /// @brief 戦闘開始時の初期視点（敵のいる+Z方向）へ戻す。
     void ResetForBattle();
@@ -47,6 +54,7 @@ public:
     void AddShake(float amount);
 
 private:
+    const TuningConfig* tuningConfig_ = nullptr; ///< 借用。所有者はSceneManager。
     VECTOR position_ = VGet(0.0f, 4.6f, -14.0f);
     VECTOR velocity_ = VGet(0.0f, 0.0f, 0.0f);
     VECTOR targetPosition_ = VGet(0.0f, 1.6f, 0.0f);

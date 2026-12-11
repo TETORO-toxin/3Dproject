@@ -12,7 +12,9 @@
 class AssetManager;
 class AudioManager;
 class CameraRig;
+class EffectManager;
 class Enemy;
+class TuningConfig;
 struct InputState;
 
 /// @brief プレイヤーのアニメーション種別。
@@ -41,7 +43,8 @@ enum class AnimationLayer {
 class Player {
 public:
     /// @param assetManager モデルキャッシュの所有者。
-    explicit Player(AssetManager& assetManager);
+    /// @param tuningConfig 外部設定。所有者はSceneManagerで、数値は実行中に更新される。
+    Player(AssetManager& assetManager, const TuningConfig& tuningConfig);
     ~Player();
 
     Player(const Player&) = delete;
@@ -85,6 +88,26 @@ public:
 
     /// @brief 効果音の再生先を借用する。所有者はSceneManager。
     void SetAudioManager(AudioManager* audioManager) { audioManager_ = audioManager; }
+
+    /// @brief Effekseerエフェクトの再生先を借用する。所有者はSceneManager。
+    void SetEffectManager(EffectManager* effectManager)
+    {
+        effectManager_ = effectManager;
+    }
+
+    /// @brief プレビュー用にアニメーションを切り替える（0=Idle〜4=Aim）。
+    void PreviewPlayAnimation(int animationIndex);
+
+    /// @brief プレビュー用にアニメーションだけを進める。
+    void UpdatePreviewAnimation(float deltaTime);
+
+    /// @brief プレビュー用に位置と向きを設定する。
+    void SetPreviewPose(const VECTOR& position, float yawRadians)
+    {
+        position_ = position;
+        currentYaw_ = yawRadians;
+        targetYaw_ = yawRadians;
+    }
 
     VECTOR GetPosition() const { return position_; }
     float GetCurrentYaw() const { return currentYaw_; }
@@ -228,8 +251,10 @@ private:
     VECTOR GetMuzzlePosition() const;
     VECTOR GetCameraForwardXZ() const;
 
+    const TuningConfig* tuningConfig_ = nullptr; ///< 借用。所有者はSceneManager。
     CameraRig* camera_ = nullptr; ///< 借用。所有者はSceneManager。
     AudioManager* audioManager_ = nullptr; ///< 借用。所有者はSceneManager。
+    EffectManager* effectManager_ = nullptr; ///< 借用。所有者はSceneManager。
 
     VECTOR position_ = VGet(0.0f, 0.0f, 0.0f);
     VECTOR horizontalVelocity_ = VGet(0.0f, 0.0f, 0.0f);
@@ -248,6 +273,7 @@ private:
     VECTOR dodgeDirection_ = VGet(0.0f, 0.0f, 1.0f);
 
     int baseModelHandle_ = -1; ///< AssetManager所有。解放しない。
+    int gunModelHandle_ = -1; ///< AssetManager所有。空設定や失敗時は-1。
     std::array<AnimationClip, static_cast<size_t>(PlayerAnimation::Count)> animationClips_{};
     AnimationLayerState lowerAnimation_;
     AnimationLayerState upperAnimation_;

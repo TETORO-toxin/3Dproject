@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -10,7 +11,10 @@
 #include "../Game/TimescaleManager.h"
 #include "../Sys/AssetManager.h"
 #include "../Sys/AudioManager.h"
+#include "../Sys/EffectManager.h"
+#include "../Sys/ShaderManager.h"
 #include "../Sys/Input.h"
+#include "../Sys/TuningConfig.h"
 
 class CameraRig;
 class Enemy;
@@ -31,7 +35,8 @@ public:
     SceneManager& operator=(const SceneManager&) = delete;
 
     /// @brief 各オブジェクトを生成し、タイトル画面から開始できる状態にする。
-    void Initialize();
+    /// @param isTuningPreview 外部ツール用のプレビューモードで起動するか。
+    void Initialize(bool isTuningPreview = false);
 
     /// @brief 1フレーム分の更新と描画を行う。
     void Update();
@@ -45,6 +50,10 @@ private:
     };
 
     void ResetBattle();
+    void ResetPreview();
+    void UpdatePreview(const InputState& input, float rawDeltaTime);
+    int WaveCount() const;
+    int TotalEnemyCount() const;
     void UpdateTitle(const InputState& input, float deltaTime);
     void UpdateResult(const InputState& input);
     void UpdateBattle(const InputState& input, float rawDeltaTime);
@@ -57,9 +66,13 @@ private:
     void DrawBattleHud() const;
     void DrawResult() const;
 
+    // 設定は利用側より長生きさせるため先に宣言する。
+    TuningConfig tuningConfig_;
     // 所有順序が破棄順序を決めるため、アセットを先に宣言する。
     AssetManager assetManager_;
     AudioManager audioManager_;
+    EffectManager effectManager_;
+    ShaderManager shaderManager_;
     NavMesh navMesh_;
     InputPoller inputPoller_;
     TimescaleManager timescaleManager_;
@@ -74,6 +87,7 @@ private:
         VECTOR velocity = VGet(0.0f, 0.0f, 0.0f);
         float timer = 0.0f;
         bool hasPassedPlayer = false; ///< 通過音を一度だけ鳴らすための記録。
+        float damage = 10.0f;
     };
     std::vector<EnemyProjectile> enemyProjectiles_;
 
@@ -81,13 +95,21 @@ private:
     Enemy* lockOnTarget_ = nullptr; ///< 借用。敵の削除時に必ず解除する。
     unsigned int previousTimeMilliseconds_ = 0;
     bool isInitialized_ = false;
+    bool isTuningPreview_ = false;
+    float previewCameraYaw_ = 0.6f;
+    float previewCameraPitch_ = 0.35f;
+    float previewCameraDistance_ = 18.0f;
+    int previewEnemyAnimation_ = 0;
+    int previewPreviousMouseX_ = 0;
+    int previewPreviousMouseY_ = 0;
+    bool previewWasMouseDragging_ = false;
+    std::array<bool, 256> previewPreviousKeys_{};
+    bool wasScreenshotKeyDown_ = false;
     bool isBattleReady_ = false;
     bool isResultClear_ = false;
     int defeatedCount_ = 0;
     int currentWave_ = 1;
     float waveBannerTimer_ = 0.0f;
     float battleTimeSeconds_ = 0.0f;
-#ifdef _DEBUG
     float smoothedFrameRate_ = 0.0f; ///< デバッグ表示用の平滑化したFPS。
-#endif
 };

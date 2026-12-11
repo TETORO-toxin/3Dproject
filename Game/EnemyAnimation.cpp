@@ -6,38 +6,70 @@
 #include <cmath>
 
 #include "../Sys/AssetManager.h"
+#include "../Sys/TuningConfig.h"
+
+#include <string>
+#include <vector>
 
 namespace {
 
-/// @brief アニメーション種別ごとの候補ファイルとモーション名。
+/// @brief アニメーション種別ごとの候補ファイルと従来の再生速度。
 struct AnimationSource {
     EnemyAnimation animation;
-    const char* primaryPath;
     const char* fallbackPath;
     const char* variantPath;
     float playbackSpeed;
 };
 
 constexpr AnimationSource kAnimationSources[] = {
-    {EnemyAnimation::Idle, "assets/models/NX_idle.mv1",
-     "assets/models/mirai_Idle.mv1", "assets/models/NX_Idle.mv1", 1.0f},
+    {EnemyAnimation::Idle, "assets/models/mirai_Idle.mv1",
+     "assets/models/NX_Idle.mv1", 1.0f},
     // 移動アニメーションの総時間がフレーム単位で返るモデルに合わせ、
     // 再生速度を大きくして見た目の歩調をそろえている。
-    {EnemyAnimation::Move, "assets/models/NX_move2.mv1",
-     "assets/models/mirai_move.mv1", "assets/models/NX_move.mv1", 30.0f},
-    {EnemyAnimation::Attack, "assets/models/NX_attack.mv1",
-     "assets/models/mirai_attack.mv1", "assets/models/NX_Attack.mv1", 1.0f},
+    {EnemyAnimation::Move, "assets/models/mirai_move.mv1",
+     "assets/models/NX_move.mv1", 30.0f},
+    {EnemyAnimation::Attack, "assets/models/mirai_attack.mv1",
+     "assets/models/NX_Attack.mv1", 1.0f},
 };
+
+/// @brief 設定からアニメーション種別ごとのファイルと再生時間を選ぶ。
+const AnimationTuning& AnimationTuningFor(const EnemyTuning& tuning,
+                                          EnemyAnimation animation)
+{
+    switch (animation) {
+    case EnemyAnimation::Move:
+        return tuning.move;
+    case EnemyAnimation::Attack:
+        return tuning.attack;
+    case EnemyAnimation::Idle:
+    case EnemyAnimation::Count:
+    default:
+        return tuning.idle;
+    }
+}
 
 } // namespace
 
 void Enemy::LoadAnimations(AssetManager& assetManager)
 {
+    const EnemyTuning& tuning = tuningConfig_->GetValues().enemy;
     for (const AnimationSource& source : kAnimationSources) {
+        const AnimationTuning& animationTuning =
+            AnimationTuningFor(tuning, source.animation);
         AnimationClip& clip = animationClips_[static_cast<size_t>(source.animation)];
         clip.modelHandle = assetManager.LoadFirstAvailableModel(
-            {source.primaryPath, source.fallbackPath, source.variantPath});
+            std::vector<std::string>{animationTuning.path, source.fallbackPath,
+                                     source.variantPath});
         clip.playbackSpeed = source.playbackSpeed;
+        // 再生時間が指定された場合は、モデル本来の総時間から速度へ換算する。
+        // 0の場合は従来の再生速度をそのまま使う。
+        if (animationTuning.durationSeconds > 0.0f &&
+            clip.modelHandle != -1 && MV1GetAnimNum(clip.modelHandle) > 0) {
+            const float totalTime = MV1GetAnimTotalTime(clip.modelHandle, 0);
+            if (totalTime > 0.0f) {
+                clip.playbackSpeed = totalTime / animationTuning.durationSeconds;
+            }
+        }
         // 各MV1のモーションは1つだけなので、アタッチ時は番号0を使う。
         // キャッシュ共有ハンドルの変換は変更せず、直接描画時にだけ設定する。
     }
@@ -76,6 +108,17 @@ void Enemy::PlayAnimation(EnemyAnimation animation, bool isLooping)
         MV1GetAttachAnimTotalTime(modelHandle_, attachedAnimationIndex_);
     MV1SetAttachAnimTime(modelHandle_, attachedAnimationIndex_, 0.0f);
     MV1SetAttachAnimBlendRate(modelHandle_, attachedAnimationIndex_, 1.0f);
+}
+
+void Enemy::UpdatePreviewAnimation(int animationIndex, float deltaTime)
+{
+    if (animationIndex >= 0 &&
+        animationIndex < static_cast<int>(EnemyAnimation::Count)) {
+        const EnemyAnimation animation =
+            static_cast<EnemyAnimation>(animationIndex);
+        PlayAnimation(animation, animation != EnemyAnimation::Attack);
+    }
+    UpdateAnimation(deltaTime);
 }
 
 void Enemy::UpdateAnimation(float deltaTime)

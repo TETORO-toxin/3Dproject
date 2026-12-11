@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "../Sys/TuningConfig.h"
 #include "CameraRig.h"
 #include "GameParameters.h"
 
@@ -609,12 +610,25 @@ void AddForwardPrism(PolygonBuffer& buffer, const VECTOR& startCenter,
 
 void Player::Draw() const
 {
+    const PlayerTuning& tuning = tuningConfig_->GetValues().player;
     SetDrawBlendMode(DX_BLENDMODE_ALPHA, CalculateDrawAlpha(position_, camera_));
     if (baseModelHandle_ != -1) {
-        MV1SetPosition(baseModelHandle_, position_);
-        MV1SetScale(baseModelHandle_, VGet(kModelScale, kModelScale, kModelScale));
-        // モデルの正面がヨー角と180度ずれているためπを足す。
-        MV1SetRotationXYZ(baseModelHandle_, VGet(0.0f, currentYaw_ + DX_PI_F, 0.0f));
+        const VECTOR forward =
+            VGet(std::sin(currentYaw_), 0.0f, std::cos(currentYaw_));
+        const VECTOR right = VGet(forward.z, 0.0f, -forward.x);
+        VECTOR drawPosition = position_;
+        drawPosition = VAdd(drawPosition, VScale(right, tuning.offset.x));
+        drawPosition.y += tuning.offset.y;
+        drawPosition = VAdd(drawPosition, VScale(forward, tuning.offset.z));
+        MV1SetPosition(baseModelHandle_, drawPosition);
+        MV1SetScale(baseModelHandle_,
+                    VGet(tuning.scale, tuning.scale, tuning.scale));
+        // 既定ではモデルの正面がヨー角と180度ずれているため180度を足す。
+        MV1SetRotationXYZ(
+            baseModelHandle_,
+            VGet(0.0f,
+                 currentYaw_ + tuning.yawOffsetDegrees * DX_PI_F / 180.0f,
+                 0.0f));
         MV1DrawModel(baseModelHandle_);
     } else {
         DrawPlaceholder(position_);
@@ -635,6 +649,8 @@ void Player::DrawCoins() const
     const VECTOR cameraPosition =
         camera_ != nullptr ? camera_->GetPosition()
                            : VAdd(position_, VGet(0.0f, 2.0f, -6.0f));
+    const float coinRadiusScale =
+        tuningConfig_->GetValues().coin.radius / kCoinRadius;
     const COLOR_U8 goldGlow = MakeColor(255, 196, 70);
     const COLOR_U8 paleGlow = MakeColor(255, 244, 190);
 
@@ -647,7 +663,8 @@ void Player::DrawCoins() const
             GameParameters::kJustCoinVerticalSpeedThreshold;
         const float pulse =
             0.5f + 0.5f * std::sin(coin.ageSeconds * 26.0f);
-        const float coinScale = isJust ? 1.10f + 0.05f * pulse : 1.0f;
+        const float coinScale =
+            (isJust ? 1.10f + 0.05f * pulse : 1.0f) * coinRadiusScale;
         const CoinBasis basis =
             MakeCoinBasis(coin.spinAxis, coin.flipAngle, coin.spinAngle);
         const CoinPalette palette = MakeCoinPalette(isJust, pulse);
@@ -678,12 +695,13 @@ void Player::DrawCoins() const
                     coin.spinAxis, trailPoint.flipAngle, trailPoint.spinAngle);
                 const float ghostScale = 0.72f + 0.24f * rate;
                 AddDisc(trailBuffer, trailPoint.position, trailBasis,
-                        kCoinRadius * ghostScale, 0.0f, 18,
+                        kCoinRadius * ghostScale * coinRadiusScale, 0.0f, 18,
                         ScaleColor(goldGlow, 0.05f + 0.10f * rate),
                         ScaleColor(goldGlow, 0.03f + 0.07f * rate),
                         ScaleColor(paleGlow, 0.08f + 0.14f * rate), 0.0f);
                 AddAnnulus(trailBuffer, trailPoint.position, trailBasis,
-                           0.25f * ghostScale, 0.305f * ghostScale, 0.0f, 18,
+                           0.25f * ghostScale * coinRadiusScale,
+                           0.305f * ghostScale * coinRadiusScale, 0.0f, 18,
                            ScaleColor(paleGlow, 0.05f + 0.13f * rate),
                            ScaleColor(goldGlow, 0.04f + 0.10f * rate));
             }
@@ -765,7 +783,8 @@ void Player::DrawCoins() const
             }
         } else {
             // 通常時も背景から浮くよう、ごく薄い金色の輪だけ添える。
-            AddAnnulus(overlayBuffer, coin.position, basis, 0.372f, 0.398f, 0.0f,
+            AddAnnulus(overlayBuffer, coin.position, basis,
+                       0.372f * coinRadiusScale, 0.398f * coinRadiusScale, 0.0f,
                        kCoinSegments, ScaleColor(goldGlow, 0.13f),
                        ScaleColor(goldGlow, 0.05f));
         }
@@ -813,18 +832,55 @@ void Player::DrawCoins() const
 
 void Player::DrawCombatEffects() const
 {
-    // 銃はモデルが無いため、面のある部品を組み合わせて簡易形状にする。
-    const VECTOR forward = VGet(std::sin(currentYaw_), 0.0f, std::cos(currentYaw_));
-    const VECTOR right = VGet(forward.z, 0.0f, -forward.x);
-    const VECTOR up = VGet(0.0f, 1.0f, 0.0f);
+    const GunTuning& gunTuning = tuningConfig_->GetValues().gun;
+    const VECTOR baseForward =
+        VGet(std::sin(currentYaw_), 0.0f, std::cos(currentYaw_));
+    const VECTOR baseRight = VGet(baseForward.z, 0.0f, -baseForward.x);
+    const VECTOR baseUp = VGet(0.0f, 1.0f, 0.0f);
+    const auto degreesToRadians = [](float degrees) {
+        return degrees * DX_PI_F / 180.0f;
+    };
+    // 回転オフセットはヨー、ピッチ、ロールの順に銃の軸へ適用する。
+    VECTOR forward = RotateAroundAxis(
+        baseForward, baseUp, degreesToRadians(gunTuning.rotationDegrees.y));
+    VECTOR right = RotateAroundAxis(
+        baseRight, baseUp, degreesToRadians(gunTuning.rotationDegrees.y));
+    VECTOR up = baseUp;
+    forward = RotateAroundAxis(forward, right,
+                               degreesToRadians(gunTuning.rotationDegrees.x));
+    up = RotateAroundAxis(up, right,
+                          degreesToRadians(gunTuning.rotationDegrees.x));
+    right = RotateAroundAxis(right, forward,
+                             degreesToRadians(gunTuning.rotationDegrees.z));
+    up = RotateAroundAxis(up, forward,
+                          degreesToRadians(gunTuning.rotationDegrees.z));
     const VECTOR muzzle = GetMuzzlePosition();
-    const auto gunPoint = [this, &forward, &right](float forwardDistance,
-                                                   float height, float sideDistance) {
-        VECTOR point = VAdd(position_, VGet(0.0f, height, 0.0f));
-        point = VAdd(point, VScale(forward, forwardDistance));
-        point = VAdd(point, VScale(right, sideDistance));
+    VECTOR gunOrigin = VAdd(position_, VGet(0.0f, 1.44f, 0.0f));
+    gunOrigin = VAdd(gunOrigin, VScale(baseRight, gunTuning.offset.x));
+    gunOrigin.y += gunTuning.offset.y;
+    gunOrigin = VAdd(gunOrigin, VScale(baseForward, gunTuning.offset.z));
+    const auto gunPoint = [&gunOrigin, &forward, &right, &up](
+                              float forwardDistance, float height,
+                              float sideDistance) {
+        VECTOR point = gunOrigin;
+        point = VAdd(point, VScale(forward, forwardDistance - 0.38f));
+        point = VAdd(point, VScale(up, height - 1.44f));
+        point = VAdd(point, VScale(right, sideDistance - 0.38f));
         return point;
     };
+
+    if (gunModelHandle_ != -1) {
+        // 設定モデルが読めた場合はそちらを描く。失敗時は下のコード描画になる。
+        MV1SetPosition(gunModelHandle_, gunOrigin);
+        MV1SetScale(gunModelHandle_,
+                    VGet(gunTuning.scale, gunTuning.scale, gunTuning.scale));
+        MV1SetRotationXYZ(
+            gunModelHandle_,
+            VGet(degreesToRadians(gunTuning.rotationDegrees.x),
+                 currentYaw_ + degreesToRadians(gunTuning.rotationDegrees.y),
+                 degreesToRadians(gunTuning.rotationDegrees.z)));
+        MV1DrawModel(gunModelHandle_);
+    } else {
 
     static PolygonBuffer gunBuffer;
     gunBuffer.Clear();
@@ -878,9 +934,16 @@ void Player::DrawCombatEffects() const
                     gunPoint(0.78f, 1.45f, 0.38f), right, up, forward, 0.048f, 10,
                     gunDark, gunDark);
 
+    // 部品の大きさも含めて、基準点からスケールする。
+    for (int i = 0; i < gunBuffer.vertexCount; ++i) {
+        VERTEX3D& vertex = gunBuffer.vertices[static_cast<size_t>(i)];
+        vertex.pos = VAdd(gunOrigin,
+                          VScale(VSub(vertex.pos, gunOrigin), gunTuning.scale));
+    }
     SetUseBackCulling(FALSE);
     gunBuffer.Draw();
     SetUseBackCulling(TRUE);
+    }
 
     if (muzzleFlashTimer_ > 0.0f) {
         // 発射直後だけ、交差する炎の菱形で連射のリズムを見せる。
