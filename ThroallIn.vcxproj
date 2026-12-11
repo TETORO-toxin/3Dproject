@@ -35,6 +35,7 @@
     <ClCompile Include="Game\PlayerDraw.cpp" />
     <ClCompile Include="Game\PlayerModel.cpp" />
     <ClCompile Include="Game\PlayerMovement.cpp" />
+    <ClCompile Include="Game\SpringBone.cpp" />
     <ClCompile Include="Game\TimescaleManager.cpp" />
     <ClCompile Include="Sys\AssetManager.cpp" />
     <ClCompile Include="Sys\AudioManager.cpp" />
@@ -56,6 +57,7 @@
     <ClInclude Include="Game\GameParameters.h" />
     <ClInclude Include="Game\NavMesh.h" />
     <ClInclude Include="Game\Player.h" />
+    <ClInclude Include="Game\SpringBone.h" />
     <ClInclude Include="Game\TimescaleManager.h" />
     <ClInclude Include="Sys\AssetManager.h" />
     <ClInclude Include="Sys\AudioManager.h" />

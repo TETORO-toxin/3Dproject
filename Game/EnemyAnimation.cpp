@@ -139,4 +139,23 @@ void Enemy::UpdateAnimation(float deltaTime)
     if (attachedAnimationIndex_ != -1 && modelHandle_ != -1) {
         MV1SetAttachAnimTime(modelHandle_, attachedAnimationIndex_, animationTime_);
     }
+    // アニメーション適用後に揺れものを重ねる。直接描画の共有ハンドルには
+    // 触らない。設定が無ければ何もしない。
+    if (directAnimationModelHandle_ == -1 && modelHandle_ != -1) {
+        const EnemyTuning& tuning = tuningConfig_->GetValues().enemy;
+        const EnemyTypeTuning& typeTuning =
+            type_ == EnemyType::Heavy
+                ? tuning.heavy
+                : (type_ == EnemyType::Shooter ? tuning.shooter
+                                               : tuning.melee);
+        const VECTOR forward = VGet(std::sin(yaw_), 0.0f, std::cos(yaw_));
+        const VECTOR right = VGet(forward.z, 0.0f, -forward.x);
+        VECTOR drawPosition = position_;
+        drawPosition = VAdd(drawPosition, VScale(right, typeTuning.offset.x));
+        drawPosition.y += typeTuning.offset.y;
+        drawPosition = VAdd(drawPosition, VScale(forward, typeTuning.offset.z));
+        springBones_.Update(modelHandle_, tuning.springBones, deltaTime,
+                            drawPosition, yaw_, typeTuning.scale,
+                            VSize(VSub(targetPosition_, position_)));
+    }
 }

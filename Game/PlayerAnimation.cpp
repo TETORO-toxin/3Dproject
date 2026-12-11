@@ -6,6 +6,9 @@
 #include <algorithm>
 #include <cmath>
 
+#include "../Sys/TuningConfig.h"
+#include "CameraRig.h"
+
 namespace {
 
 /// @brief ブレンド率の変化速度（/秒）。60fpsで1フレーム0.12進む従来値と同等。
@@ -91,6 +94,23 @@ void Player::UpdateAnimation(float deltaTime)
 {
     UpdateAnimationLayer(lowerAnimation_, deltaTime, false);
     UpdateAnimationLayer(upperAnimation_, deltaTime, true);
+    // アニメーション適用後に揺れものを重ねる。設定が無ければ何もしない。
+    const PlayerTuning& tuning = tuningConfig_->GetValues().player;
+    const VECTOR forward =
+        VGet(std::sin(currentYaw_), 0.0f, std::cos(currentYaw_));
+    const VECTOR right = VGet(forward.z, 0.0f, -forward.x);
+    VECTOR drawPosition = position_;
+    drawPosition = VAdd(drawPosition, VScale(right, tuning.offset.x));
+    drawPosition.y += tuning.offset.y;
+    drawPosition = VAdd(drawPosition, VScale(forward, tuning.offset.z));
+    const float distanceToCamera =
+        camera_ != nullptr
+            ? VSize(VSub(camera_->GetPosition(), position_))
+            : 0.0f;
+    springBones_.Update(
+        baseModelHandle_, tuning.springBones, deltaTime, drawPosition,
+        currentYaw_ + tuning.yawOffsetDegrees * DX_PI_F / 180.0f,
+        tuning.scale, distanceToCamera);
 }
 
 void Player::UpdateAnimationLayer(AnimationLayerState& layerState,

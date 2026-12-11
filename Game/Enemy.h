@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "DxLib.h"
+#include "SpringBone.h"
 
 class AssetManager;
 class NavMesh;
@@ -121,6 +122,7 @@ private:
     const TuningConfig* tuningConfig_ = nullptr; ///< 借用。所有者はSceneManager。
     EnemyType type_ = EnemyType::Melee;
     int modelHandle_ = -1; ///< 複製ハンドル。本オブジェクトが所有する。
+    SpringBoneSystem springBones_; ///< 髪やスカート等の揺れもの。
     VECTOR position_{};
     float yaw_ = 0.0f;
 

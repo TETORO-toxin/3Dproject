@@ -494,6 +494,81 @@ EffectTuning ReadEffect(const JsonValue* parent, const char* key,
     return result;
 }
 
+
+/// @brief 揺れもの設定を読む。チェーン数・ボーン数・衝突球数に上限を設ける。
+SpringBonesTuning ReadSpringBones(const JsonValue* parent)
+{
+    SpringBonesTuning result;
+    const JsonValue* child = FindChild(parent, "springBones");
+    if (child == nullptr || child->type != JsonValue::Type::Object) {
+        return result;
+    }
+    result.enabled = ReadBool(child, "enabled", result.enabled);
+    result.unitScale =
+        ReadNumber(child, "unitScale", result.unitScale, 0.001f, 10000.0f);
+    const JsonValue* chains = FindChild(child, "chains");
+    if (chains == nullptr || chains->type != JsonValue::Type::Array) {
+        return result;
+    }
+    for (const JsonValue& item : chains->array) {
+        if (result.chains.size() >= 64 ||
+            item.type != JsonValue::Type::Object) {
+            continue;
+        }
+        SpringBoneChainTuning chain;
+        chain.name = ReadString(&item, "name", chain.name);
+        const JsonValue* bones = FindChild(&item, "bones");
+        if (bones != nullptr && bones->type == JsonValue::Type::Array) {
+            for (const JsonValue& bone : bones->array) {
+                if (chain.bones.size() >= 32 ||
+                    bone.type != JsonValue::Type::String ||
+                    bone.string.empty()) {
+                    continue;
+                }
+                chain.bones.push_back(bone.string);
+            }
+        }
+        if (chain.bones.empty()) {
+            continue;
+        }
+        chain.stiffness =
+            ReadNumber(&item, "stiffness", chain.stiffness, 0.0f, 10.0f);
+        chain.dragPower =
+            ReadNumber(&item, "dragPower", chain.dragPower, 0.0f, 0.95f);
+        chain.gravityPower = ReadNumber(
+            &item, "gravityPower", chain.gravityPower, 0.0f, 10.0f);
+        chain.gravityDirection = ReadVector(
+            &item, "gravityDirection", chain.gravityDirection, 10.0f);
+        chain.hitRadius =
+            ReadNumber(&item, "hitRadius", chain.hitRadius, 0.0f, 1.0f);
+        chain.angleLimitDegrees = ReadNumber(
+            &item, "angleLimitDegrees", chain.angleLimitDegrees, 1.0f, 179.0f);
+        const JsonValue* colliders = FindChild(&item, "colliders");
+        if (colliders != nullptr &&
+            colliders->type == JsonValue::Type::Array) {
+            for (const JsonValue& colliderItem : colliders->array) {
+                if (chain.colliders.size() >= 16 ||
+                    colliderItem.type != JsonValue::Type::Object) {
+                    continue;
+                }
+                SpringBoneColliderTuning collider;
+                collider.bone =
+                    ReadString(&colliderItem, "bone", collider.bone);
+                if (collider.bone.empty()) {
+                    continue;
+                }
+                collider.offset = ReadVector(
+                    &colliderItem, "offset", collider.offset, 10.0f);
+                collider.radius = ReadNumber(
+                    &colliderItem, "radius", collider.radius, 0.001f, 2.0f);
+                chain.colliders.push_back(collider);
+            }
+        }
+        result.chains.push_back(chain);
+    }
+    return result;
+}
+
 /// @brief JSONの木から設定値を取り出す。欠けた項目は既定値のままにする。
 TuningValues ValuesFromJson(const JsonValue& root)
 {
@@ -533,6 +608,7 @@ TuningValues ValuesFromJson(const JsonValue& root)
         ReadAnimation(playerAnimations, "dodge", values.player.dodge, 0.05f);
     values.player.aim =
         ReadAnimation(playerAnimations, "aim", values.player.aim, 0.05f);
+    values.player.springBones = ReadSpringBones(player);
 
     const JsonValue* enemy = FindChild(&root, "enemy");
     values.enemy.modelPath =
@@ -551,6 +627,7 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.enemy.shooter =
         ReadEnemyType(enemyTypes, "shooter", values.enemy.shooter);
     values.enemy.heavy = ReadEnemyType(enemyTypes, "heavy", values.enemy.heavy);
+    values.enemy.springBones = ReadSpringBones(enemy);
 
     const JsonValue* gun = FindChild(&root, "gun");
     values.gun.modelPath = ReadString(gun, "modelPath", values.gun.modelPath);

@@ -30,6 +30,36 @@ struct AnimationTuning {
     std::string sourcePath; ///< 元の .fbx パス。ゲームは読まない。
 };
 
+
+/// @brief 揺れものの衝突球1つ分。offsetとradiusはVRMのメートル単位。
+struct SpringBoneColliderTuning {
+    std::string bone; ///< 衝突球を取り付けるボーン名。
+    TuningVector3 offset;
+    float radius = 0.1f;
+};
+
+/// @brief 揺れものチェーン1本分の設定。
+struct SpringBoneChainTuning {
+    std::string name;
+    std::vector<std::string> bones; ///< 根元から先端へのボーン名の並び。
+    float stiffness = 1.0f;    ///< 硬さ。
+    float dragPower = 0.4f;    ///< 減衰。
+    float gravityPower = 1.0f; ///< 重力の強さ。
+    TuningVector3 gravityDirection{0.0f, -1.0f, 0.0f};
+    float hitRadius = 0.02f;   ///< 衝突判定の半径（メートル）。
+    float angleLimitDegrees = 70.0f; ///< 元の向きからの最大角度。
+    std::vector<SpringBoneColliderTuning> colliders;
+};
+
+/// @brief モデル1体分の揺れもの設定。チェーンが無ければ無効。
+struct SpringBonesTuning {
+    bool enabled = true;
+    /// @brief VRMのメートルをモデル単位へ換算する倍率。
+    /// @details FBX変換でセンチメートル単位になったモデルでは100。
+    float unitScale = 100.0f;
+    std::vector<SpringBoneChainTuning> chains;
+};
+
 /// @brief プレイヤーモデルとアニメーションの設定。
 struct PlayerTuning {
     std::string modelPath = "assets/models/mirai2.mv1";
@@ -48,6 +78,7 @@ struct PlayerTuning {
     float dodgeSpeed = 24.0f;
     float dodgeDurationSeconds = 0.24f;
     float maxHitPoints = 100.0f;
+    SpringBonesTuning springBones;
 };
 
 /// @brief 敵の役割ごとの見た目設定。
@@ -71,6 +102,7 @@ struct EnemyTuning {
     EnemyTypeTuning melee{0.04f, TuningVector3{}, 70.0f, 4.7f, 12.0f, 1.35f};
     EnemyTypeTuning shooter{0.042f, TuningVector3{}, 85.0f, 3.4f, 10.0f, 2.2f};
     EnemyTypeTuning heavy{0.066f, TuningVector3{}, 280.0f, 2.3f, 26.0f, 2.0f};
+    SpringBonesTuning springBones;
 };
 
 /// @brief 銃の設定。modelPathが空の場合はコード描画の銃を使う。
