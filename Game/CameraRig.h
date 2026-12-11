@@ -7,7 +7,7 @@ public:
     CameraRig();
     void Update(); // default
     void Update(const VECTOR& playerPos, const VECTOR& targetPos, bool lockedOn);
-    void Update(const VECTOR& playerPos, const VECTOR& targetPos, bool lockedOn, float dt);
+    void Update(const VECTOR& playerPos, const VECTOR& targetPos, bool lockedOn, float dt, bool shoulderAim = false);
     void SetTarget(float x, float y, float z);
     void SetGroundPlane(const VECTOR& point, const VECTOR& normal);
     void ResetForBattle();
@@ -47,6 +47,7 @@ private:
     // If true, camera is snapped directly above the player and should not be moved by inputs or springs.
     bool frozenAbove_ = false;
     bool wasLockedOn_ = false;
+    float fov_ = 0.96f; // radians, narrowed while aiming the coin
 
     // カメラの前方XZ平面ベクトル（正規化済み）
     VECTOR lastForwardXZ_{0.0f, 0.0f, 1.0f};

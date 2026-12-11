@@ -33,6 +33,7 @@ void CameraRig::ResetForBattle()
     prevMouseY_ = -1;
     frozenAbove_ = false;
     wasLockedOn_ = false;
+    fov_ = 0.96f;
 }
 
 void CameraRig::SetGroundPlane(const VECTOR& point, const VECTOR& normal)
@@ -59,7 +60,7 @@ void CameraRig::Update(const VECTOR& playerPos, const VECTOR& targetPos, bool lo
     Update(playerPos, targetPos, lockedOn, 1.0f/60.0f);
 }
 
-void CameraRig::Update(const VECTOR& playerPos, const VECTOR& targetPos, bool lockedOn, float dt)
+void CameraRig::Update(const VECTOR& playerPos, const VECTOR& targetPos, bool lockedOn, float dt, bool shoulderAim)
 {
     // ���̍X�V�֐��͖��t���[���Ăяo�����A�J�����̈ʒu�E�������v�Z���܂��B
     // playerPos: �v���C���[�̃��[���h���W
@@ -96,25 +97,37 @@ void CameraRig::Update(const VECTOR& playerPos, const VECTOR& targetPos, bool lo
         if (rightLen > 0.0001f) rightXZ = VScale(rightXZ, 1.0f / rightLen);
         else rightXZ = VGet(1.0f, 0.0f, 0.0f);
 
-        // Choose the shoulder closest to the target side.
-        VECTOR playerToTargetXZ = VGet(targetPos.x - playerPos.x, 0.0f, targetPos.z - playerPos.z);
-        float sideBias = Dot(playerToTargetXZ, rightXZ);
-        VECTOR shoulderDir = VScale(rightXZ, sideBias >= 0.0f ? 1.0f : -1.0f);
+        if (shoulderAim) {
+            // Coin aiming: a fixed right-shoulder view. The camera sits
+            // close and well to the player's right, so the player model
+            // stays at the left edge while the coin and its reflect
+            // candidate sit near the crosshair instead of behind the model.
+            VECTOR camOffset = VAdd(VScale(forwardXZ, -4.6f),
+                                    VAdd(VScale(rightXZ, 1.9f), VGet(0.0f, 1.85f, 0.0f)));
+            desired = VAdd(playerPos, camOffset);
+            target_ = targetPos;
+            if (target_.y < playerPos.y + 1.35f) target_.y = playerPos.y + 1.35f;
+        } else {
+            // Choose the shoulder closest to the target side.
+            VECTOR playerToTargetXZ = VGet(targetPos.x - playerPos.x, 0.0f, targetPos.z - playerPos.z);
+            float sideBias = Dot(playerToTargetXZ, rightXZ);
+            VECTOR shoulderDir = VScale(rightXZ, sideBias >= 0.0f ? 1.0f : -1.0f);
 
-        // Behind the shoulder, close enough that both the player and the
-        // tracked target stay in frame.
-        VECTOR camOffset = VAdd(VScale(forwardXZ, -7.0f),
-                                VAdd(VScale(shoulderDir, 1.2f), VGet(0.0f, 2.4f, 0.0f)));
-        desired = VAdd(playerPos, camOffset);
-        // Look between player and target instead of only at the target.
-        VECTOR look = VAdd(playerPos, VScale(VSub(targetPos, playerPos), 0.65f));
-        if (look.y < playerPos.y + 1.4f) look.y = playerPos.y + 1.4f;
-        target_ = look;
+            // Behind the shoulder, close enough that both the player and the
+            // tracked target stay in frame.
+            VECTOR camOffset = VAdd(VScale(forwardXZ, -7.0f),
+                                    VAdd(VScale(shoulderDir, 1.2f), VGet(0.0f, 2.4f, 0.0f)));
+            desired = VAdd(playerPos, camOffset);
+            // Look between player and target instead of only at the target.
+            VECTOR look = VAdd(playerPos, VScale(VSub(targetPos, playerPos), 0.65f));
+            if (look.y < playerPos.y + 1.4f) look.y = playerPos.y + 1.4f;
+            target_ = look;
+        }
         frozenAbove_ = false;
         // Keep orbit yaw/pitch in sync with this view direction so that
         // returning to the free camera does not snap.
         yaw_ = atan2f(-forwardXZ.x, -forwardXZ.z);
-        pitch_ = 0.22f;
+        pitch_ = shoulderAim ? 0.12f : 0.22f;
     } else {
         // �ʏ펞: �I�[�r�b�g�������}�E�X/�X�e�B�b�N���͂ɂ������]���s��
         // frozenAbove_ �� true �̂Ƃ��́A�v���C���[�̐^���ɌŒ肳���Ă����̂ŉ��]�������X�L�b�v
@@ -224,9 +237,13 @@ void CameraRig::Update(const VECTOR& playerPos, const VECTOR& targetPos, bool lo
         }
     }
 
+    // Aim mode responds faster so the shoulder framing is in place before
+    // the coin reaches its apex; free camera keeps the softer spring.
+    const float stiffness = shoulderAim ? 150.0f : springStiffness_;
+    const float damping = shoulderAim ? 25.0f : springDamping_;
     VECTOR displacement = VSub(camPos_, desired);
-    VECTOR springF = VScale(displacement, -springStiffness_);
-    VECTOR dampingF = VScale(camVel_, -springDamping_);
+    VECTOR springF = VScale(displacement, -stiffness);
+    VECTOR dampingF = VScale(camVel_, -damping);
     VECTOR acc = VAdd(springF, dampingF);
 
     camVel_ = VAdd(camVel_, VScale(acc, dt));
@@ -378,6 +395,10 @@ void CameraRig::Update(const VECTOR& playerPos, const VECTOR& targetPos, bool lo
     }
 
     wasLockedOn_ = lockedOn;
+    const float targetFov = shoulderAim ? 0.84f : 0.96f;
+    const float fovAlpha = 1.0f - powf(0.001f, dt);
+    fov_ += (targetFov - fov_) * fovAlpha;
+    SetupCamera_Perspective(fov_);
     SetCameraPositionAndTarget_UpVecY(camPos_, target_);
 
     VECTOR f = VSub(target_, camPos_);
