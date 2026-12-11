@@ -6,6 +6,7 @@
 #include <initializer_list>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 /// @brief モデルハンドルのキャッシュ所有者。
 /// @details キャッシュされたハンドルは本クラスが所有し、利用側は
@@ -30,6 +31,11 @@ public:
     /// @param candidatePaths 優先順の候補パス。
     /// @return キャッシュ所有のモデルハンドル。全て失敗した場合は-1。
     int LoadFirstAvailableModel(std::initializer_list<const char*> candidatePaths);
+
+    /// @brief 候補パスを順に試し、最初に読み込めたモデルを返す。
+    /// @param candidatePaths 設定ファイル由来を含む候補パス。
+    /// @return キャッシュ所有のモデルハンドル。全て失敗した場合は-1。
+    int LoadFirstAvailableModel(const std::vector<std::string>& candidatePaths);
 
     /// @brief キャッシュ済みモデルを複製する。
     /// @param cachedModelHandle LoadModel が返したハンドル。

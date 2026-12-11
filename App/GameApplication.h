@@ -14,7 +14,8 @@ public:
     GameApplication() = default;
 
     /// @brief メインループを実行する。Escapeキーまたはウィンドウ終了で戻る。
-    void Run();
+    /// @param isTuningPreview 外部ツール用のプレビューモードで起動するか。
+    void Run(bool isTuningPreview = false);
 
 private:
     SceneManager sceneManager_;

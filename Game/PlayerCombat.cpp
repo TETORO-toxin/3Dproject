@@ -7,6 +7,8 @@
 #include <cmath>
 
 #include "../Sys/AudioManager.h"
+#include "../Sys/EffectManager.h"
+#include "../Sys/TuningConfig.h"
 #include "../Sys/Input.h"
 #include "Arena.h"
 #include "CameraRig.h"
@@ -197,11 +199,17 @@ void Player::ClearCoins()
 
 VECTOR Player::GetMuzzlePosition() const
 {
+    const GunTuning& gun = tuningConfig_->GetValues().gun;
     const VECTOR forward = VGet(std::sin(currentYaw_), 0.0f, std::cos(currentYaw_));
     const VECTOR right = VGet(forward.z, 0.0f, -forward.x);
-    VECTOR muzzle = VAdd(position_, VGet(0.0f, 1.45f, 0.0f));
-    muzzle = VAdd(muzzle, VScale(forward, 0.75f));
+    // 銃の基準点から見たマズル位置へ、設定のオフセットを加える。
+    VECTOR muzzle = VAdd(position_, VGet(0.0f, 1.44f, 0.0f));
+    muzzle = VAdd(muzzle, VScale(forward, 0.38f + 0.37f * gun.scale));
     muzzle = VAdd(muzzle, VScale(right, 0.38f));
+    muzzle.y += 0.01f * gun.scale;
+    muzzle = VAdd(muzzle, VScale(right, gun.offset.x + gun.muzzleOffset.x));
+    muzzle.y += gun.offset.y + gun.muzzleOffset.y;
+    muzzle = VAdd(muzzle, VScale(forward, gun.offset.z + gun.muzzleOffset.z));
     return muzzle;
 }
 
@@ -216,7 +224,8 @@ void Player::AddStylePoints(float points)
         return 0;
     };
     const int previousRank = rankIndex(stylePoints_);
-    stylePoints_ += points;
+    stylePoints_ +=
+        points * tuningConfig_->GetValues().gameplay.stylePointScale;
     if (audioManager_ != nullptr && rankIndex(stylePoints_) > previousRank) {
         audioManager_->Play(SoundEffect::StyleRankUp);
     }
@@ -259,6 +268,7 @@ void Player::SpawnParticles(const VECTOR& position, unsigned int color, int coun
 void Player::ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
                           float weakGain, bool isReflect, bool isJust)
 {
+    damage *= tuningConfig_->GetValues().gameplay.playerDamageScale;
     const bool wasAirborne = enemy.IsAirborne();
     if (wasAirborne) {
         damage *= GameParameters::kAirborneDamageMultiplier;
@@ -267,6 +277,11 @@ void Player::ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
     if (audioManager_ != nullptr) {
         audioManager_->Play(wasKilled ? SoundEffect::EnemyKill
                                       : SoundEffect::EnemyHit);
+    }
+    if (effectManager_ != nullptr) {
+        effectManager_->Play(wasKilled ? EffectEvent::EnemyKill
+                                       : EffectEvent::EnemyHit,
+                             hitPosition, currentYaw_);
     }
     if (!wasKilled && wasAirborne && isReflect) {
         // 反射で空中追撃を決めたら着地させ、次の攻めへつなげる。
@@ -343,11 +358,13 @@ void Player::ThrowCoin()
 
     // 肩越しカメラで隠れないよう、右肩の外側から投げる。
     const VECTOR right = VGet(forward.z, 0.0f, -forward.x);
+    const TuningVector3& throwOffset =
+        tuningConfig_->GetValues().coin.throwOffset;
     slot->isAlive = true;
     slot->reflectCandidate = nullptr;
-    slot->position = VAdd(position_, VGet(0.0f, 1.55f, 0.0f));
-    slot->position = VAdd(slot->position, VScale(forward, 1.2f));
-    slot->position = VAdd(slot->position, VScale(right, 0.55f));
+    slot->position = VAdd(position_, VGet(0.0f, throwOffset.y, 0.0f));
+    slot->position = VAdd(slot->position, VScale(forward, throwOffset.z));
+    slot->position = VAdd(slot->position, VScale(right, throwOffset.x));
     slot->velocity = VGet(forward.x * GameParameters::kCoinForwardSpeed,
                           GameParameters::kCoinUpwardSpeed,
                           forward.z * GameParameters::kCoinForwardSpeed);
@@ -362,6 +379,10 @@ void Player::ThrowCoin()
     if (audioManager_ != nullptr) {
         audioManager_->Play(SoundEffect::CoinThrow);
     }
+    if (effectManager_ != nullptr) {
+        effectManager_->Play(EffectEvent::CoinThrow, slot->position,
+                             currentYaw_);
+    }
     PlayAnimation(PlayerAnimation::Aim, false, AnimationLayer::Upper);
 }
 
@@ -375,6 +396,10 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
     muzzleFlashTimer_ = kMuzzleFlashSeconds;
     if (audioManager_ != nullptr) {
         audioManager_->Play(SoundEffect::Shoot);
+    }
+    if (effectManager_ != nullptr) {
+        effectManager_->Play(EffectEvent::Muzzle, GetMuzzlePosition(),
+                             currentYaw_);
     }
 
     const VECTOR forward = GetCameraForwardXZ();
@@ -449,6 +474,13 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
             audioManager_->Play(SoundEffect::CoinHit);
             audioManager_->Play(isJust ? SoundEffect::JustReflect
                                        : SoundEffect::Reflect);
+        }
+        if (effectManager_ != nullptr) {
+            effectManager_->Play(EffectEvent::CoinHit, coinPosition,
+                                 currentYaw_);
+            effectManager_->Play(isJust ? EffectEvent::JustReflect
+                                        : EffectEvent::Reflect,
+                                 coinPosition, currentYaw_);
         }
         AddTracer(muzzle, coinPosition, GetColor(255, 225, 130), 0.10f);
         SpawnParticles(coinPosition, GetColor(255, 215, 90), 14, 3.5f, 0.07f);

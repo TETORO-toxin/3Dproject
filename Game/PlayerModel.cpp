@@ -5,30 +5,34 @@
 
 #include "../Sys/AssetManager.h"
 #include "../Sys/DebugLog.h"
+#include "../Sys/TuningConfig.h"
 
 namespace {
 
-/// @brief アニメーション種別ごとのファイルと再生時間。
-/// @details 各MV1にはモーションが1つだけ入っており、再生時間はモデル本来の
-///          総時間ではなく、見た目の速度に合わせて調整した値を使う。
-struct AnimationSource {
-    PlayerAnimation animation;
-    const char* path;
-    float durationSeconds;
-};
-
-constexpr AnimationSource kAnimationSources[] = {
-    // 待機と移動はそのままだと速く見えるため、再生時間を伸ばして落ち着かせる。
-    {PlayerAnimation::Idle, "assets/models/mirai_Idle.mv1", 2.0f},
-    {PlayerAnimation::Move, "assets/models/mirai_move2.mv1", 2.0f},
-    {PlayerAnimation::Jump, "assets/models/mirai_jump.mv1", 0.65f},
-    {PlayerAnimation::Dodge, "assets/models/mirai_dodge.mv1", 0.45f},
-    {PlayerAnimation::Aim, "assets/models/mirai_Aim.mv1", 1.0f},
-};
+/// @brief 設定からアニメーション種別ごとのファイルと再生時間を選ぶ。
+const AnimationTuning& AnimationSourceFor(const PlayerTuning& tuning,
+                                          PlayerAnimation animation)
+{
+    switch (animation) {
+    case PlayerAnimation::Move:
+        return tuning.move;
+    case PlayerAnimation::Jump:
+        return tuning.jump;
+    case PlayerAnimation::Dodge:
+        return tuning.dodge;
+    case PlayerAnimation::Aim:
+        return tuning.aim;
+    case PlayerAnimation::Idle:
+    case PlayerAnimation::Count:
+    default:
+        return tuning.idle;
+    }
+}
 
 } // namespace
 
-Player::Player(AssetManager& assetManager)
+Player::Player(AssetManager& assetManager, const TuningConfig& tuningConfig)
+    : tuningConfig_(&tuningConfig)
 {
     LoadModelAndAnimations(assetManager);
     PlayAnimation(PlayerAnimation::Idle, true, AnimationLayer::Lower);
@@ -55,13 +59,25 @@ Player::~Player()
 
 void Player::LoadModelAndAnimations(AssetManager& assetManager)
 {
-    baseModelHandle_ = assetManager.LoadModel("assets/models/mirai2.mv1");
+    const PlayerTuning& tuning = tuningConfig_->GetValues().player;
+    baseModelHandle_ = assetManager.LoadModel(tuning.modelPath);
 
-    for (const AnimationSource& source : kAnimationSources) {
-        AnimationClip& clip = animationClips_[static_cast<size_t>(source.animation)];
+    // 銃モデルは任意。空欄や読み込み失敗時はコード描画の銃へ戻す。
+    const std::string& gunModelPath = tuningConfig_->GetValues().gun.modelPath;
+    gunModelHandle_ =
+        gunModelPath.empty() ? -1 : assetManager.LoadModel(gunModelPath);
+
+    constexpr PlayerAnimation kAnimations[] = {
+        PlayerAnimation::Idle, PlayerAnimation::Move, PlayerAnimation::Jump,
+        PlayerAnimation::Dodge, PlayerAnimation::Aim,
+    };
+    for (const PlayerAnimation animation : kAnimations) {
+        const AnimationTuning& source = AnimationSourceFor(tuning, animation);
+        AnimationClip& clip = animationClips_[static_cast<size_t>(animation)];
         const int modelHandle = assetManager.LoadModel(source.path);
         if (modelHandle == -1 || MV1GetAnimNum(modelHandle) == 0) {
-            DebugLog::Write("Player: アニメーションを使えない path=%s\n", source.path);
+            DebugLog::Write("Player: アニメーションを使えない path=%s\n",
+                            source.path.c_str());
             continue;
         }
         clip.modelHandle = modelHandle;

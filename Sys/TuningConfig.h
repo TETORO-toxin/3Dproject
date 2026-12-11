@@ -1,0 +1,363 @@
+﻿/// @file TuningConfig.h
+/// @brief 外部ツールで調整するモデル・銃・カメラ等の設定。
+
+#pragma once
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+/// @brief 設定ファイル上の3次元オフセット。
+/// @details 軸の意味は項目ごとに異なる。銃とコインでは
+///          x=左右、y=上下、z=前後として扱う。
+struct TuningVector3 {
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+};
+
+/// @brief 設定ファイル上のRGB色（各0〜255）。
+struct TuningColor {
+    int red = 255;
+    int green = 255;
+    int blue = 255;
+};
+
+/// @brief アニメーション1本分のファイルと再生時間。
+struct AnimationTuning {
+    std::string path; ///< ゲームが読む .mv1 パス。
+    float durationSeconds = 1.0f;
+    std::string sourcePath; ///< 元の .fbx パス。ゲームは読まない。
+};
+
+/// @brief プレイヤーモデルとアニメーションの設定。
+struct PlayerTuning {
+    std::string modelPath = "assets/models/mirai2.mv1";
+    std::string modelSourcePath; ///< 元の .fbx パス。ゲームは読まない。
+    float scale = 0.04f;
+    TuningVector3 offset;
+    float yawOffsetDegrees = 180.0f;
+    AnimationTuning idle{"assets/models/mirai_Idle.mv1", 2.0f};
+    AnimationTuning move{"assets/models/mirai_move2.mv1", 2.0f};
+    AnimationTuning jump{"assets/models/mirai_jump.mv1", 0.65f};
+    AnimationTuning dodge{"assets/models/mirai_dodge.mv1", 0.45f};
+    AnimationTuning aim{"assets/models/mirai_Aim.mv1", 1.0f};
+    float moveSpeed = 9.6f;
+    float aimingMoveSpeed = 8.6f;
+    float jumpVelocity = 10.5f;
+    float dodgeSpeed = 24.0f;
+    float dodgeDurationSeconds = 0.24f;
+    float maxHitPoints = 100.0f;
+};
+
+/// @brief 敵の役割ごとの見た目設定。
+struct EnemyTypeTuning {
+    float scale = 0.04f;
+    TuningVector3 offset;
+    float hitPoints = 70.0f;
+    float moveSpeed = 4.7f;
+    float attackDamage = 12.0f;
+    float attackCooldownSeconds = 1.35f;
+};
+
+/// @brief 敵モデルとアニメーションの設定。
+/// @details アニメーションの再生時間が0の場合は、従来の再生速度を使う。
+struct EnemyTuning {
+    std::string modelPath = "assets/models/NX.mv1";
+    std::string modelSourcePath; ///< 元の .fbx パス。ゲームは読まない。
+    AnimationTuning idle{"assets/models/NX_idle.mv1", 0.0f};
+    AnimationTuning move{"assets/models/NX_move2.mv1", 0.0f};
+    AnimationTuning attack{"assets/models/NX_attack.mv1", 0.0f};
+    EnemyTypeTuning melee{0.04f, TuningVector3{}, 70.0f, 4.7f, 12.0f, 1.35f};
+    EnemyTypeTuning shooter{0.042f, TuningVector3{}, 85.0f, 3.4f, 10.0f, 2.2f};
+    EnemyTypeTuning heavy{0.066f, TuningVector3{}, 280.0f, 2.3f, 26.0f, 2.0f};
+};
+
+/// @brief 銃の設定。modelPathが空の場合はコード描画の銃を使う。
+struct GunTuning {
+    std::string modelPath;
+    std::string modelSourcePath; ///< 元の .fbx パス。ゲームは読まない。
+    TuningVector3 offset;
+    TuningVector3 rotationDegrees;
+    float scale = 1.0f;
+    TuningVector3 muzzleOffset;
+};
+
+/// @brief カメラ距離・視野角・感度の設定。
+struct CameraTuning {
+    float normalDistance = 14.5f;
+    float normalHeight = 1.7f;
+    float normalSideOffset = 0.0f;
+    float normalFieldOfViewDegrees = 61.879441874128915f;
+    float lockOnMinimumDistance = 9.5f;
+    float lockOnMaximumDistance = 13.0f;
+    float lockOnHeight = 3.0f;
+    float lockOnSideOffset = 1.7f;
+    float lockOnFieldOfViewDegrees = 59.58761069360562f;
+    float mouseSensitivity = 0.0028f;
+    float stickYawSpeed = 3.0f;
+    float stickPitchSpeed = 2.3f;
+    float pitchMinimumDegrees = -31.51267873219528f;
+    float pitchMaximumDegrees = 54.4309905374282f;
+};
+
+/// @brief コインの見た目と投げ位置の設定。
+struct CoinTuning {
+    float radius = 0.34f;
+    TuningVector3 throwOffset{0.55f, 1.55f, 1.2f};
+};
+
+/// @brief 音声ファイル1つ分の設定。空欄ならコード合成音を使う。
+struct AudioFileTuning {
+    std::string path;
+    float volume = 1.0f;
+};
+
+/// @brief BGMと効果音の差し替え設定。
+struct AudioTuning {
+    AudioFileTuning titleMusic;
+    AudioFileTuning battleMusic;
+    AudioFileTuning shoot;
+    AudioFileTuning coinThrow;
+    AudioFileTuning coinHit;
+    AudioFileTuning reflect;
+    AudioFileTuning justReflect;
+    AudioFileTuning enemyHit;
+    AudioFileTuning enemyKill;
+    AudioFileTuning playerHurt;
+    AudioFileTuning dodge;
+    AudioFileTuning jump;
+    AudioFileTuning land;
+    AudioFileTuning lockOn;
+    AudioFileTuning waveStart;
+    AudioFileTuning missionClear;
+    AudioFileTuning gameOver;
+    AudioFileTuning uiConfirm;
+    AudioFileTuning enemyShoot;
+    AudioFileTuning projectilePass;
+    AudioFileTuning styleRankUp;
+};
+
+/// @brief Effekseerエフェクト1つ分の設定。空欄ならコード描画を使う。
+struct EffectTuning {
+    std::string path;
+    float scale = 1.0f;
+    TuningVector3 offset;
+    TuningVector3 rotationDegrees;
+    float speed = 1.0f;
+};
+
+/// @brief イベントごとのEffekseerエフェクト設定。
+struct EffectsTuning {
+    EffectTuning muzzle;
+    EffectTuning coinThrow;
+    EffectTuning coinHit;
+    EffectTuning reflect;
+    EffectTuning justReflect;
+    EffectTuning enemyHit;
+    EffectTuning enemyKill;
+    EffectTuning playerHurt;
+    EffectTuning dodge;
+    EffectTuning jump;
+    EffectTuning land;
+    EffectTuning lockOn;
+    EffectTuning waveStart;
+    EffectTuning missionClear;
+    EffectTuning gameOver;
+    EffectTuning enemyShoot;
+};
+
+/// @brief 柱・遮蔽物1つ分の配置。
+struct ObstacleTuning {
+    float x = 0.0f;
+    float z = 0.0f;
+    float halfWidth = 1.0f;
+    float halfDepth = 1.0f;
+    float height = 1.0f;
+};
+
+/// @brief アリーナ配置と色、霧の設定。
+struct ArenaTuning {
+    std::vector<ObstacleTuning> pillars{
+        {-22.0f, 22.0f, 1.6f, 1.6f, 10.0f}, {22.0f, 22.0f, 1.6f, 1.6f, 10.0f},
+        {-22.0f, -22.0f, 1.6f, 1.6f, 10.0f}, {22.0f, -22.0f, 1.6f, 1.6f, 10.0f},
+        {-15.0f, 9.0f, 1.3f, 1.3f, 8.0f}, {15.0f, 9.0f, 1.3f, 1.3f, 8.0f},
+        {-15.0f, -13.0f, 1.3f, 1.3f, 8.0f}, {15.0f, -13.0f, 1.3f, 1.3f, 8.0f},
+    };
+    std::vector<ObstacleTuning> covers{
+        {0.0f, 19.0f, 4.5f, 0.8f, 1.25f}, {0.0f, -19.0f, 4.5f, 0.8f, 1.25f},
+        {-21.0f, 0.0f, 0.8f, 4.5f, 1.25f}, {21.0f, 0.0f, 0.8f, 4.5f, 1.25f},
+        {-9.0f, 26.0f, 3.0f, 0.8f, 1.1f}, {9.0f, -26.0f, 3.0f, 0.8f, 1.1f},
+    };
+    TuningColor floorColor{31, 37, 50};
+    TuningColor wallColor{42, 50, 68};
+    TuningColor neonCyanColor{40, 225, 255};
+    TuningColor neonMagentaColor{255, 65, 195};
+    TuningColor fogColor{10, 14, 27};
+    float fogStart = 50.0f;
+    float fogEnd = 165.0f;
+};
+
+/// @brief 環境光・方向光・ネオンの色設定。
+struct LightsTuning {
+    TuningColor ambientColor{255, 255, 255};
+    float ambientIntensity = 1.0f;
+    float directionalYawDegrees = -35.0f;
+    float directionalPitchDegrees = 50.0f;
+    TuningColor directionalColor{255, 255, 255};
+    float directionalIntensity = 1.0f;
+    TuningColor neonColor{255, 255, 255};
+};
+
+/// @brief ウェーブ1つ分の敵編成。
+struct WaveTuning {
+    int meleeCount = 0;
+    int shooterCount = 0;
+    int heavyCount = 0;
+};
+
+/// @brief ポストプロセス用ピクセルシェーダーの設定。
+/// @details DxLibが読み込むのはコンパイル済み .pso で、.hlsl は編集用ソース。
+///          既定では無効で、読み込みに失敗しても従来描画へ戻る。
+struct ShaderTuning {
+    bool isEnabled = false;
+    std::string path = "shaders/postprocess.pso";
+    std::string sourcePath = "shaders/postprocess.hlsl";
+    float strength = 0.35f;
+    float threshold = 0.75f;
+    float vignette = 0.45f;
+    TuningColor tintColor{255, 255, 255};
+};
+
+/// @brief UI要素1つ分の表示設定。位置は基準解像度でのピクセルオフセット。
+struct UiElementTuning {
+    bool isVisible = true;
+    float offsetX = 0.0f;
+    float offsetY = 0.0f;
+    float scale = 1.0f;
+    float opacity = 1.0f;
+    TuningColor baseColor{10, 18, 30};
+    TuningColor accentColor{70, 230, 255};
+    std::string fontFamily; ///< 空欄なら全体／グループ設定を使う。
+    float fontSizeScale = 1.0f;
+};
+
+/// @brief フォントのグループ別設定（見出し／HUD／数字／説明文）。
+struct FontGroupTuning {
+    std::string fontFamily; ///< 空欄なら全体設定を使う。
+    float sizeScale = 1.0f;
+    float thicknessScale = 1.0f;
+    float outlineWidth = 0.0f;
+    TuningColor outlineColor{2, 6, 12};
+    bool hasShadow = true;
+};
+
+/// @brief UI全体の設定。既定値は現在のUIと一致する。
+struct UiTuning {
+    float fontScale = 1.0f;
+    float panelCornerCut = 1.0f; ///< パネル切り欠きの倍率。
+    float panelEdgeStrength = 1.0f;
+    float vignetteStrength = 1.0f;
+    float lowHitPointEdgeStrength = 1.0f;
+    std::string fontFamily; ///< 空欄なら既定フォント。
+    std::string fontFilePath; ///< 取り込んだ .ttf / .otf。空欄なら未使用。
+    std::string fontFileFamily; ///< フォントファイル内のファミリー名。
+    FontGroupTuning headingFont;
+    FontGroupTuning hudFont;
+    FontGroupTuning numbersFont;
+    FontGroupTuning captionFont;
+    UiElementTuning hitPointBar;
+    UiElementTuning coinStock;
+    UiElementTuning waveDisplay;
+    UiElementTuning enemyCount;
+    UiElementTuning styleRank;
+    UiElementTuning combo;
+    UiElementTuning crosshair;
+    UiElementTuning justDisplay;
+    UiElementTuning waveBanner;
+    UiElementTuning controlHint;
+    UiElementTuning result;
+    UiElementTuning title;
+
+    UiTuning()
+    {
+        waveDisplay.accentColor = TuningColor{255, 80, 200};
+        enemyCount.accentColor = TuningColor{255, 80, 200};
+        styleRank.accentColor = TuningColor{255, 205, 70};
+        combo.accentColor = TuningColor{255, 205, 70};
+        justDisplay.accentColor = TuningColor{255, 205, 70};
+        waveBanner.accentColor = TuningColor{255, 205, 70};
+        result.accentColor = TuningColor{255, 205, 70};
+    }
+};
+
+/// @brief ゲーム全体の調整値（スタイル・難易度・スコア・デバッグ表示）。
+struct GameplayTuning {
+    float stylePointScale = 1.0f;
+    float enemyHitPointScale = 1.0f;
+    float enemyDamageScale = 1.0f;
+    float playerDamageScale = 1.0f;
+    int scorePerDefeat = 1000;
+    int scorePerJust = 500;
+    int scorePerCombo = 100;
+    bool showDebugHud = true;
+    bool showFps = false;
+};
+
+/// @brief 設定ファイル全体。既定値は従来の見た目・挙動と一致する。
+struct TuningValues {
+    PlayerTuning player;
+    EnemyTuning enemy;
+    GunTuning gun;
+    CameraTuning camera;
+    CoinTuning coin;
+    AudioTuning audio;
+    EffectsTuning effects;
+    ArenaTuning arena;
+    LightsTuning lights;
+    std::vector<TuningVector3> spawnPoints{
+        {0.0f, 0.0f, 28.0f}, {-26.0f, 0.0f, 24.0f}, {26.0f, 0.0f, 24.0f},
+        {-28.0f, 0.0f, -6.0f}, {28.0f, 0.0f, -6.0f}, {-24.0f, 0.0f, -26.0f},
+        {24.0f, 0.0f, -26.0f}, {0.0f, 0.0f, -29.0f},
+    };
+    std::vector<WaveTuning> waves{{4, 0, 0}, {3, 2, 0}, {3, 2, 1}};
+    ShaderTuning shader;
+    UiTuning ui;
+    GameplayTuning gameplay;
+};
+
+/// @brief `config/tuning.json` の読み込みと実行中の再読み込み。
+/// @details ファイルが無い、読めない、壊れている場合は既定値で動く。
+///          数値項目は実行中に反映される。モデルとアニメーションの
+///          差し替えは、読み込み済みハンドルを保つため再起動で反映する。
+class TuningConfig {
+public:
+    TuningConfig() = default;
+
+    /// @brief 設定ファイルを探して読み込む。見つからなければ既定値のまま。
+    void Load();
+
+    /// @brief 一定間隔で設定ファイルの更新を確認し、数値を反映する。
+    /// @param deltaTime 実時間の経過秒。
+    void UpdateHotReload(float deltaTime);
+
+    /// @brief 現在の設定値。
+    const TuningValues& GetValues() const { return values_; }
+
+    /// @brief 読み込んだ設定ファイルのパス。無ければ空文字列。
+    std::string GetConfigPathString() const
+    {
+        return hasConfigPath_ ? configPath_.string() : std::string{};
+    }
+
+private:
+    bool ReloadFromDisk();
+    std::filesystem::path FindConfigPath() const;
+
+    TuningValues values_;
+    std::filesystem::path configPath_;
+    std::filesystem::file_time_type lastWriteTime_{};
+    bool hasConfigPath_ = false;
+    bool hasWriteTime_ = false;
+    float reloadTimerSeconds_ = 0.0f;
+};

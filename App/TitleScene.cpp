@@ -7,6 +7,8 @@
 #include <cmath>
 
 #include "../Sys/Input.h"
+#include "../Sys/TuningConfig.h"
+#include "../Sys/UiDraw.h"
 
 namespace {
 
@@ -230,13 +232,27 @@ void TitleScene::Draw()
                       DX_NONE_GRAPH, FALSE);
     }
 
-    DrawStringToHandle(60, 70, "THROALL`IN", GetColor(200, 240, 255), titleFontHandle_);
-
     const int blinkAlpha = static_cast<int>(
         120.0f + 120.0f * (0.5f + 0.5f * std::sin(elapsedSeconds_ * 3.0f)));
-    SetDrawBlendMode(DX_BLENDMODE_ALPHA, blinkAlpha);
-    DrawStringToHandle(60, 140, "PRESS ENTER", GetColor(220, 230, 240), subFontHandle_);
-    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    if (tuningConfig_ != nullptr) {
+        const UiDraw::Layout layout = UiDraw::GetLayout();
+        if (UiDraw::BeginElement(tuningConfig_->GetValues().ui.title, 60,
+                                 70)) {
+            UiDraw::DrawText(60, 70, "THROALL`IN", UiDraw::ColorCyan(),
+                             UiDraw::FontRole::Hero, layout.scale);
+            UiDraw::DrawText(60, 140, "PRESS ENTER", UiDraw::ColorText(),
+                             UiDraw::FontRole::Heading, layout.scale,
+                             blinkAlpha);
+        }
+        UiDraw::EndElement();
+    } else {
+        DrawStringToHandle(60, 70, "THROALL`IN", GetColor(200, 240, 255),
+                           titleFontHandle_);
+        SetDrawBlendMode(DX_BLENDMODE_ALPHA, blinkAlpha);
+        DrawStringToHandle(60, 140, "PRESS ENTER", GetColor(220, 230, 240),
+                           subFontHandle_);
+        SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    }
 
     // 裏画面へ転送し、その上へ演出を重ねる。
     SetDrawScreen(DX_SCREEN_BACK);

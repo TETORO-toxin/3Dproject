@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "DxLib.h"
+#include "TuningConfig.h"
 
 namespace {
 
@@ -712,6 +713,44 @@ int ToDxLibVolume(float volume)
         std::clamp(volume, 0.0f, 1.0f) * 255.0f));
 }
 
+/// @brief 効果音の種類に対応するファイル設定を選ぶ。
+const AudioFileTuning& AudioTuningFor(const AudioTuning& audio,
+                                      SoundEffect effect)
+{
+    switch (effect) {
+    case SoundEffect::CoinThrow: return audio.coinThrow;
+    case SoundEffect::CoinHit: return audio.coinHit;
+    case SoundEffect::Reflect: return audio.reflect;
+    case SoundEffect::JustReflect: return audio.justReflect;
+    case SoundEffect::EnemyHit: return audio.enemyHit;
+    case SoundEffect::EnemyKill: return audio.enemyKill;
+    case SoundEffect::PlayerHurt: return audio.playerHurt;
+    case SoundEffect::Dodge: return audio.dodge;
+    case SoundEffect::Jump: return audio.jump;
+    case SoundEffect::Land: return audio.land;
+    case SoundEffect::LockOn: return audio.lockOn;
+    case SoundEffect::WaveStart: return audio.waveStart;
+    case SoundEffect::MissionClear: return audio.missionClear;
+    case SoundEffect::GameOver: return audio.gameOver;
+    case SoundEffect::UiConfirm: return audio.uiConfirm;
+    case SoundEffect::EnemyShoot: return audio.enemyShoot;
+    case SoundEffect::ProjectilePass: return audio.projectilePass;
+    case SoundEffect::StyleRankUp: return audio.styleRankUp;
+    case SoundEffect::Shoot:
+    case SoundEffect::Count:
+    default: return audio.shoot;
+    }
+}
+
+/// @brief 設定ファイルの音声を読み込む。空欄や失敗時は-1を返す。
+int LoadConfiguredSound(const AudioFileTuning& tuning)
+{
+    if (tuning.path.empty()) {
+        return -1;
+    }
+    return LoadSoundMem(tuning.path.c_str());
+}
+
 /// @brief 現在値から目標値へ、速度上限の範囲で近づける。
 float Approach(float current, float target, float maxDelta)
 {
@@ -728,8 +767,9 @@ AudioManager::~AudioManager()
     ReleaseAll();
 }
 
-void AudioManager::Initialize()
+void AudioManager::Initialize(const TuningConfig& tuningConfig)
 {
+    tuningConfig_ = &tuningConfig;
     if (isInitialized_) {
         return;
     }
@@ -739,10 +779,24 @@ void AudioManager::Initialize()
     ApplyMusicVolumes();
 }
 
+void AudioManager::Reload(const TuningConfig& tuningConfig)
+{
+    ReleaseAll();
+    isInitialized_ = false;
+    Initialize(tuningConfig);
+}
+
 void AudioManager::LoadMusic()
 {
-    titleMusicHandle_ = LoadPcmAsSound(SynthesizeMusic(true));
-    battleMusicHandle_ = LoadPcmAsSound(SynthesizeMusic(false));
+    const AudioTuning& audio = tuningConfig_->GetValues().audio;
+    titleMusicHandle_ = LoadConfiguredSound(audio.titleMusic);
+    if (titleMusicHandle_ == -1) {
+        titleMusicHandle_ = LoadPcmAsSound(SynthesizeMusic(true));
+    }
+    battleMusicHandle_ = LoadConfiguredSound(audio.battleMusic);
+    if (battleMusicHandle_ == -1) {
+        battleMusicHandle_ = LoadPcmAsSound(SynthesizeMusic(false));
+    }
 
     // 両方を同時にループさせ、音量だけで切り替えて拍をずらさない。
     if (titleMusicHandle_ != -1) {
@@ -766,7 +820,11 @@ void AudioManager::LoadEffects()
         pool.voiceCount = std::clamp(synthesized.voiceCount, 1,
                                      EffectVoicePool::kMaxVoices);
 
-        const int originalHandle = LoadPcmAsSound(synthesized.pcm);
+        int originalHandle = LoadConfiguredSound(AudioTuningFor(
+            tuningConfig_->GetValues().audio, static_cast<SoundEffect>(i)));
+        if (originalHandle == -1) {
+            originalHandle = LoadPcmAsSound(synthesized.pcm);
+        }
         pool.handles[0] = originalHandle;
         if (originalHandle == -1) {
             pool.voiceCount = 0;
@@ -783,7 +841,10 @@ void AudioManager::LoadEffects()
 void AudioManager::Update(float deltaTime, MusicMode mode, float slowMotionRate)
 {
     if (!isInitialized_) {
-        Initialize();
+        if (tuningConfig_ == nullptr) {
+            return;
+        }
+        Initialize(*tuningConfig_);
     }
     const float clampedDeltaTime = std::clamp(deltaTime, 0.0f, 0.1f);
     elapsedSeconds_ += clampedDeltaTime;
@@ -817,20 +878,31 @@ void AudioManager::Update(float deltaTime, MusicMode mode, float slowMotionRate)
 void AudioManager::ApplyMusicVolumes()
 {
     const float master = isMuted_ ? 0.0f : masterVolume_;
+    const AudioTuning* audio =
+        tuningConfig_ != nullptr ? &tuningConfig_->GetValues().audio : nullptr;
+    const float titleVolume =
+        audio != nullptr ? audio->titleMusic.volume : 1.0f;
+    const float battleVolume =
+        audio != nullptr ? audio->battleMusic.volume : 1.0f;
     if (titleMusicHandle_ != -1) {
-        ChangeVolumeSoundMem(ToDxLibVolume(titleMusicVolume_ * master),
-                             titleMusicHandle_);
+        ChangeVolumeSoundMem(
+            ToDxLibVolume(titleMusicVolume_ * master * titleVolume),
+            titleMusicHandle_);
     }
     if (battleMusicHandle_ != -1) {
-        ChangeVolumeSoundMem(ToDxLibVolume(battleMusicVolume_ * master),
-                             battleMusicHandle_);
+        ChangeVolumeSoundMem(
+            ToDxLibVolume(battleMusicVolume_ * master * battleVolume),
+            battleMusicHandle_);
     }
 }
 
 void AudioManager::Play(SoundEffect effect, float volumeScale)
 {
     if (!isInitialized_) {
-        Initialize();
+        if (tuningConfig_ == nullptr) {
+            return;
+        }
+        Initialize(*tuningConfig_);
     }
     if (isMuted_ || effect == SoundEffect::Count) {
         return;
@@ -863,7 +935,11 @@ void AudioManager::Play(SoundEffect effect, float volumeScale)
     if (handle == -1) {
         return;
     }
-    const float volume = pool.baseVolume * masterVolume_ *
+    const float configuredVolume =
+        tuningConfig_ != nullptr
+            ? AudioTuningFor(tuningConfig_->GetValues().audio, effect).volume
+            : 1.0f;
+    const float volume = pool.baseVolume * masterVolume_ * configuredVolume *
                          std::clamp(volumeScale, 0.0f, 1.0f);
     ChangeVolumeSoundMem(ToDxLibVolume(volume), handle);
     PlaySoundMem(handle, DX_PLAYTYPE_BACK, TRUE);

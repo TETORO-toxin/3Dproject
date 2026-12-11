@@ -12,6 +12,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "../Sys/TuningConfig.h"
+
 namespace {
 
 /// @brief 柱・遮蔽物1つ分の当たり判定と見た目。
@@ -24,23 +26,55 @@ struct Obstacle {
     bool isPillar;
 };
 
-// 中央は開け、四隅と中距離へ柱と低い遮蔽物を置く。
-constexpr std::array<Obstacle, 14> kObstacles = {{
-    {-22.0f, 22.0f, 1.6f, 1.6f, 10.0f, true},
-    {22.0f, 22.0f, 1.6f, 1.6f, 10.0f, true},
-    {-22.0f, -22.0f, 1.6f, 1.6f, 10.0f, true},
-    {22.0f, -22.0f, 1.6f, 1.6f, 10.0f, true},
-    {-15.0f, 9.0f, 1.3f, 1.3f, 8.0f, true},
-    {15.0f, 9.0f, 1.3f, 1.3f, 8.0f, true},
-    {-15.0f, -13.0f, 1.3f, 1.3f, 8.0f, true},
-    {15.0f, -13.0f, 1.3f, 1.3f, 8.0f, true},
-    {0.0f, 19.0f, 4.5f, 0.8f, 1.25f, false},
-    {0.0f, -19.0f, 4.5f, 0.8f, 1.25f, false},
-    {-21.0f, 0.0f, 0.8f, 4.5f, 1.25f, false},
-    {21.0f, 0.0f, 0.8f, 4.5f, 1.25f, false},
-    {-9.0f, 26.0f, 3.0f, 0.8f, 1.1f, false},
-    {9.0f, -26.0f, 3.0f, 0.8f, 1.1f, false},
-}};
+const TuningConfig* g_tuningConfig = nullptr;
+
+/// @brief 設定から柱・遮蔽物一覧を作る。変更が無ければキャッシュを使う。
+const std::vector<Obstacle>& Obstacles()
+{
+    static std::vector<Obstacle> cached;
+    static std::vector<ObstacleTuning> cachedPillars;
+    static std::vector<ObstacleTuning> cachedCovers;
+    static bool hasCache = false;
+    const TuningValues defaults;
+    const ArenaTuning& arena =
+        g_tuningConfig != nullptr ? g_tuningConfig->GetValues().arena
+                                  : defaults.arena;
+    const auto same = [](const std::vector<ObstacleTuning>& left,
+                         const std::vector<ObstacleTuning>& right) {
+        if (left.size() != right.size()) {
+            return false;
+        }
+        for (size_t i = 0; i < left.size(); ++i) {
+            if (left[i].x != right[i].x || left[i].z != right[i].z ||
+                left[i].halfWidth != right[i].halfWidth ||
+                left[i].halfDepth != right[i].halfDepth ||
+                left[i].height != right[i].height) {
+                return false;
+            }
+        }
+        return true;
+    };
+    if (!hasCache || !same(cachedPillars, arena.pillars) ||
+        !same(cachedCovers, arena.covers)) {
+        cached.clear();
+        for (const ObstacleTuning& pillar : arena.pillars) {
+            cached.push_back({pillar.x, pillar.z, pillar.halfWidth,
+                              pillar.halfDepth, pillar.height, true});
+        }
+        for (const ObstacleTuning& cover : arena.covers) {
+            cached.push_back({cover.x, cover.z, cover.halfWidth,
+                              cover.halfDepth, cover.height, false});
+        }
+        cachedPillars = arena.pillars;
+        cachedCovers = arena.covers;
+        hasCache = true;
+    }
+    return cached;
+}
+
+/// @brief 設定色へ光の色と強さを掛ける。
+COLOR_U8 TintColor(const TuningColor& color, const TuningColor& light,
+                   float intensity);
 
 constexpr float kWallHeight = 6.0f;
 constexpr float kWallThickness = 1.0f;
@@ -83,6 +117,20 @@ COLOR_U8 MakeColor(int red, int green, int blue)
 }
 
 /// @brief 色の明るさを倍率で変える。加算描画では黒へ寄せるほど透明に見える。
+COLOR_U8 TintColor(const TuningColor& color, const TuningColor& light,
+                   float intensity)
+{
+    return MakeColor(
+        static_cast<int>(color.red * (light.red / 255.0f) * intensity),
+        static_cast<int>(color.green * (light.green / 255.0f) * intensity),
+        static_cast<int>(color.blue * (light.blue / 255.0f) * intensity));
+}
+
+COLOR_U8 OffsetColor(const COLOR_U8& color, int red, int green, int blue)
+{
+    return MakeColor(color.r + red, color.g + green, color.b + blue);
+}
+
 COLOR_U8 ScaleColor(const COLOR_U8& color, float scale)
 {
     return MakeColor(static_cast<int>(color.r * scale),
@@ -945,8 +993,9 @@ void BuildBoundary(float elapsedSeconds, const Palette& palette,
 void BuildObstacles(float elapsedSeconds, const Palette& palette,
                     std::vector<VERTEX3D>& opaque, std::vector<VERTEX3D>& glow)
 {
-    for (std::size_t i = 0; i < kObstacles.size(); ++i) {
-        const Obstacle& obstacle = kObstacles[i];
+    const std::vector<Obstacle>& obstacles = Obstacles();
+    for (std::size_t i = 0; i < obstacles.size(); ++i) {
+        const Obstacle& obstacle = obstacles[i];
         const COLOR_U8 accent = (i % 2 == 0) ? palette.cyan : palette.magenta;
         const float pulse =
             0.86f + 0.14f * std::sin(elapsedSeconds * 2.4f + i * 0.8f);
@@ -1598,11 +1647,12 @@ void BuildAtmosphere(float elapsedSeconds, const Palette& palette,
 
     // 火花。柱や壁際から立ち上り、上下端で消える。
     constexpr int kSparkCount = 30;
-    for (int i = 0; i < kSparkCount; ++i) {
+    for (int i = 0; i < kSparkCount && !Obstacles().empty(); ++i) {
         const std::uint32_t seed = 90000u + static_cast<std::uint32_t>(i) * 61u;
         const Obstacle& obstacle =
-            kObstacles[static_cast<std::size_t>(Hash01(seed) * kObstacles.size()) %
-                       kObstacles.size()];
+            Obstacles()[static_cast<std::size_t>(
+                            Hash01(seed) * Obstacles().size()) %
+                        Obstacles().size()];
         const float angle = Hash01(seed + 1u) * DX_PI_F * 2.0f;
         const float radius = obstacle.halfWidth + HashRange(seed + 2u, 0.5f, 1.6f);
         const float riseHeight = HashRange(seed + 3u, 2.5f, 5.5f);
@@ -1685,6 +1735,11 @@ void DrawGeometry(std::vector<VERTEX3D>& geometry)
 
 namespace Arena {
 
+void SetTuningConfig(const TuningConfig* tuningConfig)
+{
+    g_tuningConfig = tuningConfig;
+}
+
 void Draw(float elapsedSeconds)
 {
     // 毎フレームの確保を避けるため、用途別のジオメトリ用バッファを使い回す。
@@ -1710,19 +1765,32 @@ void Draw(float elapsedSeconds)
     }
 
     const float pulse = 0.86f + 0.14f * std::sin(elapsedSeconds * 2.4f);
+    const TuningValues defaults;
+    const TuningValues& tuning =
+        g_tuningConfig != nullptr ? g_tuningConfig->GetValues() : defaults;
+    const ArenaTuning& arenaTuning = tuning.arena;
+    const LightsTuning& lights = tuning.lights;
+    const COLOR_U8 floorColor = TintColor(
+        arenaTuning.floorColor, lights.ambientColor, lights.ambientIntensity);
+    const COLOR_U8 wallColor = TintColor(
+        arenaTuning.wallColor, lights.directionalColor,
+        lights.directionalIntensity);
     const Palette palette = {
-        ScaleColor(MakeColor(40, 225, 255), pulse),   // cyan
-        ScaleColor(MakeColor(255, 65, 195), pulse),   // magenta
-        MakeColor(255, 185, 70),                      // gold
-        MakeColor(31, 37, 50),                        // floorDark
-        MakeColor(39, 47, 62),                        // floorLight
-        MakeColor(74, 82, 98),                        // concrete
-        MakeColor(48, 54, 68),                        // concreteDark
-        MakeColor(42, 50, 68),                        // wall
-        MakeColor(54, 62, 80),                        // wallPanel
-        MakeColor(26, 30, 40),                        // metalDark
-        MakeColor(20, 26, 42),                        // tower
-        MakeColor(14, 19, 34),                        // towerFar
+        ScaleColor(TintColor(arenaTuning.neonCyanColor, lights.neonColor, 1.0f),
+                   pulse),
+        ScaleColor(
+            TintColor(arenaTuning.neonMagentaColor, lights.neonColor, 1.0f),
+            pulse),
+        MakeColor(255, 185, 70),
+        floorColor,
+        OffsetColor(floorColor, 8, 10, 12),
+        OffsetColor(wallColor, 32, 32, 30),
+        OffsetColor(wallColor, 6, 4, 0),
+        wallColor,
+        OffsetColor(wallColor, 12, 12, 12),
+        MakeColor(26, 30, 40),
+        MakeColor(20, 26, 42),
+        MakeColor(14, 19, 34),
     };
 
     BuildSky(elapsedSeconds, palette, skyGeometry, skyGlowGeometry);
@@ -1746,8 +1814,9 @@ void Draw(float elapsedSeconds)
 
     // 霧は遠景だけを沈める範囲にし、アリーナ内の敵の視認性を落とさない。
     SetFogEnable(TRUE);
-    SetFogColor(10, 14, 27);
-    SetFogStartEnd(50.0f, 165.0f);
+    SetFogColor(arenaTuning.fogColor.red, arenaTuning.fogColor.green,
+                arenaTuning.fogColor.blue);
+    SetFogStartEnd(arenaTuning.fogStart, arenaTuning.fogEnd);
     DrawGeometry(opaqueGeometry);
 
     SetDrawBlendMode(DX_BLENDMODE_ADD, 255);
@@ -1765,7 +1834,7 @@ void ResolveCollision(VECTOR& position, float radius)
     position.x = std::clamp(position.x, -limit, limit);
     position.z = std::clamp(position.z, -limit, limit);
 
-    for (const Obstacle& obstacle : kObstacles) {
+    for (const Obstacle& obstacle : Obstacles()) {
         // 低い遮蔽物は跳び越えている間だけ通り抜けられる。
         if (position.y >= obstacle.height - 0.25f) {
             continue;
@@ -1807,7 +1876,7 @@ float RaycastDistance(const VECTOR& origin, const VECTOR& direction,
         }
     };
 
-    for (const Obstacle& obstacle : kObstacles) {
+    for (const Obstacle& obstacle : Obstacles()) {
         consider(RayBoxDistance(
             origin, direction,
             VGet(obstacle.centerX - obstacle.halfWidth, 0.0f,
@@ -1834,7 +1903,7 @@ float RaycastDistance(const VECTOR& origin, const VECTOR& direction,
 
 bool IsPositionBlocked(float x, float z, float margin)
 {
-    for (const Obstacle& obstacle : kObstacles) {
+    for (const Obstacle& obstacle : Obstacles()) {
         if (std::abs(x - obstacle.centerX) <= obstacle.halfWidth + margin &&
             std::abs(z - obstacle.centerZ) <= obstacle.halfDepth + margin) {
             return true;

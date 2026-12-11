@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 
 #include "../Game/Arena.h"
 #include "../Game/CameraRig.h"
@@ -19,8 +20,6 @@
 
 namespace {
 
-constexpr int kWaveCount = 3;
-constexpr int kTotalEnemyCount = 15;
 constexpr float kLockOnRange = 34.0f;
 constexpr float kLockOnReleaseDistance = 38.0f;
 /// @brief ロックオン候補にできるカメラ前方との内積の下限（約35度）。
@@ -103,20 +102,42 @@ void FormatBattleTime(char* buffer, size_t bufferSize, float seconds)
 SceneManager::SceneManager() = default;
 SceneManager::~SceneManager() = default;
 
-void SceneManager::Initialize()
+int SceneManager::WaveCount() const
+{
+    return static_cast<int>(tuningConfig_.GetValues().waves.size());
+}
+
+int SceneManager::TotalEnemyCount() const
+{
+    int total = 0;
+    for (const WaveTuning& wave : tuningConfig_.GetValues().waves) {
+        total += wave.meleeCount + wave.shooterCount + wave.heavyCount;
+    }
+    return total;
+}
+
+void SceneManager::Initialize(bool isTuningPreview)
 {
     if (isInitialized_) {
         return;
     }
     isInitialized_ = true;
+    isTuningPreview_ = isTuningPreview;
 
     SetUseLighting(FALSE);
 
-    audioManager_.Initialize();
+    tuningConfig_.Load();
+    Arena::SetTuningConfig(&tuningConfig_);
+    UiDraw::SetTuningConfig(&tuningConfig_);
+    audioManager_.Initialize(tuningConfig_);
+    effectManager_.Initialize(tuningConfig_);
+    shaderManager_.Initialize(tuningConfig_);
     camera_ = std::make_unique<CameraRig>();
-    player_ = std::make_unique<Player>(assetManager_);
+    camera_->SetTuningConfig(&tuningConfig_);
+    player_ = std::make_unique<Player>(assetManager_, tuningConfig_);
     player_->SetCamera(camera_.get());
     player_->SetAudioManager(&audioManager_);
+    player_->SetEffectManager(&effectManager_);
 
     navMesh_.Initialize(100, 100, 1.0f, VGet(-50.0f, 0.0f, -50.0f));
     // 柱と遮蔽物のセルを通行不可にし、敵が造形を抜けて追跡しないようにする。
@@ -132,10 +153,15 @@ void SceneManager::Initialize()
     }
 
     titleScene_ = std::make_unique<TitleScene>();
+    titleScene_->SetTuningConfig(&tuningConfig_);
     titleScene_->Initialize();
 
     previousTimeMilliseconds_ = GetNowCount();
-    ResetBattle();
+    if (isTuningPreview_) {
+        ResetPreview();
+    } else {
+        ResetBattle();
+    }
 }
 
 void SceneManager::SpawnWave(int wave, bool playStartSound)
@@ -149,28 +175,41 @@ void SceneManager::SpawnWave(int wave, bool playStartSound)
         audioManager_.Play(SoundEffect::WaveStart);
     }
 
-    // ウェーブごとの編成。序盤は近接、次に射撃、最後に大型を混ぜる。
+    if (playStartSound) {
+        effectManager_.Play(EffectEvent::WaveStart, player_->GetPosition(),
+                            0.0f);
+    }
+
+    // ウェーブ編成と出現地点は外部設定から読む。
+    const TuningValues& tuning = tuningConfig_.GetValues();
     std::vector<EnemyType> composition;
-    if (wave == 1) {
-        composition = {EnemyType::Melee, EnemyType::Melee,
-                       EnemyType::Melee, EnemyType::Melee};
-    } else if (wave == 2) {
-        composition = {EnemyType::Melee, EnemyType::Melee, EnemyType::Melee,
-                       EnemyType::Shooter, EnemyType::Shooter};
-    } else {
-        composition = {EnemyType::Heavy, EnemyType::Melee, EnemyType::Melee,
-                       EnemyType::Melee, EnemyType::Shooter, EnemyType::Shooter};
+    if (wave >= 1 && wave <= static_cast<int>(tuning.waves.size())) {
+        const WaveTuning& waveTuning =
+            tuning.waves[static_cast<size_t>(wave - 1)];
+        composition.insert(composition.end(),
+                           static_cast<size_t>(waveTuning.heavyCount),
+                           EnemyType::Heavy);
+        composition.insert(composition.end(),
+                           static_cast<size_t>(waveTuning.meleeCount),
+                           EnemyType::Melee);
+        composition.insert(composition.end(),
+                           static_cast<size_t>(waveTuning.shooterCount),
+                           EnemyType::Shooter);
     }
 
     // 出現地点はプレイヤーから遠い順に使い、出現直後の即攻撃を避ける。
-    const std::array<VECTOR, 8> spawnPoints = {{
-        VGet(0.0f, 0.0f, 28.0f), VGet(-26.0f, 0.0f, 24.0f),
-        VGet(26.0f, 0.0f, 24.0f), VGet(-28.0f, 0.0f, -6.0f),
-        VGet(28.0f, 0.0f, -6.0f), VGet(-24.0f, 0.0f, -26.0f),
-        VGet(24.0f, 0.0f, -26.0f), VGet(0.0f, 0.0f, -29.0f),
-    }};
+    std::vector<VECTOR> spawnPoints;
+    for (const TuningVector3& point : tuning.spawnPoints) {
+        spawnPoints.push_back(VGet(point.x, point.y, point.z));
+    }
+    if (spawnPoints.empty()) {
+        spawnPoints.push_back(VGet(0.0f, 0.0f, 28.0f));
+    }
     const VECTOR playerPosition = player_->GetPosition();
-    std::array<size_t, 8> order = {{0, 1, 2, 3, 4, 5, 6, 7}};
+    std::vector<size_t> order(spawnPoints.size());
+    for (size_t i = 0; i < order.size(); ++i) {
+        order[i] = i;
+    }
     std::sort(order.begin(), order.end(),
               [&spawnPoints, &playerPosition](size_t left, size_t right) {
                   const VECTOR toLeft = VSub(spawnPoints[left], playerPosition);
@@ -181,7 +220,8 @@ void SceneManager::SpawnWave(int wave, bool playStartSound)
     enemies_.reserve(composition.size());
     for (size_t i = 0; i < composition.size(); ++i) {
         auto enemy = std::make_unique<Enemy>(
-            assetManager_, spawnPoints[order[i % order.size()]], composition[i]);
+            assetManager_, spawnPoints[order[i % order.size()]], composition[i],
+            tuningConfig_);
         enemy->SetNavMesh(&navMesh_);
         enemies_.push_back(std::move(enemy));
     }
@@ -213,6 +253,8 @@ void SceneManager::Update()
         static_cast<float>(nowMilliseconds - previousTimeMilliseconds_) / 1000.0f;
     previousTimeMilliseconds_ = nowMilliseconds;
     rawDeltaTime = std::clamp(rawDeltaTime, 0.0f, 0.05f);
+    // カメラ・銃・コイン等の数値は、外部ツールの保存を実行中へ反映する。
+    tuningConfig_.UpdateHotReload(rawDeltaTime);
 
     const bool isCoinSlowMotion =
         currentScene_ == Scene::Battle && player_->IsCoinSlowMotionActive();
@@ -220,12 +262,20 @@ void SceneManager::Update()
         isCoinSlowMotion ? GameParameters::kSlowMotionTimescale : 1.0f);
     timescaleManager_.Update(rawDeltaTime);
 
-    const MusicMode musicMode = currentScene_ == Scene::Title    ? MusicMode::Title
+    const MusicMode musicMode = isTuningPreview_                 ? MusicMode::Battle
+                                : currentScene_ == Scene::Title    ? MusicMode::Title
                                 : currentScene_ == Scene::Battle ? MusicMode::Battle
                                                                   : MusicMode::Result;
     audioManager_.Update(rawDeltaTime, musicMode,
                          isCoinSlowMotion ? 1.0f : 0.0f);
 
+    if (isTuningPreview_) {
+        shaderManager_.BeginFrame();
+        UpdatePreview(input, rawDeltaTime);
+        shaderManager_.EndFrame(battleTimeSeconds_);
+        return;
+    }
+    shaderManager_.BeginFrame();
     switch (currentScene_) {
     case Scene::Title:
         UpdateTitle(input, rawDeltaTime);
@@ -237,6 +287,21 @@ void SceneManager::Update()
         UpdateResult(input);
         break;
     }
+    shaderManager_.EndFrame(battleTimeSeconds_);
+    // F12でスクリーンショットを screenshots/ へ保存する。
+    const bool isScreenshotKeyDown = CheckHitKey(KEY_INPUT_F12) != 0;
+    if (isScreenshotKeyDown && !wasScreenshotKeyDown_) {
+        std::error_code error;
+        std::filesystem::create_directories("screenshots", error);
+        char fileName[128];
+        std::snprintf(fileName, sizeof(fileName),
+                      "screenshots/shot_%u.png", GetNowCount());
+        int width = 0;
+        int height = 0;
+        GetDrawScreenSize(&width, &height);
+        SaveDrawScreenToPNG(0, 0, width, height, fileName);
+    }
+    wasScreenshotKeyDown_ = isScreenshotKeyDown;
 }
 
 void SceneManager::UpdateTitle(const InputState& input, float deltaTime)
@@ -275,6 +340,9 @@ void SceneManager::EnterResult(bool isClear)
     currentScene_ = Scene::Result;
     audioManager_.Play(isClear ? SoundEffect::MissionClear
                                : SoundEffect::GameOver);
+    effectManager_.Play(isClear ? EffectEvent::MissionClear
+                                : EffectEvent::GameOver,
+                        player_->GetPosition(), 0.0f);
 }
 
 void SceneManager::PruneDefeatedEnemies()
@@ -327,15 +395,13 @@ Enemy* SceneManager::FindLockOnCandidate() const
 void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
 {
     battleTimeSeconds_ += rawDeltaTime;
-#ifdef _DEBUG
-    // デバッグ表示用のFPS。瞬間値の跳ねを避けるため平滑化する。
+    // FPS表示用の平滑化。瞬間値の跳ねを避ける。
     if (rawDeltaTime > 0.0001f) {
         const float frameRate = 1.0f / rawDeltaTime;
         smoothedFrameRate_ = smoothedFrameRate_ <= 0.0f
                                  ? frameRate
                                  : smoothedFrameRate_ * 0.9f + frameRate * 0.1f;
     }
-#endif
     const float worldDeltaTime =
         rawDeltaTime * timescaleManager_.GetCurrentTimescale();
 
@@ -362,7 +428,7 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
     waveBannerTimer_ = std::max(0.0f, waveBannerTimer_ - rawDeltaTime);
     PruneDefeatedEnemies();
     if (enemies_.empty()) {
-        if (currentWave_ < kWaveCount) {
+        if (currentWave_ < WaveCount()) {
             SpawnWave(currentWave_ + 1, true);
         } else {
             EnterResult(true);
@@ -377,6 +443,8 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
         lockOnTarget_ = lockOnTarget_ != nullptr ? nullptr : FindLockOnCandidate();
         if (lockOnTarget_ != nullptr) {
             audioManager_.Play(SoundEffect::LockOn);
+            effectManager_.Play(EffectEvent::LockOn,
+                                lockOnTarget_->GetChestPosition(), 0.0f);
         }
     }
 
@@ -405,8 +473,9 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
                 direction = VScale(direction, 1.0f / length);
                 enemyProjectiles_.push_back(
                     {origin, VScale(direction, kEnemyProjectileSpeed), 4.0f,
-                     false});
+                     false, enemy->GetAttackDamage()});
                 audioManager_.Play(SoundEffect::EnemyShoot);
+                effectManager_.Play(EffectEvent::EnemyShoot, origin, 0.0f);
             }
         }
         if (enemy->ConsumeAttackHit()) {
@@ -423,7 +492,7 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
     }
     UpdateEnemyProjectiles(enemyDeltaTime);
     PruneDefeatedEnemies();
-    if (enemies_.empty() && currentWave_ < kWaveCount && !player_->IsDead()) {
+    if (enemies_.empty() && currentWave_ < WaveCount() && !player_->IsDead()) {
         SpawnWave(currentWave_ + 1, true);
     }
 
@@ -479,6 +548,8 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
         }
     }
     DrawEnemyProjectiles();
+    effectManager_.Update();
+    effectManager_.Draw();
     // 敵HUDはモデル描画の後に出し、頭上表示が体に隠れないようにする。
     for (size_t i = 0; i < enemyDrawCount; ++i) {
         const EnemyDrawInfo& info = enemyDrawInfos[i];
@@ -488,7 +559,7 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
     }
     DrawBattleHud();
 
-    if (enemies_.empty() && currentWave_ >= kWaveCount) {
+    if (enemies_.empty() && currentWave_ >= WaveCount()) {
         EnterResult(true);
     } else if (player_->IsDead()) {
         EnterResult(false);
@@ -530,7 +601,7 @@ void SceneManager::UpdateEnemyProjectiles(float deltaTime)
             VDot(toPlayer, toPlayer) <=
             (kEnemyProjectileRadius + 0.75f) * (kEnemyProjectileRadius + 0.75f);
         if (hitsPlayer && !player_->IsDead()) {
-            player_->TakeDamage(kEnemyProjectileDamage);
+            player_->TakeDamage(projectile.damage);
         }
         if (projectile.timer <= 0.0f || hitsObstacle || hitsPlayer ||
             projectile.position.y < 0.0f) {
@@ -556,6 +627,7 @@ void SceneManager::DrawEnemyProjectiles() const
 
 void SceneManager::DrawBattleHud() const
 {
+    const UiTuning& ui = tuningConfig_.GetValues().ui;
     const UiDraw::Layout layout = UiDraw::GetLayout();
     const float scale = layout.scale;
     const int margin = layout.Scale(22.0f);
@@ -572,8 +644,9 @@ void SceneManager::DrawBattleHud() const
                                    : 0.0f;
 
     // 画面端の効果。常時のビネットに、スローモーションと低HPの色を重ねる。
-    UiDraw::DrawVignette(layout.screenWidth, layout.screenHeight,
-                         GetColor(3, 8, 16), 95);
+    UiDraw::DrawVignette(
+        layout.screenWidth, layout.screenHeight, GetColor(3, 8, 16),
+        std::clamp(static_cast<int>(95.0f * ui.vignetteStrength), 0, 255));
     if (player_->IsCoinSlowMotionActive()) {
         UiDraw::DrawVignette(layout.screenWidth, layout.screenHeight,
                              UiDraw::ColorCyanDim(), 60);
@@ -584,7 +657,10 @@ void SceneManager::DrawBattleHud() const
                        0.0f, 1.0f);
         UiDraw::DrawVignette(
             layout.screenWidth, layout.screenHeight, UiDraw::ColorRed(),
-            static_cast<int>((45.0f + 75.0f * pulse) * dangerRate));
+            std::clamp(static_cast<int>((45.0f + 75.0f * pulse) *
+                                         dangerRate *
+                                         ui.lowHitPointEdgeStrength),
+                       0, 255));
     }
 
     // 左上パネル：HPとコイン所持をまとめる。
@@ -597,6 +673,7 @@ void SceneManager::DrawBattleHud() const
         const int innerWidth = panelWidth - layout.Scale(38.0f);
         const bool isLowHitPoints = hitPointRate < kLowHitPointRate;
 
+        if (UiDraw::BeginElement(ui.hitPointBar, panelX, panelY)) {
         UiDraw::DrawSlantedPanel(
             panelX, panelY, panelWidth, panelHeight, layout.Scale(14.0f),
             UiDraw::ColorPanel(), 172,
@@ -622,7 +699,10 @@ void SceneManager::DrawBattleHud() const
                           isLowHitPoints ? UiDraw::ColorRed()
                                          : UiDraw::ColorCyan(),
                           250, 10);
+        }
+        UiDraw::EndElement();
 
+        if (UiDraw::BeginElement(ui.coinStock, panelX, panelY)) {
         UiDraw::DrawText(innerX, panelY + layout.Scale(60.0f), "COIN",
                          UiDraw::ColorGold(), UiDraw::FontRole::Caption, scale);
         const int availableCoinCount = player_->GetAvailableCoinCount();
@@ -655,6 +735,8 @@ void SceneManager::DrawBattleHud() const
                 UiDraw::TextAlign::Right, "CHARGING %d%%",
                 static_cast<int>(player_->GetCoinRechargeRate() * 100.0f));
         }
+        }
+        UiDraw::EndElement();
     }
 
     // 上中央パネル：ウェーブと残り敵数。
@@ -663,8 +745,9 @@ void SceneManager::DrawBattleHud() const
         const int panelHeight = layout.Scale(64.0f);
         const int panelX = centerX - panelWidth / 2;
         const int panelY = margin;
-        const bool isFinalWave = currentWave_ >= kWaveCount;
+        const bool isFinalWave = currentWave_ >= WaveCount();
 
+        if (UiDraw::BeginElement(ui.waveDisplay, panelX, panelY)) {
         UiDraw::DrawSlantedPanel(panelX, panelY, panelWidth, panelHeight,
                                  layout.Scale(12.0f), UiDraw::ColorPanel(), 165,
                                  UiDraw::ColorMagentaDim(), 200);
@@ -677,12 +760,12 @@ void SceneManager::DrawBattleHud() const
                                    UiDraw::ColorCyan(),
                                    UiDraw::FontRole::Heading, scale, 255,
                                    UiDraw::TextAlign::Center, "WAVE %d / %d",
-                                   currentWave_, kWaveCount);
+                                   currentWave_, WaveCount());
         }
         // ウェーブの進み具合はダイヤの点灯で示し、残り敵数を並べる。
         const int rowCenterY = panelY + layout.Scale(47.0f);
         const int pipStartX = centerX - layout.Scale(78.0f);
-        for (int i = 0; i < kWaveCount; ++i) {
+        for (int i = 0; i < WaveCount(); ++i) {
             const bool isReached = i < currentWave_;
             UiDraw::DrawDiamond(pipStartX + i * layout.Scale(20.0f), rowCenterY,
                                 layout.Scale(6.0f),
@@ -691,12 +774,17 @@ void SceneManager::DrawBattleHud() const
                                           : UiDraw::ColorMuted(),
                                 isReached, 1.4f, isReached ? 255 : 130);
         }
+        }
+        UiDraw::EndElement();
+        if (UiDraw::BeginElement(ui.enemyCount, panelX, panelY)) {
         UiDraw::DrawTextFormat(centerX + layout.Scale(82.0f),
                                panelY + layout.Scale(39.0f),
                                UiDraw::ColorMagenta(),
                                UiDraw::FontRole::Caption, scale, 255,
                                UiDraw::TextAlign::Right, "ENEMIES %d",
                                static_cast<int>(enemies_.size()));
+        }
+        UiDraw::EndElement();
     }
 
     // 右上パネル：スタイルランクと次ランクまでの進み具合。
@@ -712,6 +800,7 @@ void SceneManager::DrawBattleHud() const
         const char* nextRankLabel = nullptr;
         const float bandRate = StyleBandRate(stylePoints, &nextRankLabel);
 
+        if (UiDraw::BeginElement(ui.styleRank, panelX, panelY)) {
         UiDraw::DrawSlantedPanel(panelX, panelY, panelWidth, panelHeight,
                                  layout.Scale(14.0f), UiDraw::ColorPanel(), 172,
                                  UiDraw::ColorMagentaDim(), 205);
@@ -745,6 +834,8 @@ void SceneManager::DrawBattleHud() const
                              UiDraw::ColorGold(), UiDraw::FontRole::Caption,
                              scale, 240);
         }
+        }
+        UiDraw::EndElement();
     }
 
     // コンボはスタイルパネルの下へ、攻めが続いている間だけ出す。
@@ -756,6 +847,7 @@ void SceneManager::DrawBattleHud() const
         const unsigned int comboColor = player_->GetComboCount() >= 10
                                             ? UiDraw::ColorGold()
                                             : UiDraw::ColorMagenta();
+        if (UiDraw::BeginElement(ui.combo, panelX, panelY)) {
         UiDraw::DrawSlantedPanel(panelX, panelY, panelWidth, panelHeight,
                                  layout.Scale(12.0f), UiDraw::ColorPanel(), 165,
                                  comboColor, 210);
@@ -768,6 +860,8 @@ void SceneManager::DrawBattleHud() const
                          panelY + layout.Scale(30.0f), "COMBO",
                          UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale,
                          240, UiDraw::TextAlign::Right);
+        }
+        UiDraw::EndElement();
     }
 
     // 照準。ジャスト中はシアン、反射候補ありは金、ロック中はマゼンタ寄りにする。
@@ -782,9 +876,13 @@ void SceneManager::DrawBattleHud() const
                         (isJustWindow
                              ? static_cast<int>(3.0f * pulse * scale)
                              : 0);
-        UiDraw::DrawCrosshair(centerX, centerY, gap, layout.Scale(15.0f),
-                              crosshairColor, std::max(1.8f, 2.4f * scale),
-                              245);
+        if (UiDraw::BeginElement(ui.crosshair, centerX, centerY)) {
+            UiDraw::DrawCrosshair(centerX, centerY, gap, layout.Scale(15.0f),
+                                  crosshairColor,
+                                  std::max(1.8f, 2.4f * scale), 245);
+        }
+        UiDraw::EndElement();
+        if (UiDraw::BeginElement(ui.justDisplay, centerX, centerY)) {
         if (isJustWindow) {
             // 頂点付近の合図。照準を囲うダイヤと短い表示で知らせる。
             UiDraw::DrawDiamond(
@@ -810,6 +908,8 @@ void SceneManager::DrawBattleHud() const
                              UiDraw::ColorGold(), UiDraw::FontRole::Display,
                              scale, 255, UiDraw::TextAlign::Center);
         }
+        }
+        UiDraw::EndElement();
         if (lockOnTarget_ != nullptr) {
             const int labelY = centerY + layout.Scale(44.0f);
             const int labelHalfWidth =
@@ -841,8 +941,9 @@ void SceneManager::DrawBattleHud() const
                             static_cast<int>((1.0f - fadeRate) *
                                              static_cast<float>(layout.Scale(36.0f)));
         const int bannerY = centerY - layout.Scale(198.0f);
-        const bool isFinalWave = currentWave_ >= kWaveCount;
+        const bool isFinalWave = currentWave_ >= WaveCount();
 
+        if (UiDraw::BeginElement(ui.waveBanner, bannerX, bannerY)) {
         UiDraw::DrawSlantedPanel(bannerX, bannerY, bannerWidth, bannerHeight,
                                  layout.Scale(18.0f), UiDraw::ColorPanel(),
                                  alpha * 3 / 5,
@@ -872,6 +973,8 @@ void SceneManager::DrawBattleHud() const
                              : "H E A V Y   U N I T   D E T E C T E D",
                          UiDraw::ColorMagenta(), UiDraw::FontRole::Caption,
                          scale, alpha, UiDraw::TextAlign::Center);
+        }
+        UiDraw::EndElement();
     }
 
     // 操作説明は開始直後だけ小さく出し、慣れた頃には消す。
@@ -885,6 +988,7 @@ void SceneManager::DrawBattleHud() const
         const int panelHeight = layout.Scale(56.0f);
         const int panelX = centerX - panelWidth / 2;
         const int panelY = layout.screenHeight - margin - panelHeight;
+        if (UiDraw::BeginElement(ui.controlHint, panelX, panelY)) {
         UiDraw::DrawSlantedPanel(panelX, panelY, panelWidth, panelHeight,
                                  layout.Scale(12.0f), UiDraw::ColorPanel(),
                                  alpha * 2 / 3, UiDraw::ColorCyanDim(), alpha);
@@ -896,11 +1000,19 @@ void SceneManager::DrawBattleHud() const
                          "Q  LOCK-ON    X  DODGE    SPACE  JUMP    M  MUTE",
                          UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale,
                          alpha, UiDraw::TextAlign::Center);
+        }
+        UiDraw::EndElement();
     }
 
-#ifdef _DEBUG
-    // デバッグ数値はDebugビルドだけに出し、Releaseの画面には残さない。
-    {
+    if (tuningConfig_.GetValues().gameplay.showFps) {
+        UiDraw::DrawTextFormat(layout.screenWidth - margin, margin,
+                               UiDraw::ColorCyan(),
+                               UiDraw::FontRole::Caption, scale, 230,
+                               UiDraw::TextAlign::Right, "FPS %.0f",
+                               smoothedFrameRate_);
+    }
+    // デバッグ数値は設定で切り替えられる。既定ではDebugビルド相当の表示。
+    if (tuningConfig_.GetValues().gameplay.showDebugHud) {
         const int panelWidth = layout.Scale(258.0f);
         const int panelHeight = layout.Scale(124.0f);
         const int panelX = margin;
@@ -924,7 +1036,7 @@ void SceneManager::DrawBattleHud() const
                                UiDraw::FontRole::Caption, scale, 255,
                                UiDraw::TextAlign::Left,
                                "WAVE %d/%d   ENEMIES %d", currentWave_,
-                               kWaveCount, static_cast<int>(enemies_.size()));
+                               WaveCount(), static_cast<int>(enemies_.size()));
         textY += lineHeight;
         UiDraw::DrawTextFormat(textX, textY, UiDraw::ColorText(),
                                UiDraw::FontRole::Caption, scale, 255,
@@ -953,7 +1065,6 @@ void SceneManager::DrawBattleHud() const
                                playerPosition.x, playerPosition.y,
                                playerPosition.z);
     }
-#endif
 }
 
 void SceneManager::DrawResult() const
@@ -978,6 +1089,11 @@ void SceneManager::DrawResult() const
     const int panelX = centerX - panelWidth / 2;
     const int panelY = centerY - panelHeight / 2;
 
+    if (!UiDraw::BeginElement(tuningConfig_.GetValues().ui.result, panelX,
+                              panelY)) {
+        UiDraw::EndElement();
+        return;
+    }
     // 背後に大きな薄いパネルをずらして重ね、奥行きを付ける。
     UiDraw::DrawSlantedPanel(panelX - layout.Scale(18.0f),
                              panelY + layout.Scale(18.0f), panelWidth,
@@ -1029,7 +1145,7 @@ void SceneManager::DrawResult() const
     };
     char valueBuffer[48];
     std::snprintf(valueBuffer, sizeof(valueBuffer), "%d / %d", defeatedCount_,
-                  kTotalEnemyCount);
+                  TotalEnemyCount());
     drawStatRow("DEFEATED", valueBuffer);
     std::snprintf(valueBuffer, sizeof(valueBuffer), "%d",
                   player_->GetMaxComboCount());
@@ -1039,8 +1155,14 @@ void SceneManager::DrawResult() const
     drawStatRow("JUST", valueBuffer);
     drawStatRow("TIME", timeBuffer);
     std::snprintf(valueBuffer, sizeof(valueBuffer), "%d / %d", currentWave_,
-                  kWaveCount);
+                  WaveCount());
     drawStatRow("WAVE", valueBuffer);
+    const GameplayTuning& gameplay = tuningConfig_.GetValues().gameplay;
+    const int score = defeatedCount_ * gameplay.scorePerDefeat +
+                      player_->GetJustCount() * gameplay.scorePerJust +
+                      player_->GetMaxComboCount() * gameplay.scorePerCombo;
+    std::snprintf(valueBuffer, sizeof(valueBuffer), "%d", score);
+    drawStatRow("SCORE", valueBuffer);
 
     // 右側は到達スタイルランクを大きく見せる。
     const float maxStylePoints = player_->GetMaxStylePoints();
@@ -1073,4 +1195,240 @@ void SceneManager::DrawResult() const
                      UiDraw::FontRole::Body, scale,
                      140 + static_cast<int>(115.0f * blink),
                      UiDraw::TextAlign::Center);
+    UiDraw::EndElement();
+}
+
+void SceneManager::ResetPreview()
+{
+    // モデル・アニメーション・銃モデルの差し替えを反映するため作り直す。
+    player_ = std::make_unique<Player>(assetManager_, tuningConfig_);
+    player_->SetCamera(camera_.get());
+    player_->SetAudioManager(&audioManager_);
+    player_->SetEffectManager(&effectManager_);
+    player_->ResetForBattle();
+    player_->SetPreviewPose(VGet(0.0f, 0.0f, 0.0f), 0.0f);
+
+    enemies_.clear();
+    enemyProjectiles_.clear();
+    lockOnTarget_ = nullptr;
+    const struct {
+        EnemyType type;
+        VECTOR position;
+    } previewEnemies[] = {
+        {EnemyType::Melee, VGet(6.0f, 0.0f, 6.0f)},
+        {EnemyType::Shooter, VGet(-6.0f, 0.0f, 8.0f)},
+        {EnemyType::Heavy, VGet(0.0f, 0.0f, 14.0f)},
+    };
+    for (const auto& previewEnemy : previewEnemies) {
+        auto enemy = std::make_unique<Enemy>(assetManager_,
+                                             previewEnemy.position,
+                                             previewEnemy.type,
+                                             tuningConfig_);
+        enemy->SetNavMesh(&navMesh_);
+        enemies_.push_back(std::move(enemy));
+    }
+    previewEnemyAnimation_ = 0;
+    battleTimeSeconds_ = 0.0f;
+    previousTimeMilliseconds_ = GetNowCount();
+}
+
+void SceneManager::UpdatePreview(const InputState& input, float rawDeltaTime)
+{
+    (void)input;
+    battleTimeSeconds_ += rawDeltaTime;
+
+    const auto isKeyPressed = [this](int keyCode) {
+        const bool isDown = CheckHitKey(keyCode) != 0;
+        const bool wasDown = previewPreviousKeys_[static_cast<size_t>(keyCode)];
+        previewPreviousKeys_[static_cast<size_t>(keyCode)] = isDown;
+        return isDown && !wasDown;
+    };
+    // 押下判定を使わないキーも状態を更新し、次フレームの誤判定を避ける。
+    const auto refreshKey = [this](int keyCode) {
+        previewPreviousKeys_[static_cast<size_t>(keyCode)] =
+            CheckHitKey(keyCode) != 0;
+    };
+
+    if (isKeyPressed(KEY_INPUT_R)) {
+        // 設定・モデル・アニメーション・音声・エフェクト・シェーダーを読み直す。
+        tuningConfig_.Load();
+        Arena::SetTuningConfig(&tuningConfig_);
+        UiDraw::SetTuningConfig(&tuningConfig_);
+        audioManager_.Reload(tuningConfig_);
+        effectManager_.Reload(tuningConfig_);
+        shaderManager_.Reload(tuningConfig_);
+        ResetPreview();
+    }
+    if (isKeyPressed(KEY_INPUT_F)) {
+        shaderManager_.SetPreviewOverride(
+            !shaderManager_.IsPreviewOverrideEnabled());
+    }
+
+    // カメラは左ドラッグで回転、ホイールでズーム、矢印キーでも回せる。
+    int mouseX = 0;
+    int mouseY = 0;
+    GetMousePoint(&mouseX, &mouseY);
+    const bool isDragging = (GetMouseInput() & MOUSE_INPUT_LEFT) != 0;
+    if (isDragging && previewWasMouseDragging_) {
+        previewCameraYaw_ -= (mouseX - previewPreviousMouseX_) * 0.005f;
+        previewCameraPitch_ = std::clamp(
+            previewCameraPitch_ + (mouseY - previewPreviousMouseY_) * 0.005f,
+            -0.2f, 1.2f);
+    }
+    previewWasMouseDragging_ = isDragging;
+    previewPreviousMouseX_ = mouseX;
+    previewPreviousMouseY_ = mouseY;
+    previewCameraDistance_ = std::clamp(
+        previewCameraDistance_ - GetMouseWheelRotVol() * 1.5f, 4.0f, 60.0f);
+    if (CheckHitKey(KEY_INPUT_LEFT) != 0) {
+        previewCameraYaw_ += rawDeltaTime * 1.5f;
+    }
+    if (CheckHitKey(KEY_INPUT_RIGHT) != 0) {
+        previewCameraYaw_ -= rawDeltaTime * 1.5f;
+    }
+    if (CheckHitKey(KEY_INPUT_UP) != 0) {
+        previewCameraPitch_ =
+            std::clamp(previewCameraPitch_ + rawDeltaTime, -0.2f, 1.2f);
+    }
+    if (CheckHitKey(KEY_INPUT_DOWN) != 0) {
+        previewCameraPitch_ =
+            std::clamp(previewCameraPitch_ - rawDeltaTime, -0.2f, 1.2f);
+    }
+
+    // アニメーション切替。1〜5がプレイヤー、6〜8が敵。
+    const int playerAnimationKeys[] = {KEY_INPUT_1, KEY_INPUT_2, KEY_INPUT_3,
+                                       KEY_INPUT_4, KEY_INPUT_5};
+    for (int i = 0; i < 5; ++i) {
+        if (isKeyPressed(playerAnimationKeys[i])) {
+            player_->PreviewPlayAnimation(i);
+        }
+    }
+    const int enemyAnimationKeys[] = {KEY_INPUT_6, KEY_INPUT_7, KEY_INPUT_8};
+    for (int i = 0; i < 3; ++i) {
+        if (isKeyPressed(enemyAnimationKeys[i])) {
+            previewEnemyAnimation_ = i;
+            for (const std::unique_ptr<Enemy>& enemy : enemies_) {
+                enemy->UpdatePreviewAnimation(i, 0.0f);
+            }
+        }
+    }
+
+    // 戦闘の見た目と音を単体で確認するキー。
+    InputState previewInput{};
+    previewInput.isShootHeld = CheckHitKey(KEY_INPUT_Z) != 0;
+    previewInput.isCoinThrowPressed = isKeyPressed(KEY_INPUT_X);
+    player_->UpdatePreviewAnimation(rawDeltaTime);
+    player_->UpdateCombat(rawDeltaTime, previewInput, enemies_, nullptr);
+    for (const std::unique_ptr<Enemy>& enemy : enemies_) {
+        enemy->UpdatePreviewAnimation(-1, rawDeltaTime);
+    }
+
+    const VECTOR playerPosition = player_->GetPosition();
+    const VECTOR chestPosition = VAdd(playerPosition, VGet(0.0f, 1.2f, 0.0f));
+    const VECTOR enemyPosition = enemies_.empty()
+                                     ? VGet(0.0f, 0.0f, 6.0f)
+                                     : enemies_.front()->GetChestPosition();
+    const struct {
+        int keyCode;
+        EffectEvent effectEvent;
+        SoundEffect soundEffect;
+        VECTOR position;
+    } previewEvents[] = {
+        {KEY_INPUT_C, EffectEvent::CoinHit, SoundEffect::CoinHit,
+         VAdd(playerPosition, VGet(0.55f, 2.2f, 1.2f))},
+        {KEY_INPUT_V, EffectEvent::Reflect, SoundEffect::Reflect,
+         VAdd(playerPosition, VGet(0.55f, 2.2f, 1.2f))},
+        {KEY_INPUT_B, EffectEvent::JustReflect, SoundEffect::JustReflect,
+         VAdd(playerPosition, VGet(0.55f, 2.2f, 1.2f))},
+        {KEY_INPUT_N, EffectEvent::EnemyHit, SoundEffect::EnemyHit,
+         enemyPosition},
+        {KEY_INPUT_M, EffectEvent::EnemyKill, SoundEffect::EnemyKill,
+         enemyPosition},
+        {KEY_INPUT_H, EffectEvent::PlayerHurt, SoundEffect::PlayerHurt,
+         chestPosition},
+        {KEY_INPUT_J, EffectEvent::Dodge, SoundEffect::Dodge, playerPosition},
+        {KEY_INPUT_K, EffectEvent::Jump, SoundEffect::Jump, playerPosition},
+        {KEY_INPUT_L, EffectEvent::Land, SoundEffect::Land, playerPosition},
+        {KEY_INPUT_Q, EffectEvent::LockOn, SoundEffect::LockOn, enemyPosition},
+        {KEY_INPUT_W, EffectEvent::WaveStart, SoundEffect::WaveStart,
+         playerPosition},
+        {KEY_INPUT_E, EffectEvent::MissionClear, SoundEffect::MissionClear,
+         playerPosition},
+        {KEY_INPUT_G, EffectEvent::GameOver, SoundEffect::GameOver,
+         playerPosition},
+        {KEY_INPUT_T, EffectEvent::EnemyShoot, SoundEffect::EnemyShoot,
+         enemyPosition},
+    };
+    for (const auto& previewEvent : previewEvents) {
+        if (isKeyPressed(previewEvent.keyCode)) {
+            effectManager_.Play(previewEvent.effectEvent,
+                                previewEvent.position, 0.0f);
+            audioManager_.Play(previewEvent.soundEffect);
+        }
+    }
+    refreshKey(KEY_INPUT_Z);
+
+    // プレビュー用カメラ。設定のFOVを使う。
+    const TuningValues& tuning = tuningConfig_.GetValues();
+    const VECTOR target = VGet(0.0f, 1.5f, 4.0f);
+    const float horizontalDistance =
+        previewCameraDistance_ * std::cos(previewCameraPitch_);
+    const VECTOR cameraPosition = VGet(
+        target.x + horizontalDistance * std::sin(previewCameraYaw_),
+        target.y + previewCameraDistance_ * std::sin(previewCameraPitch_),
+        target.z - horizontalDistance * std::cos(previewCameraYaw_));
+    SetCameraNearFar(0.1f, 300.0f);
+    SetupCamera_Perspective(
+        tuning.camera.normalFieldOfViewDegrees * DX_PI_F / 180.0f);
+    SetCameraPositionAndTarget_UpVecY(cameraPosition, target);
+
+    Arena::Draw(battleTimeSeconds_);
+    for (const std::unique_ptr<Enemy>& enemy : enemies_) {
+        enemy->Draw();
+    }
+    player_->Draw();
+    player_->DrawCoins();
+    player_->DrawCombatEffects();
+    effectManager_.Update();
+    effectManager_.Draw();
+
+    const UiDraw::Layout layout = UiDraw::GetLayout();
+    const float scale = layout.scale;
+    const int panelX = layout.Scale(16.0f);
+    const int panelY = layout.Scale(16.0f);
+    UiDraw::DrawSlantedPanel(panelX, panelY, layout.Scale(560.0f),
+                             layout.Scale(150.0f), layout.Scale(10.0f),
+                             UiDraw::ColorPanel(), 170,
+                             UiDraw::ColorCyanDim(), 200);
+    const std::string configPath = tuningConfig_.GetConfigPathString();
+    UiDraw::DrawText(panelX + layout.Scale(16.0f),
+                     panelY + layout.Scale(8.0f), "TUNING PREVIEW",
+                     UiDraw::ColorGold(), UiDraw::FontRole::Heading, scale);
+    UiDraw::DrawText(panelX + layout.Scale(16.0f),
+                     panelY + layout.Scale(38.0f),
+                     configPath.empty() ? "config: (defaults)"
+                                        : configPath.c_str(),
+                     UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale);
+    UiDraw::DrawText(
+        panelX + layout.Scale(16.0f), panelY + layout.Scale(62.0f),
+        "Drag/Wheel/Arrows: camera   1-5: player anim   6-8: enemy anim",
+        UiDraw::ColorText(), UiDraw::FontRole::Caption, scale);
+    UiDraw::DrawText(
+        panelX + layout.Scale(16.0f), panelY + layout.Scale(84.0f),
+        "Z: shoot  X: coin  C/V/B: coin hit/reflect/just  N/M: hit/kill",
+        UiDraw::ColorText(), UiDraw::FontRole::Caption, scale);
+    UiDraw::DrawTextFormat(
+        panelX + layout.Scale(16.0f), panelY + layout.Scale(106.0f),
+        UiDraw::ColorText(), UiDraw::FontRole::Caption, scale, 255,
+        UiDraw::TextAlign::Left,
+        "H/J/K/L: hurt/dodge/jump/land  Q/W/E/G/T: lock/wave/clear/over/shot"
+        "  F: shader %s  R: reload",
+        shaderManager_.IsActive() ? "ON" : "OFF");
+    UiDraw::DrawTextFormat(panelX + layout.Scale(16.0f),
+                           panelY + layout.Scale(128.0f),
+                           UiDraw::ColorMuted(), UiDraw::FontRole::Caption,
+                           scale, 255, UiDraw::TextAlign::Left,
+                           "FPS %.0f   F12: screenshot",
+                           rawDeltaTime > 0.0001f ? 1.0f / rawDeltaTime
+                                                  : 0.0f);
 }

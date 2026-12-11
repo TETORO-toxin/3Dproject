@@ -11,6 +11,7 @@
 
 class AssetManager;
 class NavMesh;
+class TuningConfig;
 
 /// @brief 敵の役割。近接、射撃、大型で行動と数値が変わる。
 enum class EnemyType {
@@ -36,8 +37,9 @@ public:
     /// @param assetManager モデルキャッシュの所有者。
     /// @param position 初期位置。
     /// @param type 敵の役割。
+    /// @param tuningConfig 外部設定。所有者はSceneManager。
     Enemy(AssetManager& assetManager, const VECTOR& position,
-          EnemyType type = EnemyType::Melee);
+          EnemyType type, const TuningConfig& tuningConfig);
     ~Enemy();
 
     Enemy(const Enemy&) = delete;
@@ -53,6 +55,10 @@ public:
 
     /// @brief モデルを描画する。読み込み失敗時はワイヤーフレームで代替する。
     void Draw() const;
+
+    /// @brief プレビュー用にアニメーションを切り替えて進める。
+    /// @param animationIndex 0=Idle、1=Move、2=Attack。-1なら現在のまま進める。
+    void UpdatePreviewAnimation(int animationIndex, float deltaTime);
 
     VECTOR GetPosition() const { return position_; }
     float GetHitPoints() const { return hitPoints_; }
@@ -112,6 +118,7 @@ private:
     void AddWeakGauge(float weakGain);
     void Launch();
 
+    const TuningConfig* tuningConfig_ = nullptr; ///< 借用。所有者はSceneManager。
     EnemyType type_ = EnemyType::Melee;
     int modelHandle_ = -1; ///< 複製ハンドル。本オブジェクトが所有する。
     VECTOR position_{};

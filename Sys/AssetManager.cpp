@@ -44,6 +44,21 @@ int AssetManager::LoadFirstAvailableModel(std::initializer_list<const char*> can
     return -1;
 }
 
+int AssetManager::LoadFirstAvailableModel(
+    const std::vector<std::string>& candidatePaths)
+{
+    for (const std::string& path : candidatePaths) {
+        if (path.empty()) {
+            continue;
+        }
+        const int handle = LoadModel(path);
+        if (handle != -1) {
+            return handle;
+        }
+    }
+    return -1;
+}
+
 int AssetManager::CreateModelInstance(int cachedModelHandle) const
 {
     if (cachedModelHandle == -1) {

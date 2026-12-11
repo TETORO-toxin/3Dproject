@@ -1,0 +1,2675 @@
+# -*- coding: utf-8 -*-
+"""THROALL`IN 外部エディタ。
+
+Unity Editor風のレイアウトで、config/tuning.json を編集する。
+Python標準ライブラリだけで動く。ゲーム本体とは別プロセスで起動する。
+"""
+
+import copy
+import json
+import math
+import os
+import shutil
+import re
+import subprocess
+import threading
+import urllib.request
+import sys
+import time
+import tkinter as tk
+import wave
+from datetime import datetime
+from pathlib import Path
+from tkinter import colorchooser, filedialog, messagebox, ttk
+
+try:
+    import winsound
+except ImportError:  # Windows以外では試聴を外部プレイヤーへ任せる
+    winsound = None
+
+
+# ---------------------------------------------------------------------------
+# 既定値。ゲーム側 Sys/TuningConfig.h の既定値と一致させる。
+# ---------------------------------------------------------------------------
+
+def _vec(x=0.0, y=0.0, z=0.0):
+    return {"x": x, "y": y, "z": z}
+
+
+def _color(red, green, blue):
+    return {"red": red, "green": green, "blue": blue}
+
+
+def _animation(path, duration):
+    return {"path": path, "durationSeconds": duration, "sourcePath": ""}
+
+
+def _audio():
+    return {"path": "", "volume": 1.0}
+
+
+def _effect():
+    return {
+        "path": "",
+        "scale": 1.0,
+        "offset": _vec(),
+        "rotationDegrees": _vec(),
+        "speed": 1.0,
+    }
+
+
+AUDIO_EFFECT_KEYS = [
+    ("shoot", "銃撃"),
+    ("coinThrow", "コイン投げ"),
+    ("coinHit", "コイン命中"),
+    ("reflect", "通常反射"),
+    ("justReflect", "ジャスト反射"),
+    ("enemyHit", "敵命中"),
+    ("enemyKill", "敵撃破"),
+    ("playerHurt", "被弾"),
+    ("dodge", "回避"),
+    ("jump", "ジャンプ"),
+    ("land", "着地"),
+    ("lockOn", "ロックオン"),
+    ("waveStart", "ウェーブ開始"),
+    ("missionClear", "クリア"),
+    ("gameOver", "ゲームオーバー"),
+    ("uiConfirm", "UI決定"),
+    ("enemyShoot", "敵射撃"),
+    ("projectilePass", "弾通過"),
+    ("styleRankUp", "スタイルランク上昇"),
+]
+
+EFFECT_KEYS = [
+    ("muzzle", "銃撃マズル"),
+    ("coinThrow", "コイン投げ"),
+    ("coinHit", "コイン命中"),
+    ("reflect", "通常反射"),
+    ("justReflect", "ジャスト反射"),
+    ("enemyHit", "敵命中"),
+    ("enemyKill", "敵撃破"),
+    ("playerHurt", "プレイヤー被弾"),
+    ("dodge", "回避"),
+    ("jump", "ジャンプ"),
+    ("land", "着地"),
+    ("lockOn", "ロックオン"),
+    ("waveStart", "ウェーブ開始"),
+    ("missionClear", "クリア"),
+    ("gameOver", "ゲームオーバー"),
+    ("enemyShoot", "敵射撃"),
+]
+
+
+def default_config():
+    """ゲームの既定挙動と一致する設定を返す。"""
+    return {
+        "player": {
+            "modelPath": "assets/models/mirai2.mv1",
+            "modelSourcePath": "",
+            "scale": 0.04,
+            "offset": _vec(),
+            "yawOffsetDegrees": 180.0,
+            "moveSpeed": 9.6,
+            "aimingMoveSpeed": 8.6,
+            "jumpVelocity": 10.5,
+            "dodgeSpeed": 24.0,
+            "dodgeDurationSeconds": 0.24,
+            "maxHitPoints": 100.0,
+            "animations": {
+                "idle": _animation("assets/models/mirai_Idle.mv1", 2.0),
+                "move": _animation("assets/models/mirai_move2.mv1", 2.0),
+                "jump": _animation("assets/models/mirai_jump.mv1", 0.65),
+                "dodge": _animation("assets/models/mirai_dodge.mv1", 0.45),
+                "aim": _animation("assets/models/mirai_Aim.mv1", 1.0),
+            },
+        },
+        "enemy": {
+            "modelPath": "assets/models/NX.mv1",
+            "modelSourcePath": "",
+            "animations": {
+                "idle": _animation("assets/models/NX_idle.mv1", 0.0),
+                "move": _animation("assets/models/NX_move2.mv1", 0.0),
+                "attack": _animation("assets/models/NX_attack.mv1", 0.0),
+            },
+            "types": {
+                "melee": {
+                    "scale": 0.04, "offset": _vec(), "hitPoints": 70.0,
+                    "moveSpeed": 4.7, "attackDamage": 12.0,
+                    "attackCooldownSeconds": 1.35,
+                },
+                "shooter": {
+                    "scale": 0.042, "offset": _vec(), "hitPoints": 85.0,
+                    "moveSpeed": 3.4, "attackDamage": 10.0,
+                    "attackCooldownSeconds": 2.2,
+                },
+                "heavy": {
+                    "scale": 0.066, "offset": _vec(), "hitPoints": 280.0,
+                    "moveSpeed": 2.3, "attackDamage": 26.0,
+                    "attackCooldownSeconds": 2.0,
+                },
+            },
+        },
+        "gun": {
+            "modelPath": "",
+            "modelSourcePath": "",
+            "offset": _vec(),
+            "rotationDegrees": _vec(),
+            "scale": 1.0,
+            "muzzleOffset": _vec(),
+        },
+        "camera": {
+            "normalDistance": 14.5,
+            "normalHeight": 1.7,
+            "normalSideOffset": 0.0,
+            "normalFieldOfViewDegrees": 61.879441874128915,
+            "lockOnMinimumDistance": 9.5,
+            "lockOnMaximumDistance": 13.0,
+            "lockOnHeight": 3.0,
+            "lockOnSideOffset": 1.7,
+            "lockOnFieldOfViewDegrees": 59.58761069360562,
+            "mouseSensitivity": 0.0028,
+            "stickYawSpeed": 3.0,
+            "stickPitchSpeed": 2.3,
+            "pitchMinimumDegrees": -31.51267873219528,
+            "pitchMaximumDegrees": 54.4309905374282,
+        },
+        "coin": {
+            "radius": 0.34,
+            "throwOffset": _vec(0.55, 1.55, 1.2),
+        },
+        "audio": {
+            "bgm": {"title": _audio(), "battle": _audio()},
+            "effects": {key: _audio() for key, _label in AUDIO_EFFECT_KEYS},
+        },
+        "effects": {key: _effect() for key, _label in EFFECT_KEYS},
+        "arena": {
+            "pillars": [
+                {"x": -22.0, "z": 22.0, "halfWidth": 1.6, "halfDepth": 1.6, "height": 10.0},
+                {"x": 22.0, "z": 22.0, "halfWidth": 1.6, "halfDepth": 1.6, "height": 10.0},
+                {"x": -22.0, "z": -22.0, "halfWidth": 1.6, "halfDepth": 1.6, "height": 10.0},
+                {"x": 22.0, "z": -22.0, "halfWidth": 1.6, "halfDepth": 1.6, "height": 10.0},
+                {"x": -15.0, "z": 9.0, "halfWidth": 1.3, "halfDepth": 1.3, "height": 8.0},
+                {"x": 15.0, "z": 9.0, "halfWidth": 1.3, "halfDepth": 1.3, "height": 8.0},
+                {"x": -15.0, "z": -13.0, "halfWidth": 1.3, "halfDepth": 1.3, "height": 8.0},
+                {"x": 15.0, "z": -13.0, "halfWidth": 1.3, "halfDepth": 1.3, "height": 8.0},
+            ],
+            "covers": [
+                {"x": 0.0, "z": 19.0, "halfWidth": 4.5, "halfDepth": 0.8, "height": 1.25},
+                {"x": 0.0, "z": -19.0, "halfWidth": 4.5, "halfDepth": 0.8, "height": 1.25},
+                {"x": -21.0, "z": 0.0, "halfWidth": 0.8, "halfDepth": 4.5, "height": 1.25},
+                {"x": 21.0, "z": 0.0, "halfWidth": 0.8, "halfDepth": 4.5, "height": 1.25},
+                {"x": -9.0, "z": 26.0, "halfWidth": 3.0, "halfDepth": 0.8, "height": 1.1},
+                {"x": 9.0, "z": -26.0, "halfWidth": 3.0, "halfDepth": 0.8, "height": 1.1},
+            ],
+            "floorColor": _color(31, 37, 50),
+            "wallColor": _color(42, 50, 68),
+            "neonCyanColor": _color(40, 225, 255),
+            "neonMagentaColor": _color(255, 65, 195),
+            "fogColor": _color(10, 14, 27),
+            "fogStart": 50.0,
+            "fogEnd": 165.0,
+        },
+        "lights": {
+            "ambientColor": _color(255, 255, 255),
+            "ambientIntensity": 1.0,
+            "directionalYawDegrees": -35.0,
+            "directionalPitchDegrees": 50.0,
+            "directionalColor": _color(255, 255, 255),
+            "directionalIntensity": 1.0,
+            "neonColor": _color(255, 255, 255),
+        },
+        "spawnPoints": [
+            _vec(0.0, 0.0, 28.0), _vec(-26.0, 0.0, 24.0),
+            _vec(26.0, 0.0, 24.0), _vec(-28.0, 0.0, -6.0),
+            _vec(28.0, 0.0, -6.0), _vec(-24.0, 0.0, -26.0),
+            _vec(24.0, 0.0, -26.0), _vec(0.0, 0.0, -29.0),
+        ],
+        "waves": [
+            {"meleeCount": 4, "shooterCount": 0, "heavyCount": 0},
+            {"meleeCount": 3, "shooterCount": 2, "heavyCount": 0},
+            {"meleeCount": 3, "shooterCount": 2, "heavyCount": 1},
+        ],
+        "ui": _ui_defaults(),
+        "gameplay": {
+            "stylePointScale": 1.0, "enemyHitPointScale": 1.0,
+            "enemyDamageScale": 1.0, "playerDamageScale": 1.0,
+            "scorePerDefeat": 1000, "scorePerJust": 500,
+            "scorePerCombo": 100, "showDebugHud": True, "showFps": False,
+        },
+        "shader": {
+            "enabled": False,
+            "path": "shaders/postprocess.pso",
+            "sourcePath": "shaders/postprocess.hlsl",
+            "strength": 0.35,
+            "threshold": 0.75,
+            "vignette": 0.45,
+            "tintColor": _color(255, 255, 255),
+        },
+    }
+
+
+UI_ELEMENT_KEYS = [
+    ("hitPointBar", "HPバー", (22, 22, 332, 108), (70, 230, 255)),
+    ("coinStock", "コイン所持", (22, 82, 332, 48), (255, 205, 70)),
+    ("waveDisplay", "ウェーブ表示", (514, 22, 252, 64), (255, 80, 200)),
+    ("enemyCount", "残り敵数", (640, 55, 126, 30), (255, 80, 200)),
+    ("styleRank", "スタイルランク", (1020, 22, 238, 108), (255, 205, 70)),
+    ("combo", "コンボ", (1076, 142, 182, 58), (255, 205, 70)),
+    ("crosshair", "照準", (610, 330, 60, 60), (70, 230, 255)),
+    ("justDisplay", "ジャスト表示", (528, 234, 224, 56), (255, 205, 70)),
+    ("waveBanner", "ウェーブ開始バナー", (360, 162, 560, 98), (255, 205, 70)),
+    ("controlHint", "操作説明", (370, 642, 540, 56), (70, 230, 255)),
+    ("result", "リザルト画面", (296, 136, 688, 448), (255, 205, 70)),
+    ("title", "タイトル画面の文字", (60, 70, 420, 110), (70, 230, 255)),
+]
+
+FONT_CANDIDATES = [
+    "", "Yu Gothic UI", "游ゴシック", "Meiryo UI", "メイリオ",
+    "MS Gothic", "MS ゴシック", "Yu Mincho", "游明朝", "MS Mincho",
+    "MS 明朝", "Consolas", "Segoe UI", "Impact", "Arial Black",
+]
+
+
+def _font_group():
+    return {
+        "fontFamily": "", "sizeScale": 1.0, "thicknessScale": 1.0,
+        "outlineWidth": 0.0, "outlineColor": _color(2, 6, 12),
+        "hasShadow": True,
+    }
+
+
+def _ui_defaults():
+    elements = {}
+    for key, _label, _rect, accent in UI_ELEMENT_KEYS:
+        elements[key] = {
+            "visible": True, "offsetX": 0.0, "offsetY": 0.0,
+            "scale": 1.0, "opacity": 1.0,
+            "baseColor": _color(10, 18, 30),
+            "accentColor": _color(*accent),
+            "fontFamily": "", "fontSizeScale": 1.0,
+        }
+    return {
+        "fontScale": 1.0, "panelCornerCut": 1.0, "panelEdgeStrength": 1.0,
+        "vignetteStrength": 1.0, "lowHitPointEdgeStrength": 1.0,
+        "fontFamily": "", "fontFilePath": "", "fontFileFamily": "",
+        "headingFont": _font_group(), "hudFont": _font_group(),
+        "numbersFont": _font_group(), "captionFont": _font_group(),
+        "elements": elements,
+    }
+
+
+def merge_defaults(loaded, defaults):
+    """読み込んだ設定へ、欠けた項目だけ既定値を補う。"""
+    if isinstance(defaults, dict):
+        result = {}
+        source = loaded if isinstance(loaded, dict) else {}
+        for key, value in defaults.items():
+            result[key] = merge_defaults(source.get(key), value)
+        for key, value in source.items():
+            if key not in result:
+                result[key] = value
+        return result
+    if loaded is None:
+        return copy.deepcopy(defaults)
+    return loaded
+
+
+def find_repository_root():
+    """ツールの配置からリポジトリのルートを自動検出する。"""
+    here = Path(__file__).resolve()
+    for parent in [here.parent, *here.parents]:
+        if (parent / "ThroallIn.vcxproj").exists() or (
+            (parent / "config").is_dir() and (parent / "Game").is_dir()
+        ):
+            return parent
+    # tools/ThroallInTuner/ の2つ上を既定とする。
+    return here.parents[2]
+
+
+# 色はUnity Editor風のダークグレー基調。ロゴや商標素材は使わない。
+COLORS = {
+    "window": "#383838",
+    "panel": "#2b2b2b",
+    "panel_light": "#3f3f3f",
+    "header": "#2f2f2f",
+    "text": "#d6d6d6",
+    "muted": "#9a9a9a",
+    "accent": "#4c7dff",
+    "warning": "#ffb454",
+    "error": "#ff6b6b",
+    "ok": "#7dd87d",
+    "entry": "#1e1e1e",
+    "border": "#1a1a1a",
+}
+
+
+class TunerApp:
+    """Hierarchy / Scene / Inspector / Project / Console のエディタ画面。"""
+
+    def __init__(self, root):
+        self.root = root
+        self.root.title("THROALL`IN Editor")
+        self.root.geometry("1440x900")
+        self.root.configure(bg=COLORS["window"])
+        self.repository_root = find_repository_root()
+        self.config_path = self.repository_root / "config" / "tuning.json"
+        self.editor_settings_path = (
+            Path(__file__).resolve().parent / "editor_settings.json"
+        )
+        self.config = default_config()
+        self.is_dirty = False
+        self.undo_stack = []
+        self.redo_stack = []
+        self.selected_node = "player"
+        self.selected_obstacle = ("pillars", 0)
+        self.selected_spawn_index = 0
+        self.selected_wave_index = 0
+        self.selected_ui_element = "hitPointBar"
+        self.drag_target = None
+        self.preview_phase = 0.0
+        self.is_preview_paused = False
+        self.waveform_path = ""
+        self.editor_settings = self.load_editor_settings()
+        self._history_timer = None
+
+        self._setup_styles()
+        self._build_layout()
+        self.load_config()
+        self._build_hierarchy()
+        self.select_node("player")
+        self.log(f"リポジトリ: {self.repository_root}")
+        self.log("モデル／アニメーション／音声／エフェクトのパス変更は、"
+                 "ゲーム再起動かプレビューのRキー再読み込みで反映されます。")
+        self.root.after(120, self._tick_preview)
+
+    # ------------------------------------------------------------------
+    # 基本設定・ログ・履歴
+    # ------------------------------------------------------------------
+    def _setup_styles(self):
+        style = ttk.Style()
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+        style.configure(".", background=COLORS["window"],
+                        foreground=COLORS["text"], font=("Yu Gothic UI", 9))
+        style.configure("TFrame", background=COLORS["window"])
+        style.configure("Panel.TFrame", background=COLORS["panel"])
+        style.configure("TLabel", background=COLORS["panel"],
+                        foreground=COLORS["text"])
+        style.configure("Muted.TLabel", background=COLORS["panel"],
+                        foreground=COLORS["muted"])
+        style.configure("Header.TLabel", background=COLORS["header"],
+                        foreground=COLORS["text"], font=("Yu Gothic UI", 9, "bold"))
+        style.configure("TButton", background=COLORS["panel_light"],
+                        foreground=COLORS["text"], borderwidth=1, padding=3)
+        style.map("TButton", background=[("active", "#4a4a4a")])
+        style.configure("TEntry", fieldbackground=COLORS["entry"],
+                        foreground=COLORS["text"], insertcolor=COLORS["text"])
+        style.configure("TCheckbutton", background=COLORS["panel"],
+                        foreground=COLORS["text"])
+        style.configure("Treeview", background=COLORS["panel"],
+                        fieldbackground=COLORS["panel"],
+                        foreground=COLORS["text"], borderwidth=0)
+        style.map("Treeview", background=[("selected", "#2c5f8a")])
+        style.configure("TScale", background=COLORS["panel"])
+        style.configure("TScrollbar", background=COLORS["panel_light"])
+
+    def log(self, message, level="info"):
+        timestamp = datetime.now().strftime("%H:%M:%S")
+        self.console_list.insert(tk.END, f"[{timestamp}] {message}")
+        color = {"info": COLORS["text"], "warning": COLORS["warning"],
+                 "error": COLORS["error"], "ok": COLORS["ok"]}.get(level)
+        self.console_list.itemconfig(tk.END, foreground=color)
+        self.console_list.see(tk.END)
+
+    def load_editor_settings(self):
+        try:
+            return json.loads(
+                self.editor_settings_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def save_editor_settings(self):
+        try:
+            self.editor_settings_path.write_text(
+                json.dumps(self.editor_settings, ensure_ascii=False, indent=2),
+                encoding="utf-8")
+        except OSError as error:
+            self.log(f"エディタ設定を保存できません: {error}", "warning")
+
+    def get_value(self, path):
+        value = self.config
+        for key in path:
+            value = value[key]
+        return value
+
+    def set_value(self, path, value, record_history=True):
+        target = self.config
+        for key in path[:-1]:
+            target = target[key]
+        if target[path[-1]] == value:
+            return
+        target[path[-1]] = value
+        self.mark_dirty()
+        self.draw_preview()
+        if record_history:
+            self.schedule_history()
+
+    def mark_dirty(self):
+        self.is_dirty = True
+        self.save_state_label.configure(text="● 未保存の変更")
+
+    def schedule_history(self):
+        # スライダー操作の途中経過を履歴へ積みすぎないよう少し待つ。
+        if self._history_timer is not None:
+            self.root.after_cancel(self._history_timer)
+        self._history_timer = self.root.after(600, self.push_history)
+
+    def push_history(self):
+        self._history_timer = None
+        snapshot = copy.deepcopy(self.config)
+        if self.undo_stack and self.undo_stack[-1] == snapshot:
+            return
+        self.undo_stack.append(snapshot)
+        if len(self.undo_stack) > 100:
+            self.undo_stack.pop(0)
+        self.redo_stack.clear()
+        self._update_history_buttons()
+
+    def undo(self):
+        if len(self.undo_stack) < 2:
+            return
+        self.redo_stack.append(self.undo_stack.pop())
+        self.config = copy.deepcopy(self.undo_stack[-1])
+        self.mark_dirty()
+        self.refresh_inspector()
+        self.draw_preview()
+        self._update_history_buttons()
+        self.log("元に戻しました。")
+
+    def redo(self):
+        if not self.redo_stack:
+            return
+        snapshot = self.redo_stack.pop()
+        self.undo_stack.append(snapshot)
+        self.config = copy.deepcopy(snapshot)
+        self.mark_dirty()
+        self.refresh_inspector()
+        self.draw_preview()
+        self._update_history_buttons()
+        self.log("やり直しました。")
+
+    def _update_history_buttons(self):
+        self.undo_button.configure(
+            state=tk.NORMAL if len(self.undo_stack) >= 2 else tk.DISABLED)
+        self.redo_button.configure(
+            state=tk.NORMAL if self.redo_stack else tk.DISABLED)
+
+    # ------------------------------------------------------------------
+    # レイアウト
+    # ------------------------------------------------------------------
+    def _build_layout(self):
+        toolbar = ttk.Frame(self.root)
+        toolbar.pack(side=tk.TOP, fill=tk.X, padx=4, pady=4)
+        ttk.Button(toolbar, text="▶ Play", command=self.launch_preview).pack(side=tk.LEFT)
+        self.pause_button = ttk.Button(
+            toolbar, text="❚❚ Pause", command=self.toggle_preview_pause)
+        self.pause_button.pack(side=tk.LEFT, padx=2)
+        ttk.Button(toolbar, text="▶| Step", command=self.step_preview).pack(side=tk.LEFT)
+        ttk.Separator(toolbar, orient=tk.VERTICAL).pack(
+            side=tk.LEFT, fill=tk.Y, padx=6)
+        ttk.Button(toolbar, text="保存", command=self.save_config).pack(side=tk.LEFT)
+        self.undo_button = ttk.Button(toolbar, text="Undo", command=self.undo)
+        self.undo_button.pack(side=tk.LEFT, padx=2)
+        self.redo_button = ttk.Button(toolbar, text="Redo", command=self.redo)
+        self.redo_button.pack(side=tk.LEFT)
+        ttk.Button(toolbar, text="プリセット保存",
+                   command=self.save_preset).pack(side=tk.LEFT, padx=(8, 2))
+        ttk.Button(toolbar, text="プリセット読込",
+                   command=self.load_preset).pack(side=tk.LEFT)
+        ttk.Button(toolbar, text="既定値へ戻す",
+                   command=self.reset_defaults).pack(side=tk.LEFT, padx=2)
+        ttk.Button(toolbar, text="ゲーム起動",
+                   command=self.launch_game).pack(side=tk.LEFT, padx=(8, 2))
+        ttk.Button(toolbar, text="フォルダを開く",
+                   command=lambda: self.open_folder(self.repository_root)).pack(side=tk.LEFT)
+        self.save_state_label = ttk.Label(toolbar, text="保存済み")
+        self.save_state_label.pack(side=tk.RIGHT)
+
+        main = ttk.PanedWindow(self.root, orient=tk.HORIZONTAL)
+        main.pack(fill=tk.BOTH, expand=True, padx=4)
+
+        hierarchy_panel = ttk.Frame(main, style="Panel.TFrame", width=220)
+        ttk.Label(hierarchy_panel, text="Hierarchy", style="Header.TLabel").pack(
+            fill=tk.X, padx=6, pady=4)
+        self.hierarchy = ttk.Treeview(hierarchy_panel, show="tree")
+        self.hierarchy.pack(fill=tk.BOTH, expand=True)
+        self.hierarchy.bind("<<TreeviewSelect>>", self._on_hierarchy_select)
+        main.add(hierarchy_panel, weight=1)
+
+        center = ttk.Frame(main, style="Panel.TFrame")
+        ttk.Label(center, text="Scene（上面図：クリック選択／ドラッグ移動）",
+                  style="Header.TLabel").pack(fill=tk.X, padx=6, pady=4)
+        self.scene_canvas = tk.Canvas(center, bg="#20242c", highlightthickness=0)
+        self.scene_canvas.pack(fill=tk.BOTH, expand=True)
+        self.scene_canvas.bind("<Button-1>", self._on_scene_click)
+        self.scene_canvas.bind("<B1-Motion>", self._on_scene_drag)
+        self.scene_canvas.bind("<ButtonRelease-1>", self._on_scene_release)
+        self.scene_canvas.bind("<Configure>", lambda _event: self.draw_preview())
+        ttk.Label(center, text="Side（側面図）", style="Header.TLabel").pack(
+            fill=tk.X, padx=6, pady=2)
+        self.side_canvas = tk.Canvas(center, bg="#20242c", height=150,
+                                     highlightthickness=0)
+        self.side_canvas.pack(fill=tk.X)
+        self.side_canvas.bind("<Configure>", lambda _event: self.draw_preview())
+        main.add(center, weight=3)
+
+        inspector_panel = ttk.Frame(main, style="Panel.TFrame", width=380)
+        ttk.Label(inspector_panel, text="Inspector", style="Header.TLabel").pack(
+            fill=tk.X, padx=6, pady=4)
+        inspector_container = ttk.Frame(inspector_panel, style="Panel.TFrame")
+        inspector_container.pack(fill=tk.BOTH, expand=True)
+        self.inspector_canvas = tk.Canvas(
+            inspector_container, bg=COLORS["panel"], highlightthickness=0)
+        scrollbar = ttk.Scrollbar(inspector_container, orient=tk.VERTICAL,
+                                  command=self.inspector_canvas.yview)
+        self.inspector_canvas.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        self.inspector_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self.inspector_frame = ttk.Frame(self.inspector_canvas, style="Panel.TFrame")
+        self.inspector_window = self.inspector_canvas.create_window(
+            (0, 0), window=self.inspector_frame, anchor="nw")
+        self.inspector_frame.bind(
+            "<Configure>",
+            lambda _e: self.inspector_canvas.configure(
+                scrollregion=self.inspector_canvas.bbox("all")))
+        self.inspector_canvas.bind(
+            "<Configure>",
+            lambda e: self.inspector_canvas.itemconfigure(
+                self.inspector_window, width=e.width))
+        self.inspector_canvas.bind_all("<MouseWheel>", self._on_mouse_wheel)
+        main.add(inspector_panel, weight=2)
+
+        bottom = ttk.PanedWindow(self.root, orient=tk.HORIZONTAL, height=170)
+        bottom.pack(fill=tk.X, padx=4, pady=4)
+        project_panel = ttk.Frame(bottom, style="Panel.TFrame")
+        ttk.Label(project_panel, text="Project", style="Header.TLabel").pack(
+            fill=tk.X, padx=6, pady=4)
+        self.project_text = tk.Text(
+            project_panel, height=6, bg=COLORS["panel"], fg=COLORS["text"],
+            insertbackground=COLORS["text"], relief=tk.FLAT, wrap=tk.WORD)
+        self.project_text.pack(fill=tk.BOTH, expand=True)
+        self.project_text.configure(state=tk.DISABLED)
+        bottom.add(project_panel, weight=1)
+
+        console_panel = ttk.Frame(bottom, style="Panel.TFrame")
+        ttk.Label(console_panel, text="Console", style="Header.TLabel").pack(
+            fill=tk.X, padx=6, pady=4)
+        self.console_list = tk.Listbox(
+            console_panel, bg=COLORS["panel"], fg=COLORS["text"],
+            relief=tk.FLAT, height=6)
+        self.console_list.pack(fill=tk.BOTH, expand=True)
+        bottom.add(console_panel, weight=2)
+
+    def _on_mouse_wheel(self, event):
+        # Inspector上にポインタがあるときだけスクロールする。
+        widget = self.root.winfo_containing(event.x_root, event.y_root)
+        if widget is not None and str(widget).startswith(
+                str(self.inspector_canvas)):
+            self.inspector_canvas.yview_scroll(
+                -1 if event.delta > 0 else 1, "units")
+
+    def _build_hierarchy(self):
+        tree = self.hierarchy
+        for item in tree.get_children():
+            tree.delete(item)
+        scene = tree.insert("", tk.END, iid="scene", text="Scene", open=True)
+        nodes = [
+            ("player", "Player"), ("enemy", "Enemies"), ("gun", "Gun"),
+            ("camera", "Camera"), ("coin", "Coin"), ("arena", "Arena"),
+            ("lights", "Lights"), ("spawn", "SpawnPoints"),
+            ("waves", "Waves"), ("audio", "Audio"), ("effects", "Effects"),
+            ("ui", "UI"), ("shaders", "Shaders"), ("assets", "Assets"),
+            ("build", "Build"), ("library", "Library / DxLib"),
+        ]
+        for node_id, label in nodes:
+            tree.insert(scene, tk.END, iid=node_id, text=label)
+        tree.selection_set("player")
+        tree.focus("player")
+
+    def _on_hierarchy_select(self, _event):
+        selection = self.hierarchy.selection()
+        if selection and selection[0] != self.selected_node:
+            self.select_node(selection[0])
+
+    def select_node(self, node_id):
+        self.selected_node = node_id
+        if self.hierarchy.exists(node_id) and \
+                self.hierarchy.selection() != (node_id,):
+            self.hierarchy.selection_set(node_id)
+        self.refresh_inspector()
+        self.draw_preview()
+        self.update_project_panel()
+
+    def toggle_preview_pause(self):
+        self.is_preview_paused = not self.is_preview_paused
+        self.pause_button.configure(
+            text="▶ Resume" if self.is_preview_paused else "❚❚ Pause")
+
+    def step_preview(self):
+        self.preview_phase += 0.1
+        self.draw_preview()
+
+    def _tick_preview(self):
+        if not self.is_preview_paused:
+            self.preview_phase += 0.05
+            self.draw_preview()
+        self.root.after(120, self._tick_preview)
+
+    # ------------------------------------------------------------------
+    # Inspector部品
+    # ------------------------------------------------------------------
+    def refresh_inspector(self):
+        for child in self.inspector_frame.winfo_children():
+            child.destroy()
+        builder = {
+            "scene": self._inspector_scene,
+            "player": self._inspector_player,
+            "enemy": self._inspector_enemy,
+            "gun": self._inspector_gun,
+            "camera": self._inspector_camera,
+            "coin": self._inspector_coin,
+            "arena": self._inspector_arena,
+            "lights": self._inspector_lights,
+            "spawn": self._inspector_spawn,
+            "waves": self._inspector_waves,
+            "audio": self._inspector_audio,
+            "effects": self._inspector_effects,
+            "ui": self._inspector_ui,
+            "assets": self._inspector_assets,
+            "build": self._inspector_build,
+            "library": self._inspector_library,
+            "shaders": self._inspector_shaders,
+        }.get(self.selected_node, self._inspector_scene)
+        builder(self.inspector_frame)
+        self.inspector_canvas.yview_moveto(0)
+
+    def _section(self, parent, title):
+        frame = ttk.Frame(parent, style="Panel.TFrame")
+        frame.pack(fill=tk.X, padx=6, pady=(6, 0))
+        header = ttk.Button(frame, text=f"▼ {title}")
+        header.pack(fill=tk.X)
+        body = ttk.Frame(frame, style="Panel.TFrame")
+        body.pack(fill=tk.X, padx=4, pady=2)
+
+        def toggle():
+            if body.winfo_ismapped():
+                body.pack_forget()
+                header.configure(text=f"▶ {title}")
+            else:
+                body.pack(fill=tk.X, padx=4, pady=2)
+                header.configure(text=f"▼ {title}")
+
+        header.configure(command=toggle)
+        return body
+
+    def _note(self, parent, text):
+        ttk.Label(parent, text=text, style="Muted.TLabel",
+                  wraplength=340).pack(fill=tk.X, pady=2)
+
+    def _number_row(self, parent, label, path, minimum, maximum, step=0.01):
+        row = ttk.Frame(parent, style="Panel.TFrame")
+        row.pack(fill=tk.X, pady=1)
+        label_widget = ttk.Label(row, text=label, width=16)
+        label_widget.pack(side=tk.LEFT)
+        variable = tk.DoubleVar(value=float(self.get_value(path)))
+        entry = ttk.Entry(row, width=9)
+        entry.pack(side=tk.LEFT)
+        entry.insert(0, self._format_number(variable.get()))
+
+        def apply_value(value, record=True):
+            value = max(minimum, min(maximum, float(value)))
+            variable.set(value)
+            entry.delete(0, tk.END)
+            entry.insert(0, self._format_number(value))
+            self.set_value(path, value, record_history=record)
+
+        scale = ttk.Scale(
+            row, from_=minimum, to=maximum, variable=variable,
+            command=lambda raw: apply_value(float(raw), record=False))
+        scale.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4)
+        scale.bind("<ButtonRelease-1>", lambda _e: self.push_history())
+
+        def commit_entry(_event=None):
+            try:
+                apply_value(float(entry.get()))
+            except ValueError:
+                entry.delete(0, tk.END)
+                entry.insert(0, self._format_number(variable.get()))
+                self.log(f"{label} の数値を読み取れませんでした。", "warning")
+
+        entry.bind("<Return>", commit_entry)
+        entry.bind("<FocusOut>", commit_entry)
+
+        # ラベルを左右へドラッグすると値を増減できるスクラブ操作。
+        drag_state = {"x": 0, "value": 0.0}
+
+        def scrub_start(event):
+            drag_state["x"] = event.x_root
+            drag_state["value"] = variable.get()
+
+        def scrub_move(event):
+            apply_value(drag_state["value"] +
+                        (event.x_root - drag_state["x"]) * step, record=False)
+
+        label_widget.bind("<Button-1>", scrub_start)
+        label_widget.bind("<B1-Motion>", scrub_move)
+        label_widget.bind("<ButtonRelease-1>", lambda _e: self.push_history())
+        label_widget.configure(cursor="sb_h_double_arrow")
+        return variable
+
+    @staticmethod
+    def _format_number(value):
+        return f"{value:.6g}"
+
+    def _vector_rows(self, parent, label, path, minimum=-20.0, maximum=20.0,
+                     step=0.01):
+        ttk.Label(parent, text=label).pack(anchor=tk.W)
+        for axis, axis_label in (("x", "  X"), ("y", "  Y"), ("z", "  Z")):
+            self._number_row(parent, axis_label, (*path, axis),
+                             minimum, maximum, step)
+
+    def _color_row(self, parent, label, path):
+        ttk.Label(parent, text=label).pack(anchor=tk.W)
+        row = ttk.Frame(parent, style="Panel.TFrame")
+        row.pack(fill=tk.X, pady=1)
+        swatch = tk.Label(row, width=3, relief=tk.SUNKEN)
+        swatch.pack(side=tk.LEFT, padx=(0, 4))
+
+        def refresh_swatch():
+            color = self.get_value(path)
+            swatch.configure(bg="#%02x%02x%02x" % (
+                color["red"], color["green"], color["blue"]))
+
+        for channel, channel_label in (("red", "R"), ("green", "G"),
+                                       ("blue", "B")):
+            ttk.Label(row, text=channel_label).pack(side=tk.LEFT)
+            variable = tk.IntVar(value=int(self.get_value((*path, channel))))
+            entry = ttk.Entry(row, width=5, textvariable=variable)
+            entry.pack(side=tk.LEFT, padx=2)
+
+            def commit(channel=channel, variable=variable):
+                try:
+                    value = max(0, min(255, int(variable.get())))
+                except (tk.TclError, ValueError):
+                    return
+                variable.set(value)
+                self.set_value((*path, channel), value)
+                refresh_swatch()
+
+            entry.bind("<Return>", lambda _e, c=commit: c())
+            entry.bind("<FocusOut>", lambda _e, c=commit: c())
+
+        def choose():
+            color = self.get_value(path)
+            chosen = colorchooser.askcolor(
+                color="#%02x%02x%02x" % (color["red"], color["green"],
+                                         color["blue"]),
+                title=label)
+            if chosen[0] is None:
+                return
+            for channel, value in zip(("red", "green", "blue"), chosen[0]):
+                self.set_value((*path, channel), int(value),
+                               record_history=False)
+            self.push_history()
+            self.refresh_inspector()
+
+        ttk.Button(row, text="色を選ぶ", command=choose).pack(side=tk.LEFT)
+        refresh_swatch()
+
+    def _path_row(self, parent, label, path, file_types, source_path=None,
+                  allow_fbx=False):
+        ttk.Label(parent, text=label).pack(anchor=tk.W, pady=(4, 0))
+        row = ttk.Frame(parent, style="Panel.TFrame")
+        row.pack(fill=tk.X, pady=1)
+        variable = tk.StringVar(value=self.get_value(path))
+        entry = ttk.Entry(row, textvariable=variable)
+        entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        status = ttk.Label(row, text="", width=3)
+        status.pack(side=tk.LEFT)
+
+        def refresh_status():
+            value = variable.get().strip()
+            if not value:
+                status.configure(text="－", foreground=COLORS["muted"])
+            elif self.resolve_path(value).exists():
+                status.configure(text="✓", foreground=COLORS["ok"])
+            else:
+                status.configure(text="⚠", foreground=COLORS["warning"])
+
+        def commit(_event=None):
+            self.set_value(path, variable.get().strip())
+            refresh_status()
+            self.update_project_panel(variable.get().strip(),
+                                      self._source_value(source_path))
+
+        entry.bind("<Return>", commit)
+        entry.bind("<FocusOut>", commit)
+        entry.bind("<FocusIn>", lambda _e: self.update_project_panel(
+            variable.get().strip(), self._source_value(source_path)))
+
+        def browse():
+            chosen = filedialog.askopenfilename(
+                title=label, initialdir=str(self.repository_root),
+                filetypes=file_types)
+            if not chosen:
+                return
+            variable.set(self.to_relative_path(Path(chosen)))
+            commit()
+
+        ttk.Button(row, text="選択", command=browse).pack(side=tk.LEFT, padx=2)
+        ttk.Button(row, text="空欄",
+                   command=lambda: (variable.set(""), commit())).pack(side=tk.LEFT)
+        refresh_status()
+
+        if allow_fbx and source_path is not None:
+            source_value = self.get_value(source_path)
+            if source_value:
+                self._note(parent, f"元FBX: {source_value}"
+                                   "（再インポート後は再変換が必要です）")
+            button_row = ttk.Frame(parent, style="Panel.TFrame")
+            button_row.pack(fill=tk.X, pady=1)
+            ttk.Button(
+                button_row, text="FBX取込",
+                command=lambda: self.import_fbx(path, source_path)).pack(side=tk.LEFT)
+            ttk.Button(
+                button_row, text="FBXを変換",
+                command=lambda: self.convert_fbx(source_path)).pack(
+                    side=tk.LEFT, padx=2)
+            ttk.Button(
+                button_row, text="変換後MV1を選ぶ",
+                command=browse).pack(side=tk.LEFT)
+        return variable
+
+    def _source_value(self, source_path):
+        return self.get_value(source_path) if source_path else ""
+
+    def resolve_path(self, value):
+        path = Path(value)
+        return path if path.is_absolute() else self.repository_root / path
+
+    def to_relative_path(self, path):
+        try:
+            return path.resolve().relative_to(
+                self.repository_root.resolve()).as_posix()
+        except ValueError:
+            return str(path)
+
+    def _animation_rows(self, parent, label, path, allow_zero_duration=False):
+        body = self._section(parent, f"Animation: {label}")
+        self._path_row(
+            body, "モデル（.mv1）", (*path, "path"),
+            [("DxLibモデル", "*.mv1"), ("すべてのファイル", "*.*")],
+            source_path=(*path, "sourcePath"), allow_fbx=True)
+        self._number_row(
+            body, "再生時間（秒）", (*path, "durationSeconds"),
+            0.0 if allow_zero_duration else 0.05, 10.0, 0.01)
+        if allow_zero_duration:
+            self._note(body, "0のときは従来の再生速度を使います。")
+
+    def _inspector_scene(self, parent):
+        body = self._section(parent, "Scene")
+        self._note(body, "左のHierarchyで対象を選ぶと、ここにその項目だけが"
+                         "表示されます。Sceneの上面図では柱・遮蔽物・出現地点を"
+                         "クリック選択してドラッグ移動できます。")
+        self._note(body, "数値は保存すると実行中のゲームへ反映されます。"
+                         "モデル／アニメーション／音声／エフェクトのパス変更は"
+                         "再起動かプレビューのRキーで反映されます。")
+        gameplay = self._section(parent, "ゲーム調整（スタイル・難易度・スコア）")
+        self._number_row(gameplay, "スタイルポイント倍率",
+                         ("gameplay", "stylePointScale"), 0, 10, 0.05)
+        self._number_row(gameplay, "敵HP倍率（難易度）",
+                         ("gameplay", "enemyHitPointScale"), 0.1, 10, 0.05)
+        self._number_row(gameplay, "敵攻撃力倍率（難易度）",
+                         ("gameplay", "enemyDamageScale"), 0, 10, 0.05)
+        self._number_row(gameplay, "プレイヤー与ダメージ倍率",
+                         ("gameplay", "playerDamageScale"), 0, 10, 0.05)
+        self._number_row(gameplay, "撃破スコア",
+                         ("gameplay", "scorePerDefeat"), 0, 100000, 100)
+        self._number_row(gameplay, "ジャストスコア",
+                         ("gameplay", "scorePerJust"), 0, 100000, 100)
+        self._number_row(gameplay, "コンボスコア",
+                         ("gameplay", "scorePerCombo"), 0, 100000, 100)
+        for key, label in (("showDebugHud", "デバッグ表示"),
+                           ("showFps", "FPS表示")):
+            variable = tk.BooleanVar(
+                value=bool(self.config["gameplay"][key]))
+            ttk.Checkbutton(
+                gameplay, text=label, variable=variable,
+                command=lambda key=key, variable=variable: self.set_value(
+                    ("gameplay", key), bool(variable.get()))).pack(anchor=tk.W)
+        project = self._section(parent, "プロジェクト管理")
+        self._note(project, "設定のバックアップは保存時に config/backups/ へ"
+                            "作られます。プリセットは上部ボタンから保存・"
+                            "読み込みできます。Git操作はGitHub Desktopで"
+                            "行ってください（エディタからコミットはしません）。")
+        ttk.Label(project, text=f"変更履歴: Undo {len(self.undo_stack)}件 / "
+                                f"Redo {len(self.redo_stack)}件").pack(anchor=tk.W)
+        backup_dir = self.repository_root / "config" / "backups"
+        backups = sorted(backup_dir.glob("*.json"), reverse=True) \
+            if backup_dir.is_dir() else []
+        ttk.Label(project, text="バックアップ: " + (
+            ", ".join(path.name for path in backups[:5])
+            if backups else "まだありません")).pack(anchor=tk.W)
+        ttk.Button(project, text="シーンプリセット保存",
+                   command=self.save_preset).pack(anchor=tk.W, pady=2)
+        ttk.Button(project, text="シーンプリセット読込",
+                   command=self.load_preset).pack(anchor=tk.W)
+
+    def _inspector_player(self, parent):
+        model = self._section(parent, "Model")
+        self._path_row(model, "プレイヤーモデル（.mv1）",
+                       ("player", "modelPath"),
+                       [("DxLibモデル", "*.mv1"), ("すべてのファイル", "*.*")],
+                       source_path=("player", "modelSourcePath"),
+                       allow_fbx=True)
+        transform = self._section(parent, "Transform")
+        self._number_row(transform, "Scale", ("player", "scale"),
+                         0.001, 1.0, 0.001)
+        self._vector_rows(transform, "Position Offset", ("player", "offset"))
+        self._number_row(transform, "Yaw Offset（度）",
+                         ("player", "yawOffsetDegrees"), -360.0, 360.0, 1.0)
+        params = self._section(parent, "Parameters")
+        self._number_row(params, "移動速度", ("player", "moveSpeed"), 0, 30, 0.1)
+        self._number_row(params, "射撃中移動速度",
+                         ("player", "aimingMoveSpeed"), 0, 30, 0.1)
+        self._number_row(params, "ジャンプ力",
+                         ("player", "jumpVelocity"), 0, 30, 0.1)
+        self._number_row(params, "回避速度", ("player", "dodgeSpeed"), 0, 60, 0.5)
+        self._number_row(params, "回避時間（秒）",
+                         ("player", "dodgeDurationSeconds"), 0.01, 2.0, 0.01)
+        self._number_row(params, "HP", ("player", "maxHitPoints"), 1, 10000, 1)
+        for key, label in (("idle", "Idle"), ("move", "Move"),
+                           ("jump", "Jump"), ("dodge", "Dodge"),
+                           ("aim", "Aim")):
+            self._animation_rows(parent, label, ("player", "animations", key))
+
+    def _inspector_enemy(self, parent):
+        model = self._section(parent, "Model")
+        self._path_row(model, "敵共通モデル（.mv1）",
+                       ("enemy", "modelPath"),
+                       [("DxLibモデル", "*.mv1"), ("すべてのファイル", "*.*")],
+                       source_path=("enemy", "modelSourcePath"),
+                       allow_fbx=True)
+        for key, label in (("idle", "Idle"), ("move", "Move"),
+                           ("attack", "Attack")):
+            self._animation_rows(parent, label, ("enemy", "animations", key),
+                                 allow_zero_duration=True)
+        for key, label in (("melee", "近接型"), ("shooter", "射撃型"),
+                           ("heavy", "大型")):
+            body = self._section(parent, label)
+            base = ("enemy", "types", key)
+            self._number_row(body, "Scale", (*base, "scale"), 0.001, 1.0, 0.001)
+            self._vector_rows(body, "Position Offset", (*base, "offset"))
+            self._number_row(body, "HP", (*base, "hitPoints"), 1, 10000, 1)
+            self._number_row(body, "移動速度", (*base, "moveSpeed"), 0, 30, 0.1)
+            self._number_row(body, "攻撃力", (*base, "attackDamage"), 0, 1000, 1)
+            self._number_row(body, "攻撃間隔（秒）",
+                             (*base, "attackCooldownSeconds"), 0.05, 10, 0.05)
+
+    def _inspector_gun(self, parent):
+        model = self._section(parent, "Model")
+        self._path_row(model, "銃モデル（.mv1、空欄でコード描画銃）",
+                       ("gun", "modelPath"),
+                       [("DxLibモデル", "*.mv1"), ("すべてのファイル", "*.*")],
+                       source_path=("gun", "modelSourcePath"), allow_fbx=True)
+        transform = self._section(parent, "Transform")
+        self._vector_rows(transform, "Position Offset（X右 Y上 Z前）",
+                          ("gun", "offset"), -5, 5, 0.01)
+        self._vector_rows(transform, "Rotation Offset（度）",
+                          ("gun", "rotationDegrees"), -180, 180, 1)
+        self._number_row(transform, "Scale", ("gun", "scale"), 0.01, 10, 0.01)
+        self._vector_rows(transform, "Muzzle Offset",
+                          ("gun", "muzzleOffset"), -5, 5, 0.01)
+
+    def _inspector_camera(self, parent):
+        normal = self._section(parent, "Camera: 通常")
+        self._number_row(normal, "距離", ("camera", "normalDistance"), 1, 40, 0.1)
+        self._number_row(normal, "高さ", ("camera", "normalHeight"), -2, 10, 0.05)
+        self._number_row(normal, "左右オフセット",
+                         ("camera", "normalSideOffset"), -10, 10, 0.05)
+        self._number_row(normal, "FOV（度）",
+                         ("camera", "normalFieldOfViewDegrees"), 20, 140, 0.5)
+        lock = self._section(parent, "Camera: ロックオン")
+        self._number_row(lock, "最小距離",
+                         ("camera", "lockOnMinimumDistance"), 1, 40, 0.1)
+        self._number_row(lock, "最大距離",
+                         ("camera", "lockOnMaximumDistance"), 1, 40, 0.1)
+        self._number_row(lock, "高さ", ("camera", "lockOnHeight"), -2, 10, 0.05)
+        self._number_row(lock, "左右オフセット",
+                         ("camera", "lockOnSideOffset"), -10, 10, 0.05)
+        self._number_row(lock, "FOV（度）",
+                         ("camera", "lockOnFieldOfViewDegrees"), 20, 140, 0.5)
+        control = self._section(parent, "操作")
+        self._number_row(control, "マウス感度",
+                         ("camera", "mouseSensitivity"), 0.0001, 0.02, 0.0001)
+        self._number_row(control, "スティック横感度",
+                         ("camera", "stickYawSpeed"), 0, 10, 0.1)
+        self._number_row(control, "スティック縦感度",
+                         ("camera", "stickPitchSpeed"), 0, 10, 0.1)
+        self._number_row(control, "ピッチ最小（度）",
+                         ("camera", "pitchMinimumDegrees"), -90, 90, 1)
+        self._number_row(control, "ピッチ最大（度）",
+                         ("camera", "pitchMaximumDegrees"), -90, 90, 1)
+
+    def _inspector_coin(self, parent):
+        body = self._section(parent, "Coin")
+        self._number_row(body, "半径", ("coin", "radius"), 0.05, 2.0, 0.01)
+        self._vector_rows(body, "投げ位置オフセット（X右 Y上 Z前）",
+                          ("coin", "throwOffset"), -5, 5, 0.01)
+
+    def _obstacle_editor(self, parent, title, key):
+        body = self._section(parent, title)
+        items = self.config["arena"][key]
+        listbox = tk.Listbox(body, height=6, bg=COLORS["entry"],
+                             fg=COLORS["text"], relief=tk.FLAT,
+                             exportselection=False)
+        listbox.pack(fill=tk.X)
+        for index, item in enumerate(items):
+            listbox.insert(tk.END, f"{index + 1}: x={item['x']:.1f} "
+                                   f"z={item['z']:.1f} h={item['height']:.1f}")
+        selected_kind, selected_index = self.selected_obstacle
+        if selected_kind == key and items:
+            listbox.selection_set(min(selected_index, len(items) - 1))
+
+        def on_select(_event):
+            selection = listbox.curselection()
+            if selection:
+                self.selected_obstacle = (key, selection[0])
+                self.refresh_inspector()
+                self.draw_preview()
+
+        listbox.bind("<<ListboxSelect>>", on_select)
+        button_row = ttk.Frame(body, style="Panel.TFrame")
+        button_row.pack(fill=tk.X, pady=2)
+
+        def add_item():
+            items.append({"x": 0.0, "z": 10.0, "halfWidth": 1.3,
+                          "halfDepth": 1.3,
+                          "height": 8.0 if key == "pillars" else 1.2})
+            self.selected_obstacle = (key, len(items) - 1)
+            self.mark_dirty()
+            self.push_history()
+            self.refresh_inspector()
+            self.draw_preview()
+
+        def delete_item():
+            selection = listbox.curselection()
+            if not selection:
+                return
+            del items[selection[0]]
+            self.selected_obstacle = (key, 0)
+            self.mark_dirty()
+            self.push_history()
+            self.refresh_inspector()
+            self.draw_preview()
+
+        ttk.Button(button_row, text="追加", command=add_item).pack(side=tk.LEFT)
+        ttk.Button(button_row, text="削除", command=delete_item).pack(
+            side=tk.LEFT, padx=2)
+        if items:
+            index = min(self.selected_obstacle[1]
+                        if self.selected_obstacle[0] == key else 0,
+                        len(items) - 1)
+            base = ("arena", key, index)
+            self._number_row(body, "X", (*base, "x"), -34, 34, 0.1)
+            self._number_row(body, "Z", (*base, "z"), -34, 34, 0.1)
+            self._number_row(body, "半幅", (*base, "halfWidth"), 0.05, 10, 0.05)
+            self._number_row(body, "半奥行", (*base, "halfDepth"), 0.05, 10, 0.05)
+            self._number_row(body, "高さ", (*base, "height"), 0.05, 30, 0.1)
+
+    def _inspector_arena(self, parent):
+        self._obstacle_editor(parent, "柱（Pillars）", "pillars")
+        self._obstacle_editor(parent, "遮蔽物（Covers）", "covers")
+        colors = self._section(parent, "色と霧")
+        self._color_row(colors, "床の色", ("arena", "floorColor"))
+        self._color_row(colors, "壁の色", ("arena", "wallColor"))
+        self._color_row(colors, "ネオン（シアン）", ("arena", "neonCyanColor"))
+        self._color_row(colors, "ネオン（マゼンタ）",
+                        ("arena", "neonMagentaColor"))
+        self._color_row(colors, "霧の色", ("arena", "fogColor"))
+        self._number_row(colors, "霧の開始距離", ("arena", "fogStart"), 0, 300, 1)
+        self._number_row(colors, "霧の終了距離", ("arena", "fogEnd"), 1, 600, 1)
+        self._note(colors, "配置の変更は保存後、実行中にも反映されます。"
+                           "敵の経路探索は再起動時に作り直されます。")
+
+    def _inspector_lights(self, parent):
+        ambient = self._section(parent, "環境光")
+        self._color_row(ambient, "色", ("lights", "ambientColor"))
+        self._number_row(ambient, "強さ", ("lights", "ambientIntensity"),
+                         0, 3, 0.05)
+        directional = self._section(parent, "方向光")
+        self._number_row(directional, "向き（ヨー度）",
+                         ("lights", "directionalYawDegrees"), -360, 360, 1)
+        self._number_row(directional, "向き（ピッチ度）",
+                         ("lights", "directionalPitchDegrees"), -90, 90, 1)
+        self._color_row(directional, "色", ("lights", "directionalColor"))
+        self._number_row(directional, "強さ",
+                         ("lights", "directionalIntensity"), 0, 3, 0.05)
+        neon = self._section(parent, "ネオン")
+        self._color_row(neon, "ネオン色（全体へ掛ける）",
+                        ("lights", "neonColor"))
+
+    def _inspector_spawn(self, parent):
+        body = self._section(parent, "SpawnPoints")
+        points = self.config["spawnPoints"]
+        listbox = tk.Listbox(body, height=8, bg=COLORS["entry"],
+                             fg=COLORS["text"], relief=tk.FLAT,
+                             exportselection=False)
+        listbox.pack(fill=tk.X)
+        for index, point in enumerate(points):
+            listbox.insert(tk.END, f"{index + 1}: x={point['x']:.1f} "
+                                   f"z={point['z']:.1f}")
+        if points:
+            listbox.selection_set(min(self.selected_spawn_index,
+                                      len(points) - 1))
+
+        def on_select(_event):
+            selection = listbox.curselection()
+            if selection:
+                self.selected_spawn_index = selection[0]
+                self.refresh_inspector()
+                self.draw_preview()
+
+        listbox.bind("<<ListboxSelect>>", on_select)
+        button_row = ttk.Frame(body, style="Panel.TFrame")
+        button_row.pack(fill=tk.X, pady=2)
+
+        def add_point():
+            points.append(_vec(0.0, 0.0, 20.0))
+            self.selected_spawn_index = len(points) - 1
+            self.mark_dirty()
+            self.push_history()
+            self.refresh_inspector()
+            self.draw_preview()
+
+        def delete_point():
+            if len(points) <= 1:
+                self.log("出現地点は最低1つ必要です。", "warning")
+                return
+            del points[min(self.selected_spawn_index, len(points) - 1)]
+            self.selected_spawn_index = 0
+            self.mark_dirty()
+            self.push_history()
+            self.refresh_inspector()
+            self.draw_preview()
+
+        ttk.Button(button_row, text="追加", command=add_point).pack(side=tk.LEFT)
+        ttk.Button(button_row, text="削除", command=delete_point).pack(
+            side=tk.LEFT, padx=2)
+        if points:
+            index = min(self.selected_spawn_index, len(points) - 1)
+            self._vector_rows(body, "位置", ("spawnPoints", index),
+                              -34, 34, 0.1)
+        self._note(body, "ウェーブ開始時にプレイヤーから遠い順に使われます。"
+                         "変更は次のウェーブ／再起動で反映されます。")
+
+    def _inspector_waves(self, parent):
+        body = self._section(parent, "Waves")
+        waves = self.config["waves"]
+        listbox = tk.Listbox(body, height=6, bg=COLORS["entry"],
+                             fg=COLORS["text"], relief=tk.FLAT,
+                             exportselection=False)
+        listbox.pack(fill=tk.X)
+        for index, wave in enumerate(waves):
+            listbox.insert(tk.END, f"Wave {index + 1}: 近接{wave['meleeCount']} "
+                                   f"射撃{wave['shooterCount']} "
+                                   f"大型{wave['heavyCount']}")
+        if waves:
+            listbox.selection_set(min(self.selected_wave_index,
+                                      len(waves) - 1))
+
+        def on_select(_event):
+            selection = listbox.curselection()
+            if selection:
+                self.selected_wave_index = selection[0]
+                self.refresh_inspector()
+
+        listbox.bind("<<ListboxSelect>>", on_select)
+        button_row = ttk.Frame(body, style="Panel.TFrame")
+        button_row.pack(fill=tk.X, pady=2)
+
+        def add_wave():
+            waves.append({"meleeCount": 3, "shooterCount": 1, "heavyCount": 0})
+            self.selected_wave_index = len(waves) - 1
+            self.mark_dirty()
+            self.push_history()
+            self.refresh_inspector()
+
+        def delete_wave():
+            if len(waves) <= 1:
+                self.log("ウェーブは最低1つ必要です。", "warning")
+                return
+            del waves[min(self.selected_wave_index, len(waves) - 1)]
+            self.selected_wave_index = 0
+            self.mark_dirty()
+            self.push_history()
+            self.refresh_inspector()
+
+        ttk.Button(button_row, text="追加", command=add_wave).pack(side=tk.LEFT)
+        ttk.Button(button_row, text="削除", command=delete_wave).pack(
+            side=tk.LEFT, padx=2)
+        if waves:
+            index = min(self.selected_wave_index, len(waves) - 1)
+            for key, label in (("meleeCount", "近接型の数"),
+                               ("shooterCount", "射撃型の数"),
+                               ("heavyCount", "大型の数")):
+                self._number_row(body, label, ("waves", index, key), 0, 30, 1)
+        self._note(body, "変更は再起動またはプレビュー再読み込みで反映されます。")
+
+    def _audio_rows(self, parent, label, path):
+        body = self._section(parent, f"AudioSource: {label}")
+        self._path_row(body, "音声ファイル（空欄で合成音）", (*path, "path"),
+                       [("音声", "*.wav *.mp3 *.ogg"),
+                        ("すべてのファイル", "*.*")])
+        self._number_row(body, "音量", (*path, "volume"), 0, 2, 0.05)
+        ttk.Button(body, text="試聴",
+                   command=lambda: self.audition_audio(path)).pack(
+                       anchor=tk.W, pady=2)
+
+    def _inspector_audio(self, parent):
+        note = self._section(parent, "Audio")
+        self._note(note, "空欄ならコード合成音を使います。ファイルが無い・"
+                         "読めない場合も合成音へ戻ります。音量は実行中に反映、"
+                         "パス変更は再起動／プレビュー再読み込みで反映されます。")
+        self.waveform_canvas = tk.Canvas(
+            note, bg="#20242c", height=70, highlightthickness=0)
+        self.waveform_canvas.pack(fill=tk.X, pady=2)
+        self._draw_waveform()
+        self._audio_rows(parent, "BGM（タイトル）", ("audio", "bgm", "title"))
+        self._audio_rows(parent, "BGM（戦闘）", ("audio", "bgm", "battle"))
+        for key, label in AUDIO_EFFECT_KEYS:
+            self._audio_rows(parent, label, ("audio", "effects", key))
+
+    def _inspector_effects(self, parent):
+        note = self._section(parent, "Effects")
+        self._note(note, "Effekseerの .efk / .efkefc を指定します。空欄なら"
+                         "コード描画エフェクトを使います。スケール・位置・"
+                         "回転・速度は実行中に反映、パス変更は再起動／"
+                         "プレビュー再読み込みで反映されます。")
+        for key, label in EFFECT_KEYS:
+            body = self._section(parent, f"Effect: {label}")
+            base = ("effects", key)
+            self._path_row(body, "エフェクトファイル", (*base, "path"),
+                           [("Effekseer", "*.efk *.efkefc"),
+                            ("すべてのファイル", "*.*")])
+            self._number_row(body, "スケール", (*base, "scale"), 0.01, 20, 0.05)
+            self._vector_rows(body, "位置オフセット（X右 Y上 Z前）",
+                              (*base, "offset"), -10, 10, 0.05)
+            self._vector_rows(body, "回転オフセット（度）",
+                              (*base, "rotationDegrees"), -360, 360, 1)
+            self._number_row(body, "再生速度", (*base, "speed"), 0.05, 5, 0.05)
+
+
+    def _font_family_row(self, parent, label, path):
+        ttk.Label(parent, text=label).pack(anchor=tk.W, pady=(4, 0))
+        variable = tk.StringVar(value=self.get_value(path))
+        combo = ttk.Combobox(parent, textvariable=variable,
+                             values=FONT_CANDIDATES)
+        combo.pack(fill=tk.X)
+        combo.bind("<<ComboboxSelected>>",
+                   lambda _e: self.set_value(path, variable.get().strip()))
+        combo.bind("<FocusOut>",
+                   lambda _e: self.set_value(path, variable.get().strip()))
+        self._note(parent, "空欄は既定フォントです。存在しない名前は"
+                           "ゲーム側で既定へ戻ります。")
+
+    def _inspector_ui(self, parent):
+        body = self._section(parent, "UI全体")
+        self._number_row(body, "フォントサイズ倍率", ("ui", "fontScale"),
+                         0.3, 3.0, 0.05)
+        self._number_row(body, "パネル切り欠き", ("ui", "panelCornerCut"),
+                         0, 4, 0.05)
+        self._number_row(body, "パネル縁取りの強さ",
+                         ("ui", "panelEdgeStrength"), 0, 4, 0.05)
+        self._number_row(body, "ビネットの強さ",
+                         ("ui", "vignetteStrength"), 0, 4, 0.05)
+        self._number_row(body, "低HP時の縁の強さ",
+                         ("ui", "lowHitPointEdgeStrength"), 0, 4, 0.05)
+        button_row = ttk.Frame(body, style="Panel.TFrame")
+        button_row.pack(fill=tk.X, pady=2)
+        ttk.Button(button_row, text="UIプリセット保存",
+                   command=self.save_ui_preset).pack(side=tk.LEFT)
+        ttk.Button(button_row, text="UIプリセット読込",
+                   command=self.load_ui_preset).pack(side=tk.LEFT, padx=2)
+
+        font = self._section(parent, "フォント")
+        self._font_family_row(font, "全体のフォント", ("ui", "fontFamily"))
+        self._path_row(font, "フォントファイル（.ttf / .otf）",
+                       ("ui", "fontFilePath"),
+                       [("フォント", "*.ttf *.otf"),
+                        ("すべてのファイル", "*.*")])
+        ttk.Button(font, text="フォントを取り込む",
+                   command=self.import_font).pack(anchor=tk.W, pady=2)
+        ttk.Label(font, text="フォントファイル内のファミリー名").pack(anchor=tk.W)
+        family_variable = tk.StringVar(
+            value=self.config["ui"]["fontFileFamily"])
+        family_entry = ttk.Entry(font, textvariable=family_variable)
+        family_entry.pack(fill=tk.X)
+        family_entry.bind(
+            "<FocusOut>",
+            lambda _e: self.set_value(("ui", "fontFileFamily"),
+                                      family_variable.get().strip()))
+        self._note(font, "フォントファイルは assets/fonts/ へ取り込んで"
+                         "読み込みます。読み込み失敗時は既定フォントへ"
+                         "戻ります。配布する場合はフォントのライセンスを"
+                         "確認してください。")
+        ttk.Label(font, text="フォントプレビュー").pack(anchor=tk.W, pady=(6, 0))
+        for candidate in FONT_CANDIDATES[1:]:
+            preview = tk.Label(
+                font, text=f"{candidate}: THROALL`IN 0123 あいうえお",
+                bg=COLORS["panel"], fg=COLORS["text"], anchor=tk.W)
+            try:
+                preview.configure(font=(candidate, 12, "bold"))
+            except tk.TclError:
+                pass
+            preview.pack(fill=tk.X)
+
+        for key, label in (("headingFont", "見出し"), ("hudFont", "HUD"),
+                           ("numbersFont", "数字"),
+                           ("captionFont", "説明文")):
+            group = self._section(parent, f"フォントグループ: {label}")
+            base = ("ui", key)
+            self._font_family_row(group, "フォント", (*base, "fontFamily"))
+            self._number_row(group, "サイズ倍率", (*base, "sizeScale"),
+                             0.3, 3, 0.05)
+            self._number_row(group, "太さ倍率", (*base, "thicknessScale"),
+                             0.1, 4, 0.05)
+            self._number_row(group, "縁取りの太さ", (*base, "outlineWidth"),
+                             0, 8, 0.25)
+            self._color_row(group, "縁取りの色", (*base, "outlineColor"))
+            shadow = tk.BooleanVar(value=bool(self.get_value((*base, "hasShadow"))))
+            ttk.Checkbutton(
+                group, text="影を付ける", variable=shadow,
+                command=lambda base=base, shadow=shadow: self.set_value(
+                    (*base, "hasShadow"), bool(shadow.get()))).pack(anchor=tk.W)
+
+        elements = self._section(parent, "UI要素")
+        listbox = tk.Listbox(elements, height=8, bg=COLORS["entry"],
+                             fg=COLORS["text"], relief=tk.FLAT,
+                             exportselection=False)
+        listbox.pack(fill=tk.X)
+        for index, (key, label, _rect, _accent) in enumerate(UI_ELEMENT_KEYS):
+            listbox.insert(tk.END, label)
+            if key == self.selected_ui_element:
+                listbox.selection_set(index)
+
+        def on_select(_event):
+            selection = listbox.curselection()
+            if selection:
+                self.selected_ui_element = UI_ELEMENT_KEYS[selection[0]][0]
+                self.refresh_inspector()
+                self.draw_preview()
+
+        listbox.bind("<<ListboxSelect>>", on_select)
+        self._note(elements, "Scene欄のUIレイアウト模式図で、枠をドラッグして"
+                             "位置を動かせます。")
+        key = self.selected_ui_element
+        base = ("ui", "elements", key)
+        visible = tk.BooleanVar(value=bool(self.get_value((*base, "visible"))))
+        ttk.Checkbutton(
+            elements, text="表示する", variable=visible,
+            command=lambda: self.set_value((*base, "visible"),
+                                           bool(visible.get()))).pack(anchor=tk.W)
+        self._number_row(elements, "位置オフセットX", (*base, "offsetX"),
+                         -640, 640, 1)
+        self._number_row(elements, "位置オフセットY", (*base, "offsetY"),
+                         -360, 360, 1)
+        self._number_row(elements, "大きさ", (*base, "scale"), 0.1, 4, 0.05)
+        self._number_row(elements, "透明度", (*base, "opacity"), 0, 1, 0.05)
+        self._color_row(elements, "基調色", (*base, "baseColor"))
+        self._color_row(elements, "アクセント色", (*base, "accentColor"))
+        self._font_family_row(elements, "要素のフォント",
+                              (*base, "fontFamily"))
+        self._number_row(elements, "フォントサイズ倍率",
+                         (*base, "fontSizeScale"), 0.3, 3, 0.05)
+
+    def import_font(self):
+        chosen = filedialog.askopenfilename(
+            title="フォントを取り込む",
+            filetypes=[("フォント", "*.ttf *.otf"),
+                       ("すべてのファイル", "*.*")])
+        if not chosen:
+            return
+        source = Path(chosen)
+        destination_dir = self.repository_root / "assets" / "fonts"
+        try:
+            destination_dir.mkdir(parents=True, exist_ok=True)
+            destination = destination_dir / source.name
+            if source.resolve() != destination.resolve():
+                shutil.copy2(source, destination)
+        except OSError as error:
+            self.log(f"フォントを取り込めません: {error}", "error")
+            return
+        self.set_value(("ui", "fontFilePath"),
+                       self.to_relative_path(destination), record_history=False)
+        self.push_history()
+        self.refresh_inspector()
+        self.log(f"フォントを取り込みました: "
+                 f"{self.to_relative_path(destination)}", "ok")
+        self.log("フォントファイル内のファミリー名を入力してください。"
+                 "分からない場合はフォントビューアで確認できます。",
+                 "warning")
+
+    def save_ui_preset(self):
+        preset_dir = self.repository_root / "config" / "presets"
+        preset_dir.mkdir(parents=True, exist_ok=True)
+        chosen = filedialog.asksaveasfilename(
+            title="UIプリセットを保存", initialdir=str(preset_dir),
+            defaultextension=".json", filetypes=[("JSON", "*.json")])
+        if not chosen:
+            return
+        try:
+            Path(chosen).write_text(
+                json.dumps({"ui": self.config["ui"]}, ensure_ascii=False,
+                           indent=2) + "\n",
+                encoding="utf-8")
+            self.log(f"UIプリセットを保存しました: {chosen}", "ok")
+        except OSError as error:
+            self.log(f"UIプリセットを保存できません: {error}", "error")
+
+    def load_ui_preset(self):
+        preset_dir = self.repository_root / "config" / "presets"
+        chosen = filedialog.askopenfilename(
+            title="UIプリセットを読み込む",
+            initialdir=str(preset_dir) if preset_dir.is_dir()
+            else str(self.repository_root),
+            filetypes=[("JSON", "*.json"), ("すべてのファイル", "*.*")])
+        if not chosen:
+            return
+        try:
+            loaded = json.loads(Path(chosen).read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as error:
+            self.log(f"UIプリセットを読めません: {error}", "error")
+            return
+        ui_value = loaded.get("ui", loaded) if isinstance(loaded, dict) else {}
+        self.config["ui"] = merge_defaults(ui_value, _ui_defaults())
+        self.mark_dirty()
+        self.push_history()
+        self.refresh_inspector()
+        self.draw_preview()
+        self.log(f"UIプリセットを読み込みました: {chosen}", "ok")
+
+
+    # ------------------------------------------------------------------
+    # アセット管理
+    # ------------------------------------------------------------------
+    def _asset_files(self):
+        roots = [self.repository_root / "assets",
+                 self.repository_root / "shaders",
+                 self.repository_root / "config"]
+        files = []
+        for root in roots:
+            if root.is_dir():
+                for path in sorted(root.rglob("*")):
+                    if path.is_file() and "backups" not in path.parts:
+                        files.append(path)
+        return files
+
+    def _inspector_assets(self, parent):
+        body = self._section(parent, "Assets")
+        self._note(body, "モデル／アニメーション／テクスチャ／音声／"
+                         "Effekseer／シェーダー／フォントの一覧です。"
+                         "設定から参照されていないファイルには未使用の"
+                         "警告を付けます。")
+        files = self._asset_files()
+        config_text = json.dumps(self.config, ensure_ascii=False)
+        listbox = tk.Listbox(body, height=18, bg=COLORS["entry"],
+                             fg=COLORS["text"], relief=tk.FLAT,
+                             exportselection=False)
+        listbox.pack(fill=tk.BOTH, expand=True)
+        self._asset_list_files = files
+        for index, path in enumerate(files):
+            relative = self.to_relative_path(path)
+            is_used = relative in config_text or path.name in config_text
+            listbox.insert(tk.END, relative + ("" if is_used else "  ⚠未使用"))
+            if not is_used:
+                listbox.itemconfig(index, foreground=COLORS["warning"])
+        if not files:
+            listbox.insert(tk.END, "（アセットが見つかりません）")
+
+        def selected_file():
+            selection = listbox.curselection()
+            if selection and selection[0] < len(self._asset_list_files):
+                return self._asset_list_files[selection[0]]
+            return None
+
+        button_row = ttk.Frame(body, style="Panel.TFrame")
+        button_row.pack(fill=tk.X, pady=2)
+
+        def import_asset():
+            chosen = filedialog.askopenfilename(
+                title="アセットを取り込む",
+                filetypes=[("アセット",
+                            "*.mv1 *.fbx *.png *.jpg *.wav *.mp3 *.ogg "
+                            "*.efk *.efkefc *.hlsl *.ttf *.otf"),
+                           ("すべてのファイル", "*.*")])
+            if not chosen:
+                return
+            source = Path(chosen)
+            suffix = source.suffix.lower()
+            if suffix in (".wav", ".mp3", ".ogg"):
+                folder = self.repository_root / "assets" / "audio"
+            elif suffix in (".efk", ".efkefc"):
+                folder = self.repository_root / "assets" / "vfx"
+            elif suffix in (".ttf", ".otf"):
+                folder = self.repository_root / "assets" / "fonts"
+            elif suffix == ".hlsl":
+                folder = self.repository_root / "shaders"
+            else:
+                folder = self.repository_root / "assets" / "models"
+            try:
+                folder.mkdir(parents=True, exist_ok=True)
+                destination = folder / source.name
+                if source.resolve() != destination.resolve():
+                    shutil.copy2(source, destination)
+                self.log(f"取り込みました: {self.to_relative_path(destination)}",
+                         "ok")
+            except OSError as error:
+                self.log(f"取り込めません: {error}", "error")
+            self.refresh_inspector()
+
+        def rename_asset():
+            path = selected_file()
+            if path is None:
+                return
+            dialog = tk.Toplevel(self.root)
+            dialog.title("名前変更")
+            dialog.configure(bg=COLORS["panel"])
+            variable = tk.StringVar(value=path.name)
+            ttk.Entry(dialog, textvariable=variable, width=40).pack(
+                padx=8, pady=8)
+
+            def apply_rename():
+                new_path = path.with_name(variable.get().strip())
+                try:
+                    path.rename(new_path)
+                    self.log(f"名前変更: {path.name} → {new_path.name}", "ok")
+                    self.log("設定が旧パスを参照している場合は、"
+                             "Inspectorで選び直してください。", "warning")
+                except OSError as error:
+                    self.log(f"名前変更できません: {error}", "error")
+                dialog.destroy()
+                self.refresh_inspector()
+
+            ttk.Button(dialog, text="変更", command=apply_rename).pack(pady=4)
+
+        def delete_asset():
+            path = selected_file()
+            if path is None:
+                return
+            if not messagebox.askyesno(
+                    "削除", f"{self.to_relative_path(path)} を削除しますか？"):
+                return
+            try:
+                path.unlink()
+                self.log(f"削除しました: {self.to_relative_path(path)}", "ok")
+            except OSError as error:
+                self.log(f"削除できません: {error}", "error")
+            self.refresh_inspector()
+
+        ttk.Button(button_row, text="インポート",
+                   command=import_asset).pack(side=tk.LEFT)
+        ttk.Button(button_row, text="名前変更",
+                   command=rename_asset).pack(side=tk.LEFT, padx=2)
+        ttk.Button(button_row, text="削除",
+                   command=delete_asset).pack(side=tk.LEFT)
+        ttk.Button(button_row, text="フォルダを開く",
+                   command=lambda: self.open_folder(
+                       selected_file().parent if selected_file()
+                       else self.repository_root / "assets")).pack(
+                           side=tk.LEFT, padx=2)
+        ttk.Button(button_row, text="再読み込み",
+                   command=self.refresh_inspector).pack(side=tk.LEFT)
+
+    # ------------------------------------------------------------------
+    # ビルド／パッケージ化
+    # ------------------------------------------------------------------
+    def find_msbuild(self):
+        configured = self.editor_settings.get("msbuildPath", "")
+        if configured and Path(configured).exists():
+            return Path(configured)
+        candidates = []
+        for year in ("2022", "2019"):
+            for edition in ("Community", "Professional", "Enterprise",
+                            "BuildTools"):
+                base = Path("C:/Program Files/Microsoft Visual Studio") / \
+                    year / edition / "MSBuild" / "Current" / "Bin"
+                candidates.append(base / "MSBuild.exe")
+                candidates.append(base / "amd64" / "MSBuild.exe")
+        for candidate in candidates:
+            if candidate.exists():
+                return candidate
+        found = shutil.which("MSBuild.exe") or shutil.which("msbuild")
+        return Path(found) if found else None
+
+    def _inspector_build(self, parent):
+        body = self._section(parent, "Build")
+        ttk.Label(body, text="構成").pack(anchor=tk.W)
+        configuration = tk.StringVar(
+            value=self.editor_settings.get("buildConfiguration", "Release"))
+        ttk.Combobox(body, textvariable=configuration,
+                     values=["Debug", "Release"], state="readonly").pack(fill=tk.X)
+        ttk.Label(body, text="プラットフォーム").pack(anchor=tk.W)
+        platform = tk.StringVar(
+            value=self.editor_settings.get("buildPlatform", "x64"))
+        ttk.Combobox(body, textvariable=platform,
+                     values=["x64", "Win32"], state="readonly").pack(fill=tk.X)
+        msbuild = self.find_msbuild()
+        ttk.Label(body, text="MSBuild: " + (str(msbuild) if msbuild
+                                            else "見つかりません")).pack(
+                                                anchor=tk.W, pady=2)
+        launch_after = tk.BooleanVar(value=True)
+        ttk.Checkbutton(body, text="成功したらゲームを起動する",
+                        variable=launch_after).pack(anchor=tk.W)
+        button_row = ttk.Frame(body, style="Panel.TFrame")
+        button_row.pack(fill=tk.X, pady=2)
+        ttk.Button(
+            button_row, text="ビルド",
+            command=lambda: self.run_build(configuration.get(),
+                                           platform.get(),
+                                           launch_after.get())).pack(side=tk.LEFT)
+        ttk.Button(button_row, text="MSBuildを指定",
+                   command=self.choose_msbuild).pack(side=tk.LEFT, padx=2)
+        self._note(body, "ビルドログはConsoleへ出ます。エラー行は赤く"
+                         "表示されます。")
+
+        package = self._section(parent, "パッケージ化")
+        self._note(package, "Releaseビルドと必要なアセット・設定を "
+                            "dist/THROALLIN/ へ集めます。中間ファイルは"
+                            "含めません。")
+        ttk.Button(package, text="dist/へパッケージ化",
+                   command=self.package_distribution).pack(anchor=tk.W)
+
+    def choose_msbuild(self):
+        chosen = filedialog.askopenfilename(
+            title="MSBuild.exe を選ぶ",
+            filetypes=[("実行ファイル", "*.exe"),
+                       ("すべてのファイル", "*.*")])
+        if chosen:
+            self.editor_settings["msbuildPath"] = chosen
+            self.save_editor_settings()
+            self.refresh_inspector()
+            self.log(f"MSBuildを指定しました: {chosen}", "ok")
+
+    def run_build(self, configuration, platform, launch_after):
+        self.editor_settings["buildConfiguration"] = configuration
+        self.editor_settings["buildPlatform"] = platform
+        self.save_editor_settings()
+        msbuild = self.find_msbuild()
+        if msbuild is None:
+            self.log("MSBuildが見つかりません。Visual Studioを"
+                     "インストールするか、MSBuild.exeを指定してください。",
+                     "error")
+            return
+        solution = self.repository_root / "Game.sln"
+        command = [str(msbuild), str(solution),
+                   f"/p:Configuration={configuration}",
+                   f"/p:Platform={platform}", "/m", "/v:minimal"]
+        self.log(f"ビルド開始: {configuration} | {platform}")
+
+        def worker():
+            try:
+                process = subprocess.Popen(
+                    command, cwd=str(self.repository_root),
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    text=True, encoding="utf-8", errors="replace")
+                error_count = 0
+                for line in process.stdout:
+                    text = line.rstrip()
+                    if not text:
+                        continue
+                    level = "info"
+                    if "error" in text.lower() or "エラー" in text:
+                        level = "error"
+                        error_count += 1
+                    elif "warning" in text.lower() or "警告" in text:
+                        level = "warning"
+                    self.root.after(0, self.log, text, level)
+                process.wait()
+                if process.returncode == 0:
+                    self.root.after(0, self.log, "ビルド成功", "ok")
+                    if launch_after:
+                        self.root.after(0, self.launch_game)
+                else:
+                    self.root.after(
+                        0, self.log,
+                        f"ビルド失敗（エラー{error_count}件）。"
+                        "赤い行のファイルと行番号を確認してください。",
+                        "error")
+            except OSError as error:
+                self.root.after(0, self.log, f"ビルドを実行できません: {error}",
+                                "error")
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def package_distribution(self):
+        executable = None
+        for candidate in (
+                self.repository_root / "x64" / "Release" / "ThroallIn.exe",
+                self.repository_root / "Release" / "ThroallIn.exe",
+                self.repository_root / "ThroallIn.exe"):
+            if candidate.exists():
+                executable = candidate
+                break
+        if executable is None:
+            self.log("Releaseビルドの実行ファイルが見つかりません。"
+                     "先にReleaseでビルドしてください。", "warning")
+            return
+        destination = self.repository_root / "dist" / "THROALLIN"
+        try:
+            if destination.exists():
+                shutil.rmtree(destination)
+            destination.mkdir(parents=True)
+            shutil.copy2(executable, destination / executable.name)
+            for folder_name in ("config", "assets", "shaders"):
+                source = self.repository_root / folder_name
+                if source.is_dir():
+                    shutil.copytree(
+                        source, destination / folder_name,
+                        ignore=shutil.ignore_patterns(
+                            "backups", "*.obj", "*.pdb", "*.ilk", "*.exp",
+                            "*.lib", "__pycache__"))
+            readme = self.repository_root / "README.md"
+            if readme.exists():
+                shutil.copy2(readme, destination / "README.md")
+        except OSError as error:
+            self.log(f"パッケージ化できません: {error}", "error")
+            return
+        self.log(f"パッケージ化しました: {destination}", "ok")
+        self.open_folder(destination)
+
+    # ------------------------------------------------------------------
+    # ライブラリ管理（DxLib / Effekseer）
+    # ------------------------------------------------------------------
+    def _dxlib_version(self):
+        for folder in ("プロジェクトに追加すべきファイル_VC用",
+                       "EffekseerForDXLib"):
+            header = self.repository_root / folder / "DxLib.h"
+            if header.exists():
+                try:
+                    text = header.read_text(encoding="shift_jis",
+                                            errors="ignore")
+                except OSError:
+                    continue
+                match = re.search(r'DXLIB_VERSION_STR_T\s+_T\(\s*"([^"]+)"',
+                                  text)
+                if match:
+                    return match.group(1), header.parent
+        return "不明", None
+
+    def _inspector_library(self, parent):
+        body = self._section(parent, "Library / DxLib")
+        version, folder = self._dxlib_version()
+        ttk.Label(body, text=f"現在のDxLibバージョン: {version}").pack(anchor=tk.W)
+        ttk.Label(body, text=f"ヘッダー／ライブラリ: {folder or '見つかりません'}",
+                  wraplength=340).pack(anchor=tk.W)
+        effekseer_folder = self.repository_root / "EffekseerForDXLib"
+        ttk.Label(body, text="EffekseerForDXLib: " + (
+            str(effekseer_folder) if effekseer_folder.is_dir()
+            else "見つかりません"), wraplength=340).pack(anchor=tk.W)
+        self.library_status_label = ttk.Label(
+            body, text="最新バージョンは未確認です。", wraplength=340)
+        self.library_status_label.pack(anchor=tk.W, pady=2)
+        ttk.Button(body, text="最新バージョンを確認",
+                   command=self.check_dxlib_latest).pack(anchor=tk.W)
+        ttk.Label(body, text="更新用アーカイブURL").pack(anchor=tk.W, pady=(6, 0))
+        self.dxlib_url_variable = tk.StringVar(
+            value=self.editor_settings.get("dxlibArchiveUrl", ""))
+        ttk.Entry(body, textvariable=self.dxlib_url_variable).pack(fill=tk.X)
+        self._note(body, "公式サイト（dxlib.xsrv.jp）のダウンロードページで"
+                         "Visual C++ 用アーカイブのURLを確認して貼って"
+                         "ください。更新前に現行フォルダのバックアップを"
+                         "作り、確認ダイアログを出します。")
+        ttk.Button(body, text="DxLibを更新",
+                   command=self.update_dxlib).pack(anchor=tk.W)
+        self._note(body, "EffekseerForDXLibは特定のDxLibバージョン向けの"
+                         "場合があります。更新後はVisual Studioで"
+                         "リビルドし、失敗したらバックアップから"
+                         "戻してください。")
+
+    def check_dxlib_latest(self):
+        current, _folder = self._dxlib_version()
+        self.log("DxLib公式サイトへ接続して最新バージョンを確認します。")
+
+        def worker():
+            try:
+                request = urllib.request.Request(
+                    "https://dxlib.xsrv.jp/",
+                    headers={"User-Agent": "THROALLIN-Editor"})
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    text = response.read().decode("shift_jis",
+                                                  errors="ignore")
+                versions = re.findall(r"3\.\d+[a-z]?", text)
+                latest = versions[0] if versions else None
+            except OSError as error:
+                message = f"公式サイトへ接続できませんでした: {error}"
+                self.root.after(0, self.log, message, "warning")
+                self.root.after(
+                    0, lambda: self.library_status_label.configure(
+                        text="最新バージョンを確認できませんでした"
+                             "（接続不可）。"))
+                return
+            if latest and latest != current:
+                message = (f"新しいDxLib {latest} がある可能性があります"
+                           f"（現在 {current}）。")
+                level = "warning"
+            elif latest:
+                message = f"DxLibは最新（{current}）のようです。"
+                level = "ok"
+            else:
+                message = "公式サイトからバージョンを読み取れませんでした。"
+                level = "warning"
+            self.root.after(0, self.log, message, level)
+            self.root.after(
+                0, lambda: self.library_status_label.configure(text=message))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def update_dxlib(self):
+        url = self.dxlib_url_variable.get().strip()
+        if not url:
+            self.log("更新用アーカイブURLを入力してください。", "warning")
+            return
+        if not messagebox.askyesno(
+                "DxLibを更新",
+                "現行フォルダのバックアップを作ってから、"
+                "ヘッダー／ライブラリを差し替えます。続けますか？"):
+            return
+        self.editor_settings["dxlibArchiveUrl"] = url
+        self.save_editor_settings()
+        script = Path(__file__).resolve().parent / "update_dxlib.py"
+        command = [sys.executable, str(script), "--url", url,
+                   "--repo", str(self.repository_root), "--yes"]
+        self.log("DxLib更新スクリプトを実行します。")
+
+        def worker():
+            try:
+                process = subprocess.Popen(
+                    command, stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT, text=True,
+                    encoding="utf-8", errors="replace")
+                for line in process.stdout:
+                    if line.strip():
+                        self.root.after(0, self.log, line.rstrip())
+                process.wait()
+                if process.returncode == 0:
+                    self.root.after(
+                        0, self.log,
+                        "更新完了。Visual Studioでリビルドしてください。",
+                        "ok")
+                else:
+                    self.root.after(
+                        0, self.log,
+                        "更新に失敗しました。バックアップから戻せます。",
+                        "error")
+            except OSError as error:
+                self.root.after(0, self.log,
+                                f"更新スクリプトを実行できません: {error}",
+                                "error")
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _inspector_shaders(self, parent):
+        body = self._section(parent, "PostProcess Shader")
+        enabled = tk.BooleanVar(value=bool(self.config["shader"]["enabled"]))
+        ttk.Checkbutton(
+            body, text="有効にする", variable=enabled,
+            command=lambda: self.set_value(("shader", "enabled"),
+                                           bool(enabled.get()))).pack(anchor=tk.W)
+        self._path_row(body, "コンパイル済み（.pso）", ("shader", "path"),
+                       [("ピクセルシェーダー", "*.pso"),
+                        ("すべてのファイル", "*.*")])
+        self._path_row(body, "ソース（.hlsl）", ("shader", "sourcePath"),
+                       [("HLSL", "*.hlsl"), ("すべてのファイル", "*.*")])
+        self._number_row(body, "強さ", ("shader", "strength"), 0, 2, 0.05)
+        self._number_row(body, "しきい値", ("shader", "threshold"), 0, 1, 0.01)
+        self._number_row(body, "ビネット", ("shader", "vignette"), 0, 2, 0.05)
+        self._color_row(body, "色補正の色", ("shader", "tintColor"))
+        self._note(body, "DxLibが読み込むのはコンパイル済み .pso です。"
+                         ".hlsl はそのままでは読めないため、Windows SDKの "
+                         "fxc で .pso へ変換してください。読み込み失敗時は"
+                         "従来描画へ戻ります。プレビューではFキーで"
+                         "オン／オフ比較ができます。")
+
+        editor = self._section(parent, "シェーダーコード")
+        self.shader_text = tk.Text(
+            editor, height=18, bg=COLORS["entry"], fg=COLORS["text"],
+            insertbackground=COLORS["text"], relief=tk.FLAT, wrap=tk.NONE)
+        self.shader_text.pack(fill=tk.BOTH, expand=True)
+        button_row = ttk.Frame(editor, style="Panel.TFrame")
+        button_row.pack(fill=tk.X, pady=2)
+        ttk.Button(button_row, text="ソース読込",
+                   command=self.load_shader_source).pack(side=tk.LEFT)
+        ttk.Button(button_row, text="shaders/へ保存",
+                   command=self.save_shader_source).pack(side=tk.LEFT, padx=2)
+        ttk.Button(button_row, text="変換手順をConsoleへ",
+                   command=self.log_shader_compile_steps).pack(side=tk.LEFT)
+        self.load_shader_source()
+
+    # ------------------------------------------------------------------
+    # Sceneプレビュー
+    # ------------------------------------------------------------------
+    def _scene_transform(self):
+        width = max(100, self.scene_canvas.winfo_width())
+        height = max(100, self.scene_canvas.winfo_height())
+        scale = min(width, height) / 78.0
+        return width / 2, height / 2, scale
+
+    def _world_to_scene(self, x, z):
+        center_x, center_y, scale = self._scene_transform()
+        return center_x + x * scale, center_y - z * scale
+
+    def _scene_to_world(self, pixel_x, pixel_y):
+        center_x, center_y, scale = self._scene_transform()
+        return (pixel_x - center_x) / scale, (center_y - pixel_y) / scale
+
+    def _ui_preview_transform(self):
+        width = max(100, self.scene_canvas.winfo_width())
+        height = max(100, self.scene_canvas.winfo_height())
+        scale = min(width / 1280.0, height / 720.0)
+        origin_x = (width - 1280.0 * scale) / 2
+        origin_y = (height - 720.0 * scale) / 2
+        return origin_x, origin_y, scale
+
+    def _draw_ui_preview(self):
+        canvas = self.scene_canvas
+        canvas.delete("all")
+        origin_x, origin_y, scale = self._ui_preview_transform()
+        canvas.create_rectangle(
+            origin_x, origin_y, origin_x + 1280 * scale,
+            origin_y + 720 * scale, fill="#141a24", outline="#5a6a82")
+        for key, label, rect, _accent in UI_ELEMENT_KEYS:
+            element = self.config["ui"]["elements"][key]
+            if not element["visible"]:
+                continue
+            x = origin_x + (rect[0] + element["offsetX"]) * scale
+            y = origin_y + (rect[1] + element["offsetY"]) * scale
+            width = rect[2] * element["scale"] * scale
+            height = rect[3] * element["scale"] * scale
+            base = element["baseColor"]
+            accent = element["accentColor"]
+            is_selected = key == self.selected_ui_element
+            canvas.create_rectangle(
+                x, y, x + width, y + height,
+                fill="#%02x%02x%02x" % (base["red"], base["green"],
+                                        base["blue"]),
+                outline="#ffd166" if is_selected else
+                "#%02x%02x%02x" % (accent["red"], accent["green"],
+                                   accent["blue"]),
+                width=3 if is_selected else 1)
+            canvas.create_text(
+                x + 6, y + 10, text=label, anchor=tk.W,
+                fill="#ffffff" if is_selected else COLORS["muted"],
+                font=("Yu Gothic UI", 9, "bold" if is_selected else "normal"))
+        canvas.create_text(
+            origin_x + 8, origin_y + 720 * scale - 12,
+            text="UIレイアウト模式図（枠をドラッグで移動）", anchor=tk.W,
+            fill=COLORS["muted"])
+        self._draw_side_preview()
+
+    def draw_preview(self):
+        if not hasattr(self, "scene_canvas"):
+            return
+        if self.selected_node == "ui":
+            self._draw_ui_preview()
+            return
+        canvas = self.scene_canvas
+        canvas.delete("all")
+        width = max(100, canvas.winfo_width())
+        height = max(100, canvas.winfo_height())
+        _cx, _cy, scale = self._scene_transform()
+
+        # グリッドと軸。
+        for grid in range(-35, 36, 5):
+            x1, y1 = self._world_to_scene(grid, -35)
+            x2, y2 = self._world_to_scene(grid, 35)
+            canvas.create_line(x1, y1, x2, y2, fill="#2c313a")
+            x1, y1 = self._world_to_scene(-35, grid)
+            x2, y2 = self._world_to_scene(35, grid)
+            canvas.create_line(x1, y1, x2, y2, fill="#2c313a")
+        x1, y1 = self._world_to_scene(-36, 0)
+        x2, y2 = self._world_to_scene(36, 0)
+        canvas.create_line(x1, y1, x2, y2, fill="#8a3b3b", width=2)
+        x1, y1 = self._world_to_scene(0, -36)
+        x2, y2 = self._world_to_scene(0, 36)
+        canvas.create_line(x1, y1, x2, y2, fill="#3b5f8a", width=2)
+        canvas.create_text(width - 18, height / 2 - 10, text="X", fill="#ff8a8a")
+        canvas.create_text(width / 2 + 12, 14, text="Z", fill="#8ab8ff")
+
+        arena = self.config["arena"]
+        floor = arena["floorColor"]
+        wall = arena["wallColor"]
+        x1, y1 = self._world_to_scene(-34, 34)
+        x2, y2 = self._world_to_scene(34, -34)
+        canvas.create_rectangle(
+            x1, y1, x2, y2,
+            fill="#%02x%02x%02x" % (floor["red"], floor["green"], floor["blue"]),
+            outline="#%02x%02x%02x" % (wall["red"], wall["green"], wall["blue"]),
+            width=3)
+
+        for kind, fill in (("pillars", "#5a6a82"), ("covers", "#46536a")):
+            for index, item in enumerate(arena[kind]):
+                px1, py1 = self._world_to_scene(
+                    item["x"] - item["halfWidth"], item["z"] + item["halfDepth"])
+                px2, py2 = self._world_to_scene(
+                    item["x"] + item["halfWidth"], item["z"] - item["halfDepth"])
+                is_selected = self.selected_obstacle == (kind, index) and \
+                    self.selected_node == "arena"
+                canvas.create_rectangle(
+                    px1, py1, px2, py2, fill=fill,
+                    outline="#ffd166" if is_selected else "#222222",
+                    width=3 if is_selected else 1)
+
+        for index, point in enumerate(self.config["spawnPoints"]):
+            px, py = self._world_to_scene(point["x"], point["z"])
+            is_selected = index == self.selected_spawn_index and \
+                self.selected_node == "spawn"
+            radius = 8 if is_selected else 6
+            canvas.create_oval(px - radius, py - radius, px + radius,
+                               py + radius, fill="#ff65c3",
+                               outline="#ffd166" if is_selected else "#222222",
+                               width=2)
+            canvas.create_text(px, py - 14, text=str(index + 1),
+                               fill="#ffb3e2", font=("Yu Gothic UI", 8))
+
+        # プレイヤー、敵3種、銃、コイン、カメラの模式表示。
+        player_scale = self.config["player"]["scale"] / 0.04
+        px, py = self._world_to_scene(0, 0)
+        radius = max(4.0, 9.0 * player_scale)
+        canvas.create_oval(px - radius, py - radius, px + radius, py + radius,
+                           fill="#28e1ff", outline="#ffffff")
+        canvas.create_text(px, py + radius + 10, text="Player", fill="#bdefff")
+        for label, ex, ez, type_key in (
+                ("Melee", 6, 6, "melee"), ("Shooter", -6, 8, "shooter"),
+                ("Heavy", 0, 14, "heavy")):
+            ex_px, ez_py = self._world_to_scene(ex, ez)
+            enemy_radius = max(4.0, 9.0 *
+                               self.config["enemy"]["types"][type_key]["scale"]
+                               / 0.04)
+            canvas.create_oval(ex_px - enemy_radius, ez_py - enemy_radius,
+                               ex_px + enemy_radius, ez_py + enemy_radius,
+                               fill="#ff6b6b", outline="#ffffff")
+            canvas.create_text(ex_px, ez_py + enemy_radius + 10, text=label,
+                               fill="#ffc4c4", font=("Yu Gothic UI", 8))
+
+        gun_offset = self.config["gun"]["offset"]
+        gx, gy = self._world_to_scene(0.38 + gun_offset["x"],
+                                      0.38 + gun_offset["z"])
+        canvas.create_rectangle(gx - 5, gy - 5, gx + 5, gy + 5,
+                                fill="#ffd166", outline="#ffffff")
+        canvas.create_text(gx + 22, gy, text="Gun", fill="#ffe1a8",
+                           font=("Yu Gothic UI", 8))
+        throw = self.config["coin"]["throwOffset"]
+        coin_x, coin_y = self._world_to_scene(throw["x"], throw["z"])
+        coin_radius = max(3.0, self.config["coin"]["radius"] * scale)
+        pulse = 1.0 + 0.15 * math.sin(self.preview_phase * 4.0)
+        canvas.create_oval(coin_x - coin_radius * pulse,
+                           coin_y - coin_radius * pulse,
+                           coin_x + coin_radius * pulse,
+                           coin_y + coin_radius * pulse,
+                           fill="#ffbf46", outline="#ffffff")
+        canvas.create_text(coin_x + 24, coin_y, text="Coin", fill="#ffe1a8",
+                           font=("Yu Gothic UI", 8))
+
+        camera_distance = self.config["camera"]["normalDistance"]
+        camera_side = self.config["camera"]["normalSideOffset"]
+        cam_x, cam_y = self._world_to_scene(camera_side, -camera_distance)
+        canvas.create_polygon(cam_x, cam_y - 8, cam_x - 7, cam_y + 7,
+                              cam_x + 7, cam_y + 7, fill="#7dd87d",
+                              outline="#ffffff")
+        canvas.create_line(cam_x, cam_y, px, py, fill="#7dd87d", dash=(4, 3))
+        canvas.create_text(cam_x + 30, cam_y, text="Camera", fill="#c8f2c8",
+                           font=("Yu Gothic UI", 8))
+
+        # 選択対象のギズモ風マーカー。
+        gizmo = {
+            "player": (0, 0), "gun": (0.38 + gun_offset["x"],
+                                       0.38 + gun_offset["z"]),
+            "coin": (throw["x"], throw["z"]),
+            "camera": (camera_side, -camera_distance),
+        }.get(self.selected_node)
+        if gizmo is not None:
+            gx, gy = self._world_to_scene(*gizmo)
+            canvas.create_line(gx - 18, gy, gx + 18, gy, fill="#ff5555", width=2)
+            canvas.create_line(gx, gy - 18, gx, gy + 18, fill="#55ff88", width=2)
+            canvas.create_oval(gx - 4, gy - 4, gx + 4, gy + 4,
+                               outline="#ffffff", width=2)
+
+        self._draw_side_preview()
+
+    def _draw_side_preview(self):
+        canvas = self.side_canvas
+        canvas.delete("all")
+        width = max(100, canvas.winfo_width())
+        height = max(80, canvas.winfo_height())
+        ground_y = height - 24
+        scale_x = width / 78.0
+        scale_y = (height - 40) / 16.0
+
+        def to_side(z, y):
+            return width / 2 + z * scale_x, ground_y - y * scale_y
+
+        canvas.create_line(0, ground_y, width, ground_y, fill="#5a6a82", width=2)
+        for kind, fill in (("pillars", "#5a6a82"), ("covers", "#46536a")):
+            for item in self.config["arena"][kind]:
+                x1, y1 = to_side(item["z"] - item["halfDepth"], item["height"])
+                x2, y2 = to_side(item["z"] + item["halfDepth"], 0)
+                canvas.create_rectangle(x1, y1, x2, y2, fill=fill, outline="")
+        px, py = to_side(0, 1.8 * self.config["player"]["scale"] / 0.04)
+        canvas.create_rectangle(px - 5, py, px + 5, ground_y, fill="#28e1ff")
+        canvas.create_text(px, py - 8, text="Player", fill="#bdefff",
+                           font=("Yu Gothic UI", 8))
+        camera = self.config["camera"]
+        cam_x, cam_y = to_side(-camera["normalDistance"],
+                               camera["normalHeight"] + 1.7)
+        canvas.create_oval(cam_x - 6, cam_y - 6, cam_x + 6, cam_y + 6,
+                           fill="#7dd87d")
+        canvas.create_line(cam_x, cam_y, px, ground_y - 1.7 * scale_y,
+                           fill="#7dd87d", dash=(4, 3))
+        canvas.create_text(cam_x, cam_y - 12, text="Camera", fill="#c8f2c8",
+                           font=("Yu Gothic UI", 8))
+        throw = self.config["coin"]["throwOffset"]
+        coin_x, coin_y = to_side(throw["z"], throw["y"])
+        coin_radius = max(3.0, self.config["coin"]["radius"] * scale_y)
+        canvas.create_oval(coin_x - coin_radius, coin_y - coin_radius,
+                           coin_x + coin_radius, coin_y + coin_radius,
+                           fill="#ffbf46")
+        gun_offset = self.config["gun"]["offset"]
+        gun_x, gun_y = to_side(0.38 + gun_offset["z"], 1.44 + gun_offset["y"])
+        canvas.create_rectangle(gun_x - 5, gun_y - 4, gun_x + 5, gun_y + 4,
+                               fill="#ffd166")
+
+    def _on_scene_click(self, event):
+        if self.selected_node == "ui":
+            origin_x, origin_y, scale = self._ui_preview_transform()
+            ui_x = (event.x - origin_x) / scale
+            ui_y = (event.y - origin_y) / scale
+            # 小さい要素を優先して選べるよう、後ろの要素から探す。
+            for key, _label, rect, _accent in reversed(UI_ELEMENT_KEYS):
+                element = self.config["ui"]["elements"][key]
+                if not element["visible"]:
+                    continue
+                left = rect[0] + element["offsetX"]
+                top = rect[1] + element["offsetY"]
+                if left <= ui_x <= left + rect[2] * element["scale"] and \
+                        top <= ui_y <= top + rect[3] * element["scale"]:
+                    self.selected_ui_element = key
+                    self.drag_target = ("ui", key, ui_x - left, ui_y - top)
+                    self.refresh_inspector()
+                    self.draw_preview()
+                    return
+            self.drag_target = None
+            return
+        world_x, world_z = self._scene_to_world(event.x, event.y)
+        # 出現地点を優先し、次に柱・遮蔽物を選ぶ。
+        best = None
+        for index, point in enumerate(self.config["spawnPoints"]):
+            distance = math.hypot(point["x"] - world_x, point["z"] - world_z)
+            if distance < 2.0 and (best is None or distance < best[0]):
+                best = (distance, ("spawn", index))
+        if best is None:
+            for kind in ("pillars", "covers"):
+                for index, item in enumerate(self.config["arena"][kind]):
+                    if abs(world_x - item["x"]) <= item["halfWidth"] + 0.5 and \
+                            abs(world_z - item["z"]) <= item["halfDepth"] + 0.5:
+                        best = (0.0, (kind, index))
+        if best is None:
+            self.drag_target = None
+            return
+        self.drag_target = best[1]
+        if best[1][0] == "spawn":
+            self.selected_spawn_index = best[1][1]
+            self.select_node("spawn")
+        else:
+            self.selected_obstacle = best[1]
+            self.select_node("arena")
+
+    def _on_scene_drag(self, event):
+        if self.drag_target is None:
+            return
+        if self.drag_target[0] == "ui":
+            _kind, key, grab_x, grab_y = self.drag_target
+            rect = next(item[2] for item in UI_ELEMENT_KEYS
+                        if item[0] == key)
+            origin_x, origin_y, scale = self._ui_preview_transform()
+            ui_x = (event.x - origin_x) / scale
+            ui_y = (event.y - origin_y) / scale
+            element = self.config["ui"]["elements"][key]
+            element["offsetX"] = round(ui_x - grab_x - rect[0], 1)
+            element["offsetY"] = round(ui_y - grab_y - rect[1], 1)
+            self.mark_dirty()
+            self.draw_preview()
+            return
+        world_x, world_z = self._scene_to_world(event.x, event.y)
+        world_x = max(-34.0, min(34.0, world_x))
+        world_z = max(-34.0, min(34.0, world_z))
+        kind, index = self.drag_target
+        if kind == "spawn":
+            point = self.config["spawnPoints"][index]
+            point["x"], point["z"] = world_x, world_z
+        else:
+            item = self.config["arena"][kind][index]
+            item["x"], item["z"] = world_x, world_z
+        self.mark_dirty()
+        self.draw_preview()
+
+    def _on_scene_release(self, _event):
+        if self.drag_target is not None:
+            self.push_history()
+            self.refresh_inspector()
+        self.drag_target = None
+
+    # ------------------------------------------------------------------
+    # Project / 音声 / シェーダー
+    # ------------------------------------------------------------------
+    def update_project_panel(self, selected_path="", source_path=""):
+        lines = [f"リポジトリ: {self.repository_root}",
+                 f"設定: {self.config_path}"]
+        for label, value in (("選択中", selected_path), ("元FBX", source_path)):
+            if value:
+                exists = self.resolve_path(value).exists()
+                lines.append(f"{label}: {value} "
+                             f"[{'存在' if exists else '⚠ 見つかりません'}]")
+        # FBX・MV1・テクスチャの有無をまとめて出す。
+        model_paths = [
+            self.config["player"]["modelPath"],
+            self.config["player"]["modelSourcePath"],
+            self.config["enemy"]["modelPath"],
+            self.config["enemy"]["modelSourcePath"],
+            self.config["gun"]["modelPath"],
+            self.config["gun"]["modelSourcePath"],
+        ]
+        for value in model_paths:
+            if value:
+                exists = self.resolve_path(value).exists()
+                lines.append(f"{'✓' if exists else '⚠'} {value}")
+                if value.lower().endswith(".fbx") and exists:
+                    textures = self._textures_beside(self.resolve_path(value))
+                    lines.append("  テクスチャ: " + (
+                        ", ".join(path.name for path in textures)
+                        if textures else "⚠ 同階層に見つかりません"))
+        self.project_text.configure(state=tk.NORMAL)
+        self.project_text.delete("1.0", tk.END)
+        self.project_text.insert(tk.END, "\n".join(lines))
+        self.project_text.configure(state=tk.DISABLED)
+
+    @staticmethod
+    def _textures_beside(path):
+        extensions = {".png", ".jpg", ".jpeg", ".bmp", ".tga", ".dds"}
+        if not path.parent.is_dir():
+            return []
+        return sorted(item for item in path.parent.iterdir()
+                      if item.is_file() and item.suffix.lower() in extensions)
+
+    def audition_audio(self, path):
+        value = self.get_value((*path, "path")).strip()
+        if not value:
+            self.log("空欄のため合成音が使われます。試聴はゲームの"
+                     "プレビューで確認してください。", "warning")
+            return
+        file_path = self.resolve_path(value)
+        self.waveform_path = str(file_path)
+        self._draw_waveform()
+        if not file_path.exists():
+            self.log(f"音声ファイルが見つかりません: {value}", "warning")
+            return
+        try:
+            if winsound is not None and file_path.suffix.lower() == ".wav":
+                winsound.PlaySound(str(file_path),
+                                   winsound.SND_FILENAME | winsound.SND_ASYNC)
+            elif hasattr(os, "startfile"):
+                os.startfile(str(file_path))  # noqa: S606 - 利用者の選択ファイル
+            else:
+                subprocess.Popen(["xdg-open", str(file_path)])
+            self.log(f"試聴: {value}", "ok")
+        except OSError as error:
+            self.log(f"試聴できません: {error}", "error")
+
+    def _draw_waveform(self):
+        if not hasattr(self, "waveform_canvas"):
+            return
+        canvas = self.waveform_canvas
+        canvas.delete("all")
+        width = max(100, canvas.winfo_width())
+        height = 70
+        canvas.create_line(0, height / 2, width, height / 2, fill="#3a4150")
+        if not self.waveform_path:
+            canvas.create_text(width / 2, height / 2,
+                               text="試聴すると波形を表示します（WAVのみ）",
+                               fill=COLORS["muted"])
+            return
+        path = Path(self.waveform_path)
+        if path.suffix.lower() != ".wav" or not path.exists():
+            canvas.create_text(width / 2, height / 2,
+                               text="波形表示不可（WAV以外／ファイルなし）",
+                               fill=COLORS["warning"])
+            return
+        try:
+            with wave.open(str(path), "rb") as wav_file:
+                frames = wav_file.readframes(wav_file.getnframes())
+                sample_width = wav_file.getsampwidth()
+                channels = wav_file.getnchannels()
+        except (OSError, wave.Error) as error:
+            canvas.create_text(width / 2, height / 2,
+                               text=f"波形を読めません: {error}",
+                               fill=COLORS["warning"])
+            return
+        if sample_width != 2 or not frames:
+            canvas.create_text(width / 2, height / 2,
+                               text="波形表示は16bit WAVのみ対応です",
+                               fill=COLORS["warning"])
+            return
+        samples = []
+        step = max(1, len(frames) // (width * 2 * channels))
+        for offset in range(0, len(frames) - 1, 2 * channels * step):
+            samples.append(int.from_bytes(
+                frames[offset:offset + 2], "little", signed=True) / 32768.0)
+        for index, sample in enumerate(samples[:width]):
+            y = height / 2 - sample * (height / 2 - 4)
+            canvas.create_line(index, height / 2, index, y, fill="#28e1ff")
+
+    def load_shader_source(self):
+        source = self.config["shader"]["sourcePath"]
+        path = self.resolve_path(source) if source else \
+            self.repository_root / "shaders" / "postprocess.hlsl"
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            text = "// シェーダーソースが見つかりません。\n"
+            self.log(f"シェーダーソースが見つかりません: {path}", "warning")
+        self.shader_text.delete("1.0", tk.END)
+        self.shader_text.insert(tk.END, text)
+
+    def save_shader_source(self):
+        source = self.config["shader"]["sourcePath"] or \
+            "shaders/postprocess.hlsl"
+        path = self.resolve_path(source)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(self.shader_text.get("1.0", tk.END),
+                            encoding="utf-8")
+            self.log(f"シェーダーソースを保存しました: {source}", "ok")
+            self.log_shader_compile_steps()
+        except OSError as error:
+            self.log(f"シェーダーソースを保存できません: {error}", "error")
+
+    def log_shader_compile_steps(self):
+        self.log("DxLibは .hlsl を直接読めません。Windows SDKの fxc で "
+                 ".pso へ変換してください。")
+        self.log("例: fxc /T ps_5_0 /E main /Fo shaders\\postprocess.pso "
+                 "shaders\\postprocess.hlsl")
+        self.log("変換後は設定を保存し、プレビューのRキーで再読み込み、"
+                 "Fキーでオン／オフ比較ができます。")
+
+    # ------------------------------------------------------------------
+    # FBX取込・変換
+    # ------------------------------------------------------------------
+    def import_fbx(self, model_path, source_path):
+        chosen = filedialog.askopenfilename(
+            title="FBXを取り込む",
+            filetypes=[("FBX", "*.fbx"), ("すべてのファイル", "*.*")])
+        if not chosen:
+            return
+        source = Path(chosen)
+        destination_dir = (self.repository_root / "assets" / "models" /
+                           "imported" / source.stem)
+        try:
+            destination_dir.mkdir(parents=True, exist_ok=True)
+            destination = destination_dir / source.name
+            if source.resolve() != destination.resolve():
+                shutil.copy2(source, destination)
+            textures = self._textures_beside(source)
+            for texture in textures:
+                target = destination_dir / texture.name
+                if texture.resolve() != target.resolve():
+                    shutil.copy2(texture, target)
+        except OSError as error:
+            self.log(f"FBXを取り込めません: {error}", "error")
+            return
+        self.set_value(source_path, self.to_relative_path(destination),
+                       record_history=False)
+        self.push_history()
+        self.refresh_inspector()
+        self.update_project_panel(self.get_value(model_path),
+                                  self.get_value(source_path))
+        self.log(f"FBXを取り込みました: {self.to_relative_path(destination)}",
+                 "ok")
+        if textures:
+            self.log(f"テクスチャ{len(textures)}件もコピーしました。")
+        else:
+            self.log("同階層にテクスチャが見つかりません。"
+                     "変換後に模様が出ない場合はテクスチャ配置を確認して"
+                     "ください。", "warning")
+        self.log("DxLibはFBXを直接読めません。「FBXを変換」で"
+                 "DxLibModelViewerを開き、.mv1として保存してから"
+                 "「変換後MV1を選ぶ」で設定へ反映してください。", "warning")
+
+    def find_model_viewer(self):
+        configured = self.editor_settings.get("modelViewerPath", "")
+        if configured and Path(configured).exists():
+            return Path(configured)
+        candidates = [
+            self.repository_root / "DxLibModelViewer.exe",
+            self.repository_root / "tools" / "DxLibModelViewer.exe",
+            self.repository_root / "EffekseerForDXLib" / "DxLibModelViewer.exe",
+        ]
+        for candidate in candidates:
+            if candidate.exists():
+                return candidate
+        # リポジトリ内を浅く探す。
+        for depth_pattern in ("DxLibModelViewer.exe", "*/DxLibModelViewer.exe",
+                              "*/*/DxLibModelViewer.exe"):
+            for found in self.repository_root.glob(depth_pattern):
+                return found
+        return None
+
+    def convert_fbx(self, source_path):
+        source_value = self.get_value(source_path)
+        if not source_value:
+            self.log("先に「FBX取込」でFBXを指定してください。", "warning")
+            return
+        viewer = self.find_model_viewer()
+        if viewer is None:
+            chosen = filedialog.askopenfilename(
+                title="DxLibModelViewer.exe を選ぶ",
+                filetypes=[("実行ファイル", "*.exe"),
+                           ("すべてのファイル", "*.*")])
+            if not chosen:
+                self.log("DxLibModelViewerが見つかりません。DxLib公式の"
+                         "モデルビューアを用意してください。", "warning")
+                return
+            viewer = Path(chosen)
+            self.editor_settings["modelViewerPath"] = str(viewer)
+            self.save_editor_settings()
+        fbx_path = self.resolve_path(source_value)
+        try:
+            # ビューアのコマンドライン変換は確認できないため、
+            # FBXを開いた状態で起動し、保存は手動手順として案内する。
+            subprocess.Popen([str(viewer), str(fbx_path)],
+                             cwd=str(self.repository_root))
+        except OSError as error:
+            self.log(f"DxLibModelViewerを起動できません: {error}", "error")
+            return
+        self.log(f"DxLibModelViewerを起動しました: {viewer}", "ok")
+        self.log("手順: モデルが開けたらメニューから .mv1 形式で"
+                 "assets/models/ 配下へ保存し、エディタの"
+                 "「変換後MV1を選ぶ」でそのファイルを指定してください。")
+        self.log("アニメーション用FBXも同じ手順で変換し、各スロットへ"
+                 "割り当ててください。")
+
+    # ------------------------------------------------------------------
+    # 設定ファイル・プリセット・起動
+    # ------------------------------------------------------------------
+    def load_config(self):
+        if self.config_path.exists():
+            try:
+                loaded = json.loads(
+                    self.config_path.read_text(encoding="utf-8-sig"))
+                self.config = merge_defaults(loaded, default_config())
+                self.log(f"設定を読み込みました: {self.config_path}", "ok")
+            except (OSError, ValueError) as error:
+                self.config = default_config()
+                self.log(f"設定を読めないため既定値で開始します: {error}",
+                         "warning")
+        else:
+            self.config = default_config()
+            self.log("設定ファイルが無いため既定値で開始します。"
+                     "保存すると config/tuning.json が作られます。")
+        self.is_dirty = False
+        self.save_state_label.configure(text="保存済み")
+        self.undo_stack = [copy.deepcopy(self.config)]
+        self.redo_stack = []
+        self._update_history_buttons()
+        self.update_project_panel()
+
+    def save_config(self):
+        try:
+            self.config_path.parent.mkdir(parents=True, exist_ok=True)
+            if self.config_path.exists():
+                backup_dir = self.config_path.parent / "backups"
+                backup_dir.mkdir(parents=True, exist_ok=True)
+                stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                backup = backup_dir / f"tuning_{stamp}.json"
+                shutil.copy2(self.config_path, backup)
+                self.log(f"バックアップ: {backup.name}")
+            self.config_path.write_text(
+                json.dumps(self.config, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8")
+        except OSError as error:
+            self.log(f"保存できません: {error}", "error")
+            messagebox.showerror("保存エラー", str(error))
+            return False
+        self.is_dirty = False
+        self.save_state_label.configure(text="保存済み")
+        self.push_history()
+        self.log(f"保存しました: {self.config_path}", "ok")
+        return True
+
+    def save_preset(self):
+        preset_dir = self.repository_root / "config" / "presets"
+        preset_dir.mkdir(parents=True, exist_ok=True)
+        chosen = filedialog.asksaveasfilename(
+            title="プリセットを保存", initialdir=str(preset_dir),
+            defaultextension=".json",
+            filetypes=[("JSON", "*.json")])
+        if not chosen:
+            return
+        try:
+            Path(chosen).write_text(
+                json.dumps(self.config, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8")
+            self.log(f"プリセットを保存しました: {chosen}", "ok")
+        except OSError as error:
+            self.log(f"プリセットを保存できません: {error}", "error")
+
+    def load_preset(self):
+        preset_dir = self.repository_root / "config" / "presets"
+        chosen = filedialog.askopenfilename(
+            title="プリセットを読み込む",
+            initialdir=str(preset_dir) if preset_dir.is_dir()
+            else str(self.repository_root),
+            filetypes=[("JSON", "*.json"), ("すべてのファイル", "*.*")])
+        if not chosen:
+            return
+        try:
+            loaded = json.loads(Path(chosen).read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as error:
+            self.log(f"プリセットを読めません: {error}", "error")
+            return
+        self.config = merge_defaults(loaded, default_config())
+        self.mark_dirty()
+        self.push_history()
+        self.refresh_inspector()
+        self.draw_preview()
+        self.log(f"プリセットを読み込みました: {chosen}"
+                 "（保存するまでゲームへは反映されません）", "ok")
+
+    def reset_defaults(self):
+        if not messagebox.askyesno("既定値へ戻す",
+                                   "現在の編集内容を既定値へ戻しますか？"):
+            return
+        self.config = default_config()
+        self.mark_dirty()
+        self.push_history()
+        self.refresh_inspector()
+        self.draw_preview()
+        self.log("既定値へ戻しました。保存するまでファイルは変わりません。")
+
+    def find_game_executable(self):
+        configured = self.editor_settings.get("gameExecutablePath", "")
+        if configured and Path(configured).exists():
+            return Path(configured)
+        candidates = [
+            self.repository_root / "ThroallIn.exe",
+            self.repository_root / "x64" / "Release" / "ThroallIn.exe",
+            self.repository_root / "x64" / "Debug" / "ThroallIn.exe",
+            self.repository_root / "Release" / "ThroallIn.exe",
+            self.repository_root / "Debug" / "ThroallIn.exe",
+        ]
+        for candidate in candidates:
+            if candidate.exists():
+                return candidate
+        chosen = filedialog.askopenfilename(
+            title="ゲーム実行ファイルを選ぶ",
+            initialdir=str(self.repository_root),
+            filetypes=[("実行ファイル", "*.exe"),
+                       ("すべてのファイル", "*.*")])
+        if not chosen:
+            return None
+        self.editor_settings["gameExecutablePath"] = chosen
+        self.save_editor_settings()
+        return Path(chosen)
+
+    def launch_game(self, preview=False):
+        if self.is_dirty:
+            self.save_config()
+        executable = self.find_game_executable()
+        if executable is None:
+            self.log("ゲーム実行ファイルが見つかりません。Visual Studioで"
+                     "ビルドしてから起動してください。", "warning")
+            return
+        arguments = [str(executable)]
+        if preview:
+            arguments.append("--tuning-preview")
+        try:
+            subprocess.Popen(arguments, cwd=str(self.repository_root))
+            self.log(("プレビュー" if preview else "ゲーム") +
+                     f"を起動しました: {executable}", "ok")
+        except OSError as error:
+            self.log(f"起動できません: {error}", "error")
+
+    def launch_preview(self):
+        self.launch_game(preview=True)
+
+    def open_folder(self, path):
+        try:
+            if hasattr(os, "startfile"):
+                os.startfile(str(path))  # noqa: S606 - リポジトリフォルダ
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", str(path)])
+            else:
+                subprocess.Popen(["xdg-open", str(path)])
+        except OSError as error:
+            self.log(f"フォルダを開けません: {error}", "error")
+
+
+def main():
+    root = tk.Tk()
+    TunerApp(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
