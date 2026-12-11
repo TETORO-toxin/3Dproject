@@ -6,6 +6,7 @@ Python標準ライブラリだけで動く。ゲーム本体とは別プロセ�
 """
 
 import copy
+import hashlib
 import json
 import math
 import os
@@ -366,6 +367,30 @@ class TunerApp:
         self.selected_wave_index = 0
         self.selected_ui_element = "hitPointBar"
         self.drag_target = None
+        self.scene_view_mode = "3d"
+        self.scene_orbit_yaw = 0.62
+        self.scene_orbit_pitch = 0.58
+        self.scene_orbit_distance = 64.0
+        self.scene_orbit_target = [0.0, 1.0, 0.0]
+        self.scene_drag_mode = None
+        self.scene_drag_last = (0, 0)
+        self.scene_pick_items = []
+        self.scene_gizmo_axes = []
+        self.scene_gizmo_drag = None
+        self.selected_enemy_type = "melee"
+        self.model_preview_cache_dir = (
+            Path(__file__).resolve().parent / "cache" / "model_previews")
+        self.model_preview_in_progress = set()
+        self.model_preview_failed = set()
+        self.model_preview_images = {}
+        self.model_preview_log_keys = set()
+        self.inspector_preview_kind = None
+        self.inspector_preview_animation = ""
+        self.inspector_preview_time = 0.0
+        self.inspector_preview_playing = False
+        self.inspector_preview_label = None
+        self.inspector_preview_status = None
+        self.inspector_preview_time_var = None
         self.preview_phase = 0.0
         self.is_preview_paused = False
         self.waveform_path = ""
@@ -549,13 +574,39 @@ class TunerApp:
         main.add(hierarchy_panel, weight=1)
 
         center = ttk.Frame(main, style="Panel.TFrame")
-        ttk.Label(center, text="Scene（上面図：クリック選択／ドラッグ移動）",
-                  style="Header.TLabel").pack(fill=tk.X, padx=6, pady=4)
-        self.scene_canvas = tk.Canvas(center, bg="#20242c", highlightthickness=0)
+        scene_header = ttk.Frame(center, style="Panel.TFrame")
+        scene_header.pack(fill=tk.X, padx=6, pady=4)
+        self.scene_header_label = ttk.Label(
+            scene_header,
+            text="Scene 3D（右/中ドラッグ: 回転 / Shift+ドラッグ: パン / "
+                 "ホイール: ズーム / F: フォーカス / Home: 全体）",
+            style="Header.TLabel")
+        self.scene_header_label.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self.scene_view_button = ttk.Button(
+            scene_header, text="2D上面図", command=self.toggle_scene_view)
+        self.scene_view_button.pack(side=tk.RIGHT, padx=2)
+        ttk.Button(scene_header, text="Home",
+                   command=self.reset_scene_view).pack(side=tk.RIGHT)
+        ttk.Button(scene_header, text="F フォーカス",
+                   command=self.focus_scene_selection).pack(side=tk.RIGHT, padx=2)
+        self.scene_canvas = tk.Canvas(center, bg="#20242c", highlightthickness=0,
+                                      takefocus=True)
         self.scene_canvas.pack(fill=tk.BOTH, expand=True)
         self.scene_canvas.bind("<Button-1>", self._on_scene_click)
         self.scene_canvas.bind("<B1-Motion>", self._on_scene_drag)
         self.scene_canvas.bind("<ButtonRelease-1>", self._on_scene_release)
+        self.scene_canvas.bind("<Button-2>", self._on_scene_orbit_start)
+        self.scene_canvas.bind("<B2-Motion>", self._on_scene_orbit_drag)
+        self.scene_canvas.bind("<ButtonRelease-2>", self._on_scene_orbit_release)
+        self.scene_canvas.bind("<Button-3>", self._on_scene_orbit_start)
+        self.scene_canvas.bind("<B3-Motion>", self._on_scene_orbit_drag)
+        self.scene_canvas.bind("<ButtonRelease-3>", self._on_scene_orbit_release)
+        self.scene_canvas.bind("<MouseWheel>", self._on_scene_wheel)
+        self.scene_canvas.bind("<Button-4>", self._on_scene_wheel)
+        self.scene_canvas.bind("<Button-5>", self._on_scene_wheel)
+        self.scene_canvas.bind("<KeyPress-f>", lambda _e: self.focus_scene_selection())
+        self.scene_canvas.bind("<KeyPress-F>", lambda _e: self.focus_scene_selection())
+        self.scene_canvas.bind("<KeyPress-Home>", lambda _e: self.reset_scene_view())
         self.scene_canvas.bind("<Configure>", lambda _event: self.draw_preview())
         ttk.Label(center, text="Side（側面図）", style="Header.TLabel").pack(
             fill=tk.X, padx=6, pady=2)
@@ -664,6 +715,16 @@ class TunerApp:
     def _tick_preview(self):
         if not self.is_preview_paused:
             self.preview_phase += 0.05
+            if self.inspector_preview_playing and \
+                    self.inspector_preview_kind is not None:
+                duration = self._inspector_preview_duration(
+                    self.inspector_preview_kind)
+                self.inspector_preview_time = (
+                    self.inspector_preview_time + 0.12) % max(duration, 0.1)
+                if self.inspector_preview_time_var is not None:
+                    self.inspector_preview_time_var.set(
+                        self.inspector_preview_time)
+                self._update_inspector_model_preview()
             self.draw_preview()
         self.root.after(120, self._tick_preview)
 
@@ -968,6 +1029,7 @@ class TunerApp:
                    command=self.load_preset).pack(anchor=tk.W)
 
     def _inspector_player(self, parent):
+        self._model_preview_section(parent, "player")
         model = self._section(parent, "Model")
         self._path_row(model, "プレイヤーモデル（.mv1）",
                        ("player", "modelPath"),
@@ -996,6 +1058,7 @@ class TunerApp:
             self._animation_rows(parent, label, ("player", "animations", key))
 
     def _inspector_enemy(self, parent):
+        self._model_preview_section(parent, "enemy")
         model = self._section(parent, "Model")
         self._path_row(model, "敵共通モデル（.mv1）",
                        ("enemy", "modelPath"),
@@ -1019,6 +1082,7 @@ class TunerApp:
                              (*base, "attackCooldownSeconds"), 0.05, 10, 0.05)
 
     def _inspector_gun(self, parent):
+        self._model_preview_section(parent, "gun")
         model = self._section(parent, "Model")
         self._path_row(model, "銃モデル（.mv1、空欄でコード描画銃）",
                        ("gun", "modelPath"),
@@ -1959,6 +2023,333 @@ class TunerApp:
         self.load_shader_source()
 
     # ------------------------------------------------------------------
+    # 実モデルプレビュー画像
+    # ------------------------------------------------------------------
+    def _model_preview_info(self, kind):
+        if kind == "player":
+            config = self.config["player"]
+            return {
+                "path": config["modelPath"],
+                "sourcePath": config.get("modelSourcePath", ""),
+                "yawOffset": config.get("yawOffsetDegrees", 0.0),
+                "animations": config.get("animations", {}),
+            }
+        if kind == "enemy":
+            config = self.config["enemy"]
+            return {
+                "path": config["modelPath"],
+                "sourcePath": config.get("modelSourcePath", ""),
+                "yawOffset": 0.0,
+                "animations": config.get("animations", {}),
+            }
+        config = self.config["gun"]
+        return {
+            "path": config["modelPath"],
+            "sourcePath": config.get("modelSourcePath", ""),
+            "yawOffset": config.get("rotationDegrees", {}).get("y", 0.0),
+            "animations": {},
+        }
+
+    def _model_preview_status_text(self, kind):
+        info = self._model_preview_info(kind)
+        path = info["path"]
+        if not path:
+            return "モデル未設定のため仮形状で表示します。"
+        if path.lower().endswith(".fbx"):
+            return "FBXは未変換です。MV1へ変換すると実モデル表示になります。"
+        if not self.resolve_path(path).exists():
+            return f"モデルが見つかりません: {path}"
+        if self.find_game_executable(prompt=False) is None:
+            return ("ゲーム実行ファイルがありません。Visual Studioで一度"
+                    "ビルドすると実モデル表示になります。")
+        return "実モデルプレビューを表示します。"
+
+    def _log_model_preview_once(self, key, message, level="warning"):
+        if key not in self.model_preview_log_keys:
+            self.model_preview_log_keys.add(key)
+            self.log(message, level)
+
+    def _model_preview_cache_path(self, kind, yaw_degrees, pitch_degrees,
+                                  animation_key="", animation_time=0.0):
+        info = self._model_preview_info(kind)
+        model_path = self.resolve_path(info["path"])
+        animation = info["animations"].get(animation_key, {})
+        animation_path = animation.get("path", "") if animation_key else ""
+        animation_file = self.resolve_path(animation_path) \
+            if animation_path else None
+
+        def stamp(path):
+            try:
+                stat = path.stat()
+                return f"{stat.st_mtime_ns}:{stat.st_size}"
+            except OSError:
+                return "missing"
+
+        key_source = "|".join([
+            kind, str(model_path), stamp(model_path),
+            str(animation_file) if animation_file else "",
+            stamp(animation_file) if animation_file else "",
+            f"{yaw_degrees:.0f}", f"{pitch_degrees:.0f}",
+            f"{animation_time:.2f}", f"{info['yawOffset']:.1f}",
+        ])
+        digest = hashlib.sha256(key_source.encode("utf-8")).hexdigest()[:24]
+        return self.model_preview_cache_dir / f"{kind}_{digest}.png"
+
+    def ensure_model_preview(self, kind, yaw_degrees, pitch_degrees,
+                             animation_key="", animation_time=0.0):
+        """キャッシュ画像があれば返し、無ければ生成を開始してNoneを返す。"""
+        info = self._model_preview_info(kind)
+        path = info["path"]
+        if not path or path.lower().endswith(".fbx"):
+            if path.lower().endswith(".fbx"):
+                self._log_model_preview_once(
+                    f"fbx:{kind}:{path}",
+                    "FBXは未変換のため仮形状で表示します。"
+                    "MV1へ変換してください。")
+            return None
+        model_file = self.resolve_path(path)
+        if not model_file.exists():
+            self._log_model_preview_once(
+                f"missing:{kind}:{path}",
+                f"モデルが見つからないため仮形状で表示します: {path}")
+            return None
+        cache_path = self._model_preview_cache_path(
+            kind, yaw_degrees, pitch_degrees, animation_key, animation_time)
+        if cache_path.exists() and cache_path.stat().st_size > 0:
+            return cache_path
+        cache_key = str(cache_path)
+        if cache_key in self.model_preview_failed:
+            return None
+        executable = self.find_game_executable(prompt=False)
+        if executable is None:
+            self._log_model_preview_once(
+                "no-executable",
+                "実モデル表示にはゲーム実行ファイルが必要です。"
+                "Visual Studioで一度ビルドしてください。")
+            return None
+        if cache_key in self.model_preview_in_progress:
+            return None
+        animation = info["animations"].get(animation_key, {})
+        animation_path = animation.get("path", "") if animation_key else ""
+        animation_argument = str(self.resolve_path(animation_path)) \
+            if animation_path and \
+            self.resolve_path(animation_path).exists() else "-"
+        self.model_preview_in_progress.add(cache_key)
+        thread = threading.Thread(
+            target=self._generate_model_preview,
+            args=(executable, model_file, cache_path, yaw_degrees,
+                  pitch_degrees, animation_argument, animation_time,
+                  info["yawOffset"]),
+            daemon=True)
+        thread.start()
+        return None
+
+    def _generate_model_preview(self, executable, model_file, cache_path,
+                                yaw_degrees, pitch_degrees,
+                                animation_argument, animation_time,
+                                yaw_offset):
+        cache_key = str(cache_path)
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            command = [str(executable), "--render-model-preview",
+                       str(model_file), str(cache_path),
+                       f"{yaw_degrees:.1f}", f"{pitch_degrees:.1f}",
+                       animation_argument, f"{animation_time:.3f}",
+                       f"{yaw_offset:.1f}"]
+            result = subprocess.run(
+                command, cwd=str(self.repository_root),
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=30)
+            success = result.returncode == 0 and cache_path.exists() and \
+                cache_path.stat().st_size > 0
+        except (OSError, subprocess.SubprocessError):
+            success = False
+        self.model_preview_in_progress.discard(cache_key)
+        if not success:
+            self.model_preview_failed.add(cache_key)
+        try:
+            self.root.after(0, self._on_model_preview_generated,
+                            cache_path, success)
+        except tk.TclError:
+            pass
+
+    def _on_model_preview_generated(self, cache_path, success):
+        if success:
+            self.log(f"実モデルプレビューを生成しました: {cache_path.name}",
+                     "ok")
+        else:
+            self.log("実モデルプレビューの生成に失敗したため、"
+                     "仮形状で表示します。ゲームをビルドし直して"
+                     "ください。", "warning")
+        self.draw_preview()
+        self._update_inspector_model_preview()
+
+    def _load_model_preview_image(self, cache_path, target_height):
+        """緑背景を透過し、目標高さへ縮小したPhotoImageを返す。"""
+        if cache_path is None:
+            return None
+        target_height = max(16, int(target_height))
+        # PhotoImageは整数倍率しか扱えないため、段階的に縮小する。
+        factor = max(1, round(512 / target_height))
+        cache_key = (str(cache_path), factor)
+        if cache_key in self.model_preview_images:
+            return self.model_preview_images[cache_key]
+        try:
+            image = tk.PhotoImage(file=str(cache_path))
+        except tk.TclError:
+            return None
+        if factor > 1:
+            image = image.subsample(factor, factor)
+        # 緑背景（クロマキー）を透過する。
+        width, height = image.width(), image.height()
+        for y in range(height):
+            for x in range(width):
+                try:
+                    red, green, blue = image.get(x, y)
+                except tk.TclError:
+                    continue
+                if green > 170 and green > red * 1.6 and \
+                        green > blue * 1.6:
+                    image.transparency_set(x, y, True)
+        self.model_preview_images[cache_key] = image
+        return image
+
+    def _scene_model_billboard(self, primitives, kind, base, body_height,
+                               basis, width, height, pick):
+        """実モデル画像をビルボードとして深度順描画へ積む。成功時True。"""
+        yaw_bucket = round(math.degrees(self.scene_orbit_yaw) / 45.0) * 45
+        pitch_degrees = math.degrees(self.scene_orbit_pitch)
+        pitch_bucket = min((10, 35, 60),
+                           key=lambda value: abs(value - pitch_degrees))
+        cache_path = self.ensure_model_preview(
+            kind, -yaw_bucket, pitch_bucket)
+        if cache_path is None:
+            return False
+        bottom = self._project_3d(base, basis, width, height)
+        top = self._project_3d(
+            (base[0], base[1] + body_height, base[2]), basis, width, height)
+        if bottom is None or top is None:
+            return False
+        pixel_height = max(18.0, bottom[1] - top[1])
+        image = self._load_model_preview_image(cache_path, pixel_height)
+        if image is None:
+            return False
+        center_x = (bottom[0] + top[0]) / 2
+        depth = (bottom[2] + top[2]) / 2
+        primitives.append((depth, "image",
+                           [center_x, bottom[1], pixel_height],
+                           "", "", 1, image))
+        half_width = pixel_height * 0.32
+        self.scene_pick_items.append((
+            depth,
+            [center_x - half_width, top[1], center_x + half_width, top[1],
+             center_x + half_width, bottom[1],
+             center_x - half_width, bottom[1]],
+            pick))
+        return True
+
+    def _model_preview_section(self, parent, kind):
+        body = self._section(parent, "実モデルプレビュー")
+        self.inspector_preview_kind = kind
+        self.inspector_preview_label = ttk.Label(
+            body, text="（プレビュー画像）", anchor=tk.CENTER)
+        self.inspector_preview_label.pack(fill=tk.X, pady=2)
+        self.inspector_preview_status = ttk.Label(
+            body, text=self._model_preview_status_text(kind),
+            style="Muted.TLabel", wraplength=340)
+        self.inspector_preview_status.pack(fill=tk.X)
+        info = self._model_preview_info(kind)
+        animation_keys = [""] + list(info["animations"].keys())
+        if self.inspector_preview_animation not in animation_keys:
+            self.inspector_preview_animation = ""
+        row = ttk.Frame(body, style="Panel.TFrame")
+        row.pack(fill=tk.X, pady=2)
+        ttk.Label(row, text="アニメーション").pack(side=tk.LEFT)
+        combo = ttk.Combobox(
+            row, values=["（なし）"] + animation_keys[1:],
+            state="readonly", width=14)
+        combo.set(self.inspector_preview_animation or "（なし）")
+        combo.pack(side=tk.LEFT, padx=4)
+
+        def on_animation_selected(_event):
+            value = combo.get()
+            self.inspector_preview_animation = \
+                "" if value == "（なし）" else value
+            self.inspector_preview_time = 0.0
+            self._update_inspector_model_preview()
+
+        combo.bind("<<ComboboxSelected>>", on_animation_selected)
+        play_button = ttk.Button(
+            row, text="❚❚" if self.inspector_preview_playing else "▶ 再生")
+
+        def toggle_play():
+            self.inspector_preview_playing = \
+                not self.inspector_preview_playing
+            play_button.configure(
+                text="❚❚" if self.inspector_preview_playing else "▶ 再生")
+
+        play_button.configure(command=toggle_play)
+        play_button.pack(side=tk.LEFT)
+        duration = self._inspector_preview_duration(kind)
+        self.inspector_preview_time_var = tk.DoubleVar(
+            value=min(self.inspector_preview_time, duration))
+        slider = ttk.Scale(
+            body, from_=0.0, to=max(duration, 0.1),
+            variable=self.inspector_preview_time_var,
+            command=self._on_inspector_preview_time)
+        slider.pack(fill=tk.X)
+        ttk.Button(body, text="プレビュー再生成",
+                   command=self._regenerate_inspector_preview).pack(
+                       anchor=tk.W, pady=2)
+        self._update_inspector_model_preview()
+
+    def _inspector_preview_duration(self, kind):
+        info = self._model_preview_info(kind)
+        animation = info["animations"].get(
+            self.inspector_preview_animation, {})
+        duration = animation.get("durationSeconds", 0.0)
+        return duration if duration and duration > 0 else 2.0
+
+    def _on_inspector_preview_time(self, value):
+        self.inspector_preview_time = float(value)
+        self._update_inspector_model_preview()
+
+    def _regenerate_inspector_preview(self):
+        kind = self.inspector_preview_kind
+        if kind is None:
+            return
+        # 失敗記録を消して再試行できるようにする。
+        self.model_preview_failed.clear()
+        self.model_preview_log_keys.discard("no-executable")
+        self._update_inspector_model_preview()
+        self.draw_preview()
+
+    def _update_inspector_model_preview(self):
+        label = self.inspector_preview_label
+        kind = self.inspector_preview_kind
+        if label is None or kind is None:
+            return
+        try:
+            if not label.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        if self.inspector_preview_status is not None:
+            self.inspector_preview_status.configure(
+                text=self._model_preview_status_text(kind))
+        quantized_time = round(self.inspector_preview_time * 10) / 10.0
+        cache_path = self.ensure_model_preview(
+            kind, 0, 20, self.inspector_preview_animation, quantized_time)
+        image = self._load_model_preview_image(cache_path, 220) \
+            if cache_path is not None else None
+        if image is not None:
+            label.configure(image=image, text="")
+            label.image = image
+        else:
+            label.configure(image="", text="（仮形状で表示中）")
+            label.image = None
+
+    # ------------------------------------------------------------------
     # Sceneプレビュー
     # ------------------------------------------------------------------
     def _scene_transform(self):
@@ -2025,6 +2416,13 @@ class TunerApp:
         if self.selected_node == "ui":
             self._draw_ui_preview()
             return
+        if self.scene_view_mode == "3d":
+            self._draw_preview_3d()
+            self._draw_side_preview()
+            return
+        self._draw_preview_2d()
+
+    def _draw_preview_2d(self):
         canvas = self.scene_canvas
         canvas.delete("all")
         width = max(100, canvas.winfo_width())
@@ -2149,6 +2547,695 @@ class TunerApp:
 
         self._draw_side_preview()
 
+    # ------------------------------------------------------------------
+    # Scene 3Dビュー（ソフトウェア描画）
+    # ------------------------------------------------------------------
+    def toggle_scene_view(self):
+        self.scene_view_mode = "2d" if self.scene_view_mode == "3d" else "3d"
+        if self.scene_view_mode == "3d":
+            self.scene_header_label.configure(
+                text="Scene 3D（右/中ドラッグ: 回転 / Shift+ドラッグ: パン / "
+                     "ホイール: ズーム / F: フォーカス / Home: 全体）")
+            self.scene_view_button.configure(text="2D上面図")
+        else:
+            self.scene_header_label.configure(
+                text="Scene 2D上面図（クリック選択／ドラッグ移動）")
+            self.scene_view_button.configure(text="3D表示")
+        self.draw_preview()
+
+    def reset_scene_view(self):
+        self.scene_orbit_yaw = 0.62
+        self.scene_orbit_pitch = 0.58
+        self.scene_orbit_distance = 64.0
+        self.scene_orbit_target = [0.0, 1.0, 0.0]
+        self.draw_preview()
+
+    def focus_scene_selection(self):
+        pick = self._current_scene_pick()
+        if pick is None:
+            self.reset_scene_view()
+            return
+        position = self._scene_pick_position(pick)
+        self.scene_orbit_target = [position[0], max(0.8, position[1]),
+                                   position[2]]
+        self.scene_orbit_distance = 16.0 if pick[0] in (
+            "pillars", "covers") else 11.0
+        self.draw_preview()
+
+    @staticmethod
+    def _rgb_hex(color):
+        if isinstance(color, str):
+            return color
+        return "#%02x%02x%02x" % tuple(
+            max(0, min(255, int(round(value)))) for value in color)
+
+    @classmethod
+    def _shade_rgb(cls, color, factor):
+        if isinstance(color, str):
+            color = tuple(int(color[i:i + 2], 16) for i in (1, 3, 5))
+        return cls._rgb_hex(tuple(value * factor for value in color))
+
+    def _scene_camera_basis(self):
+        yaw = self.scene_orbit_yaw
+        pitch = self.scene_orbit_pitch
+        offset = (math.sin(yaw) * math.cos(pitch), math.sin(pitch),
+                  -math.cos(yaw) * math.cos(pitch))
+        target = tuple(self.scene_orbit_target)
+        camera = tuple(target[i] + offset[i] * self.scene_orbit_distance
+                       for i in range(3))
+        forward = tuple(-value for value in offset)
+        # ゲーム座標（X右・Y上・Z奥）に合わせ、画面右方向を求める。
+        right = (forward[2], 0.0, -forward[0])
+        length = math.hypot(right[0], right[2]) or 1.0
+        right = (right[0] / length, 0.0, right[2] / length)
+        up = (forward[1] * right[2] - forward[2] * right[1],
+              forward[2] * right[0] - forward[0] * right[2],
+              forward[0] * right[1] - forward[1] * right[0])
+        return camera, right, up, forward
+
+    def _project_3d(self, point, basis, width, height):
+        camera, right, up, forward = basis
+        rel = tuple(point[i] - camera[i] for i in range(3))
+        depth = sum(rel[i] * forward[i] for i in range(3))
+        if depth < 0.8:
+            return None
+        focal = height * 0.92
+        x = width / 2 + sum(rel[i] * right[i] for i in range(3)) * focal / depth
+        y = height / 2 - sum(rel[i] * up[i] for i in range(3)) * focal / depth
+        return x, y, depth
+
+    def _add_poly_3d(self, primitives, points, color, basis, width, height,
+                     outline="", line_width=1, pick=None, shade=True):
+        projected = [self._project_3d(point, basis, width, height)
+                     for point in points]
+        if any(item is None for item in projected):
+            return
+        coords = []
+        for item in projected:
+            coords.extend((item[0], item[1]))
+        depth = sum(item[2] for item in projected) / len(projected)
+        fill = color
+        if shade and len(points) >= 3:
+            a = tuple(points[1][i] - points[0][i] for i in range(3))
+            b = tuple(points[2][i] - points[0][i] for i in range(3))
+            normal = (a[1] * b[2] - a[2] * b[1],
+                      a[2] * b[0] - a[0] * b[2],
+                      a[0] * b[1] - a[1] * b[0])
+            length = math.sqrt(sum(value * value for value in normal)) or 1.0
+            light = (-0.35, 0.82, -0.45)
+            diffuse = abs(sum(normal[i] / length * light[i]
+                              for i in range(3)))
+            fill = self._shade_rgb(color, 0.48 + 0.58 * diffuse)
+        else:
+            fill = self._rgb_hex(color)
+        primitives.append((depth, "poly", coords, fill, outline, line_width, ""))
+        if pick is not None:
+            self.scene_pick_items.append((depth, coords, pick))
+
+    def _add_line_3d(self, primitives, start, end, color, basis, width,
+                     height, line_width=1):
+        first = self._project_3d(start, basis, width, height)
+        second = self._project_3d(end, basis, width, height)
+        if first is None or second is None:
+            return
+        primitives.append(((first[2] + second[2]) / 2, "line",
+                           [first[0], first[1], second[0], second[1]],
+                           self._rgb_hex(color), "", line_width, ""))
+
+    def _add_text_3d(self, primitives, point, text, color, basis, width,
+                     height):
+        projected = self._project_3d(point, basis, width, height)
+        if projected is not None:
+            primitives.append((projected[2] - 0.01, "text",
+                               [projected[0], projected[1]],
+                               self._rgb_hex(color), "", 1, text))
+
+    def _add_box_3d(self, primitives, center, size, color, basis, width,
+                    height, pick=None, outline="", yaw=0.0):
+        hx, hy, hz = size[0] / 2, size[1] / 2, size[2] / 2
+        corners = []
+        cos_yaw, sin_yaw = math.cos(yaw), math.sin(yaw)
+        for x, y, z in ((-hx, -hy, -hz), (hx, -hy, -hz), (hx, hy, -hz),
+                        (-hx, hy, -hz), (-hx, -hy, hz), (hx, -hy, hz),
+                        (hx, hy, hz), (-hx, hy, hz)):
+            corners.append((center[0] + x * cos_yaw + z * sin_yaw,
+                            center[1] + y,
+                            center[2] - x * sin_yaw + z * cos_yaw))
+        faces = ((0, 1, 2, 3), (5, 4, 7, 6), (4, 0, 3, 7),
+                 (1, 5, 6, 2), (3, 2, 6, 7), (4, 5, 1, 0))
+        for face in faces:
+            self._add_poly_3d(primitives, [corners[i] for i in face], color,
+                              basis, width, height, outline, 1, pick)
+
+    def _add_capsule_3d(self, primitives, base, radius, body_height, color,
+                        basis, width, height, pick=None):
+        segments = 10
+        bottom = []
+        top = []
+        for index in range(segments):
+            angle = index * math.tau / segments
+            x = base[0] + math.cos(angle) * radius
+            z = base[2] + math.sin(angle) * radius
+            bottom.append((x, base[1] + radius * 0.55, z))
+            top.append((x, base[1] + body_height - radius * 0.55, z))
+        for index in range(segments):
+            next_index = (index + 1) % segments
+            self._add_poly_3d(
+                primitives,
+                [bottom[index], bottom[next_index], top[next_index], top[index]],
+                color, basis, width, height, "", 1, pick)
+        self._add_poly_3d(primitives, top, color, basis, width, height,
+                          "", 1, pick)
+        # 向きが分かるよう前方（+Z）へ小さな鼻を付ける。
+        nose_y = base[1] + body_height * 0.72
+        self._add_poly_3d(
+            primitives,
+            [(base[0] - radius * 0.45, nose_y, base[2] + radius * 0.75),
+             (base[0] + radius * 0.45, nose_y, base[2] + radius * 0.75),
+             (base[0], nose_y + radius * 0.25,
+              base[2] + radius * 1.65)],
+            (255, 255, 255), basis, width, height, "", 1, pick, shade=False)
+
+    def _player_scene_position(self):
+        offset = self.config["player"]["offset"]
+        return (offset["x"], offset["y"], offset["z"])
+
+    def _enemy_scene_position(self, type_key):
+        bases = {"melee": (6.0, 0.0, 6.0), "shooter": (-6.0, 0.0, 8.0),
+                 "heavy": (0.0, 0.0, 14.0)}
+        base = bases[type_key]
+        offset = self.config["enemy"]["types"][type_key]["offset"]
+        return (base[0] + offset["x"], base[1] + offset["y"],
+                base[2] + offset["z"])
+
+    def _current_scene_pick(self):
+        mapping = {"player": ("player",), "gun": ("gun",), "coin": ("coin",),
+                   "camera": ("camera",),
+                   "enemy": ("enemy", self.selected_enemy_type)}
+        if self.selected_node in mapping:
+            return mapping[self.selected_node]
+        if self.selected_node == "arena":
+            return self.selected_obstacle
+        if self.selected_node == "spawn":
+            return ("spawn", self.selected_spawn_index)
+        return None
+
+    def _scene_pick_position(self, pick):
+        player = self._player_scene_position()
+        if pick[0] == "player":
+            return player
+        if pick[0] == "enemy":
+            return self._enemy_scene_position(pick[1])
+        if pick[0] == "gun":
+            offset = self.config["gun"]["offset"]
+            return (player[0] + 0.38 + offset["x"],
+                    player[1] + 1.44 + offset["y"],
+                    player[2] + 0.38 + offset["z"])
+        if pick[0] == "coin":
+            throw = self.config["coin"]["throwOffset"]
+            return (player[0] + throw["x"], player[1] + throw["y"],
+                    player[2] + throw["z"])
+        if pick[0] == "camera":
+            camera = self.config["camera"]
+            return (player[0] + camera["normalSideOffset"],
+                    player[1] + camera["normalHeight"] + 1.7,
+                    player[2] - camera["normalDistance"])
+        if pick[0] in ("pillars", "covers"):
+            item = self.config["arena"][pick[0]][pick[1]]
+            return (item["x"], item["height"], item["z"])
+        if pick[0] == "spawn":
+            point = self.config["spawnPoints"][pick[1]]
+            return (point["x"], point["y"], point["z"])
+        return (0.0, 0.0, 0.0)
+
+    def _apply_scene_pick_position(self, pick, position):
+        x = max(-34.0, min(34.0, position[0]))
+        y = max(0.0, min(24.0, position[1]))
+        z = max(-34.0, min(34.0, position[2]))
+        player = self._player_scene_position()
+        if pick[0] == "player":
+            self.config["player"]["offset"] = {"x": x, "y": y, "z": z}
+        elif pick[0] == "enemy":
+            bases = {"melee": (6.0, 0.0, 6.0),
+                     "shooter": (-6.0, 0.0, 8.0), "heavy": (0.0, 0.0, 14.0)}
+            base = bases[pick[1]]
+            self.config["enemy"]["types"][pick[1]]["offset"] = {
+                "x": x - base[0], "y": y - base[1], "z": z - base[2]}
+        elif pick[0] == "gun":
+            self.config["gun"]["offset"] = {
+                "x": x - player[0] - 0.38, "y": y - player[1] - 1.44,
+                "z": z - player[2] - 0.38}
+        elif pick[0] == "coin":
+            self.config["coin"]["throwOffset"] = {
+                "x": x - player[0], "y": y - player[1], "z": z - player[2]}
+        elif pick[0] == "camera":
+            camera = self.config["camera"]
+            camera["normalSideOffset"] = x - player[0]
+            camera["normalHeight"] = max(0.0, y - player[1] - 1.7)
+            camera["normalDistance"] = max(2.0, player[2] - z)
+        elif pick[0] in ("pillars", "covers"):
+            item = self.config["arena"][pick[0]][pick[1]]
+            item["x"], item["z"] = x, z
+            item["height"] = max(0.2, y)
+        elif pick[0] == "spawn":
+            point = self.config["spawnPoints"][pick[1]]
+            point["x"], point["y"], point["z"] = x, y, z
+        self.mark_dirty()
+
+    def _draw_preview_3d(self):
+        canvas = self.scene_canvas
+        canvas.delete("all")
+        width = max(100, canvas.winfo_width())
+        height = max(100, canvas.winfo_height())
+        # 空のグラデーション。
+        for index in range(12):
+            factor = index / 11
+            color = self._rgb_hex((18 + 10 * factor, 24 + 12 * factor,
+                                   42 + 18 * factor))
+            canvas.create_rectangle(0, height * index / 12, width,
+                                    height * (index + 1) / 12,
+                                    fill=color, outline="")
+        basis = self._scene_camera_basis()
+        primitives = []
+        self.scene_pick_items = []
+        arena = self.config["arena"]
+        floor = arena["floorColor"]
+        floor_rgb = (floor["red"], floor["green"], floor["blue"])
+        wall = arena["wallColor"]
+        wall_rgb = (wall["red"], wall["green"], wall["blue"])
+        cyan = arena["neonCyanColor"]
+        cyan_rgb = (cyan["red"], cyan["green"], cyan["blue"])
+        magenta = arena["neonMagentaColor"]
+        magenta_rgb = (magenta["red"], magenta["green"], magenta["blue"])
+
+        # 床パネル（市松）とグリッド、中央サークル。
+        panel = 8.5
+        for ix in range(8):
+            for iz in range(8):
+                x = -34 + ix * panel
+                z = -34 + iz * panel
+                shade = 1.08 if (ix + iz) % 2 else 0.88
+                self._add_poly_3d(
+                    primitives,
+                    [(x, 0, z), (x + panel, 0, z),
+                     (x + panel, 0, z + panel), (x, 0, z + panel)],
+                    tuple(value * shade for value in floor_rgb),
+                    basis, width, height)
+        for grid in range(-35, 36, 5):
+            self._add_line_3d(primitives, (grid, 0.02, -34),
+                              (grid, 0.02, 34), (58, 68, 88),
+                              basis, width, height)
+            self._add_line_3d(primitives, (-34, 0.02, grid),
+                              (34, 0.02, grid), (58, 68, 88),
+                              basis, width, height)
+        for radius, color in ((7.0, cyan_rgb), (3.5, magenta_rgb)):
+            points = [(math.cos(i * math.tau / 40) * radius, 0.04,
+                       math.sin(i * math.tau / 40) * radius)
+                      for i in range(41)]
+            for first, second in zip(points, points[1:]):
+                self._add_line_3d(primitives, first, second, color,
+                                  basis, width, height, 2)
+        # 世界軸。
+        self._add_line_3d(primitives, (-36, 0.05, 0), (36, 0.05, 0),
+                          (255, 85, 85), basis, width, height, 2)
+        self._add_line_3d(primitives, (0, 0.05, -36), (0, 0.05, 36),
+                          (85, 140, 255), basis, width, height, 2)
+        self._add_line_3d(primitives, (0, 0, 0), (0, 8, 0),
+                          (85, 255, 140), basis, width, height, 2)
+
+        # 境界壁とネオン帯。
+        for center, size in (((0, 2, 34), (68.8, 4, 0.8)),
+                             ((0, 2, -34), (68.8, 4, 0.8)),
+                             ((-34, 2, 0), (0.8, 4, 68.8)),
+                             ((34, 2, 0), (0.8, 4, 68.8))):
+            self._add_box_3d(primitives, center, size, wall_rgb,
+                             basis, width, height)
+        for y, color in ((3.55, cyan_rgb), (0.55, magenta_rgb)):
+            corners = [(-34, y, -34), (34, y, -34), (34, y, 34),
+                       (-34, y, 34), (-34, y, -34)]
+            for first, second in zip(corners, corners[1:]):
+                self._add_line_3d(primitives, first, second, color,
+                                  basis, width, height, 3)
+
+        # 柱・遮蔽物。
+        for kind, color in (("pillars", (92, 108, 136)),
+                            ("covers", (70, 84, 108))):
+            for index, item in enumerate(arena[kind]):
+                selected = self.selected_node == "arena" and \
+                    self.selected_obstacle == (kind, index)
+                self._add_box_3d(
+                    primitives,
+                    (item["x"], item["height"] / 2, item["z"]),
+                    (item["halfWidth"] * 2, item["height"],
+                     item["halfDepth"] * 2),
+                    color, basis, width, height, (kind, index),
+                    "#ffd166" if selected else "")
+                self._add_line_3d(
+                    primitives,
+                    (item["x"] - item["halfWidth"], item["height"] + 0.03,
+                     item["z"]),
+                    (item["x"] + item["halfWidth"], item["height"] + 0.03,
+                     item["z"]),
+                    cyan_rgb if kind == "pillars" else magenta_rgb,
+                    basis, width, height, 2)
+
+        # 出現地点（円錐＋リング）。
+        for index, point in enumerate(self.config["spawnPoints"]):
+            selected = self.selected_node == "spawn" and \
+                index == self.selected_spawn_index
+            base = (point["x"], point["y"], point["z"])
+            ring = [(base[0] + math.cos(i * math.tau / 20) * 1.15,
+                     base[1] + 0.05,
+                     base[2] + math.sin(i * math.tau / 20) * 1.15)
+                    for i in range(21)]
+            for first, second in zip(ring, ring[1:]):
+                self._add_line_3d(primitives, first, second, magenta_rgb,
+                                  basis, width, height, 2)
+            for i in range(10):
+                a1 = i * math.tau / 10
+                a2 = (i + 1) * math.tau / 10
+                self._add_poly_3d(
+                    primitives,
+                    [(base[0] + math.cos(a1) * 0.75, base[1] + 0.05,
+                      base[2] + math.sin(a1) * 0.75),
+                     (base[0] + math.cos(a2) * 0.75, base[1] + 0.05,
+                      base[2] + math.sin(a2) * 0.75),
+                     (base[0], base[1] + 2.0, base[2])],
+                    (255, 101, 195), basis, width, height,
+                    "#ffd166" if selected else "", 1, ("spawn", index))
+            self._add_text_3d(primitives,
+                              (base[0], base[1] + 2.45, base[2]),
+                              str(index + 1), (255, 179, 226),
+                              basis, width, height)
+
+        player = self._player_scene_position()
+        player_ratio = self.config["player"]["scale"] / 0.04
+        if not self._scene_model_billboard(
+                primitives, "player", player, 1.8 * player_ratio,
+                basis, width, height, ("player",)):
+            self._add_capsule_3d(primitives, player, 0.42 * player_ratio,
+                                 1.8 * player_ratio, (40, 225, 255),
+                                 basis, width, height, ("player",))
+        self._add_text_3d(primitives,
+                          (player[0], player[1] + 2.15 * player_ratio,
+                           player[2]), "Player", (189, 239, 255),
+                          basis, width, height)
+
+        enemy_specs = (("melee", "Melee", (255, 95, 130), 1.8),
+                       ("shooter", "Shooter", (80, 220, 255), 1.8),
+                       ("heavy", "Heavy", (255, 150, 60), 2.7))
+        for type_key, label, color, body_height in enemy_specs:
+            position = self._enemy_scene_position(type_key)
+            ratio = self.config["enemy"]["types"][type_key]["scale"] / 0.04
+            if not self._scene_model_billboard(
+                    primitives, "enemy", position, body_height * ratio,
+                    basis, width, height, ("enemy", type_key)):
+                self._add_capsule_3d(primitives, position, 0.45 * ratio,
+                                     body_height * ratio, color,
+                                     basis, width, height,
+                                     ("enemy", type_key))
+            self._add_text_3d(
+                primitives,
+                (position[0], position[1] + body_height * ratio + 0.35,
+                 position[2]), label, (255, 220, 220), basis, width, height)
+
+        gun = self._scene_pick_position(("gun",))
+        gun_scale = self.config["gun"]["scale"]
+        gun_base = (gun[0], gun[1] - 0.45 * gun_scale, gun[2])
+        if not self._scene_model_billboard(
+                primitives, "gun", gun_base, 0.9 * gun_scale,
+                basis, width, height, ("gun",)):
+            self._add_box_3d(primitives, gun,
+                             (0.16 * gun_scale, 0.22 * gun_scale,
+                              0.85 * gun_scale),
+                             (255, 205, 90), basis, width, height, ("gun",),
+                             "#ffffff")
+        self._add_text_3d(primitives, (gun[0], gun[1] + 0.45, gun[2]),
+                          "Gun", (255, 225, 168), basis, width, height)
+
+        coin = self._scene_pick_position(("coin",))
+        coin_radius = max(0.12, self.config["coin"]["radius"])
+        spin = self.preview_phase * 3.0
+        coin_points = []
+        for i in range(24):
+            angle = i * math.tau / 24
+            coin_points.append((
+                coin[0] + math.cos(angle) * coin_radius * math.cos(spin),
+                coin[1] + math.sin(angle) * coin_radius,
+                coin[2] + math.cos(angle) * coin_radius * math.sin(spin)))
+        self._add_poly_3d(primitives, coin_points, (255, 191, 70),
+                          basis, width, height, "#ffffff", 1, ("coin",),
+                          shade=False)
+        self._add_text_3d(primitives, (coin[0], coin[1] + 0.65, coin[2]),
+                          "Coin", (255, 225, 168), basis, width, height)
+
+        # ゲームカメラと視錐台。
+        camera_pos = self._scene_pick_position(("camera",))
+        target = (player[0], player[1] + 1.7, player[2])
+        self._add_box_3d(primitives, camera_pos, (0.7, 0.5, 0.9),
+                         (125, 216, 125), basis, width, height, ("camera",),
+                         "#ffffff")
+        direction = tuple(target[i] - camera_pos[i] for i in range(3))
+        length = math.sqrt(sum(value * value for value in direction)) or 1.0
+        direction = tuple(value / length for value in direction)
+        right = (direction[2], 0.0, -direction[0])
+        right_length = math.hypot(right[0], right[2]) or 1.0
+        right = (right[0] / right_length, 0.0, right[2] / right_length)
+        up = (direction[1] * right[2] - direction[2] * right[1],
+              direction[2] * right[0] - direction[0] * right[2],
+              direction[0] * right[1] - direction[1] * right[0])
+        fov = math.radians(
+            self.config["camera"]["normalFieldOfViewDegrees"])
+        frustum_depth = 7.0
+        half_height = math.tan(fov / 2) * frustum_depth
+        half_width = half_height * 1.55
+        center = tuple(camera_pos[i] + direction[i] * frustum_depth
+                       for i in range(3))
+        frustum_corners = []
+        for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+            frustum_corners.append(tuple(
+                center[i] + right[i] * half_width * sx +
+                up[i] * half_height * sy for i in range(3)))
+        for corner in frustum_corners:
+            self._add_line_3d(primitives, camera_pos, corner,
+                              (125, 216, 125), basis, width, height, 1)
+        for first, second in zip(frustum_corners,
+                                 frustum_corners[1:] + frustum_corners[:1]):
+            self._add_line_3d(primitives, first, second, (125, 216, 125),
+                              basis, width, height, 1)
+        self._add_text_3d(primitives,
+                          (camera_pos[0], camera_pos[1] + 0.7, camera_pos[2]),
+                          "Camera", (200, 242, 200), basis, width, height)
+
+        # 深度ソートして奥から描く。
+        primitives.sort(key=lambda item: item[0], reverse=True)
+        for _depth, kind, coords, fill, outline, line_width, text in primitives:
+            if kind == "poly":
+                canvas.create_polygon(coords, fill=fill, outline=outline,
+                                      width=line_width)
+            elif kind == "line":
+                canvas.create_line(coords, fill=fill, width=line_width)
+            elif kind == "image":
+                canvas.create_image(coords[0], coords[1], image=text,
+                                    anchor=tk.S)
+            else:
+                canvas.create_text(coords[0], coords[1], text=text, fill=fill,
+                                   font=("Yu Gothic UI", 8, "bold"))
+        self._draw_scene_gizmo(basis, width, height)
+        self._draw_scene_compass(basis, width)
+        canvas.create_text(
+            10, height - 12, anchor=tk.W, fill=COLORS["muted"],
+            text="クリック: 選択 / XYZ軸ドラッグ: 移動 / 右・中ドラッグ: 回転 / "
+                 "Shift+ドラッグ: パン / ホイール: ズーム / F: フォーカス / "
+                 "Home: 全体")
+
+    def _draw_scene_gizmo(self, basis, width, height):
+        self.scene_gizmo_axes = []
+        pick = self._current_scene_pick()
+        if pick is None:
+            return
+        origin = self._scene_pick_position(pick)
+        # 柱・遮蔽物は上面、キャラクターは腰の高さにギズモを置く。
+        if pick[0] in ("player", "enemy"):
+            origin = (origin[0], origin[1] + 1.0, origin[2])
+        origin_screen = self._project_3d(origin, basis, width, height)
+        if origin_screen is None:
+            return
+        axis_length = max(2.4, self.scene_orbit_distance * 0.085)
+        axes = (((1, 0, 0), "#ff5555", "X"), ((0, 1, 0), "#55ff88", "Y"),
+                ((0, 0, 1), "#5599ff", "Z"))
+        for axis, color, label in axes:
+            end = tuple(origin[i] + axis[i] * axis_length for i in range(3))
+            end_screen = self._project_3d(end, basis, width, height)
+            if end_screen is None:
+                continue
+            self.scene_canvas.create_line(
+                origin_screen[0], origin_screen[1], end_screen[0],
+                end_screen[1], fill=color, width=3)
+            self.scene_canvas.create_oval(
+                end_screen[0] - 5, end_screen[1] - 5, end_screen[0] + 5,
+                end_screen[1] + 5, fill=color, outline="#ffffff")
+            self.scene_canvas.create_text(
+                end_screen[0] + 10, end_screen[1] - 8, text=label,
+                fill=color, font=("Yu Gothic UI", 9, "bold"))
+            self.scene_gizmo_axes.append(
+                (axis, origin_screen[:2], end_screen[:2], pick, origin,
+                 axis_length))
+        self.scene_canvas.create_oval(
+            origin_screen[0] - 4, origin_screen[1] - 4,
+            origin_screen[0] + 4, origin_screen[1] + 4,
+            fill="#ffffff", outline="#222222")
+
+    def _draw_scene_compass(self, basis, width):
+        _camera, right, up, _forward = basis
+        center = (width - 48, 48)
+        for axis, color, label in (((1, 0, 0), "#ff7777", "X"),
+                                   ((0, 1, 0), "#77ff99", "Y"),
+                                   ((0, 0, 1), "#77aaff", "Z")):
+            dx = sum(axis[i] * right[i] for i in range(3)) * 26
+            dy = -sum(axis[i] * up[i] for i in range(3)) * 26
+            self.scene_canvas.create_line(center[0], center[1],
+                                          center[0] + dx, center[1] + dy,
+                                          fill=color, width=2)
+            self.scene_canvas.create_text(center[0] + dx * 1.25,
+                                          center[1] + dy * 1.25, text=label,
+                                          fill=color,
+                                          font=("Yu Gothic UI", 8, "bold"))
+
+    @staticmethod
+    def _point_in_polygon(x, y, coords):
+        inside = False
+        points = list(zip(coords[0::2], coords[1::2]))
+        for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1]):
+            if (y1 > y) != (y2 > y):
+                cross_x = x1 + (y - y1) * (x2 - x1) / (y2 - y1)
+                if x < cross_x:
+                    inside = not inside
+        return inside
+
+    @staticmethod
+    def _distance_to_segment(px, py, x1, y1, x2, y2):
+        dx, dy = x2 - x1, y2 - y1
+        length_sq = dx * dx + dy * dy
+        if length_sq == 0:
+            return math.hypot(px - x1, py - y1)
+        t = max(0.0, min(1.0, ((px - x1) * dx + (py - y1) * dy) / length_sq))
+        return math.hypot(px - (x1 + t * dx), py - (y1 + t * dy))
+
+    def _select_scene_pick(self, pick):
+        if pick[0] in ("pillars", "covers"):
+            self.selected_obstacle = pick
+            node = "arena"
+        elif pick[0] == "spawn":
+            self.selected_spawn_index = pick[1]
+            node = "spawn"
+        elif pick[0] == "enemy":
+            self.selected_enemy_type = pick[1]
+            node = "enemy"
+        else:
+            node = pick[0]
+        if node == self.selected_node:
+            self.refresh_inspector()
+            self.draw_preview()
+        else:
+            self.select_node(node)
+
+    def _on_scene_click_3d(self, event):
+        self.scene_canvas.focus_set()
+        if event.state & 0x0001:  # Shift: パン
+            self.scene_drag_mode = "pan"
+            self.scene_drag_last = (event.x, event.y)
+            return
+        for axis, origin, end, pick, origin_world, axis_length in \
+                self.scene_gizmo_axes:
+            if self._distance_to_segment(event.x, event.y, origin[0], origin[1],
+                                         end[0], end[1]) <= 10:
+                screen_dx, screen_dy = end[0] - origin[0], end[1] - origin[1]
+                screen_length = math.hypot(screen_dx, screen_dy) or 1.0
+                self.scene_gizmo_drag = {
+                    "axis": axis, "pick": pick,
+                    "start_mouse": (event.x, event.y),
+                    "start_position": self._scene_pick_position(pick),
+                    "screen_unit": (screen_dx / screen_length,
+                                    screen_dy / screen_length),
+                    "pixels_per_unit": screen_length / axis_length,
+                    "moved": False,
+                }
+                self.scene_drag_mode = "gizmo"
+                return
+        hits = [(depth, pick) for depth, coords, pick in self.scene_pick_items
+                if self._point_in_polygon(event.x, event.y, coords)]
+        if hits:
+            hits.sort(key=lambda item: item[0])
+            self._select_scene_pick(hits[0][1])
+        self.scene_drag_mode = None
+
+    def _on_scene_drag_3d(self, event):
+        if self.scene_drag_mode in ("orbit", "pan"):
+            self._apply_scene_orbit_drag(event, self.scene_drag_mode)
+            return
+        if self.scene_drag_mode != "gizmo" or self.scene_gizmo_drag is None:
+            return
+        drag = self.scene_gizmo_drag
+        mouse_dx = event.x - drag["start_mouse"][0]
+        mouse_dy = event.y - drag["start_mouse"][1]
+        along = (mouse_dx * drag["screen_unit"][0] +
+                 mouse_dy * drag["screen_unit"][1])
+        world_delta = along / max(1.0, drag["pixels_per_unit"])
+        start = drag["start_position"]
+        axis = drag["axis"]
+        position = tuple(start[i] + axis[i] * world_delta for i in range(3))
+        self._apply_scene_pick_position(drag["pick"], position)
+        drag["moved"] = True
+        self.draw_preview()
+
+    def _apply_scene_orbit_drag(self, event, mode):
+        dx = event.x - self.scene_drag_last[0]
+        dy = event.y - self.scene_drag_last[1]
+        self.scene_drag_last = (event.x, event.y)
+        if mode == "orbit":
+            self.scene_orbit_yaw += dx * 0.008
+            self.scene_orbit_pitch = max(
+                0.05, min(1.45, self.scene_orbit_pitch + dy * 0.006))
+        else:
+            _camera, right, up, _forward = self._scene_camera_basis()
+            scale = self.scene_orbit_distance / max(
+                100, self.scene_canvas.winfo_height()) * 1.6
+            for i in range(3):
+                self.scene_orbit_target[i] += (
+                    -right[i] * dx + up[i] * dy) * scale
+        self.draw_preview()
+
+    def _on_scene_orbit_start(self, event):
+        if self.selected_node == "ui" or self.scene_view_mode != "3d":
+            return
+        self.scene_canvas.focus_set()
+        self.scene_drag_mode = "pan" if event.state & 0x0001 else "orbit"
+        self.scene_drag_last = (event.x, event.y)
+
+    def _on_scene_orbit_drag(self, event):
+        if self.scene_drag_mode in ("orbit", "pan"):
+            self._apply_scene_orbit_drag(event, self.scene_drag_mode)
+
+    def _on_scene_orbit_release(self, _event):
+        if self.scene_drag_mode in ("orbit", "pan"):
+            self.scene_drag_mode = None
+
+    def _on_scene_wheel(self, event):
+        if self.selected_node == "ui":
+            return
+        if self.scene_view_mode != "3d":
+            return
+        delta = getattr(event, "delta", 0)
+        if getattr(event, "num", None) == 4:
+            delta = 120
+        elif getattr(event, "num", None) == 5:
+            delta = -120
+        factor = 0.9 if delta > 0 else 1.1
+        self.scene_orbit_distance = max(
+            4.0, min(140.0, self.scene_orbit_distance * factor))
+        self.draw_preview()
+
     def _draw_side_preview(self):
         canvas = self.side_canvas
         canvas.delete("all")
@@ -2192,6 +3279,9 @@ class TunerApp:
                                fill="#ffd166")
 
     def _on_scene_click(self, event):
+        if self.selected_node != "ui" and self.scene_view_mode == "3d":
+            self._on_scene_click_3d(event)
+            return
         if self.selected_node == "ui":
             origin_x, origin_y, scale = self._ui_preview_transform()
             ui_x = (event.x - origin_x) / scale
@@ -2237,6 +3327,9 @@ class TunerApp:
             self.select_node("arena")
 
     def _on_scene_drag(self, event):
+        if self.selected_node != "ui" and self.scene_view_mode == "3d":
+            self._on_scene_drag_3d(event)
+            return
         if self.drag_target is None:
             return
         if self.drag_target[0] == "ui":
@@ -2266,6 +3359,17 @@ class TunerApp:
         self.draw_preview()
 
     def _on_scene_release(self, _event):
+        if self.scene_drag_mode == "gizmo" and self.scene_gizmo_drag:
+            if self.scene_gizmo_drag["moved"]:
+                self.push_history()
+                self.refresh_inspector()
+                self.draw_preview()
+            self.scene_gizmo_drag = None
+            self.scene_drag_mode = None
+            return
+        if self.scene_drag_mode in ("orbit", "pan"):
+            self.scene_drag_mode = None
+            return
         if self.drag_target is not None:
             self.push_history()
             self.refresh_inspector()
@@ -2607,7 +3711,7 @@ class TunerApp:
         self.draw_preview()
         self.log("既定値へ戻しました。保存するまでファイルは変わりません。")
 
-    def find_game_executable(self):
+    def find_game_executable(self, prompt=True):
         configured = self.editor_settings.get("gameExecutablePath", "")
         if configured and Path(configured).exists():
             return Path(configured)
@@ -2621,6 +3725,8 @@ class TunerApp:
         for candidate in candidates:
             if candidate.exists():
                 return candidate
+        if not prompt:
+            return None
         chosen = filedialog.askopenfilename(
             title="ゲーム実行ファイルを選ぶ",
             initialdir=str(self.repository_root),

@@ -20,6 +20,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="App\GameApplication.cpp" />
+    <ClCompile Include="App\ModelPreviewRenderer.cpp" />
     <ClCompile Include="App\SceneManager.cpp" />
     <ClCompile Include="App\TitleScene.cpp" />
     <ClCompile Include="Code\WinMain.cpp" />
@@ -45,6 +46,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="App\GameApplication.h" />
+    <ClInclude Include="App\ModelPreviewRenderer.h" />
     <ClInclude Include="App\SceneManager.h" />
     <ClInclude Include="App\TitleScene.h" />
     <ClInclude Include="Game\Arena.h" />
