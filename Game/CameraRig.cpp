@@ -104,8 +104,9 @@ void CameraRig::Update(const VECTOR& playerPos, const VECTOR& targetPos, bool lo
                 yaw_ += pad.RX * controllerYawSpeed_ * dt;
                 pitch_ += -pad.RY * controllerPitchSpeed_ * dt; // invert Y
             } else {
-                const int screenW = 800;
-                const int screenH = 600;
+                int screenW = 1280;
+                int screenH = 720;
+                GetDrawScreenSize(&screenW, &screenH);
 
                 int mx = 0, my = 0;
                 GetMousePoint(&mx, &my);
@@ -123,8 +124,12 @@ void CameraRig::Update(const VECTOR& playerPos, const VECTOR& targetPos, bool lo
                 int dx = mx - centerX;
                 int dy = my - centerY;
 
-                yaw_ += -dx * mouseSensitivity_;
-                pitch_ += -dy * mouseSensitivity_;
+                // Match the right-stick convention above: moving the mouse
+                // right turns the view right, and moving it up looks up.
+                // The orbit offset is behind the player, so both signs are
+                // the opposite of the old inverted implementation.
+                yaw_ += dx * mouseSensitivity_;
+                pitch_ += dy * mouseSensitivity_;
 
                 SetMousePoint(centerX, centerY);
                 prevMouseX_ = centerX; prevMouseY_ = centerY;
