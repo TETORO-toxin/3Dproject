@@ -9,6 +9,7 @@
 #include <cstring>
 #include <vector>
 
+#include "DebugLog.h"
 #include "DxLib.h"
 #include "TuningConfig.h"
 
@@ -768,12 +769,25 @@ const AudioFileTuning& AudioTuningFor(const AudioTuning& audio,
 }
 
 /// @brief 設定ファイルの音声を読み込む。空欄や失敗時は-1を返す。
-int LoadConfiguredSound(const AudioFileTuning& tuning)
+/// @details 相対パスは設定ファイルの場所基準でも探す。読めない場合は
+///          ログへ残し、呼び出し側で合成音へ戻す。
+int LoadConfiguredSound(const AudioFileTuning& tuning,
+                        const TuningConfig* tuningConfig)
 {
     if (tuning.path.empty()) {
         return -1;
     }
-    return LoadSoundMem(tuning.path.c_str());
+    const std::string resolvedPath = tuningConfig != nullptr
+                                         ? tuningConfig->ResolveAssetPath(
+                                               tuning.path)
+                                         : tuning.path;
+    const int handle = LoadSoundMem(resolvedPath.c_str());
+    if (handle == -1) {
+        DebugLog::Write("Audio: 音声ファイルを読めないため合成音を使う "
+                        "path=%s resolved=%s\n",
+                        tuning.path.c_str(), resolvedPath.c_str());
+    }
+    return handle;
 }
 
 /// @brief 現在値から目標値へ、速度上限の範囲で近づける。
@@ -814,11 +828,12 @@ void AudioManager::Reload(const TuningConfig& tuningConfig)
 void AudioManager::LoadMusic()
 {
     const AudioTuning& audio = tuningConfig_->GetValues().audio;
-    titleMusicHandle_ = LoadConfiguredSound(audio.titleMusic);
+    titleMusicHandle_ = LoadConfiguredSound(audio.titleMusic, tuningConfig_);
     if (titleMusicHandle_ == -1) {
         titleMusicHandle_ = LoadPcmAsSound(SynthesizeMusic(true));
     }
-    battleMusicHandle_ = LoadConfiguredSound(audio.battleMusic);
+    battleMusicHandle_ =
+        LoadConfiguredSound(audio.battleMusic, tuningConfig_);
     if (battleMusicHandle_ == -1) {
         battleMusicHandle_ = LoadPcmAsSound(SynthesizeMusic(false));
     }
@@ -845,8 +860,10 @@ void AudioManager::LoadEffects()
         pool.voiceCount = std::clamp(synthesized.voiceCount, 1,
                                      EffectVoicePool::kMaxVoices);
 
-        int originalHandle = LoadConfiguredSound(AudioTuningFor(
-            tuningConfig_->GetValues().audio, static_cast<SoundEffect>(i)));
+        int originalHandle = LoadConfiguredSound(
+            AudioTuningFor(tuningConfig_->GetValues().audio,
+                           static_cast<SoundEffect>(i)),
+            tuningConfig_);
         if (originalHandle == -1) {
             originalHandle = LoadPcmAsSound(synthesized.pcm);
         }

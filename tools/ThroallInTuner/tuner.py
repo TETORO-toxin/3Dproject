@@ -249,7 +249,7 @@ def default_config():
         ],
         "ui": _ui_defaults(),
         "title": {
-            "logoPath": "assets/ui/title_logo.png",
+            "logoPath": "",
             "logoOffsetX": 0.0, "logoOffsetY": 0.0,
             "logoScale": 1.0, "logoOpacity": 1.0,
             "introSeconds": 2.2, "introSkippable": True,
@@ -1064,7 +1064,7 @@ class TunerApp:
 
     def _path_row(self, parent, label, path, file_types, source_path=None,
                   allow_fbx=False, allow_vrm=False, import_dir=None,
-                  attach_label=None):
+                  attach_label=None, import_stem=None, auto_save=False):
         ttk.Label(parent, text=label).pack(anchor=tk.W, pady=(4, 0))
         row = ttk.Frame(parent, style="Panel.TFrame")
         row.pack(fill=tk.X, pady=1)
@@ -1091,61 +1091,114 @@ class TunerApp:
 
         entry.bind("<Return>", commit)
         entry.bind("<FocusOut>", commit)
+        # 貼り付け・手入力もその場で設定へ入れる。Inspectorを切り替えると
+        # 入力欄が破棄され、FocusOutが来ないまま入力が消える場合があるため。
+        variable.trace_add("write", lambda *_args: commit())
         entry.bind("<FocusIn>", lambda _e: self.update_project_panel(
             variable.get().strip(), self._source_value(source_path)))
 
         def browse():
-            chosen = filedialog.askopenfilename(
-                title=label, initialdir=str(self.repository_root),
-                filetypes=file_types)
-            if not chosen:
-                return
-            source = Path(chosen)
-            if not source.is_file():
-                self.log(f"アタッチ失敗（{attach_label or label}）: "
-                         f"ファイルが見つかりません: {chosen}", "error")
-                return
-            attached = source
-            if import_dir is not None:
-                # 音声はプロジェクト内へ取り込んで相対パスで保持する。
-                # 外部フォルダへの絶対パス参照のままだと、配布時や
-                # 作業フォルダが違う起動でゲーム側が読めず、
-                # アタッチされていないように見えるため。
-                try:
-                    folder = self.repository_root / import_dir
-                    folder.mkdir(parents=True, exist_ok=True)
-                    destination = folder / source.name
-                    if source.resolve() != destination.resolve():
-                        if destination.exists() and \
-                                destination.read_bytes() != \
-                                source.read_bytes():
-                            stem = source.stem
-                            suffix = source.suffix
-                            index = 2
-                            while destination.exists():
-                                destination = folder / \
-                                    f"{stem}_{index}{suffix}"
-                                index += 1
-                        shutil.copy2(source, destination)
-                    attached = destination
-                except OSError as error:
-                    self.log(f"取り込み失敗（{attach_label or label}）: "
-                             f"{error}。元のパスをそのまま設定します。",
-                             "warning")
-            value = self.to_relative_path(attached)
-            variable.set(value)
+            # 例外が起きても無言で失敗しないよう、必ずConsoleへ出す。
+            try:
+                current = variable.get().strip()
+                initial_dir = self.repository_root
+                if current:
+                    current_path = self.resolve_path(current)
+                    if current_path.parent.is_dir():
+                        initial_dir = current_path.parent
+                elif import_dir is not None and \
+                        (self.repository_root / import_dir).is_dir():
+                    initial_dir = self.repository_root / import_dir
+                chosen = filedialog.askopenfilename(
+                    parent=self.root,
+                    title=attach_label or label,
+                    initialdir=str(initial_dir),
+                    filetypes=file_types)
+                if not chosen:
+                    return
+                source = Path(chosen)
+                if not source.is_file():
+                    self.log(f"アタッチ失敗（{attach_label or label}）: "
+                             f"ファイルが見つかりません: {chosen}", "error")
+                    return
+                attached = source
+                if import_dir is not None:
+                    # プロジェクト内へ取り込んで相対パスで保持する。
+                    # 外部フォルダへの絶対パス参照のままだと、配布時や
+                    # 作業フォルダが違う起動でゲーム側が読めず、
+                    # アタッチされていないように見えるため。
+                    # 日本語や空白を含む名前は、ゲーム側の文字コードで
+                    # 読めない場合があるため、項目名ベースの名前へ変える。
+                    try:
+                        folder = self.repository_root / import_dir
+                        folder.mkdir(parents=True, exist_ok=True)
+                        safe_stem = re.sub(r"[^A-Za-z0-9_-]+", "_",
+                                           source.stem).strip("_")
+                        if not safe_stem or safe_stem != source.stem:
+                            safe_stem = import_stem or safe_stem or "asset"
+                        destination = folder / \
+                            f"{safe_stem}{source.suffix.lower()}"
+                        if source.resolve() != destination.resolve():
+                            if destination.exists() and \
+                                    destination.stat().st_size == \
+                                    source.stat().st_size and \
+                                    destination.read_bytes() == \
+                                    source.read_bytes():
+                                pass  # 同じ内容が既にあるので再利用する
+                            else:
+                                index = 2
+                                while destination.exists():
+                                    destination = folder / (
+                                        f"{safe_stem}_{index}"
+                                        f"{source.suffix.lower()}")
+                                    index += 1
+                                shutil.copy2(source, destination)
+                        attached = destination
+                    except OSError as error:
+                        self.log(f"取り込み失敗（{attach_label or label}）: "
+                                 f"{error}。元のパスをそのまま設定します。",
+                                 "warning")
+                value = self.to_relative_path(attached)
+                variable.set(value)
+                commit()
+                if self.get_value(path) != value or \
+                        not self.resolve_path(value).exists():
+                    self.log(f"アタッチ失敗（{attach_label or label}）: "
+                             f"設定へ反映できませんでした: {value}",
+                             "error")
+                    return
+                if auto_save:
+                    # アタッチした時点で設定ファイルへも残す。保存し忘れて
+                    # エディタを閉じたりゲームを起動したりしても消えない。
+                    if self.save_config(create_backup=False):
+                        self.log(
+                            f"アタッチして保存しました"
+                            f"（{attach_label or label}）: {value}", "ok")
+                    else:
+                        self.log(
+                            f"アタッチしました（{attach_label or label}）: "
+                            f"{value}。ただし保存に失敗しました。", "warning")
+                else:
+                    self.log(f"アタッチしました（{attach_label or label}）: "
+                             f"{value}。保存すると設定へ残ります。", "ok")
+            except Exception as error:  # noqa: BLE001 - 無言失敗を防ぐ
+                self.log(f"アタッチ失敗（{attach_label or label}）: {error}",
+                         "error")
+                messagebox.showerror(
+                    "アタッチ失敗",
+                    f"{attach_label or label} のアタッチに失敗しました。\n"
+                    f"{error}")
+
+        def clear():
+            variable.set("")
             commit()
-            if self.get_value(path) == value and \
-                    self.resolve_path(value).exists():
-                self.log(f"アタッチしました（{attach_label or label}）: "
-                         f"{value}。保存すると設定へ残ります。", "ok")
-            else:
-                self.log(f"アタッチ失敗（{attach_label or label}）: "
-                         f"設定へ反映できませんでした: {value}", "error")
+            if auto_save:
+                self.save_config(create_backup=False)
+                self.log(f"空欄にして保存しました"
+                         f"（{attach_label or label}）", "ok")
 
         ttk.Button(row, text="選択", command=browse).pack(side=tk.LEFT, padx=2)
-        ttk.Button(row, text="空欄",
-                   command=lambda: (variable.set(""), commit())).pack(side=tk.LEFT)
+        ttk.Button(row, text="空欄", command=clear).pack(side=tk.LEFT)
         refresh_status()
 
         if allow_fbx and source_path is not None:
@@ -1625,10 +1678,12 @@ class TunerApp:
                        [("音声", "*.wav *.mp3 *.ogg"),
                         ("すべてのファイル", "*.*")],
                        import_dir=Path("assets") / "audio",
-                       attach_label=label)
+                       attach_label=label,
+                       import_stem="_".join(path),
+                       auto_save=True)
         self._number_row(body, "音量", (*path, "volume"), 0, 2, 0.05)
         ttk.Button(body, text="試聴",
-                   command=lambda: self.audition_audio(path)).pack(
+                   command=lambda path=path: self.audition_audio(path)).pack(
                        anchor=tk.W, pady=2)
 
     def _inspector_audio(self, parent):
@@ -1694,10 +1749,16 @@ class TunerApp:
                          "タイトル／メニュー／ロードのSEはAudioで"
                          "差し替えと試聴ができます。")
         logo = self._section(parent, "ロゴ")
-        self._path_row(logo, "ロゴ画像（空欄で文字タイトル）",
+        self._path_row(logo, "ロゴ画像（空欄で埋め込みロゴ）",
                        ("title", "logoPath"),
                        [("画像", "*.png *.jpg *.jpeg *.bmp"),
-                        ("すべてのファイル", "*.*")])
+                        ("すべてのファイル", "*.*")],
+                       import_dir=Path("assets") / "ui",
+                       attach_label="タイトルロゴ",
+                       import_stem="title_logo_custom",
+                       auto_save=True)
+        self._note(logo, "空欄、または指定ファイルが読めない場合は、"
+                         "ゲーム本体に埋め込んだロゴを表示します。")
         self._number_row(logo, "位置オフセットX", ("title", "logoOffsetX"),
                          -640, 640, 1)
         self._number_row(logo, "位置オフセットY", ("title", "logoOffsetY"),
@@ -4184,7 +4245,7 @@ class TunerApp:
              font=("Yu Gothic UI", max(10, int(34 * scale * title["logoScale"])),
                    "bold"))
         text(640 + title["logoOffsetX"], logo_y + logo_height + 18,
-             title["logoPath"] or "(文字タイトル)", fill=COLORS["muted"],
+             title["logoPath"] or "(埋め込みロゴ)", fill=COLORS["muted"],
              font=("Yu Gothic UI", 8))
         if self.selected_node == "title":
             menu_x = 640 + title["menuOffsetX"]
@@ -5850,10 +5911,10 @@ class TunerApp:
         self._update_history_buttons()
         self.update_project_panel()
 
-    def save_config(self):
+    def save_config(self, create_backup=True):
         try:
             self.config_path.parent.mkdir(parents=True, exist_ok=True)
-            if self.config_path.exists():
+            if create_backup and self.config_path.exists():
                 backup_dir = self.config_path.parent / "backups"
                 backup_dir.mkdir(parents=True, exist_ok=True)
                 stamp = datetime.now().strftime("%Y%m%d_%H%M%S")

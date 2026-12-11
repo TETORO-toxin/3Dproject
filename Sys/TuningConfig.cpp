@@ -1157,6 +1157,34 @@ bool TuningConfig::ReloadFromDisk()
     return true;
 }
 
+std::string TuningConfig::ResolveAssetPath(const std::string& path) const
+{
+    if (path.empty() || !hasConfigPath_) {
+        return path;
+    }
+    try {
+        const std::filesystem::path relative =
+            std::filesystem::u8path(path);
+        if (relative.is_absolute()) {
+            return path;
+        }
+        // そのまま開ける場合は作業フォルダ基準を優先する。
+        std::ifstream direct(path, std::ios::binary);
+        if (direct.good()) {
+            return path;
+        }
+        // config/tuning.json の2つ上（リポジトリ直下）基準で探す。
+        const std::filesystem::path candidate =
+            configPath_.parent_path().parent_path() / relative;
+        if (IsRegularFile(candidate)) {
+            return candidate.string();
+        }
+    } catch (...) {
+        // 変換できないパスでも終了させず、元のパスで試す。
+    }
+    return path;
+}
+
 void TuningConfig::Load()
 {
     values_ = TuningValues{};

@@ -49,6 +49,7 @@
     <ClInclude Include="App\GameApplication.h" />
     <ClInclude Include="App\ModelPreviewRenderer.h" />
     <ClInclude Include="App\SceneManager.h" />
+    <ClInclude Include="App\TitleLogoImage.h" />
     <ClInclude Include="App\TitleScene.h" />
     <ClInclude Include="Game\Arena.h" />
     <ClInclude Include="Game\CameraRig.h" />
