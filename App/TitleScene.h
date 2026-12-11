@@ -1,20 +1,37 @@
 ﻿/// @file TitleScene.h
-/// @brief タイトル画面の3D背景と開始入力を扱う。
+/// @brief ロゴと3Dアリーナ背景によるタイトル画面、モード選択、ロード表示を扱う。
 
 #pragma once
 
+#include <array>
 #include <random>
-#include <vector>
+#include <string>
 
 #include "DxLib.h"
 
+class AudioManager;
 class TuningConfig;
 
 struct InputState;
 
+/// @brief 選択できるゲームモード。
+enum class GameMode {
+    Normal, ///< 設定どおりのウェーブ編成で戦う通常モード。
+    Rush,   ///< 敵が増え、制限時間内に5ウェーブを突破するラッシュモード。
+};
+
+/// @brief タイトル画面からSceneManagerへの通知。
+enum class TitleAction {
+    None,
+    StartLoading, ///< モードが決定し、ロード開始を求める。
+};
+
 /// @brief タイトル画面。
-/// @details 通路状の3D背景を手続き生成して描画し、走査線とノイズを重ねる。
-///          描画先グラフィックとフォントは本クラスが所有し、破棄時に解放する。
+/// @details 起動時のロゴ登場アニメーション、STARTからモード選択への遷移、
+///          ロード画面、戦闘への遷移までを状態機械で扱う。
+///          3D背景（アリーナとモデル）はSceneManagerが描き、本クラスは
+///          カメラ位置の提示と、コイン・粒子・ロゴ・メニューの描画を担う。
+///          ロゴ画像が無い場合は文字タイトルへフォールバックする。
 class TitleScene {
 public:
     TitleScene() = default;
@@ -23,7 +40,7 @@ public:
     TitleScene(const TitleScene&) = delete;
     TitleScene& operator=(const TitleScene&) = delete;
 
-    /// @brief 描画リソースを作成し、タイトル用の描画設定を行う。
+    /// @brief ロゴ画像と描画リソースを読み込み、起動アニメーションから始める。
     void Initialize();
 
     /// @brief 外部設定を借用する。タイトル文字の見た目に使う。
@@ -32,28 +49,120 @@ public:
         tuningConfig_ = tuningConfig;
     }
 
-    /// @brief アニメーション時刻を進め、開始入力を受け付ける。
+    /// @brief 効果音の再生先を借用する。
+    void SetAudioManager(AudioManager* audioManager)
+    {
+        audioManager_ = audioManager;
+    }
+
+    /// @brief アニメーションとメニュー入力を進める。
     /// @param deltaTime 実時間の経過秒。
     /// @param input このフレームの入力状態。
-    /// @return 開始が要求された場合はtrue。
-    bool Update(float deltaTime, const InputState& input);
+    /// @return モード決定でロード開始を求める場合はStartLoading。
+    TitleAction Update(float deltaTime, const InputState& input);
 
-    /// @brief タイトル画面を描画する。
-    void Draw();
+    /// @brief 背景カメラの位置と注視点。SceneManagerが3D背景を描く前に使う。
+    VECTOR GetCameraPosition() const;
+    VECTOR GetCameraTarget() const;
 
-    /// @brief 開始要求とアニメーション時刻を初期状態へ戻す。
-    void Reset();
+    /// @brief 3D空間内のコインと粒子を描く。背景モデル描画の後に呼ぶ。
+    void DrawWorldEffects() const;
+
+    /// @brief ロゴ、メニュー、ロード表示などの2D重ね描きを行う。
+    void DrawOverlay();
+
+    /// @brief ロードの進み具合を表示へ反映する。
+    /// @param rate 0.0〜1.0。
+    /// @param itemName 読み込み中の項目名。
+    void SetLoadingProgress(float rate, const std::string& itemName);
+
+    /// @brief ロード完了後の戦闘遷移アニメーションを始める。
+    void BeginBattleTransition();
+
+    /// @brief 戦闘遷移アニメーションが終わったか。
+    bool IsBattleTransitionFinished() const;
+
+    /// @brief 決定済みのモード。
+    GameMode GetSelectedMode() const { return selectedMode_; }
+
+    /// @brief タイトルへ戻す。
+    /// @param playIntro 起動アニメーションを再生するか。リザルトから戻る場合はfalse。
+    void Reset(bool playIntro);
 
 private:
-    const TuningConfig* tuningConfig_ = nullptr; ///< 借用。
-    int sceneGraphHandle_ = -1;
-    int titleFontHandle_ = -1;
-    int subFontHandle_ = -1;
-    int screenWidth_ = 1280;
-    int screenHeight_ = 720;
+    /// @brief タイトル画面の状態。
+    enum class State {
+        Intro,            ///< 起動時のロゴ登場。
+        MainMenu,         ///< START／CONTROLS。
+        ModeSelect,       ///< 通常／ラッシュ／戻る。
+        Controls,         ///< 操作説明。
+        Loading,          ///< ロード中。
+        BattleTransition, ///< 戦闘への遷移。
+    };
 
-    float elapsedSeconds_ = 0.0f;
-    bool isStartRequested_ = false;
-    std::vector<VERTEX3D> geometry_;
-    std::mt19937 randomEngine_{12345};
+    /// @brief 画面を漂う粒子1つ。固定配列で使い回し、確保を避ける。
+    struct Particle {
+        VECTOR position = VGet(0.0f, 0.0f, 0.0f);
+        VECTOR velocity = VGet(0.0f, 0.0f, 0.0f);
+        float lifeSeconds = 0.0f;
+        float maxLifeSeconds = 1.0f;
+        float size = 0.05f;
+        bool isGold = true;
+    };
+
+    /// @brief メニュー項目の矩形。マウス判定に使う。
+    struct MenuItemRect {
+        int x = 0;
+        int y = 0;
+        int width = 0;
+        int height = 0;
+    };
+
+    void SetState(State state);
+    void UpdateParticles(float deltaTime);
+    void SpawnSparks(const VECTOR& origin, int count, float speed);
+    void PlayMenuMoveSound();
+    void DrawLogo(int centerX, int centerY, float width, float angle,
+                  int alpha, float shineRate) const;
+    void DrawMenuItems(int centerX, int topY, float slideRate,
+                       const char* const* labels, int itemCount,
+                       int selectedIndex, MenuItemRect* rects) const;
+    int HitTestMenuItem(const MenuItemRect* rects, int itemCount,
+                        int mouseX, int mouseY) const;
+
+    const TuningConfig* tuningConfig_ = nullptr; ///< 借用。
+    AudioManager* audioManager_ = nullptr;       ///< 借用。
+    int logoGraphHandle_ = -1;
+    int logoWidth_ = 0;
+    int logoHeight_ = 0;
+
+    State state_ = State::Intro;
+    float stateSeconds_ = 0.0f;   ///< 現在の状態に入ってからの秒数。
+    float elapsedSeconds_ = 0.0f; ///< タイトル全体の経過秒。背景の動きに使う。
+    float transitionRate_ = 1.0f; ///< 状態遷移の進み具合（0.0〜1.0）。
+    int transitionDirection_ = 1; ///< 遷移の向き。戻る場合は-1。
+    State previousState_ = State::Intro; ///< 遷移元の状態。ロゴとカメラの補間に使う。
+    int mainMenuIndex_ = 0;
+    int modeMenuIndex_ = 0;
+    GameMode selectedMode_ = GameMode::Normal;
+
+    bool introCoinSoundPlayed_ = false;
+    bool introSlamSoundPlayed_ = false;
+    float shakeSeconds_ = 0.0f;
+    float mouseParallaxX_ = 0.0f;
+    float mouseParallaxY_ = 0.0f;
+
+    float loadingRate_ = 0.0f;
+    float loadingDisplayRate_ = 0.0f;
+    std::string loadingItemName_;
+
+    static constexpr int kMaxParticles = 160;
+    std::array<Particle, kMaxParticles> particles_{};
+    int nextParticleIndex_ = 0;
+    float particleSpawnTimer_ = 0.0f;
+    std::mt19937 randomEngine_{20261212};
+
+    // 直近の描画で決まったメニュー矩形。次のフレームのマウス判定に使う。
+    std::array<MenuItemRect, 3> mainMenuRects_{};
+    std::array<MenuItemRect, 3> modeMenuRects_{};
 };

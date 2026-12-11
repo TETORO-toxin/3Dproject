@@ -33,8 +33,19 @@ struct InputState {
     bool isDodgePressed = false;
     /// @brief ロックオン切替入力がこのフレームで押されたか。
     bool isLockOnPressed = false;
-    /// @brief 決定入力（Enter）がこのフレームで押されたか。
+    /// @brief 決定入力（Enter／Space／Aボタン）がこのフレームで押されたか。
     bool isConfirmPressed = false;
+    /// @brief メニューの上移動がこのフレームで押されたか。
+    bool isMenuUpPressed = false;
+    /// @brief メニューの下移動がこのフレームで押されたか。
+    bool isMenuDownPressed = false;
+    /// @brief 戻る入力（X／Bボタン／右クリック）がこのフレームで押されたか。
+    bool isCancelPressed = false;
+    /// @brief マウス左クリックがこのフレームで押されたか。
+    bool isMouseLeftPressed = false;
+    /// @brief マウスカーソルの画面座標。
+    int mouseX = 0;
+    int mouseY = 0;
     /// @brief ミュート切替入力（M）がこのフレームで押されたか。
     bool isMutePressed = false;
 };
@@ -58,6 +69,10 @@ private:
     bool wasDodgeHeld_ = false;
     bool wasLockOnHeld_ = false;
     bool wasConfirmHeld_ = false;
+    bool wasMenuUpHeld_ = false;
+    bool wasMenuDownHeld_ = false;
+    bool wasCancelHeld_ = false;
+    bool wasMouseLeftHeld_ = false;
     bool wasMuteHeld_ = false;
     bool hasPreviousState_ = false;
 };

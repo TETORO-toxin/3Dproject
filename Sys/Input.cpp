@@ -88,8 +88,24 @@ InputState InputPoller::Poll()
                              CheckHitKey(KEY_INPUT_X) != 0;
     const bool isLockOnHeld = (padButtons & PAD_INPUT_4) != 0 ||
                               CheckHitKey(KEY_INPUT_Q) != 0;
-    const bool isConfirmHeld = CheckHitKey(KEY_INPUT_RETURN) != 0;
+    const bool isConfirmHeld = CheckHitKey(KEY_INPUT_RETURN) != 0 ||
+                               CheckHitKey(KEY_INPUT_SPACE) != 0 ||
+                               (padButtons & PAD_INPUT_1) != 0;
     const bool isMuteHeld = CheckHitKey(KEY_INPUT_M) != 0;
+    // メニュー移動は十字キーと左スティックの倒し込みをエッジとして扱う。
+    const bool isMenuUpHeld = CheckHitKey(KEY_INPUT_W) != 0 ||
+                              CheckHitKey(KEY_INPUT_UP) != 0 ||
+                              (padButtons & PAD_INPUT_UP) != 0 ||
+                              padMoveY < -0.55f;
+    const bool isMenuDownHeld = CheckHitKey(KEY_INPUT_S) != 0 ||
+                                CheckHitKey(KEY_INPUT_DOWN) != 0 ||
+                                (padButtons & PAD_INPUT_DOWN) != 0 ||
+                                padMoveY > 0.55f;
+    const bool isCancelHeld = CheckHitKey(KEY_INPUT_X) != 0 ||
+                              CheckHitKey(KEY_INPUT_BACK) != 0 ||
+                              (padButtons & PAD_INPUT_2) != 0 ||
+                              isMouseRightHeld;
+    GetMousePoint(&state.mouseX, &state.mouseY);
 
     // 左クリック／右トリガーが射撃、右クリック／C／Xボタンがコイン投げ。
     constexpr int kTriggerThreshold = 30;
@@ -104,6 +120,12 @@ InputState InputPoller::Poll()
     state.isDodgePressed = WasPressed(isDodgeHeld, wasDodgeHeld_, hasPreviousState_);
     state.isLockOnPressed = WasPressed(isLockOnHeld, wasLockOnHeld_, hasPreviousState_);
     state.isConfirmPressed = WasPressed(isConfirmHeld, wasConfirmHeld_, hasPreviousState_);
+    state.isMenuUpPressed = WasPressed(isMenuUpHeld, wasMenuUpHeld_, hasPreviousState_);
+    state.isMenuDownPressed =
+        WasPressed(isMenuDownHeld, wasMenuDownHeld_, hasPreviousState_);
+    state.isCancelPressed = WasPressed(isCancelHeld, wasCancelHeld_, hasPreviousState_);
+    state.isMouseLeftPressed =
+        WasPressed(isMouseLeftHeld, wasMouseLeftHeld_, hasPreviousState_);
     state.isMutePressed = WasPressed(isMuteHeld, wasMuteHeld_, hasPreviousState_);
 
     wasCoinThrowHeld_ = isCoinThrowHeld;
@@ -111,6 +133,10 @@ InputState InputPoller::Poll()
     wasDodgeHeld_ = isDodgeHeld;
     wasLockOnHeld_ = isLockOnHeld;
     wasConfirmHeld_ = isConfirmHeld;
+    wasMenuUpHeld_ = isMenuUpHeld;
+    wasMenuDownHeld_ = isMenuDownHeld;
+    wasCancelHeld_ = isCancelHeld;
+    wasMouseLeftHeld_ = isMouseLeftHeld;
     wasMuteHeld_ = isMuteHeld;
     hasPreviousState_ = true;
 
@@ -124,6 +150,10 @@ void InputPoller::Reset()
     wasDodgeHeld_ = false;
     wasLockOnHeld_ = false;
     wasConfirmHeld_ = false;
+    wasMenuUpHeld_ = false;
+    wasMenuDownHeld_ = false;
+    wasCancelHeld_ = false;
+    wasMouseLeftHeld_ = false;
     wasMuteHeld_ = false;
     hasPreviousState_ = false;
 }
