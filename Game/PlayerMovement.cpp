@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "../Sys/Input.h"
+#include "Arena.h"
 #include "CameraRig.h"
 
 namespace {
@@ -33,7 +34,6 @@ constexpr float kJumpCutMultiplier = 0.45f;
 constexpr float kCoyoteSeconds = 0.10f;
 constexpr float kJumpBufferSeconds = 0.12f;
 constexpr float kYawTurnSpeed = 14.0f;
-constexpr float kArenaHalfSize = 48.0f;
 
 /// @brief XZ平面で正規化する。長さが無い場合は代替方向を返す。
 VECTOR NormalizeXZ(const VECTOR& vector, const VECTOR& fallback)
@@ -166,14 +166,15 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
         horizontalVelocity_ = ApproachHorizontalVelocity(
             horizontalVelocity_, targetVelocity, acceleration * deltaTime);
     }
-    position_.x = std::clamp(position_.x + horizontalVelocity_.x * deltaTime,
-                             -kArenaHalfSize, kArenaHalfSize);
-    position_.z = std::clamp(position_.z + horizontalVelocity_.z * deltaTime,
-                             -kArenaHalfSize, kArenaHalfSize);
-    if (std::abs(position_.x) >= kArenaHalfSize) {
+    position_.x += horizontalVelocity_.x * deltaTime;
+    position_.z += horizontalVelocity_.z * deltaTime;
+    // 柱・遮蔽物・境界壁へめり込まないよう押し戻す。
+    const VECTOR beforeCollision = position_;
+    Arena::ResolveCollision(position_, 0.55f);
+    if (position_.x != beforeCollision.x) {
         horizontalVelocity_.x = 0.0f;
     }
-    if (std::abs(position_.z) >= kArenaHalfSize) {
+    if (position_.z != beforeCollision.z) {
         horizontalVelocity_.z = 0.0f;
     }
 

@@ -12,6 +12,13 @@
 class AssetManager;
 class NavMesh;
 
+/// @brief 敵の役割。近接、射撃、大型で行動と数値が変わる。
+enum class EnemyType {
+    Melee,
+    Shooter,
+    Heavy,
+};
+
 /// @brief 敵のアニメーション種別。文字列キーではなく列挙型で扱う。
 enum class EnemyAnimation {
     Idle,
@@ -28,7 +35,9 @@ class Enemy {
 public:
     /// @param assetManager モデルキャッシュの所有者。
     /// @param position 初期位置。
-    Enemy(AssetManager& assetManager, const VECTOR& position);
+    /// @param type 敵の役割。
+    Enemy(AssetManager& assetManager, const VECTOR& position,
+          EnemyType type = EnemyType::Melee);
     ~Enemy();
 
     Enemy(const Enemy&) = delete;
@@ -54,9 +63,21 @@ public:
     bool IsAirborne() const { return isAirborne_; }
     /// @brief 攻撃の予備動作中か。頭上の警告表示に使う。
     bool IsAttacking() const { return attackWindupTimer_ > 0.0f; }
+    EnemyType GetType() const { return type_; }
+    /// @brief 近接攻撃のダメージ。射撃型は弾側で扱う。
+    float GetAttackDamage() const;
+    /// @brief 被弾判定の半径。大型は大きくなる。
+    float GetHitRadius() const;
+    /// @brief 頭上表示や照準に使うおおよその高さ。
+    float GetHeight() const;
+    /// @brief 胸の位置。射撃と反射の狙点に使う。
+    VECTOR GetChestPosition() const;
 
     /// @brief 攻撃の命中判定タイミングが来ていればtrueを返し、状態を消費する。
     bool ConsumeAttackHit();
+
+    /// @brief 射撃型の発射タイミングが来ていればtrueを返し、状態を消費する。
+    bool ConsumeShotRequest();
 
     /// @brief 射撃またはコイン反射の命中を適用する。
     /// @param damage 与えるダメージ。
@@ -91,6 +112,7 @@ private:
     void AddWeakGauge(float weakGain);
     void Launch();
 
+    EnemyType type_ = EnemyType::Melee;
     int modelHandle_ = -1; ///< 複製ハンドル。本オブジェクトが所有する。
     VECTOR position_{};
     float yaw_ = 0.0f;
@@ -115,6 +137,8 @@ private:
     float attackCooldownTimer_ = 1.2f;
     float attackWindupTimer_ = 0.0f;
     bool isAttackHitPending_ = false;
+    bool isShotPending_ = false;
+    float strafeDirection_ = 1.0f;
 
     float hitFlashTimer_ = 0.0f;
     float weakGauge_ = 0.0f; ///< 0〜100。満タンでWEAK状態になる。

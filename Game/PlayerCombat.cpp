@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "../Sys/Input.h"
+#include "Arena.h"
 #include "CameraRig.h"
 #include "Enemy.h"
 #include "GameParameters.h"
@@ -18,6 +19,14 @@ constexpr float kJustFeedbackSeconds = 0.9f;
 constexpr float kMuzzleFlashSeconds = 0.05f;
 constexpr float kStyleDecayPerSecond = 22.0f;
 constexpr float kStyleDecayDelaySeconds = 2.5f;
+/// @brief コインが前方へ倒れ込む回転速度（ラジアン/秒）。
+constexpr float kCoinFlipSpeed = 11.0f;
+/// @brief コイン面の模様が回る速度（ラジアン/秒）。倒れ込みと逆向きにする。
+constexpr float kCoinSpinSpeed = -4.5f;
+/// @brief 残像の履歴を残す間隔（秒）。
+constexpr float kCoinTrailSampleSeconds = 0.018f;
+/// @brief 飛行中に火花を出す間隔（秒）。
+constexpr float kCoinSparkIntervalSeconds = 0.05f;
 
 /// @brief レイと球の交差距離を求める。交わらなければ負の値を返す。
 float RaySphereDistance(const VECTOR& origin, const VECTOR& direction,
@@ -53,7 +62,7 @@ Enemy* SelectReflectCandidate(const VECTOR& coinPosition,
         if (!enemy || enemy->IsDead()) {
             continue;
         }
-        const VECTOR chestPosition = VAdd(enemy->GetPosition(), VGet(0.0f, 1.0f, 0.0f));
+        const VECTOR chestPosition = enemy->GetChestPosition();
         const VECTOR difference = VSub(chestPosition, coinPosition);
         const float distanceSquared = VDot(difference, difference);
         if (distanceSquared > range * range) {
@@ -179,6 +188,8 @@ void Player::ClearCoins()
     for (Coin& coin : coins_) {
         coin.isAlive = false;
         coin.reflectCandidate = nullptr;
+        coin.trailPointCount = 0;
+        coin.nextTrailPointIndex = 0;
     }
     coinSlowMotionTimer_ = 0.0f;
 }
@@ -275,7 +286,7 @@ void Player::ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
     number.isKill = wasKilled;
 
     SpawnParticles(hitPosition,
-                   isJust ? GetColor(140, 255, 255) : GetColor(255, 190, 90),
+                   isJust ? GetColor(255, 248, 205) : GetColor(255, 190, 90),
                    wasKilled ? 36 : (isReflect ? 18 : 9),
                    wasKilled ? 6.5f : 4.0f, wasKilled ? 0.10f : 0.07f);
     if (wasKilled) {
@@ -323,6 +334,14 @@ void Player::ThrowCoin()
     slot->velocity = VGet(forward.x * GameParameters::kCoinForwardSpeed,
                           GameParameters::kCoinUpwardSpeed,
                           forward.z * GameParameters::kCoinForwardSpeed);
+    slot->ageSeconds = 0.0f;
+    slot->flipAngle = 0.0f;
+    slot->spinAngle = 0.0f;
+    slot->spinAxis = right;
+    slot->trailPointCount = 0;
+    slot->nextTrailPointIndex = 0;
+    slot->trailSampleTimer = 0.0f;
+    slot->sparkTimer = 0.0f;
     PlayAnimation(PlayerAnimation::Aim, false, AnimationLayer::Upper);
 }
 
@@ -358,6 +377,10 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
         }
     }
 
+    // 柱や遮蔽物に当たる場合は、そこで弾が止まる。
+    const float obstacleDistance =
+        Arena::RaycastDistance(origin, direction, GameParameters::kShootRange);
+
     Enemy* hitEnemy = nullptr;
     float enemyDistance = GameParameters::kShootRange;
     VECTOR enemyHitPosition = VGet(0.0f, 0.0f, 0.0f);
@@ -365,13 +388,23 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
         if (!enemy || enemy->IsDead()) {
             continue;
         }
-        const VECTOR center = VAdd(enemy->GetPosition(), VGet(0.0f, 1.0f, 0.0f));
+        const VECTOR center = enemy->GetChestPosition();
         const float distance = RaySphereDistance(
-            origin, direction, center, GameParameters::kEnemyHitRadius);
+            origin, direction, center, enemy->GetHitRadius());
         if (distance >= 0.0f && distance < enemyDistance) {
             enemyDistance = distance;
             hitEnemy = enemy.get();
             enemyHitPosition = VAdd(origin, VScale(direction, distance));
+        }
+    }
+
+    // 遮蔽物の向こうにあるコインや敵へは当たらない。
+    if (obstacleDistance >= 0.0f) {
+        if (coinDistance > obstacleDistance + 0.2f) {
+            hitCoin = nullptr;
+        }
+        if (enemyDistance > obstacleDistance + 0.2f) {
+            hitEnemy = nullptr;
         }
     }
 
@@ -400,7 +433,7 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
                                        ? GameParameters::kWeakGainPerJustCoin
                                        : GameParameters::kWeakGainPerCoin;
             AddTracer(coinPosition, targetPosition,
-                      isJust ? GetColor(120, 255, 255) : GetColor(120, 255, 170),
+                      isJust ? GetColor(255, 246, 195) : GetColor(255, 205, 95),
                       0.16f);
             ApplyShotHit(*targetEnemy, targetPosition, damage, weakGain, true, isJust);
         } else {
@@ -420,8 +453,14 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
         return;
     }
 
-    const VECTOR missEnd = VAdd(origin, VScale(direction, GameParameters::kShootRange));
-    AddTracer(muzzle, missEnd, GetColor(200, 215, 235), 0.06f);
+    const float missDistance = obstacleDistance >= 0.0f
+                                   ? obstacleDistance
+                                   : GameParameters::kShootRange;
+    const VECTOR missEnd = VAdd(origin, VScale(direction, missDistance));
+    AddTracer(muzzle, missEnd, GetColor(215, 205, 190), 0.06f);
+    if (obstacleDistance >= 0.0f) {
+        SpawnParticles(missEnd, GetColor(255, 190, 110), 7, 2.6f, 0.05f);
+    }
     if (camera_ != nullptr) {
         camera_->AddShake(0.035f);
     }
@@ -502,6 +541,40 @@ void Player::UpdateCombat(float rawDeltaTime,
         }
         coin.velocity.y -= GameParameters::kCoinGravity * coinDeltaTime;
         coin.position = VAdd(coin.position, VScale(coin.velocity, coinDeltaTime));
+        // 回転と年齢はコインの時間倍率に合わせ、軌道と見た目をずらさない。
+        coin.ageSeconds += coinDeltaTime;
+        coin.flipAngle += kCoinFlipSpeed * coinDeltaTime;
+        coin.spinAngle += kCoinSpinSpeed * coinDeltaTime;
+
+        // 残像用に短い間隔で位置と回転を残す。固定長なので確保は増えない。
+        coin.trailSampleTimer -= rawDeltaTime;
+        if (coin.trailSampleTimer <= 0.0f) {
+            coin.trailSampleTimer = kCoinTrailSampleSeconds;
+            Coin::TrailPoint& trailPoint =
+                coin.trailPoints[static_cast<size_t>(coin.nextTrailPointIndex)];
+            trailPoint.position = coin.position;
+            trailPoint.flipAngle = coin.flipAngle;
+            trailPoint.spinAngle = coin.spinAngle;
+            coin.nextTrailPointIndex =
+                (coin.nextTrailPointIndex + 1) %
+                static_cast<int>(coin.trailPoints.size());
+            coin.trailPointCount = std::min(
+                coin.trailPointCount + 1,
+                static_cast<int>(coin.trailPoints.size()));
+        }
+
+        // 縁から小さな火花を散らし、金属のきらめきを出す。
+        coin.sparkTimer -= rawDeltaTime;
+        if (coin.sparkTimer <= 0.0f && coin.position.y > 0.0f) {
+            coin.sparkTimer = kCoinSparkIntervalSeconds;
+            const bool isJustCoin =
+                std::abs(coin.velocity.y) <=
+                GameParameters::kJustCoinVerticalSpeedThreshold;
+            SpawnParticles(coin.position,
+                           isJustCoin ? GetColor(255, 250, 215)
+                                      : GetColor(255, 205, 95),
+                           isJustCoin ? 2 : 1, 0.8f, 0.035f);
+        }
         if (coin.position.y <= 0.0f) {
             coin.position.y = 0.0f;
             coin.isAlive = false;

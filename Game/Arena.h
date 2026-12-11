@@ -1,0 +1,40 @@
+﻿/// @file Arena.h
+/// @brief ネオンとコンクリートのアリーナ造形と簡易衝突。
+
+#pragma once
+
+#include "DxLib.h"
+
+/// @brief アリーナの描画と、柱・遮蔽物・境界壁との衝突判定。
+/// @details モデルファイルを使わず、頂点色と加算ポリゴンだけで
+///          夜空・ビル群・ネオンの反射まで含めた景観を構成する。
+///          中央は広く開け、柱と遮蔽物は四隅と中距離へ置くことで、
+///          高速戦闘の見通しと移動の自由を残す。
+namespace Arena {
+
+/// @brief 戦闘エリアの半分の大きさ（m）。境界壁はこの位置に立つ。
+inline constexpr float kHalfSize = 34.0f;
+
+/// @brief アリーナ全体を描画する。
+/// @param elapsedSeconds ネオンの明滅に使う経過秒。
+void Draw(float elapsedSeconds);
+
+/// @brief 円柱状のキャラクターを柱・遮蔽物・境界壁の外へ押し出す。
+/// @param position キャラクターの足元位置。必要に応じて書き換える。
+/// @param radius キャラクターの水平方向の半径。
+void ResolveCollision(VECTOR& position, float radius);
+
+/// @brief レイが柱・遮蔽物・境界壁へ当たるまでの距離を求める。
+/// @return 当たらなければ負の値。当たれば始点からの距離。
+float RaycastDistance(const VECTOR& origin, const VECTOR& direction,
+                      float maxDistance);
+
+/// @brief 指定位置が柱・遮蔽物の中か。経路探索の通行不可設定に使う。
+bool IsPositionBlocked(float x, float z, float margin);
+
+/// @brief カメラが境界壁や柱へ大きくめり込まないよう位置を寄せる。
+/// @param cameraPosition カメラ位置。必要に応じて書き換える。
+/// @param targetPosition カメラの注視点。壁に当たる場合は手前へ寄せる。
+void ResolveCameraCollision(VECTOR& cameraPosition, const VECTOR& targetPosition);
+
+} // namespace Arena

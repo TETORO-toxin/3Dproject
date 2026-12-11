@@ -38,7 +38,7 @@ bool InitializeDxLib()
     if (DxLib_Init() == -1) {
         return false;
     }
-    SetBackgroundColor(0, 0, 20);
+    SetBackgroundColor(5, 8, 18);
     SetDrawScreen(DX_SCREEN_BACK);
     return true;
 }
