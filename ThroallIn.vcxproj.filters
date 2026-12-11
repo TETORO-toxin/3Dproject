@@ -104,6 +104,9 @@
     <ClInclude Include="App\SceneManager.h">
       <Filter>App</Filter>
     </ClInclude>
+    <ClInclude Include="App\TitleLogoImage.h">
+      <Filter>App</Filter>
+    </ClInclude>
     <ClInclude Include="App\TitleScene.h">
       <Filter>App</Filter>
     </ClInclude>

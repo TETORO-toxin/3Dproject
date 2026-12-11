@@ -348,7 +348,7 @@ struct GameplayTuning {
 
 /// @brief タイトル画面の設定。既定値は現在の見た目と一致する。
 struct TitleTuning {
-    std::string logoPath = "assets/ui/title_logo.png";
+    std::string logoPath; ///< 空欄なら埋め込みロゴを使う。
     float logoOffsetX = 0.0f;
     float logoOffsetY = 0.0f;
     float logoScale = 1.0f;
@@ -426,6 +426,12 @@ public:
 
     /// @brief 現在の設定値。
     const TuningValues& GetValues() const { return values_; }
+
+    /// @brief 相対パスを設定ファイルのある場所基準で解決する。
+    /// @details 実行フォルダが違っても、エディタで取り込んだ
+    ///          assets/ 配下のファイルを読めるようにする。
+    ///          解決できない場合は元のパスをそのまま返す。
+    std::string ResolveAssetPath(const std::string& path) const;
 
     /// @brief 読み込んだ設定ファイルのパス。無ければ空文字列。
     std::string GetConfigPathString() const

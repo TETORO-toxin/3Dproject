@@ -5,7 +5,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <vector>
+
+#include "TitleLogoImage.h"
 
 #include "../Sys/AudioManager.h"
 #include "../Sys/DebugLog.h"
@@ -81,6 +85,57 @@ unsigned int ToColor(const TuningColor& color)
     return GetColor(color.red, color.green, color.blue);
 }
 
+/// @brief Base64文字列をバイト列へ戻す。壊れている場合は空を返す。
+std::vector<std::uint8_t> DecodeBase64(const char* text)
+{
+    std::vector<std::uint8_t> bytes;
+    if (text == nullptr) {
+        return bytes;
+    }
+    int accumulator = 0;
+    int bitCount = 0;
+    for (const char* cursor = text; *cursor != '\0'; ++cursor) {
+        const char character = *cursor;
+        int value = -1;
+        if (character >= 'A' && character <= 'Z') {
+            value = character - 'A';
+        } else if (character >= 'a' && character <= 'z') {
+            value = character - 'a' + 26;
+        } else if (character >= '0' && character <= '9') {
+            value = character - '0' + 52;
+        } else if (character == '+') {
+            value = 62;
+        } else if (character == '/') {
+            value = 63;
+        } else if (character == '=') {
+            break;
+        } else {
+            return {};
+        }
+        accumulator = (accumulator << 6) | value;
+        bitCount += 6;
+        if (bitCount >= 8) {
+            bitCount -= 8;
+            bytes.push_back(static_cast<std::uint8_t>(
+                (accumulator >> bitCount) & 0xFF));
+        }
+    }
+    return bytes;
+}
+
+/// @brief ゲーム本体へ埋め込んだロゴ画像を読み込む。失敗時は-1。
+int LoadEmbeddedLogoGraph()
+{
+    const std::vector<std::uint8_t> png =
+        DecodeBase64(TitleLogoImage::kPngBase64);
+    if (png.empty() ||
+        static_cast<int>(png.size()) != TitleLogoImage::kPngByteCount) {
+        return -1;
+    }
+    // メモリ上のPNGイメージからグラフィックハンドルを作る。
+    return CreateGraphFromMem(png.data(), static_cast<int>(png.size()));
+}
+
 } // namespace
 
 const TitleTuning& TitleScene::TitleSettings() const
@@ -106,10 +161,29 @@ TitleScene::~TitleScene()
 
 void TitleScene::Initialize()
 {
-    // ロゴは透過PNGを読み、無い場合は文字タイトルで代替する。
+    // 指定されたロゴ画像を優先し、空欄・読めない場合は埋め込みロゴ、
+    // それも失敗した場合は文字タイトルで代替する。
     const std::string& logoPath = TitleSettings().logoPath;
-    logoGraphHandle_ =
-        logoPath.empty() ? -1 : LoadGraph(logoPath.c_str());
+    logoGraphHandle_ = -1;
+    if (!logoPath.empty()) {
+        const std::string resolvedPath = tuningConfig_ != nullptr
+                                             ? tuningConfig_->ResolveAssetPath(
+                                                   logoPath)
+                                             : logoPath;
+        logoGraphHandle_ = LoadGraph(resolvedPath.c_str());
+        if (logoGraphHandle_ == -1) {
+            DebugLog::Write("Title: ロゴ画像を読めないため埋め込みロゴを"
+                            "使う path=%s resolved=%s\n",
+                            logoPath.c_str(), resolvedPath.c_str());
+        }
+    }
+    if (logoGraphHandle_ == -1) {
+        logoGraphHandle_ = LoadEmbeddedLogoGraph();
+        if (logoGraphHandle_ == -1) {
+            DebugLog::Write("Title: 埋め込みロゴも読めないため文字"
+                            "タイトルを使う\n");
+        }
+    }
     if (logoGraphHandle_ != -1) {
         GetGraphSize(logoGraphHandle_, &logoWidth_, &logoHeight_);
     }
