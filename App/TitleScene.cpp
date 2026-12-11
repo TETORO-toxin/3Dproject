@@ -8,6 +8,7 @@
 #include <cstdio>
 
 #include "../Sys/AudioManager.h"
+#include "../Sys/DebugLog.h"
 #include "../Sys/Input.h"
 #include "../Sys/TuningConfig.h"
 #include "../Sys/UiDraw.h"
@@ -364,11 +365,17 @@ TitleAction TitleScene::Update(float deltaTime, const InputState& input)
             }
             selectedMode_ =
                 modeMenuIndex_ == 1 ? GameMode::Rush : GameMode::Normal;
+            DebugLog::Write("Title: モード決定 index=%d mode=%s\n",
+                            modeMenuIndex_,
+                            selectedMode_ == GameMode::Rush ? "RUSH"
+                                                            : "NORMAL");
             shakeSeconds_ = 0.25f;
             SpawnSparks(VGet(0.0f, 2.2f, 0.0f), 60, 5.0f);
             if (audioManager_ != nullptr) {
+                DebugLog::Write("Title: モード決定SEを再生\n");
                 audioManager_->Play(SoundEffect::ModeSelect);
                 audioManager_->Play(SoundEffect::CoinHit);
+                DebugLog::Write("Title: モード決定SEを再生済み\n");
             }
             transitionDirection_ = 1;
             SetState(State::Loading);

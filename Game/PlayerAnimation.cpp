@@ -130,8 +130,11 @@ void Player::UpdateAnimationLayer(AnimationLayerState& layerState,
         layerState.isCurrentLooping);
     if (layerState.currentAttachIndex != -1 && layerState.currentTotalTime > 0.0f) {
         // 見た目用に調整した再生時間を、モデル本来の総時間へ写像する。
-        const float ratio =
-            std::clamp(layerState.currentTimeSeconds / clip.durationSeconds, 0.0f, 1.0f);
+        const float duration = clip.durationSeconds > 0.0f
+                                   ? clip.durationSeconds
+                                   : 1.0f;
+        const float ratio = std::clamp(
+            layerState.currentTimeSeconds / duration, 0.0f, 1.0f);
         MV1SetAttachAnimTime(baseModelHandle_, layerState.currentAttachIndex,
                              ratio * layerState.currentTotalTime);
         MV1SetAttachAnimBlendRate(baseModelHandle_, layerState.currentAttachIndex,
@@ -145,8 +148,12 @@ void Player::UpdateAnimationLayer(AnimationLayerState& layerState,
             layerState.previousTimeSeconds, deltaTime, previousClip.durationSeconds,
             layerState.isPreviousLooping);
         if (layerState.previousTotalTime > 0.0f) {
+            const float previousDuration =
+                previousClip.durationSeconds > 0.0f
+                    ? previousClip.durationSeconds
+                    : 1.0f;
             const float ratio = std::clamp(
-                layerState.previousTimeSeconds / previousClip.durationSeconds, 0.0f, 1.0f);
+                layerState.previousTimeSeconds / previousDuration, 0.0f, 1.0f);
             MV1SetAttachAnimTime(baseModelHandle_, layerState.previousAttachIndex,
                                  ratio * layerState.previousTotalTime);
             MV1SetAttachAnimBlendRate(baseModelHandle_, layerState.previousAttachIndex,

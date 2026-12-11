@@ -126,8 +126,14 @@ Enemy::Enemy(AssetManager& assetManager, const VECTOR& position, EnemyType type,
 Enemy::~Enemy()
 {
     // アニメーションモデルはAssetManager所有のため、ここでは解放しない。
+    // 複製モデルを消す前にアタッチを外し、共有元への参照を残さない。
     if (modelHandle_ != -1) {
+        if (attachedAnimationIndex_ != -1) {
+            MV1DetachAnim(modelHandle_, attachedAnimationIndex_);
+            attachedAnimationIndex_ = -1;
+        }
         MV1DeleteModel(modelHandle_);
+        modelHandle_ = -1;
     }
 }
 
