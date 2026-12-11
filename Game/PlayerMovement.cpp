@@ -68,6 +68,7 @@ VECTOR Player::GetCameraForwardXZ() const
 
 void Player::ResetForBattle()
 {
+    springBones_.RequestReset();
     position_ = VGet(0.0f, 0.0f, 0.0f);
     horizontalVelocity_ = VGet(0.0f, 0.0f, 0.0f);
     verticalVelocity_ = 0.0f;

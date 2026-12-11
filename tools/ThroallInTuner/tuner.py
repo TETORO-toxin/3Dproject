@@ -119,6 +119,8 @@ def default_config():
             "dodgeSpeed": 24.0,
             "dodgeDurationSeconds": 0.24,
             "maxHitPoints": 100.0,
+            "springBones": {"enabled": True, "unitScale": 100.0,
+                            "chains": []},
             "animations": {
                 "idle": _animation("assets/models/mirai_Idle.mv1", 2.0),
                 "move": _animation("assets/models/mirai_move2.mv1", 2.0),
@@ -130,6 +132,8 @@ def default_config():
         "enemy": {
             "modelPath": "assets/models/NX.mv1",
             "modelSourcePath": "",
+            "springBones": {"enabled": True, "unitScale": 100.0,
+                            "chains": []},
             "animations": {
                 "idle": _animation("assets/models/NX_idle.mv1", 0.0),
                 "move": _animation("assets/models/NX_move2.mv1", 0.0),
@@ -442,6 +446,8 @@ class TunerApp:
         # Play／ゲーム起動で開いたプロセスは1つだけ管理する。
         # 多重起動するとEscapeで1つ閉じても次のウィンドウが残り、
         # 勝手に再起動したように見えるため。
+        self.vrm_conversion_process = None
+        self.vrm_conversion_running = False
         self.game_process = None
         self.game_process_kind = ""
         self.play_button = None
@@ -1020,7 +1026,7 @@ class TunerApp:
         refresh_swatch()
 
     def _path_row(self, parent, label, path, file_types, source_path=None,
-                  allow_fbx=False):
+                  allow_fbx=False, allow_vrm=False):
         ttk.Label(parent, text=label).pack(anchor=tk.W, pady=(4, 0))
         row = ttk.Frame(parent, style="Panel.TFrame")
         row.pack(fill=tk.X, pady=1)
@@ -1067,7 +1073,9 @@ class TunerApp:
         if allow_fbx and source_path is not None:
             source_value = self.get_value(source_path)
             if source_value:
-                self._note(parent, f"元FBX: {source_value}"
+                kind_label = "元VRM" if source_value.lower().endswith(
+                    ".vrm") else "元FBX"
+                self._note(parent, f"{kind_label}: {source_value}"
                                    "（再インポート後は再変換が必要です）")
             button_row = ttk.Frame(parent, style="Panel.TFrame")
             button_row.pack(fill=tk.X, pady=1)
@@ -1081,6 +1089,21 @@ class TunerApp:
             ttk.Button(
                 button_row, text="変換後MV1を選ぶ",
                 command=browse).pack(side=tk.LEFT)
+            if allow_vrm:
+                vrm_row = ttk.Frame(parent, style="Panel.TFrame")
+                vrm_row.pack(fill=tk.X, pady=1)
+                ttk.Button(
+                    vrm_row, text="VRoid取込（.vrm）",
+                    command=lambda: self.import_vrm(
+                        path, source_path)).pack(side=tk.LEFT)
+                ttk.Button(
+                    vrm_row, text="VRM→FBX変換（Blender）",
+                    command=lambda: self.convert_vrm_to_fbx(
+                        path, source_path)).pack(side=tk.LEFT, padx=2)
+                self._note(parent, "VRoid（VRM）は静止メッシュとして"
+                                   "Sceneへ表示できます。ゲームで使うには"
+                                   "BlenderでFBXへ変換し、さらにMV1へ"
+                                   "変換してください。")
         return variable
 
     def _source_value(self, source_path):
@@ -1161,11 +1184,13 @@ class TunerApp:
     def _inspector_player(self, parent):
         self._model_preview_section(parent, "player")
         model = self._section(parent, "Model")
-        self._path_row(model, "プレイヤーモデル（.mv1）",
+        self._path_row(model, "プレイヤーモデル（.mv1 / .vrm）",
                        ("player", "modelPath"),
-                       [("DxLibモデル", "*.mv1"), ("すべてのファイル", "*.*")],
+                       [("モデル", "*.mv1 *.vrm"), ("DxLibモデル", "*.mv1"),
+                        ("VRoidモデル", "*.vrm"),
+                        ("すべてのファイル", "*.*")],
                        source_path=("player", "modelSourcePath"),
-                       allow_fbx=True)
+                       allow_fbx=True, allow_vrm=True)
         transform = self._section(parent, "Transform")
         self._number_row(transform, "Scale", ("player", "scale"),
                          0.001, 1.0, 0.001)
@@ -1186,15 +1211,60 @@ class TunerApp:
                            ("jump", "Jump"), ("dodge", "Dodge"),
                            ("aim", "Aim")):
             self._animation_rows(parent, label, ("player", "animations", key))
+        self._spring_bones_section(parent, "player")
+
+    def _spring_bones_section(self, parent, kind):
+        """揺れものチェーンの一覧と調整。VRM取込時に自動で入る。"""
+        body = self._section(parent, "揺れもの（SpringBone）")
+        base = (kind, "springBones")
+        spring = self.get_value(base) or {}
+        chains = spring.get("chains", []) if isinstance(spring, dict) else []
+        if not chains:
+            self._note(body, "チェーンがありません。VRoid（.vrm）を"
+                             "取り込むと、髪やスカート等の揺れもの設定が"
+                             "ここへ入ります。設定が無いモデルでは"
+                             "従来どおりアニメーションだけで動きます。")
+            return
+        self._note(body, f"{len(chains)}チェーン。硬さ・減衰・重力・半径は"
+                         "保存すると実行中のゲームへも反映されます。"
+                         "ボーン名が変換後のMV1と一致しないチェーンは"
+                         "ゲーム側で自動的に無効化されます。")
+        self._number_row(body, "単位換算（m→モデル単位）",
+                         (*base, "unitScale"), 0.01, 1000, 1)
+        for index, chain in enumerate(chains[:32]):
+            if not isinstance(chain, dict):
+                continue
+            bones = chain.get("bones", [])
+            label = chain.get("name") or (bones[0] if bones else "?")
+            self._note(body, f"{index + 1}. {label}"
+                             f"（{len(bones)}ボーン、衝突球"
+                             f"{len(chain.get('colliders', []))}個）")
+            chain_base = (*base, "chains", index)
+            self._number_row(body, "  硬さ", (*chain_base, "stiffness"),
+                             0, 4, 0.05)
+            self._number_row(body, "  減衰", (*chain_base, "dragPower"),
+                             0, 0.95, 0.01)
+            self._number_row(body, "  重力", (*chain_base, "gravityPower"),
+                             0, 4, 0.05)
+            self._number_row(body, "  半径（m）", (*chain_base, "hitRadius"),
+                             0, 0.5, 0.005)
+            self._number_row(body, "  角度制限（度）",
+                             (*chain_base, "angleLimitDegrees"),
+                             1, 179, 1)
+        if len(chains) > 32:
+            self._note(body, f"残り{len(chains) - 32}チェーンは"
+                             "設定ファイルの値のまま使われます。")
 
     def _inspector_enemy(self, parent):
         self._model_preview_section(parent, "enemy")
         model = self._section(parent, "Model")
-        self._path_row(model, "敵共通モデル（.mv1）",
+        self._path_row(model, "敵共通モデル（.mv1 / .vrm）",
                        ("enemy", "modelPath"),
-                       [("DxLibモデル", "*.mv1"), ("すべてのファイル", "*.*")],
+                       [("モデル", "*.mv1 *.vrm"), ("DxLibモデル", "*.mv1"),
+                        ("VRoidモデル", "*.vrm"),
+                        ("すべてのファイル", "*.*")],
                        source_path=("enemy", "modelSourcePath"),
-                       allow_fbx=True)
+                       allow_fbx=True, allow_vrm=True)
         for key, label in (("idle", "Idle"), ("move", "Move"),
                            ("attack", "Attack")):
             self._animation_rows(parent, label, ("enemy", "animations", key),
@@ -1210,14 +1280,18 @@ class TunerApp:
             self._number_row(body, "攻撃力", (*base, "attackDamage"), 0, 1000, 1)
             self._number_row(body, "攻撃間隔（秒）",
                              (*base, "attackCooldownSeconds"), 0.05, 10, 0.05)
+        self._spring_bones_section(parent, "enemy")
 
     def _inspector_gun(self, parent):
         self._model_preview_section(parent, "gun")
         model = self._section(parent, "Model")
-        self._path_row(model, "銃モデル（.mv1、空欄でコード描画銃）",
+        self._path_row(model, "銃モデル（.mv1 / .vrm、空欄でコード描画銃）",
                        ("gun", "modelPath"),
-                       [("DxLibモデル", "*.mv1"), ("すべてのファイル", "*.*")],
-                       source_path=("gun", "modelSourcePath"), allow_fbx=True)
+                       [("モデル", "*.mv1 *.vrm"), ("DxLibモデル", "*.mv1"),
+                        ("VRoidモデル", "*.vrm"),
+                        ("すべてのファイル", "*.*")],
+                       source_path=("gun", "modelSourcePath"), allow_fbx=True,
+                       allow_vrm=True)
         transform = self._section(parent, "Transform")
         self._vector_rows(transform, "Position Offset（X右 Y上 Z前）",
                           ("gun", "offset"), -5, 5, 0.01)
@@ -1751,7 +1825,7 @@ class TunerApp:
             chosen = filedialog.askopenfilename(
                 title="アセットを取り込む",
                 filetypes=[("アセット",
-                            "*.mv1 *.fbx *.png *.jpg *.wav *.mp3 *.ogg "
+                            "*.mv1 *.fbx *.vrm *.png *.jpg *.wav *.mp3 *.ogg "
                             "*.efk *.efkefc *.hlsl *.ttf *.otf"),
                            ("すべてのファイル", "*.*")])
             if not chosen:
@@ -2214,6 +2288,10 @@ class TunerApp:
         if path.lower().endswith(".fbx"):
             return ("FBXを直接読み、静止メッシュとしてSceneへ表示します。"
                     "アニメーション表示にはMV1への変換が必要です。")
+        if path.lower().endswith(".vrm"):
+            return ("VRM（VRoid）を直接読み、静止メッシュとしてSceneへ"
+                    "表示します。ゲームで使うにはBlenderでFBXへ変換し、"
+                    "さらにMV1へ変換してください。")
         if self.find_game_executable(prompt=False) is None:
             return ("ゲーム実行ファイルがありません。Visual Studioで一度"
                     "ビルドすると実モデル表示になります。")
@@ -2592,8 +2670,8 @@ class TunerApp:
         if not info["path"]:
             self.log("モデルが未設定のため生成できません。", "warning")
             return False
-        if info["path"].lower().endswith(".fbx"):
-            self.log("FBXはエディタが直接読むため生成は不要です。"
+        if info["path"].lower().endswith((".fbx", ".vrm")):
+            self.log("FBX／VRMはエディタが直接読むため生成は不要です。"
                      "アニメーションポーズ表示にはMV1変換が必要です。",
                      "info")
             self.draw_preview()
@@ -2635,7 +2713,7 @@ class TunerApp:
         """キャッシュ画像があれば返す。ここでは生成を起動しない。"""
         info = self._model_preview_info(kind)
         path = info["path"]
-        if not path or path.lower().endswith(".fbx"):
+        if not path or path.lower().endswith((".fbx", ".vrm")):
             return None
         if not self.resolve_path(path).exists():
             self._log_model_preview_once(
@@ -2774,28 +2852,34 @@ class TunerApp:
                 f"missing:{kind}:{path}",
                 f"モデルが見つからないため仮形状で表示します: {path}")
             return None
-        if path.lower().endswith(".fbx"):
-            # FBXは静止メッシュだけエディタで直接読む。
+        if path.lower().endswith((".fbx", ".vrm")):
+            # FBX／VRMは静止メッシュだけエディタで直接読む。
+            is_vrm = path.lower().endswith(".vrm")
+            format_label = "VRM" if is_vrm else "FBX"
             try:
                 stat = model_file.stat()
-                cache_key = f"fbx:{model_file}:{stat.st_mtime_ns}:" \
-                            f"{stat.st_size}"
+                cache_key = f"{format_label.lower()}:{model_file}:" \
+                            f"{stat.st_mtime_ns}:{stat.st_size}"
             except OSError:
                 return None
             if cache_key in self.model_meshes:
                 return self.model_meshes[cache_key]
             if cache_key in self.model_mesh_failed:
                 return None
-            mesh = self._parse_fbx_mesh(model_file)
+            mesh = self._parse_vrm_mesh(model_file) if is_vrm else \
+                self._parse_fbx_mesh(model_file)
             if mesh is None:
                 self.model_mesh_failed.add(cache_key)
                 self._log_model_preview_once(
-                    f"fbx-parse:{kind}:{path}",
-                    "FBXを直接読めなかったため仮形状で表示します。"
-                    "MV1へ変換してください。")
+                    f"{format_label.lower()}-parse:{kind}:{path}",
+                    f"{format_label}を直接読めなかったため仮形状で"
+                    "表示します。MV1へ変換してください。")
                 return None
             self.model_meshes[cache_key] = mesh
-            self.log(f"FBXを静止メッシュとして読み込みました: {path}", "ok")
+            self.log(f"{format_label}を静止メッシュとして読み込みました: "
+                     f"{path}", "ok")
+            if is_vrm:
+                self._log_vrm_metadata_once(kind, model_file)
             return mesh
         cache_path = self._model_mesh_cache_path(
             kind, animation_key, animation_time)
@@ -3003,6 +3087,24 @@ class TunerApp:
         if drawn == 0:
             return False
         self._scene_model_polygon_count += drawn
+        # 揺れものチェーンをマゼンタの線で重ねる（上限付き）。
+        for chain in (mesh.get("springLines") or [])[:64]:
+            previous = None
+            for x, y, z in chain[:32]:
+                local_x = x * body_height
+                local_z = z * body_height
+                point = (base[0] + local_x * cos_yaw + local_z * sin_yaw,
+                         base[1] + y * body_height,
+                         base[2] - local_x * sin_yaw + local_z * cos_yaw)
+                projected = self._project_3d(point, basis, width, height)
+                if previous is not None and projected is not None:
+                    depth = (previous[2] + projected[2]) / 2 - 0.01
+                    primitives.append((
+                        depth, "line",
+                        [previous[0], previous[1],
+                         projected[0], projected[1]],
+                        "#ff50c8", "", 2, ""))
+                previous = projected
         half_width = max(18.0, pixel_height) * 0.35
         center_screen_x = (bottom[0] + top[0]) / 2
         self.scene_pick_items.append((
@@ -3180,6 +3282,450 @@ class TunerApp:
             return geometries
         return geometries
 
+    # ------------------------------------------------------------------
+    # VRM（VRoid）の直接読み込み（静止メッシュとメタ情報のみ）
+    # VRMはglTFバイナリ（GLB）ベース。ボーン、表情、揺れものは
+    # 表示せず、バインドポーズの静止メッシュだけをSceneへ出す。
+    # ------------------------------------------------------------------
+    @classmethod
+    def _read_glb(cls, path):
+        """GLBを読み、(glTF JSON, バイナリチャンク) を返す。失敗時None。"""
+        try:
+            if path.stat().st_size > 128 * 1024 * 1024:
+                return None
+            data = path.read_bytes()
+        except OSError:
+            return None
+        if len(data) < 20 or data[:4] != b"glTF":
+            return None
+        version, total_length = struct.unpack_from("<II", data, 4)
+        if version != 2 or total_length > len(data):
+            return None
+        offset = 12
+        gltf = None
+        binary = b""
+        while offset + 8 <= total_length:
+            chunk_length, chunk_type = struct.unpack_from(
+                "<I4s", data, offset)
+            offset += 8
+            chunk = data[offset:offset + chunk_length]
+            offset += chunk_length
+            if chunk_type == b"JSON":
+                try:
+                    gltf = json.loads(chunk.decode("utf-8"))
+                except ValueError:
+                    return None
+            elif chunk_type == b"BIN\x00":
+                binary = chunk
+        if gltf is None:
+            return None
+        return gltf, binary
+
+    @classmethod
+    def _vrm_metadata(cls, path):
+        """VRMのメタ情報を辞書で返す。読めなければNone。"""
+        parsed = cls._read_glb(path)
+        if parsed is None:
+            return None
+        gltf, _binary = parsed
+        extensions = gltf.get("extensions", {}) or {}
+        images = gltf.get("images", []) or []
+        embedded = sum(1 for image in images if "bufferView" in image)
+        meta = {
+            "title": "", "author": "", "version": "",
+            "license": "", "licenseUrl": "", "specVersion": "",
+            "commercialUsage": "", "avatarPermission": "",
+            "textureCount": len(images), "embeddedTextureCount": embedded,
+            "generator": (gltf.get("asset", {}) or {}).get("generator", ""),
+        }
+        vrm1 = extensions.get("VRMC_vrm")
+        vrm0 = extensions.get("VRM")
+        if isinstance(vrm1, dict):
+            meta["specVersion"] = "VRM 1.0"
+            info = vrm1.get("meta", {}) or {}
+            meta["title"] = info.get("name", "") or ""
+            authors = info.get("authors", []) or []
+            meta["author"] = ", ".join(str(a) for a in authors)
+            meta["version"] = info.get("version", "") or ""
+            meta["licenseUrl"] = info.get("licenseUrl", "") or ""
+            meta["license"] = info.get("copyrightInformation", "") or ""
+            meta["commercialUsage"] = info.get("commercialUsage", "") or ""
+            meta["avatarPermission"] = info.get("avatarPermission", "") or ""
+        elif isinstance(vrm0, dict):
+            meta["specVersion"] = "VRM 0.x"
+            info = vrm0.get("meta", {}) or {}
+            meta["title"] = info.get("title", "") or ""
+            meta["author"] = info.get("author", "") or ""
+            meta["version"] = info.get("version", "") or ""
+            meta["license"] = info.get("licenseName", "") or ""
+            meta["licenseUrl"] = info.get("otherLicenseUrl", "") or ""
+            meta["commercialUsage"] = \
+                info.get("commercialUssageName", "") or \
+                info.get("commercialUsageName", "") or ""
+            meta["avatarPermission"] = info.get("allowedUserName", "") or ""
+        else:
+            meta["specVersion"] = "glTF（VRM拡張なし）"
+        return meta
+
+    def _log_vrm_metadata_once(self, kind, model_file):
+        key = f"vrm-meta:{kind}:{model_file}"
+        if key in self.model_preview_log_keys:
+            return
+        self.model_preview_log_keys.add(key)
+        meta = self._vrm_metadata(model_file)
+        if meta is None:
+            return
+        title = meta["title"] or model_file.name
+        author = meta["author"] or "（作者不明）"
+        self.log(f"VRMメタ情報: {title} / 作者: {author} / "
+                 f"{meta['specVersion']}"
+                 + (f" / バージョン: {meta['version']}"
+                    if meta["version"] else ""))
+        license_text = meta["license"] or meta["licenseUrl"]
+        if license_text:
+            self.log(f"VRMライセンス表記: {license_text}", "warning")
+        self.log("VRMの利用条件（商用利用・改変・再配布など）は"
+                 "モデルごとのライセンス表記に従ってください。"
+                 "ゲームへ組み込む前に必ず確認してください。", "warning")
+        self.log(f"埋め込みテクスチャ: {meta['embeddedTextureCount']}件"
+                 f"（全{meta['textureCount']}件）。"
+                 "Scene表示ではテクスチャは貼られません。")
+
+    @classmethod
+    def _spring_chains_from_gltf(cls, gltf):
+        """VRMの揺れもの設定をチェーン一覧へ変換する。
+
+        戻り値は (chains, node_chains)。chainsは設定ファイルへ書く形で、
+        node_chainsはScene表示用のノード番号の並び。
+        """
+        nodes = gltf.get("nodes", []) or []
+
+        def node_name(index):
+            if isinstance(index, int) and 0 <= index < len(nodes):
+                return nodes[index].get("name", "") or ""
+            return ""
+
+        def vec3(value, fallback=(0.0, -1.0, 0.0)):
+            if isinstance(value, dict):
+                return {"x": float(value.get("x", fallback[0])),
+                        "y": float(value.get("y", fallback[1])),
+                        "z": float(value.get("z", fallback[2]))}
+            if isinstance(value, (list, tuple)) and len(value) >= 3:
+                return {"x": float(value[0]), "y": float(value[1]),
+                        "z": float(value[2])}
+            return {"x": fallback[0], "y": fallback[1], "z": fallback[2]}
+
+        extensions = gltf.get("extensions", {}) or {}
+        chains = []
+        node_chains = []
+        # VRM 1.0: VRMC_springBone
+        spring_bone = extensions.get("VRMC_springBone")
+        if isinstance(spring_bone, dict):
+            colliders = spring_bone.get("colliders", []) or []
+            groups = spring_bone.get("colliderGroups", []) or []
+            for spring in spring_bone.get("springs", []) or []:
+                if len(chains) >= 64 or not isinstance(spring, dict):
+                    continue
+                joints = [j for j in spring.get("joints", []) or []
+                          if isinstance(j, dict)][:32]
+                bones = [node_name(j.get("node")) for j in joints]
+                if not bones or not all(bones):
+                    continue
+                first = joints[0]
+                chain_colliders = []
+                for group_index in spring.get("colliderGroups", []) or []:
+                    if not (isinstance(group_index, int) and
+                            0 <= group_index < len(groups)):
+                        continue
+                    for collider_index in groups[group_index].get(
+                            "colliders", []) or []:
+                        if len(chain_colliders) >= 16 or not (
+                                isinstance(collider_index, int) and
+                                0 <= collider_index < len(colliders)):
+                            continue
+                        collider = colliders[collider_index]
+                        shape = (collider.get("shape", {}) or {}).get(
+                            "sphere", {}) or {}
+                        bone = node_name(collider.get("node"))
+                        if not bone:
+                            continue
+                        chain_colliders.append({
+                            "bone": bone,
+                            "offset": vec3(shape.get("offset"),
+                                           (0.0, 0.0, 0.0)),
+                            "radius": float(shape.get("radius", 0.1)),
+                        })
+                chains.append({
+                    "name": spring.get("name", "") or bones[0],
+                    "bones": bones,
+                    "stiffness": float(first.get("stiffness", 1.0)),
+                    "dragPower": float(first.get("dragForce", 0.4)),
+                    "gravityPower": float(first.get("gravityPower", 1.0)),
+                    "gravityDirection": vec3(first.get("gravityDir")),
+                    "hitRadius": float(first.get("hitRadius", 0.02)),
+                    "angleLimitDegrees": 70.0,
+                    "colliders": chain_colliders,
+                })
+                node_chains.append([j.get("node") for j in joints])
+            return chains, node_chains
+        # VRM 0.x: secondaryAnimation.boneGroups
+        vrm = extensions.get("VRM", {}) or {}
+        secondary = vrm.get("secondaryAnimation", {}) or {}
+        groups = secondary.get("colliderGroups", []) or []
+        for group in secondary.get("boneGroups", []) or []:
+            if len(chains) >= 64 or not isinstance(group, dict):
+                continue
+            bone_indices = [i for i in group.get("bones", []) or []
+                            if isinstance(i, int)][:32]
+            bones = [node_name(i) for i in bone_indices]
+            if not bones or not all(bones):
+                continue
+            chain_colliders = []
+            for group_index in group.get("colliderGroups", []) or []:
+                if not (isinstance(group_index, int) and
+                        0 <= group_index < len(groups)):
+                    continue
+                collider_group = groups[group_index]
+                bone = node_name(collider_group.get("node"))
+                if not bone:
+                    continue
+                for collider in collider_group.get("colliders", []) or []:
+                    if len(chain_colliders) >= 16 or not isinstance(
+                            collider, dict):
+                        continue
+                    chain_colliders.append({
+                        "bone": bone,
+                        "offset": vec3(collider.get("offset"),
+                                       (0.0, 0.0, 0.0)),
+                        "radius": float(collider.get("radius", 0.1)),
+                    })
+            chains.append({
+                "name": group.get("comment", "") or bones[0],
+                "bones": bones,
+                # VRM 0.xの綴りは stiffiness。
+                "stiffness": float(group.get(
+                    "stiffiness", group.get("stiffness", 1.0))),
+                "dragPower": float(group.get("dragForce", 0.4)),
+                "gravityPower": float(group.get("gravityPower", 1.0)),
+                "gravityDirection": vec3(group.get("gravityDir")),
+                "hitRadius": float(group.get("hitRadius", 0.02)),
+                "angleLimitDegrees": 70.0,
+                "colliders": chain_colliders,
+            })
+            node_chains.append(bone_indices)
+        return chains, node_chains
+
+    @classmethod
+    def _vrm_spring_bones(cls, path):
+        """VRMファイルから揺れものチェーンを読む。失敗時は空一覧。"""
+        parsed = cls._read_glb(path)
+        if parsed is None:
+            return []
+        try:
+            chains, _ = cls._spring_chains_from_gltf(parsed[0])
+        except (TypeError, ValueError, AttributeError):
+            return []
+        return chains
+
+    @classmethod
+    def _parse_vrm_mesh(cls, path):
+        parsed = cls._read_glb(path)
+        if parsed is None:
+            return None
+        gltf, binary = parsed
+        accessors = gltf.get("accessors", []) or []
+        buffer_views = gltf.get("bufferViews", []) or []
+        materials = gltf.get("materials", []) or []
+        meshes = gltf.get("meshes", []) or []
+        nodes = gltf.get("nodes", []) or []
+
+        component_formats = {
+            5120: ("b", 1), 5121: ("B", 1), 5122: ("h", 2),
+            5123: ("H", 2), 5125: ("I", 4), 5126: ("f", 4),
+        }
+        type_counts = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
+
+        def read_accessor(index):
+            if index is None or not (0 <= index < len(accessors)):
+                return None
+            accessor = accessors[index]
+            view_index = accessor.get("bufferView")
+            if view_index is None or not (0 <= view_index < len(buffer_views)):
+                return None
+            view = buffer_views[view_index]
+            if view.get("buffer", 0) != 0:
+                return None
+            fmt, size = component_formats.get(
+                accessor.get("componentType"), (None, 0))
+            count = type_counts.get(accessor.get("type"), 0)
+            total = accessor.get("count", 0)
+            if fmt is None or count == 0 or total == 0:
+                return None
+            stride = view.get("byteStride") or size * count
+            start = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
+            normalized = accessor.get("normalized", False)
+            values = []
+            for i in range(total):
+                offset = start + i * stride
+                if offset + size * count > len(binary):
+                    return None
+                item = struct.unpack_from(f"<{count}{fmt}", binary, offset)
+                if normalized and fmt in "BH":
+                    maximum = 255.0 if fmt == "B" else 65535.0
+                    item = tuple(v / maximum for v in item)
+                values.append(item[0] if count == 1 else item)
+            return values
+
+        def material_color(index):
+            if index is None or not (0 <= index < len(materials)):
+                return (205, 190, 185)
+            material = materials[index]
+            pbr = material.get("pbrMetallicRoughness", {}) or {}
+            factor = pbr.get("baseColorFactor")
+            if not factor:
+                ext = material.get("extensions", {}) or {}
+                for key in ("VRMC_materials_mtoon", "VRM_materials_mtoon"):
+                    mtoon = ext.get(key)
+                    if isinstance(mtoon, dict):
+                        factor = mtoon.get("shadeColorFactor") or \
+                            mtoon.get("litFactor")
+                        if factor:
+                            break
+            if not factor:
+                return (205, 190, 185)
+            return tuple(
+                max(0, min(255, int(round(float(factor[i]) * 255))))
+                for i in range(3))
+
+        def node_matrix(node):
+            if "matrix" in node and len(node["matrix"]) == 16:
+                m = node["matrix"]  # 列優先
+                return ((m[0], m[4], m[8], m[12]),
+                        (m[1], m[5], m[9], m[13]),
+                        (m[2], m[6], m[10], m[14]))
+            tx, ty, tz = node.get("translation", (0, 0, 0))
+            qx, qy, qz, qw = node.get("rotation", (0, 0, 0, 1))
+            sx, sy, sz = node.get("scale", (1, 1, 1))
+            xx, yy, zz = qx * qx, qy * qy, qz * qz
+            xy, xz, yz = qx * qy, qx * qz, qy * qz
+            wx, wy, wz = qw * qx, qw * qy, qw * qz
+            return (
+                ((1 - 2 * (yy + zz)) * sx, 2 * (xy - wz) * sy,
+                 2 * (xz + wy) * sz, tx),
+                (2 * (xy + wz) * sx, (1 - 2 * (xx + zz)) * sy,
+                 2 * (yz - wx) * sz, ty),
+                (2 * (xz - wy) * sx, 2 * (yz + wx) * sy,
+                 (1 - 2 * (xx + yy)) * sz, tz))
+
+        def multiply(a, b):
+            rows = []
+            for i in range(3):
+                row = []
+                for j in range(3):
+                    row.append(sum(a[i][k] * b[k][j] for k in range(3)))
+                row.append(sum(a[i][k] * b[k][3] for k in range(3))
+                           + a[i][3])
+                rows.append(tuple(row))
+            return tuple(rows)
+
+        identity = ((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0))
+        # ノード階層をたどり、メッシュごとの変換行列を集める。
+        mesh_transforms = []
+        node_positions = {}
+
+        def walk(node_index, parent_matrix, depth):
+            if depth > 64 or not (0 <= node_index < len(nodes)):
+                return
+            node = nodes[node_index]
+            matrix = multiply(parent_matrix, node_matrix(node))
+            node_positions[node_index] = (matrix[0][3], matrix[1][3],
+                                          matrix[2][3])
+            if "mesh" in node:
+                mesh_transforms.append((node["mesh"], matrix))
+            for child in node.get("children", []) or []:
+                walk(child, matrix, depth + 1)
+
+        scenes = gltf.get("scenes", []) or []
+        scene_index = gltf.get("scene", 0)
+        roots = []
+        if scenes and 0 <= scene_index < len(scenes):
+            roots = scenes[scene_index].get("nodes", []) or []
+        for root in roots:
+            walk(root, identity, 0)
+        if not mesh_transforms:
+            mesh_transforms = [(i, identity) for i in range(len(meshes))]
+
+        vertices = []
+        triangles = []
+        for mesh_index, matrix in mesh_transforms:
+            if not (0 <= mesh_index < len(meshes)):
+                continue
+            for primitive in meshes[mesh_index].get("primitives", []) or []:
+                if primitive.get("mode", 4) != 4:
+                    continue
+                attributes = primitive.get("attributes", {}) or {}
+                positions = read_accessor(attributes.get("POSITION"))
+                if not positions:
+                    continue
+                colors = read_accessor(attributes.get("COLOR_0"))
+                base_color = material_color(primitive.get("material"))
+                offset = len(vertices)
+                for x, y, z in positions:
+                    vertices.append((
+                        matrix[0][0] * x + matrix[0][1] * y +
+                        matrix[0][2] * z + matrix[0][3],
+                        matrix[1][0] * x + matrix[1][1] * y +
+                        matrix[1][2] * z + matrix[1][3],
+                        matrix[2][0] * x + matrix[2][1] * y +
+                        matrix[2][2] * z + matrix[2][3]))
+                indices = read_accessor(primitive.get("indices"))
+                if indices is None:
+                    indices = list(range(len(positions)))
+                for i in range(0, len(indices) - 2, 3):
+                    tri = [int(indices[i + j]) for j in range(3)]
+                    if any(v < 0 or v >= len(positions) for v in tri):
+                        continue
+                    color = base_color
+                    if colors and tri[0] < len(colors):
+                        vertex_color = colors[tri[0]]
+                        if isinstance(vertex_color, tuple) and \
+                                len(vertex_color) >= 3:
+                            color = tuple(
+                                max(0, min(255, int(round(
+                                    float(vertex_color[c]) * 255))))
+                                for c in range(3))
+                    triangles.append(
+                        tuple(offset + v for v in tri) + color)
+        if not vertices or not triangles:
+            return None
+        mesh = cls._normalize_mesh(vertices, triangles)
+        if mesh is not None:
+            # 揺れものチェーンをSceneへ線で出すための正規化座標。
+            # メッシュと同じ正規化（高さ1・足元原点）にそろえる。
+            try:
+                _, node_chains = cls._spring_chains_from_gltf(gltf)
+            except (TypeError, ValueError, AttributeError):
+                node_chains = []
+            minimum, maximum = mesh["minimum"], mesh["maximum"]
+            model_height = maximum[1] - minimum[1]
+            center_x = (minimum[0] + maximum[0]) / 2
+            center_z = (minimum[2] + maximum[2]) / 2
+            lines = []
+            for chain in node_chains[:64]:
+                points = []
+                for node_index in chain:
+                    position = node_positions.get(node_index)
+                    if position is None:
+                        continue
+                    points.append((
+                        (position[0] - center_x) / model_height,
+                        (position[1] - minimum[1]) / model_height,
+                        (position[2] - center_z) / model_height))
+                if len(points) >= 2:
+                    lines.append(points)
+            mesh["springLines"] = lines
+        return mesh
+
     def _model_preview_section(self, parent, kind):
         body = self._section(parent, "実モデルプレビュー")
         self.inspector_preview_kind = kind
@@ -3191,6 +3737,31 @@ class TunerApp:
             style="Muted.TLabel", wraplength=340)
         self.inspector_preview_status.pack(fill=tk.X)
         info = self._model_preview_info(kind)
+        vrm_value = info["path"] if info["path"].lower().endswith(
+            ".vrm") else info["sourcePath"]
+        if vrm_value.lower().endswith(".vrm"):
+            meta = self._vrm_metadata(self.resolve_path(vrm_value))
+            if meta is not None:
+                self._note(body, f"VRM: {meta['title'] or vrm_value} / "
+                                 f"作者: {meta['author'] or '（不明）'} / "
+                                 f"{meta['specVersion']}"
+                                 + (f" / バージョン: {meta['version']}"
+                                    if meta["version"] else ""))
+                license_text = meta["license"] or meta["licenseUrl"]
+                if license_text:
+                    self._note(body, f"ライセンス表記: {license_text}")
+                if meta["commercialUsage"] or meta["avatarPermission"]:
+                    self._note(body, "商用利用: "
+                                     f"{meta['commercialUsage'] or '（表記なし）'}"
+                                     " / 利用者区分: "
+                                     f"{meta['avatarPermission'] or '（表記なし）'}")
+                self._note(body, f"埋め込みテクスチャ: "
+                                 f"{meta['embeddedTextureCount']}件"
+                                 f"（全{meta['textureCount']}件）。"
+                                 "Scene表示では貼られません。")
+                self._note(body, "利用条件はモデルごとのライセンス表記に"
+                                 "従ってください。組み込む前に必ず"
+                                 "確認してください。")
         animation_keys = [""] + list(info["animations"].keys())
         if self.inspector_preview_animation not in animation_keys:
             self.inspector_preview_animation = ""
@@ -4482,7 +5053,10 @@ class TunerApp:
     def update_project_panel(self, selected_path="", source_path=""):
         lines = [f"リポジトリ: {self.repository_root}",
                  f"設定: {self.config_path}"]
-        for label, value in (("選択中", selected_path), ("元FBX", source_path)):
+        source_label = "元VRM" if source_path.lower().endswith(
+            ".vrm") else "元FBX"
+        for label, value in (("選択中", selected_path),
+                             (source_label, source_path)):
             if value:
                 exists = self.resolve_path(value).exists()
                 lines.append(f"{label}: {value} "
@@ -4500,6 +5074,14 @@ class TunerApp:
             if value:
                 exists = self.resolve_path(value).exists()
                 lines.append(f"{'✓' if exists else '⚠'} {value}")
+                if value.lower().endswith(".vrm") and exists:
+                    meta = self._vrm_metadata(self.resolve_path(value))
+                    if meta is not None:
+                        lines.append(
+                            f"  VRM: {meta['title'] or value} / "
+                            f"作者: {meta['author'] or '（不明）'} / "
+                            f"{meta['specVersion']} / 埋め込みテクスチャ"
+                            f"{meta['embeddedTextureCount']}件")
                 if value.lower().endswith(".fbx") and exists:
                     textures = self._textures_beside(self.resolve_path(value))
                     lines.append("  テクスチャ: " + (
@@ -4685,6 +5267,14 @@ class TunerApp:
         if not source_value:
             self.log("先に「FBX取込」でFBXを指定してください。", "warning")
             return
+        if source_value.lower().endswith(".vrm"):
+            derived = self.resolve_path(source_value).with_suffix(".fbx")
+            if not derived.exists():
+                self.log("VRMから変換したFBXがまだありません。先に"
+                         "「VRM→FBX変換（Blender）」を実行してください。",
+                         "warning")
+                return
+            source_value = self.to_relative_path(derived)
         viewer = self.find_model_viewer()
         if viewer is None:
             chosen = filedialog.askopenfilename(
@@ -4713,6 +5303,241 @@ class TunerApp:
                  "「変換後MV1を選ぶ」でそのファイルを指定してください。")
         self.log("アニメーション用FBXも同じ手順で変換し、各スロットへ"
                  "割り当ててください。")
+
+    # ------------------------------------------------------------------
+    # VRoid（VRM）取込・Blender変換
+    # ------------------------------------------------------------------
+    def import_vrm(self, model_path, source_path):
+        chosen = filedialog.askopenfilename(
+            title="VRoidモデル（.vrm）を取り込む",
+            filetypes=[("VRoidモデル", "*.vrm"),
+                       ("すべてのファイル", "*.*")])
+        if not chosen:
+            return
+        source = Path(chosen)
+        destination_dir = (self.repository_root / "assets" / "models" /
+                           "imported" / source.stem)
+        try:
+            destination_dir.mkdir(parents=True, exist_ok=True)
+            destination = destination_dir / source.name
+            if source.resolve() != destination.resolve():
+                shutil.copy2(source, destination)
+        except OSError as error:
+            self.log(f"VRMを取り込めません: {error}", "error")
+            return
+        relative = self.to_relative_path(destination)
+        # 元VRMパスを保持し、モデル欄にも入れてSceneへ静止メッシュを
+        # 表示する。ゲームで使う段階でFBX→MV1へ変換して差し替える。
+        self.set_value(source_path, relative, record_history=False)
+        self.set_value(model_path, relative, record_history=False)
+        # 揺れもの設定を設定ファイルへ書き出す。銃には付けない。
+        kind = model_path[0] if model_path else ""
+        spring_chains = self._vrm_spring_bones(destination)
+        if kind in ("player", "enemy"):
+            self.set_value(
+                (kind, "springBones"),
+                {"enabled": True, "unitScale": 100.0,
+                 "chains": spring_chains},
+                record_history=False)
+        self.push_history()
+        self.refresh_inspector()
+        self.update_project_panel(relative, relative)
+        self.draw_preview(force=True)
+        self.log(f"VRMを取り込みました: {relative}", "ok")
+        meta = self._vrm_metadata(destination)
+        if meta is None:
+            self.log("VRMのメタ情報を読めませんでした。ファイルが"
+                     "壊れている可能性があります。", "warning")
+        else:
+            self.log(f"VRM: {meta['title'] or destination.name} / "
+                     f"作者: {meta['author'] or '（不明）'} / "
+                     f"{meta['specVersion']}"
+                     + (f" / バージョン: {meta['version']}"
+                        if meta["version"] else ""))
+            license_text = meta["license"] or meta["licenseUrl"]
+            if license_text:
+                self.log(f"ライセンス表記: {license_text}", "warning")
+            self.log("利用条件（商用利用・改変・再配布など）はモデル"
+                     "ごとのライセンス表記に従ってください。", "warning")
+            self.log(f"埋め込みテクスチャ: "
+                     f"{meta['embeddedTextureCount']}件"
+                     f"（全{meta['textureCount']}件）。")
+        if spring_chains:
+            bone_count = sum(len(chain["bones"])
+                             for chain in spring_chains)
+            collider_count = sum(len(chain["colliders"])
+                                 for chain in spring_chains)
+            self.log(f"揺れもの: {len(spring_chains)}チェーン / "
+                     f"{bone_count}ボーン / 衝突球{collider_count}個を"
+                     "設定へ書き出しました。Inspectorの"
+                     "「揺れもの（SpringBone）」で調整できます。", "ok")
+        else:
+            self.log("このVRMには揺れもの設定がありませんでした。")
+        self.log("Sceneには静止メッシュとして表示されます。ゲームで"
+                 "使うには「VRM→FBX変換（Blender）」の後、「FBXを変換」"
+                 "でMV1へ変換してください。", "warning")
+
+    def find_blender(self):
+        configured = self.editor_settings.get("blenderPath", "")
+        if configured and Path(configured).exists():
+            return Path(configured)
+        found = shutil.which("blender")
+        if found:
+            return Path(found)
+        candidates = []
+        for base in (os.environ.get("ProgramFiles", ""),
+                     os.environ.get("ProgramFiles(x86)", "")):
+            if base:
+                candidates.extend(
+                    Path(base).glob(
+                        "Blender Foundation/Blender */blender.exe"))
+                candidates.append(
+                    Path(base) / "Steam" / "steamapps" / "common" /
+                    "Blender" / "blender.exe")
+        candidates.extend(Path("/Applications").glob(
+            "Blender.app/Contents/MacOS/Blender"))
+        existing = [path for path in candidates if path.exists()]
+        return sorted(existing)[-1] if existing else None
+
+    def _log_vrm_conversion_steps(self):
+        self.log("VRM→FBX変換にはBlenderとVRM Add-onが必要です。", "warning")
+        self.log("手順: 1) blender.org からBlenderを入れる "
+                 "2) VRM Add-on（extensions.blender.org の VRM）を"
+                 "Blenderへ入れる "
+                 "3) エディタの「VRM→FBX変換（Blender）」を押す。")
+        self.log("手動でも変換できます。BlenderでVRMを開き、"
+                 "ファイル→エクスポート→FBXで書き出して、"
+                 "assets/models/imported/ の同じフォルダへ置いてから"
+                 "「FBXを変換」を押してください。")
+        self.log("Blenderが無い間も、VRMの静止メッシュ表示と"
+                 "メタ情報確認は使えます。")
+
+    def convert_vrm_to_fbx(self, model_path, source_path):
+        if self.vrm_conversion_running:
+            self.log("VRM変換は既に実行中です。終わるまで待って"
+                     "ください。", "warning")
+            return
+        vrm_value = ""
+        for value in (self.get_value(source_path),
+                      self.get_value(model_path)):
+            if value and value.lower().endswith(".vrm"):
+                vrm_value = value
+                break
+        if not vrm_value:
+            self.log("先に「VRoid取込（.vrm）」でVRMを指定して"
+                     "ください。", "warning")
+            return
+        vrm_path = self.resolve_path(vrm_value)
+        if not vrm_path.exists():
+            self.log(f"VRMが見つかりません: {vrm_value}", "error")
+            return
+        blender = self.find_blender()
+        if blender is None:
+            chosen = filedialog.askopenfilename(
+                title="blender.exe を選ぶ（無ければキャンセル）",
+                filetypes=[("実行ファイル", "*.exe"),
+                           ("すべてのファイル", "*.*")])
+            if not chosen:
+                self._log_vrm_conversion_steps()
+                return
+            blender = Path(chosen)
+            self.editor_settings["blenderPath"] = str(blender)
+            self.save_editor_settings()
+        output_path = vrm_path.with_suffix(".fbx")
+        script = (
+            "import bpy, sys\n"
+            "argv = sys.argv[sys.argv.index('--') + 1:]\n"
+            "source, destination = argv[0], argv[1]\n"
+            "bpy.ops.wm.read_factory_settings(use_empty=True)\n"
+            "try:\n"
+            "    bpy.ops.import_scene.vrm(filepath=source)\n"
+            "except Exception:\n"
+            "    import addon_utils\n"
+            "    enabled = False\n"
+            "    for module in ('io_scene_vrm',\n"
+            "                   'bl_ext.blender_org.vrm',\n"
+            "                   'bl_ext.user_default.vrm'):\n"
+            "        try:\n"
+            "            addon_utils.enable(module, default_set=True)\n"
+            "            enabled = True\n"
+            "            break\n"
+            "        except Exception:\n"
+            "            pass\n"
+            "    if not enabled:\n"
+            "        print('VRM_ADDON_NOT_FOUND')\n"
+            "        sys.exit(3)\n"
+            "    bpy.ops.import_scene.vrm(filepath=source)\n"
+            "bpy.ops.export_scene.fbx(filepath=destination,\n"
+            "                         use_selection=False,\n"
+            "                         add_leaf_bones=False,\n"
+            "                         bake_anim=False)\n"
+            "print('VRM_CONVERT_OK')\n")
+        script_dir = Path(__file__).resolve().parent / "cache"
+        try:
+            script_dir.mkdir(parents=True, exist_ok=True)
+            script_path = script_dir / "convert_vrm_to_fbx.py"
+            script_path.write_text(script, encoding="utf-8")
+        except OSError as error:
+            self.log(f"変換スクリプトを書けません: {error}", "error")
+            return
+        command = [str(blender), "--background", "--python",
+                   str(script_path), "--", str(vrm_path),
+                   str(output_path)]
+        self.log(f"VRM→FBX変換を開始します: {vrm_value}")
+        self.log("実行: " + " ".join(command))
+        self.vrm_conversion_running = True
+
+        def worker():
+            try:
+                process = subprocess.Popen(
+                    command, cwd=str(self.repository_root),
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    text=True, encoding="utf-8", errors="replace")
+                self.vrm_conversion_process = process
+                output_lines = []
+                for line in process.stdout:
+                    line = line.rstrip()
+                    if line:
+                        output_lines.append(line)
+                        self._post_to_ui(
+                            self.log, f"[Blender] {line}")
+                return_code = process.wait()
+            except OSError as error:
+                self._post_to_ui(
+                    self._finish_vrm_conversion, False,
+                    f"Blenderを起動できません: {error}", output_path)
+                return
+            joined = "\n".join(output_lines)
+            if "VRM_ADDON_NOT_FOUND" in joined:
+                self._post_to_ui(
+                    self._finish_vrm_conversion, False,
+                    "BlenderにVRM Add-onが入っていません。"
+                    "extensions.blender.org から VRM Add-on を"
+                    "入れてください。", output_path)
+            elif return_code == 0 and output_path.exists():
+                self._post_to_ui(
+                    self._finish_vrm_conversion, True, "", output_path)
+            else:
+                tail = output_lines[-1] if output_lines else ""
+                self._post_to_ui(
+                    self._finish_vrm_conversion, False,
+                    f"変換に失敗しました（終了コード {return_code}）"
+                    + (f": {tail}" if tail else ""), output_path)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _finish_vrm_conversion(self, success, message, output_path):
+        self.vrm_conversion_running = False
+        self.vrm_conversion_process = None
+        if success:
+            self.log(f"FBXへ変換しました: "
+                     f"{self.to_relative_path(output_path)}", "ok")
+            self.log("次に「FBXを変換」でDxLibModelViewerを開き、"
+                     ".mv1として保存してから「変換後MV1を選ぶ」で"
+                     "設定へ反映してください。", "warning")
+        else:
+            self.log(message, "error")
+            self._log_vrm_conversion_steps()
 
     # ------------------------------------------------------------------
     # 設定ファイル・プリセット・起動

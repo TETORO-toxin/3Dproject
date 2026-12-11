@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "DxLib.h"
+#include "SpringBone.h"
 
 class AssetManager;
 class AudioManager;
@@ -273,6 +274,7 @@ private:
     VECTOR dodgeDirection_ = VGet(0.0f, 0.0f, 1.0f);
 
     int baseModelHandle_ = -1; ///< AssetManager所有。解放しない。
+    SpringBoneSystem springBones_; ///< 髪やスカート等の揺れもの。
     int gunModelHandle_ = -1; ///< AssetManager所有。空設定や失敗時は-1。
     std::array<AnimationClip, static_cast<size_t>(PlayerAnimation::Count)> animationClips_{};
     AnimationLayerState lowerAnimation_;
