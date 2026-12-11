@@ -23,6 +23,7 @@
     <ClCompile Include="App\SceneManager.cpp" />
     <ClCompile Include="App\TitleScene.cpp" />
     <ClCompile Include="Code\WinMain.cpp" />
+    <ClCompile Include="Game\Arena.cpp" />
     <ClCompile Include="Game\CameraRig.cpp" />
     <ClCompile Include="Game\Enemy.cpp" />
     <ClCompile Include="Game\EnemyAnimation.cpp" />
@@ -42,6 +43,7 @@
     <ClInclude Include="App\GameApplication.h" />
     <ClInclude Include="App\SceneManager.h" />
     <ClInclude Include="App\TitleScene.h" />
+    <ClInclude Include="Game\Arena.h" />
     <ClInclude Include="Game\CameraRig.h" />
     <ClInclude Include="Game\Enemy.h" />
     <ClInclude Include="Game\EnemyHud.h" />
@@ -53,6 +55,7 @@
     <ClInclude Include="Sys\DebugLog.h" />
     <ClInclude Include="Sys\FrameLimiter.h" />
     <ClInclude Include="Sys\Input.h" />
+    <ClInclude Include="Sys\UiDraw.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="README.md" />

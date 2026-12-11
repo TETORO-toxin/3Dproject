@@ -7,23 +7,51 @@
 #include <cmath>
 
 #include "../Sys/AssetManager.h"
+#include "Arena.h"
 #include "NavMesh.h"
 
 namespace {
 
-constexpr float kModelScale = 0.04f;
-constexpr float kMoveSpeed = 3.5f;
 constexpr float kTurnSpeed = 8.0f;
-constexpr float kPlayerStopDistance = 2.2f;
 constexpr float kSeparationRadius = 1.5f;
 constexpr float kSeparationStrength = 2.8f;
-constexpr float kAttackRange = 2.45f;
-constexpr float kAttackWindupSeconds = 0.45f;
-constexpr float kAttackCooldownSeconds = 1.6f;
 constexpr float kPathRecalculationInterval = 0.2f;
-constexpr float kLaunchVelocity = 12.0f;
 constexpr float kGravity = 9.8f;
-constexpr float kArenaHalfSize = 48.0f;
+
+/// @brief 敵タイプごとの数値。役割の違いはここへ集約する。
+struct EnemyStats {
+    float hitPoints;
+    float moveSpeed;
+    float modelScale;
+    float stopDistance;
+    float attackRange;
+    float attackWindupSeconds;
+    float attackCooldownSeconds;
+    float attackDamage;
+    float launchVelocity;
+    float weakGainScale;
+    float hitRadius;
+    float height;
+};
+
+EnemyStats GetStats(EnemyType type)
+{
+    switch (type) {
+    case EnemyType::Shooter:
+        // 距離を保って撃つ。HPは中程度で、近づかれると下がる。
+        return {85.0f, 3.4f, 0.042f, 13.0f, 26.0f, 0.65f, 2.2f,
+                0.0f, 11.0f, 1.0f, 0.95f, 2.0f};
+    case EnemyType::Heavy:
+        // 遅いが硬く、近接が重い。WEAKは溜まりにくく打ち上がりも低い。
+        return {280.0f, 2.3f, 0.066f, 2.8f, 3.2f, 0.70f, 2.0f,
+                26.0f, 6.5f, 0.5f, 1.45f, 3.1f};
+    case EnemyType::Melee:
+    default:
+        // 速く寄ってくるがHPは低い。反射1回と追撃で倒せる。
+        return {70.0f, 4.7f, 0.04f, 2.2f, 2.45f, 0.42f, 1.35f,
+                12.0f, 12.0f, 1.0f, 0.95f, 2.0f};
+    }
+}
 
 /// @brief 角度を -π〜π へ正規化する。
 float NormalizeAngle(float angle)
@@ -46,14 +74,21 @@ float ApproachAngle(float current, float target, float maxDelta)
 
 } // namespace
 
-Enemy::Enemy(AssetManager& assetManager, const VECTOR& position)
-    : position_(position), targetPosition_(position)
+Enemy::Enemy(AssetManager& assetManager, const VECTOR& position, EnemyType type)
+    : type_(type), position_(position), targetPosition_(position)
 {
+    const EnemyStats stats = GetStats(type_);
+    hitPoints_ = stats.hitPoints;
+    maxHitPoints_ = stats.hitPoints;
+    // 出現直後に即攻撃しないよう、最初の攻撃まで猶予を持たせる。
+    attackCooldownTimer_ = 1.8f;
+    strafeDirection_ = position.x >= 0.0f ? 1.0f : -1.0f;
     const int baseModel = assetManager.LoadFirstAvailableModel(
         {"assets/models/NX.mv1", "assets/models/mirai.mv1"});
     modelHandle_ = assetManager.CreateModelInstance(baseModel);
     if (modelHandle_ != -1) {
-        MV1SetScale(modelHandle_, VGet(kModelScale, kModelScale, kModelScale));
+        const float modelScale = GetStats(type_).modelScale;
+        MV1SetScale(modelHandle_, VGet(modelScale, modelScale, modelScale));
     }
     LoadAnimations(assetManager);
     if (modelHandle_ != -1) {
@@ -164,14 +199,19 @@ void Enemy::Update(float deltaTime,
         yaw_ = ApproachAngle(yaw_, targetYaw, kTurnSpeed * deltaTime);
     };
 
-    // 攻撃は予備動作（警告表示）を挟み、終了時に命中判定を1回だけ発生させる。
+    const EnemyStats stats = GetStats(type_);
+    // 攻撃は予備動作（警告表示）を挟み、終了時に判定を1回だけ発生させる。
     if (attackWindupTimer_ > 0.0f) {
         attackWindupTimer_ -= deltaTime;
         facePlayer();
         if (attackWindupTimer_ <= 0.0f) {
             attackWindupTimer_ = 0.0f;
-            isAttackHitPending_ = true;
-            attackCooldownTimer_ = kAttackCooldownSeconds;
+            if (type_ == EnemyType::Shooter) {
+                isShotPending_ = true;
+            } else {
+                isAttackHitPending_ = true;
+            }
+            attackCooldownTimer_ = stats.attackCooldownSeconds;
             if (currentAnimation_ != EnemyAnimation::Idle) {
                 PlayAnimation(EnemyAnimation::Idle, true);
             }
@@ -179,8 +219,13 @@ void Enemy::Update(float deltaTime,
         UpdateAnimation(deltaTime);
         return;
     }
-    if (!isAirborne_ && playerDistance <= kAttackRange && attackCooldownTimer_ <= 0.0f) {
-        attackWindupTimer_ = kAttackWindupSeconds;
+    const bool isInAttackRange = type_ == EnemyType::Shooter
+        ? (playerDistance >= 6.0f && playerDistance <= stats.attackRange &&
+           HasLineOfSight(GetChestPosition(),
+                          VAdd(playerPosition, VGet(0.0f, 1.2f, 0.0f))))
+        : playerDistance <= stats.attackRange;
+    if (!isAirborne_ && isInAttackRange && attackCooldownTimer_ <= 0.0f) {
+        attackWindupTimer_ = stats.attackWindupSeconds;
         facePlayer();
         PlayAnimation(EnemyAnimation::Attack, false);
         UpdateAnimation(deltaTime);
@@ -225,11 +270,32 @@ void Enemy::Update(float deltaTime,
     }
 
     VECTOR desiredMove = VGet(0.0f, 0.0f, 0.0f);
-    if (!isAirborne_ && playerDistance > kPlayerStopDistance) {
-        const VECTOR toTarget = VSub(moveTarget, position_);
-        const float length = std::sqrt(toTarget.x * toTarget.x + toTarget.z * toTarget.z);
-        if (length > 0.001f) {
-            desiredMove = VGet(toTarget.x / length, 0.0f, toTarget.z / length);
+    if (!isAirborne_) {
+        if (type_ == EnemyType::Shooter) {
+            // 射撃型は間合いを保ち、横へ回り込みながら撃つ機会を狙う。
+            const VECTOR toPlayerXZ = VGet(toPlayer.x, 0.0f, toPlayer.z);
+            const float length = std::max(playerDistance, 0.001f);
+            const VECTOR forward = VScale(toPlayerXZ, 1.0f / length);
+            const VECTOR side = VGet(forward.z * strafeDirection_, 0.0f,
+                                     -forward.x * strafeDirection_);
+            if (playerDistance < 11.0f) {
+                desiredMove = VAdd(VScale(forward, -1.0f), VScale(side, 0.45f));
+            } else if (playerDistance > 19.0f) {
+                desiredMove = VAdd(forward, VScale(side, 0.25f));
+            } else {
+                desiredMove = side;
+            }
+            // 壁際で横移動が詰まったら回り込む向きを反転する。
+            if (std::abs(position_.x) > Arena::kHalfSize - 3.0f ||
+                std::abs(position_.z) > Arena::kHalfSize - 3.0f) {
+                strafeDirection_ = -strafeDirection_;
+            }
+        } else if (playerDistance > stats.stopDistance) {
+            const VECTOR toTarget = VSub(moveTarget, position_);
+            const float length = std::sqrt(toTarget.x * toTarget.x + toTarget.z * toTarget.z);
+            if (length > 0.001f) {
+                desiredMove = VGet(toTarget.x / length, 0.0f, toTarget.z / length);
+            }
         }
     }
 
@@ -253,10 +319,9 @@ void Enemy::Update(float deltaTime,
     const float moveLength =
         std::sqrt(desiredMove.x * desiredMove.x + desiredMove.z * desiredMove.z);
     if (moveLength > 0.0001f && !isAirborne_) {
-        position_.x += desiredMove.x / moveLength * kMoveSpeed * deltaTime;
-        position_.z += desiredMove.z / moveLength * kMoveSpeed * deltaTime;
-        position_.x = std::clamp(position_.x, -kArenaHalfSize, kArenaHalfSize);
-        position_.z = std::clamp(position_.z, -kArenaHalfSize, kArenaHalfSize);
+        position_.x += desiredMove.x / moveLength * stats.moveSpeed * deltaTime;
+        position_.z += desiredMove.z / moveLength * stats.moveSpeed * deltaTime;
+        Arena::ResolveCollision(position_, type_ == EnemyType::Heavy ? 0.85f : 0.55f);
         facePlayer();
         if (currentAnimation_ != EnemyAnimation::Move) {
             PlayAnimation(EnemyAnimation::Move, true);
@@ -270,17 +335,35 @@ void Enemy::Update(float deltaTime,
 
 void Enemy::Draw() const
 {
+    const EnemyStats stats = GetStats(type_);
+    // 足元の色リングで役割を判別できるようにする。
+    const unsigned int typeColor = type_ == EnemyType::Shooter
+                                       ? GetColor(60, 220, 255)
+                                       : (type_ == EnemyType::Heavy
+                                              ? GetColor(255, 150, 50)
+                                              : GetColor(255, 70, 190));
+    constexpr int kRingSegments = 28;
+    const float ringRadius = type_ == EnemyType::Heavy ? 1.25f : 0.8f;
+    for (int i = 0; i < kRingSegments; ++i) {
+        const float angle0 = DX_PI_F * 2.0f * i / kRingSegments;
+        const float angle1 = DX_PI_F * 2.0f * (i + 1) / kRingSegments;
+        DrawLine3D(VAdd(position_, VGet(std::cos(angle0) * ringRadius, 0.06f,
+                                       std::sin(angle0) * ringRadius)),
+                   VAdd(position_, VGet(std::cos(angle1) * ringRadius, 0.06f,
+                                       std::sin(angle1) * ringRadius)),
+                   typeColor);
+    }
     if (hitFlashTimer_ > 0.0f) {
         // 被弾した瞬間だけ白く光らせ、命中を目で追えるようにする。
-        const VECTOR center = VAdd(position_, VGet(0.0f, 1.0f, 0.0f));
+        const VECTOR center = GetChestPosition();
         SetDrawBlendMode(DX_BLENDMODE_ADD, 160);
-        DrawSphere3D(center, 1.05f, 12, GetColor(255, 255, 255),
+        DrawSphere3D(center, stats.hitRadius + 0.1f, 12, GetColor(255, 255, 255),
                      GetColor(255, 240, 200), TRUE);
         SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
     }
     if (directAnimationModelHandle_ != -1) {
         MV1SetScale(directAnimationModelHandle_,
-                    VGet(kModelScale, kModelScale, kModelScale));
+                    VGet(stats.modelScale, stats.modelScale, stats.modelScale));
         MV1SetPosition(directAnimationModelHandle_, position_);
         MV1SetRotationXYZ(directAnimationModelHandle_, VGet(0.0f, yaw_, 0.0f));
         MV1DrawModel(directAnimationModelHandle_);
@@ -294,9 +377,9 @@ void Enemy::Draw() const
     }
 
     // モデルが無い環境でも敵の位置が分かるよう、箱のワイヤーフレームで代替する。
-    constexpr float kHalfWidth = 0.5f;
-    constexpr float kHeight = 2.0f;
-    const unsigned int color = isWeak_ ? GetColor(200, 200, 255) : GetColor(255, 100, 100);
+    const float kHalfWidth = type_ == EnemyType::Heavy ? 0.85f : 0.5f;
+    const float kHeight = stats.height;
+    const unsigned int color = isWeak_ ? GetColor(200, 200, 255) : typeColor;
     VECTOR corners[8];
     corners[0] = VAdd(position_, VGet(-kHalfWidth, 0.0f, -kHalfWidth));
     corners[1] = VAdd(position_, VGet(kHalfWidth, 0.0f, -kHalfWidth));
@@ -321,6 +404,33 @@ bool Enemy::ConsumeAttackHit()
     return wasPending && !isDead_;
 }
 
+bool Enemy::ConsumeShotRequest()
+{
+    const bool wasPending = isShotPending_;
+    isShotPending_ = false;
+    return wasPending && !isDead_;
+}
+
+float Enemy::GetAttackDamage() const
+{
+    return GetStats(type_).attackDamage;
+}
+
+float Enemy::GetHitRadius() const
+{
+    return GetStats(type_).hitRadius;
+}
+
+float Enemy::GetHeight() const
+{
+    return GetStats(type_).height;
+}
+
+VECTOR Enemy::GetChestPosition() const
+{
+    return VAdd(position_, VGet(0.0f, GetHeight() * 0.52f, 0.0f));
+}
+
 bool Enemy::ApplyHit(float damage, float weakGain)
 {
     if (isDead_ || damage <= 0.0f) {
@@ -334,6 +444,7 @@ bool Enemy::ApplyHit(float damage, float weakGain)
         isWeak_ = false;
         attackWindupTimer_ = 0.0f;
         isAttackHitPending_ = false;
+        isShotPending_ = false;
         position_.y = 0.0f;
         verticalVelocity_ = 0.0f;
         return true;
@@ -350,7 +461,7 @@ void Enemy::AddWeakGauge(float weakGain)
     if (isDead_ || isWeak_) {
         return;
     }
-    weakGauge_ = std::min(100.0f, weakGauge_ + weakGain);
+    weakGauge_ = std::min(100.0f, weakGauge_ + weakGain * GetStats(type_).weakGainScale);
     if (weakGauge_ >= 100.0f) {
         isWeak_ = true;
     }
@@ -362,9 +473,10 @@ void Enemy::Launch()
         return;
     }
     isAirborne_ = true;
-    verticalVelocity_ = kLaunchVelocity;
+    verticalVelocity_ = GetStats(type_).launchVelocity;
     attackWindupTimer_ = 0.0f;
     isAttackHitPending_ = false;
+    isShotPending_ = false;
 }
 
 void Enemy::FinishAirborneAssault()

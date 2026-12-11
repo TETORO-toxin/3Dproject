@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "../Sys/Input.h"
+#include "Arena.h"
 
 namespace {
 
@@ -362,6 +363,8 @@ void CameraRig::Update(const VECTOR& playerPosition,
     const float fieldOfViewBlendRate = 1.0f - std::pow(0.001f, deltaTime);
     fieldOfView_ += (targetFieldOfView - fieldOfView_) * fieldOfViewBlendRate;
     SetupCamera_Perspective(fieldOfView_);
+    // 境界壁や柱へ大きくめり込まないよう、注視点との間で寄せる。
+    Arena::ResolveCameraCollision(position_, targetPosition_);
     // 揺れはばねの状態へ混ぜず、描画位置へだけ短時間加える。
     VECTOR drawPosition = position_;
     if (shakeTimer_ > 0.0f && shakeDuration_ > 0.0f) {

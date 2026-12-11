@@ -155,11 +155,31 @@ private:
     void UpdateAnimationLayer(AnimationLayerState& layerState, float deltaTime, bool isUpperLayer);
     /// @brief 飛行中のコイン1枚。
     struct Coin {
+        /// @brief 残像1点分。位置と、その時点の回転を残す。
+        struct TrailPoint {
+            VECTOR position = VGet(0.0f, 0.0f, 0.0f);
+            float flipAngle = 0.0f;
+            float spinAngle = 0.0f;
+        };
+
         bool isAlive = false;
         VECTOR position = VGet(0.0f, 0.0f, 0.0f);
         VECTOR velocity = VGet(0.0f, 0.0f, 0.0f);
         Enemy* reflectCandidate = nullptr; ///< 借用。毎フレーム選び直す。
         VECTOR reflectCandidatePosition = VGet(0.0f, 0.0f, 0.0f);
+
+        // 見た目用の状態。判定には使わない。
+        float ageSeconds = 0.0f; ///< 投げてからの経過秒。発光の脈動に使う。
+        float flipAngle = 0.0f;  ///< 投げた方向へ倒れ込む回転角（ラジアン）。
+        float spinAngle = 0.0f;  ///< コイン面の中での模様の回転角（ラジアン）。
+        /// @brief 回転軸。投げた瞬間の右方向を固定し、途中で軸をぶらさない。
+        VECTOR spinAxis = VGet(1.0f, 0.0f, 0.0f);
+        /// @brief 残像の履歴。固定長のリングバッファで、確保を増やさない。
+        std::array<TrailPoint, 14> trailPoints{};
+        int trailPointCount = 0;      ///< 有効な履歴の数。
+        int nextTrailPointIndex = 0;  ///< 次に上書きする履歴の位置。
+        float trailSampleTimer = 0.0f; ///< 次の履歴を残すまでの時間。
+        float sparkTimer = 0.0f;       ///< 次の火花を出すまでの時間。
     };
 
     /// @brief 弾道トレーサー1本。

@@ -4,8 +4,42 @@
 #include "EnemyHud.h"
 
 #include <algorithm>
+#include <cmath>
 
+#include "../Sys/UiDraw.h"
 #include "Enemy.h"
+
+namespace {
+
+/// @brief 敵の役割に応じたHPバーの色。
+unsigned int HitPointColor(EnemyType type)
+{
+    switch (type) {
+    case EnemyType::Shooter:
+        return UiDraw::ColorCyan();
+    case EnemyType::Heavy:
+        return UiDraw::ColorGold();
+    case EnemyType::Melee:
+    default:
+        return UiDraw::ColorMagenta();
+    }
+}
+
+/// @brief 敵の役割を示す短いラベル。通常の近接型は表示しない。
+const char* TypeLabel(EnemyType type)
+{
+    switch (type) {
+    case EnemyType::Shooter:
+        return "SHOOTER";
+    case EnemyType::Heavy:
+        return "HEAVY";
+    case EnemyType::Melee:
+    default:
+        return nullptr;
+    }
+}
+
+} // namespace
 
 namespace EnemyHud {
 
@@ -14,33 +48,118 @@ void Draw(const Enemy& enemy, bool isLockedOn)
     if (enemy.IsDead()) {
         return;
     }
-    const VECTOR headPosition = VAdd(enemy.GetPosition(), VGet(0.0f, 2.0f, 0.0f));
+    const UiDraw::Layout layout = UiDraw::GetLayout();
+    const float scale = layout.scale;
+
+    const VECTOR headPosition =
+        VAdd(enemy.GetPosition(), VGet(0.0f, enemy.GetHeight(), 0.0f));
     const VECTOR screenPosition = ConvWorldPosToScreenPos(headPosition);
     const int centerX = static_cast<int>(screenPosition.x);
     const int centerY = static_cast<int>(screenPosition.y);
-    constexpr int kBarHalfWidth = 30;
-    constexpr int kBarWidth = kBarHalfWidth * 2;
+    // 画面外の敵まで描くと端に張り付いて見えるため、余白の外は出さない。
+    const int margin = layout.Scale(90.0f);
+    if (centerX < -margin || centerX > layout.screenWidth + margin ||
+        centerY < -margin || centerY > layout.screenHeight + margin) {
+        return;
+    }
 
+    const bool isHeavy = enemy.GetType() == EnemyType::Heavy;
+    const int barWidth = layout.Scale(isHeavy ? 104.0f : 76.0f);
+    const int padding = layout.Scale(7.0f);
+    const int panelWidth = barWidth + padding * 2;
+    const int panelHeight = layout.Scale(40.0f);
+    const int panelX = centerX - panelWidth / 2;
+    // パネルは頭の少し上に浮かせ、モデルと重ならないようにする。
+    const int panelBottom = centerY - layout.Scale(16.0f);
+    const int panelY = panelBottom - panelHeight;
+
+    // 明滅は実時間で刻み、スローモーション中も警告として読めるようにする。
+    const float pulse =
+        0.5f + 0.5f * std::sin(static_cast<float>(GetNowCount()) * 0.012f);
+    const bool isWeak = enemy.IsWeak();
+    const unsigned int edgeColor = isWeak ? UiDraw::ColorMagenta()
+                                 : isLockedOn ? UiDraw::ColorGold()
+                                              : UiDraw::ColorCyanDim();
+    const int edgeAlpha = isWeak ? 170 + static_cast<int>(85.0f * pulse) : 190;
+
+    UiDraw::DrawSlantedPanel(panelX, panelY, panelWidth, panelHeight,
+                             layout.Scale(8.0f), UiDraw::ColorPanel(), 165,
+                             edgeColor, edgeAlpha);
+    // 左端のアクセントで敵の役割色を示し、HPバーと対応付ける。
+    UiDraw::DrawSlantedQuad(panelX + layout.Scale(3.0f), panelY + layout.Scale(4.0f),
+                            layout.Scale(4.0f), panelHeight - layout.Scale(8.0f),
+                            layout.Scale(3.0f), HitPointColor(enemy.GetType()),
+                            220);
+
+    const int barX = panelX + padding + layout.Scale(4.0f);
+    const int innerWidth = barWidth - layout.Scale(4.0f);
+    const int labelY = panelY + layout.Scale(3.0f);
+
+    // 上段は役割ラベル、WEAK中は状態表示を優先する。
+    if (isWeak) {
+        UiDraw::DrawText(barX, labelY, "WEAK!", UiDraw::ColorMagenta(),
+                         UiDraw::FontRole::Caption, scale,
+                         190 + static_cast<int>(65.0f * pulse));
+    } else if (const char* label = TypeLabel(enemy.GetType())) {
+        UiDraw::DrawText(barX, labelY, label, UiDraw::ColorMuted(),
+                         UiDraw::FontRole::Caption, scale, 220);
+    }
+    // 役割ラベルと重なる幅では、右側のWEAK表記を省いてゲージ色で示す。
+    if (!isWeak && (TypeLabel(enemy.GetType()) == nullptr || isHeavy)) {
+        UiDraw::DrawText(panelX + panelWidth - padding, labelY, "WEAK",
+                         UiDraw::ColorCyanDim(), UiDraw::FontRole::Caption,
+                         scale, 200, UiDraw::TextAlign::Right);
+    }
+
+    // HPバー。残りが少ないほど赤へ寄せ、倒し切る判断をしやすくする。
     const float hitPointRate = enemy.GetMaxHitPoints() > 0.0f
                                    ? std::clamp(enemy.GetHitPoints() /
                                                     enemy.GetMaxHitPoints(),
                                                 0.0f, 1.0f)
                                    : 0.0f;
-    DrawBox(centerX - kBarHalfWidth, centerY - 48, centerX + kBarHalfWidth, centerY - 44,
-            GetColor(40, 40, 40), TRUE);
-    DrawBox(centerX - kBarHalfWidth, centerY - 48,
-            centerX - kBarHalfWidth + static_cast<int>(kBarWidth * hitPointRate),
-            centerY - 44, GetColor(80, 220, 120), TRUE);
+    const unsigned int hitPointColor =
+        hitPointRate <= 0.3f ? UiDraw::ColorRed() : HitPointColor(enemy.GetType());
+    const int hitPointY = panelY + layout.Scale(19.0f);
+    UiDraw::DrawGauge(barX, hitPointY, innerWidth, layout.Scale(8.0f),
+                      hitPointRate, hitPointColor, 245, isHeavy ? 8 : 5);
+    // 被弾直後は白く光らせ、命中したことを頭上でも伝える。
+    const float hitFlashRate = std::clamp(enemy.GetHitFlashTimer() / 0.14f, 0.0f, 1.0f);
+    if (hitFlashRate > 0.0f) {
+        UiDraw::DrawSlantedQuad(barX, hitPointY, innerWidth, layout.Scale(8.0f),
+                                layout.Scale(4.0f), GetColor(255, 255, 255),
+                                static_cast<int>(150.0f * hitFlashRate));
+    }
 
+    // WEAKゲージ。満タンに近づくほどマゼンタへ寄せ、打ち上げの合図にする。
     const float weakRate = std::clamp(enemy.GetWeakGauge() / 100.0f, 0.0f, 1.0f);
-    DrawBox(centerX - kBarHalfWidth, centerY - 40, centerX + kBarHalfWidth, centerY - 36,
-            GetColor(40, 40, 40), TRUE);
-    DrawBox(centerX - kBarHalfWidth, centerY - 40,
-            centerX - kBarHalfWidth + static_cast<int>(kBarWidth * weakRate),
-            centerY - 36, GetColor(0, 180, 255), TRUE);
+    const unsigned int weakColor =
+        isWeak || weakRate >= 0.8f ? UiDraw::ColorMagenta() : UiDraw::ColorCyan();
+    UiDraw::DrawGauge(barX, panelY + layout.Scale(30.0f), innerWidth,
+                      layout.Scale(5.0f), weakRate, weakColor, 235, 10);
 
     if (isLockedOn) {
-        DrawCircle(centerX, centerY - 60, 12, GetColor(255, 0, 0), FALSE, 2);
+        // ロック中だけ対象を囲い、通常の敵と区別する。
+        const int bracketHalfWidth = panelWidth / 2 + layout.Scale(12.0f);
+        const int bracketTop = panelY - layout.Scale(10.0f);
+        const int bracketBottom = centerY + layout.Scale(34.0f);
+        UiDraw::DrawCornerBrackets(
+            centerX, (bracketTop + bracketBottom) / 2, bracketHalfWidth,
+            (bracketBottom - bracketTop) / 2, layout.Scale(16.0f),
+            UiDraw::ColorGold(), std::max(1.8f, 2.4f * scale), 240);
+        const int diamondRadius =
+            layout.Scale(6.0f) + static_cast<int>(2.0f * pulse * scale);
+        UiDraw::DrawDiamond(centerX, bracketTop - layout.Scale(2.0f),
+                            diamondRadius, UiDraw::ColorGold(), true, 1.6f,
+                            220);
+    }
+
+    if (enemy.IsAttacking()) {
+        // 予備動作の警告。大きさと濃さを揺らし、視界の端でも気付けるようにする。
+        const int warningSize =
+            layout.Scale(13.0f) + static_cast<int>(3.0f * pulse * scale);
+        const int warningY = panelY - layout.Scale(isLockedOn ? 34.0f : 20.0f);
+        UiDraw::DrawWarningMarker(centerX, warningY, warningSize,
+                                  200 + static_cast<int>(55.0f * pulse));
     }
 }
 

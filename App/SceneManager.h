@@ -48,8 +48,10 @@ private:
     void UpdateResult(const InputState& input);
     void UpdateBattle(const InputState& input, float rawDeltaTime);
     void PruneDefeatedEnemies();
+    void SpawnWave(int wave);
+    void UpdateEnemyProjectiles(float deltaTime);
+    void DrawEnemyProjectiles() const;
     Enemy* FindLockOnCandidate() const;
-    void DrawGroundGrid() const;
     void DrawBattleHud() const;
     void DrawResult() const;
 
@@ -63,6 +65,14 @@ private:
     std::unique_ptr<Player> player_;
     std::vector<std::unique_ptr<Enemy>> enemies_;
 
+    /// @brief 射撃型の敵が撃つ弾1つ。
+    struct EnemyProjectile {
+        VECTOR position = VGet(0.0f, 0.0f, 0.0f);
+        VECTOR velocity = VGet(0.0f, 0.0f, 0.0f);
+        float timer = 0.0f;
+    };
+    std::vector<EnemyProjectile> enemyProjectiles_;
+
     Scene currentScene_ = Scene::Title;
     Enemy* lockOnTarget_ = nullptr; ///< 借用。敵の削除時に必ず解除する。
     unsigned int previousTimeMilliseconds_ = 0;
@@ -70,5 +80,10 @@ private:
     bool isBattleReady_ = false;
     bool isResultClear_ = false;
     int defeatedCount_ = 0;
+    int currentWave_ = 1;
+    float waveBannerTimer_ = 0.0f;
     float battleTimeSeconds_ = 0.0f;
+#ifdef _DEBUG
+    float smoothedFrameRate_ = 0.0f; ///< デバッグ表示用の平滑化したFPS。
+#endif
 };
