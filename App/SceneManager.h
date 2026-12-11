@@ -15,11 +15,11 @@
 #include "../Sys/ShaderManager.h"
 #include "../Sys/Input.h"
 #include "../Sys/TuningConfig.h"
+#include "TitleScene.h"
 
 class CameraRig;
 class Enemy;
 class Player;
-class TitleScene;
 
 /// @brief ゲーム全体のシーン管理と所有権の中心。
 /// @details アセット、プレイヤー、カメラ、敵、タイトル画面を所有する。
@@ -55,11 +55,15 @@ private:
     int WaveCount() const;
     int TotalEnemyCount() const;
     void UpdateTitle(const InputState& input, float deltaTime);
+    void BeginLoading();
+    void UpdateLoading(float deltaTime);
+    void WaveComposition(int wave, int& meleeCount, int& shooterCount,
+                         int& heavyCount) const;
     void UpdateResult(const InputState& input);
     void UpdateBattle(const InputState& input, float rawDeltaTime);
     void PruneDefeatedEnemies();
     void SpawnWave(int wave, bool playStartSound = false);
-    void EnterResult(bool isClear);
+    void EnterResult(bool isClear, bool isTimeUp = false);
     void UpdateEnemyProjectiles(float deltaTime);
     void DrawEnemyProjectiles() const;
     Enemy* FindLockOnCandidate() const;
@@ -107,6 +111,22 @@ private:
     bool wasScreenshotKeyDown_ = false;
     bool isBattleReady_ = false;
     bool isResultClear_ = false;
+    GameMode gameMode_ = GameMode::Normal;
+    bool isTimeUp_ = false;
+    bool titleBackdropReady_ = false;
+    float titleElapsedSeconds_ = 0.0f;
+    bool isLoading_ = false;
+    bool isBattleTransition_ = false;
+    float loadingSeconds_ = 0.0f;
+
+    /// @brief 非同期読み込み1件分。完了後にハンドルを解放する。
+    struct AsyncLoadItem {
+        int handle = -1;
+        int kind = 0; ///< 0=モデル、1=画像、2=音声。
+        std::string label;
+        bool isDone = false;
+    };
+    std::vector<AsyncLoadItem> asyncLoadItems_;
     int defeatedCount_ = 0;
     int currentWave_ = 1;
     float waveBannerTimer_ = 0.0f;

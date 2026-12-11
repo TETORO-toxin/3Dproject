@@ -33,6 +33,11 @@ constexpr float kEnemyProjectileRadius = 0.34f;
 constexpr float kControlHintSeconds = 6.0f;
 /// @brief HP表示を警告色へ切り替える残り割合。
 constexpr float kLowHitPointRate = 0.3f;
+/// @brief ラッシュモードのウェーブ数と制限時間（秒）。
+constexpr int kRushWaveCount = 5;
+constexpr float kRushTimeLimitSeconds = 240.0f;
+/// @brief ロード画面を最低限見せる秒数。演出と進捗表示のため。
+constexpr float kMinimumLoadingSeconds = 1.4f;
 
 /// @brief スタイルポイントに応じたランク文字。表示専用の判定。
 const char* StyleRankLabel(float stylePoints)
@@ -104,14 +109,49 @@ SceneManager::~SceneManager() = default;
 
 int SceneManager::WaveCount() const
 {
+    if (gameMode_ == GameMode::Rush) {
+        return kRushWaveCount;
+    }
     return static_cast<int>(tuningConfig_.GetValues().waves.size());
+}
+
+void SceneManager::WaveComposition(int wave, int& meleeCount,
+                                   int& shooterCount, int& heavyCount) const
+{
+    meleeCount = 0;
+    shooterCount = 0;
+    heavyCount = 0;
+    const std::vector<WaveTuning>& waves = tuningConfig_.GetValues().waves;
+    if (waves.empty() || wave < 1) {
+        return;
+    }
+    // ラッシュは設定の最終ウェーブを土台に、ウェーブが進むほど敵を増やす。
+    const size_t baseIndex =
+        static_cast<size_t>(std::min(wave, static_cast<int>(waves.size())) - 1);
+    const WaveTuning& base = waves[baseIndex];
+    meleeCount = base.meleeCount;
+    shooterCount = base.shooterCount;
+    heavyCount = base.heavyCount;
+    if (gameMode_ == GameMode::Rush) {
+        meleeCount += 2 + wave;
+        shooterCount += (wave >= 2 ? 1 : 0) + (wave >= 4 ? 1 : 0);
+        heavyCount += wave >= 4 ? 1 : 0;
+        // 同時出現は描画と追跡の上限内に収める。
+        meleeCount = std::min(meleeCount, 10);
+        shooterCount = std::min(shooterCount, 5);
+        heavyCount = std::min(heavyCount, 2);
+    }
 }
 
 int SceneManager::TotalEnemyCount() const
 {
     int total = 0;
-    for (const WaveTuning& wave : tuningConfig_.GetValues().waves) {
-        total += wave.meleeCount + wave.shooterCount + wave.heavyCount;
+    for (int wave = 1; wave <= WaveCount(); ++wave) {
+        int meleeCount = 0;
+        int shooterCount = 0;
+        int heavyCount = 0;
+        WaveComposition(wave, meleeCount, shooterCount, heavyCount);
+        total += meleeCount + shooterCount + heavyCount;
     }
     return total;
 }
@@ -154,6 +194,7 @@ void SceneManager::Initialize(bool isTuningPreview)
 
     titleScene_ = std::make_unique<TitleScene>();
     titleScene_->SetTuningConfig(&tuningConfig_);
+    titleScene_->SetAudioManager(&audioManager_);
     titleScene_->Initialize();
 
     previousTimeMilliseconds_ = GetNowCount();
@@ -183,19 +224,16 @@ void SceneManager::SpawnWave(int wave, bool playStartSound)
     // ウェーブ編成と出現地点は外部設定から読む。
     const TuningValues& tuning = tuningConfig_.GetValues();
     std::vector<EnemyType> composition;
-    if (wave >= 1 && wave <= static_cast<int>(tuning.waves.size())) {
-        const WaveTuning& waveTuning =
-            tuning.waves[static_cast<size_t>(wave - 1)];
-        composition.insert(composition.end(),
-                           static_cast<size_t>(waveTuning.heavyCount),
-                           EnemyType::Heavy);
-        composition.insert(composition.end(),
-                           static_cast<size_t>(waveTuning.meleeCount),
-                           EnemyType::Melee);
-        composition.insert(composition.end(),
-                           static_cast<size_t>(waveTuning.shooterCount),
-                           EnemyType::Shooter);
-    }
+    int meleeCount = 0;
+    int shooterCount = 0;
+    int heavyCount = 0;
+    WaveComposition(wave, meleeCount, shooterCount, heavyCount);
+    composition.insert(composition.end(), static_cast<size_t>(heavyCount),
+                       EnemyType::Heavy);
+    composition.insert(composition.end(), static_cast<size_t>(meleeCount),
+                       EnemyType::Melee);
+    composition.insert(composition.end(), static_cast<size_t>(shooterCount),
+                       EnemyType::Shooter);
 
     // 出現地点はプレイヤーから遠い順に使い、出現直後の即攻撃を避ける。
     std::vector<VECTOR> spawnPoints;
@@ -235,6 +273,7 @@ void SceneManager::ResetBattle()
     defeatedCount_ = 0;
     battleTimeSeconds_ = 0.0f;
     isResultClear_ = false;
+    isTimeUp_ = false;
     SpawnWave(1);
     isBattleReady_ = true;
     previousTimeMilliseconds_ = GetNowCount();
@@ -306,37 +345,194 @@ void SceneManager::Update()
 
 void SceneManager::UpdateTitle(const InputState& input, float deltaTime)
 {
-    const bool isStartRequested = titleScene_->Update(deltaTime, input);
-    titleScene_->Draw();
-    if (isStartRequested && input.isConfirmPressed) {
-        audioManager_.Play(SoundEffect::UiConfirm);
-        if (!isBattleReady_) {
-            ResetBattle();
+    titleElapsedSeconds_ += deltaTime;
+    if (!titleBackdropReady_) {
+        // 背景用にプレイヤーを中央へ置き、待機モーションを再生する。
+        titleBackdropReady_ = true;
+        camera_->ResetForBattle();
+        player_->SetPreviewPose(VGet(0.0f, 0.0f, 0.0f), 0.0f);
+        player_->PreviewPlayAnimation(0);
+        for (const std::unique_ptr<Enemy>& enemy : enemies_) {
+            enemy->UpdatePreviewAnimation(0, 0.0f);
         }
-        audioManager_.Play(SoundEffect::WaveStart);
+    }
+    const TitleAction action = titleScene_->Update(deltaTime, input);
+    if (action == TitleAction::StartLoading && !isLoading_) {
+        gameMode_ = titleScene_->GetSelectedMode();
+        BeginLoading();
+    }
+    if (isLoading_) {
+        UpdateLoading(deltaTime);
+    }
+
+    // アリーナとモデルを3D背景として描き、その上へロゴとメニューを重ねる。
+    const TuningValues& tuning = tuningConfig_.GetValues();
+    SetCameraNearFar(0.1f, 400.0f);
+    SetupCamera_Perspective(
+        tuning.camera.normalFieldOfViewDegrees * DX_PI_F / 180.0f);
+    SetCameraPositionAndTarget_UpVecY(titleScene_->GetCameraPosition(),
+                                      titleScene_->GetCameraTarget());
+    Arena::Draw(titleElapsedSeconds_);
+    player_->SetPreviewPose(
+        VGet(0.0f, 0.0f, 0.0f),
+        std::sin(titleElapsedSeconds_ * 0.35f) * 0.45f);
+    player_->UpdatePreviewAnimation(deltaTime);
+    for (const std::unique_ptr<Enemy>& enemy : enemies_) {
+        enemy->UpdatePreviewAnimation(-1, deltaTime);
+        enemy->Draw();
+    }
+    player_->Draw();
+    titleScene_->DrawWorldEffects();
+    effectManager_.Update();
+    effectManager_.Draw();
+    titleScene_->DrawOverlay();
+
+    if (isBattleTransition_ && titleScene_->IsBattleTransitionFinished()) {
+        isBattleTransition_ = false;
         isBattleReady_ = false;
+        titleBackdropReady_ = false;
         previousTimeMilliseconds_ = GetNowCount();
         currentScene_ = Scene::Battle;
     }
 }
 
+void SceneManager::BeginLoading()
+{
+    isLoading_ = true;
+    isBattleTransition_ = false;
+    loadingSeconds_ = 0.0f;
+    asyncLoadItems_.clear();
+
+    // 戦闘で使うモデル・画像・差し替え音声を非同期で読み、進捗を表示する。
+    // 読み込み中もタイトルのアニメーションは止まらない。
+    const TuningValues& tuning = tuningConfig_.GetValues();
+    std::vector<std::string> seenPaths;
+    const auto addItem = [this, &seenPaths](const std::string& path, int kind,
+                                            const char* label) {
+        if (path.empty()) {
+            return;
+        }
+        for (const std::string& seen : seenPaths) {
+            if (seen == path) {
+                return;
+            }
+        }
+        seenPaths.push_back(path);
+        AsyncLoadItem item;
+        item.kind = kind;
+        item.label = label;
+        asyncLoadItems_.push_back(item);
+        // パスは読み込み発行時にだけ使うため、項目へは保持しない。
+        asyncLoadItems_.back().handle =
+            kind == 0 ? MV1LoadModel(path.c_str())
+            : kind == 1 ? LoadGraph(path.c_str())
+                        : LoadSoundMem(path.c_str());
+        if (asyncLoadItems_.back().handle == -1) {
+            asyncLoadItems_.back().isDone = true;
+        }
+    };
+
+    SetUseASyncLoadFlag(TRUE);
+    addItem("assets/ui/title_logo.png", 1, "TITLE LOGO");
+    addItem(tuning.player.modelPath, 0, "PLAYER MODEL");
+    addItem(tuning.player.idle.path, 0, "PLAYER ANIMATION");
+    addItem(tuning.player.move.path, 0, "PLAYER ANIMATION");
+    addItem(tuning.player.jump.path, 0, "PLAYER ANIMATION");
+    addItem(tuning.player.dodge.path, 0, "PLAYER ANIMATION");
+    addItem(tuning.player.aim.path, 0, "PLAYER ANIMATION");
+    addItem(tuning.enemy.modelPath, 0, "ENEMY MODEL");
+    addItem(tuning.enemy.idle.path, 0, "ENEMY ANIMATION");
+    addItem(tuning.enemy.move.path, 0, "ENEMY ANIMATION");
+    addItem(tuning.enemy.attack.path, 0, "ENEMY ANIMATION");
+    addItem(tuning.gun.modelPath, 0, "GUN MODEL");
+    const AudioFileTuning* audioFiles[] = {
+        &tuning.audio.titleMusic, &tuning.audio.battleMusic,
+        &tuning.audio.shoot,      &tuning.audio.coinThrow,
+        &tuning.audio.coinHit,    &tuning.audio.reflect,
+        &tuning.audio.justReflect, &tuning.audio.enemyHit,
+        &tuning.audio.enemyKill,  &tuning.audio.waveStart,
+        &tuning.audio.missionClear, &tuning.audio.gameOver,
+    };
+    for (const AudioFileTuning* audioFile : audioFiles) {
+        addItem(audioFile->path, 2, "SOUND");
+    }
+    SetUseASyncLoadFlag(FALSE);
+    titleScene_->SetLoadingProgress(0.0f, "PREPARING ARENA");
+}
+
+void SceneManager::UpdateLoading(float deltaTime)
+{
+    loadingSeconds_ += deltaTime;
+    int doneCount = 0;
+    std::string currentLabel = "PREPARING ARENA";
+    for (AsyncLoadItem& item : asyncLoadItems_) {
+        if (!item.isDone && item.handle != -1 &&
+            CheckHandleASyncLoad(item.handle) == FALSE) {
+            item.isDone = true;
+        }
+        if (item.isDone) {
+            ++doneCount;
+        } else if (currentLabel == "PREPARING ARENA") {
+            currentLabel = item.label;
+        }
+    }
+    const float loadRate = asyncLoadItems_.empty()
+                               ? 1.0f
+                               : static_cast<float>(doneCount) /
+                                     static_cast<float>(asyncLoadItems_.size());
+    // 非同期読み込みの残数も見て、進捗が100%で止まらないようにする。
+    const bool isAsyncFinished = GetASyncLoadNum() == 0;
+    const float timeRate =
+        std::clamp(loadingSeconds_ / kMinimumLoadingSeconds, 0.0f, 1.0f);
+    const float progress = std::min(loadRate, timeRate);
+    titleScene_->SetLoadingProgress(progress, currentLabel);
+
+    if (loadRate < 1.0f || !isAsyncFinished ||
+        loadingSeconds_ < kMinimumLoadingSeconds) {
+        return;
+    }
+    // 読み込み確認用ハンドルを解放し、戦闘状態を用意して遷移へ入る。
+    for (AsyncLoadItem& item : asyncLoadItems_) {
+        if (item.handle != -1) {
+            if (item.kind == 0) {
+                MV1DeleteModel(item.handle);
+            } else if (item.kind == 1) {
+                DeleteGraph(item.handle);
+            } else {
+                DeleteSoundMem(item.handle);
+            }
+            item.handle = -1;
+        }
+    }
+    asyncLoadItems_.clear();
+    isLoading_ = false;
+    ResetBattle();
+    titleScene_->SetLoadingProgress(1.0f, "READY");
+    titleScene_->BeginBattleTransition();
+    isBattleTransition_ = true;
+}
+
 void SceneManager::UpdateResult(const InputState& input)
 {
     DrawResult();
-    if (input.isConfirmPressed) {
+    if (input.isConfirmPressed || input.isMouseLeftPressed) {
         audioManager_.Play(SoundEffect::UiConfirm);
+        gameMode_ = titleScene_->GetSelectedMode();
         ResetBattle();
-        titleScene_->Reset();
+        titleScene_->Reset(false);
+        titleBackdropReady_ = false;
+        titleElapsedSeconds_ = 0.0f;
         currentScene_ = Scene::Title;
     }
 }
 
-void SceneManager::EnterResult(bool isClear)
+void SceneManager::EnterResult(bool isClear, bool isTimeUp)
 {
     if (currentScene_ == Scene::Result) {
         return;
     }
     isResultClear_ = isClear;
+    isTimeUp_ = isTimeUp;
     currentScene_ = Scene::Result;
     audioManager_.Play(isClear ? SoundEffect::MissionClear
                                : SoundEffect::GameOver);
@@ -395,6 +591,13 @@ Enemy* SceneManager::FindLockOnCandidate() const
 void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
 {
     battleTimeSeconds_ += rawDeltaTime;
+    // ラッシュモードは制限時間を超えたら時間切れで終了する。
+    if (gameMode_ == GameMode::Rush &&
+        battleTimeSeconds_ >= kRushTimeLimitSeconds) {
+        EnterResult(false, true);
+        DrawResult();
+        return;
+    }
     // FPS表示用の平滑化。瞬間値の跳ねを避ける。
     if (rawDeltaTime > 0.0001f) {
         const float frameRate = 1.0f / rawDeltaTime;
@@ -787,6 +990,22 @@ void SceneManager::DrawBattleHud() const
         UiDraw::EndElement();
     }
 
+    // ラッシュモードの残り時間。残り30秒で赤く脈動させる。
+    if (gameMode_ == GameMode::Rush) {
+        const float remainingSeconds =
+            std::max(0.0f, kRushTimeLimitSeconds - battleTimeSeconds_);
+        char remainingBuffer[32];
+        FormatBattleTime(remainingBuffer, sizeof(remainingBuffer),
+                         remainingSeconds);
+        const bool isTimeWarning = remainingSeconds < 30.0f;
+        UiDraw::DrawTextFormat(
+            centerX, margin + layout.Scale(72.0f),
+            isTimeWarning ? UiDraw::ColorRed() : UiDraw::ColorGold(),
+            UiDraw::FontRole::Heading, scale,
+            isTimeWarning ? 170 + static_cast<int>(85.0f * pulse) : 240,
+            UiDraw::TextAlign::Center, "TIME %s", remainingBuffer);
+    }
+
     // 右上パネル：スタイルランクと次ランクまでの進み具合。
     {
         const int panelWidth = layout.Scale(238.0f);
@@ -970,6 +1189,8 @@ void SceneManager::DrawBattleHud() const
                          currentWave_ == 1 ? "M E L E E   U N I T S   I N C O M I N G"
                          : currentWave_ == 2
                              ? "S H O O T E R S   D E T E C T E D"
+                         : gameMode_ == GameMode::Rush && currentWave_ >= 4
+                             ? "R U S H   I S   A C C E L E R A T I N G"
                              : "H E A V Y   U N I T   D E T E C T E D",
                          UiDraw::ColorMagenta(), UiDraw::FontRole::Caption,
                          scale, alpha, UiDraw::TextAlign::Center);
@@ -1116,6 +1337,7 @@ void SceneManager::DrawResult() const
                      UiDraw::TextAlign::Center);
     UiDraw::DrawText(centerX, panelY + layout.Scale(102.0f),
                      isResultClear_ ? "A L L   W A V E S   C L E A R E D"
+                     : isTimeUp_ ? "T I M E   U P"
                                     : "S I G N A L   L O S T",
                      UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale,
                      240, UiDraw::TextAlign::Center);
@@ -1158,9 +1380,11 @@ void SceneManager::DrawResult() const
                   WaveCount());
     drawStatRow("WAVE", valueBuffer);
     const GameplayTuning& gameplay = tuningConfig_.GetValues().gameplay;
-    const int score = defeatedCount_ * gameplay.scorePerDefeat +
-                      player_->GetJustCount() * gameplay.scorePerJust +
-                      player_->GetMaxComboCount() * gameplay.scorePerCombo;
+    const int scoreMultiplier = gameMode_ == GameMode::Rush ? 2 : 1;
+    const int score = (defeatedCount_ * gameplay.scorePerDefeat +
+                       player_->GetJustCount() * gameplay.scorePerJust +
+                       player_->GetMaxComboCount() * gameplay.scorePerCombo) *
+                      scoreMultiplier;
     std::snprintf(valueBuffer, sizeof(valueBuffer), "%d", score);
     drawStatRow("SCORE", valueBuffer);
 
@@ -1190,6 +1414,12 @@ void SceneManager::DrawResult() const
     // 戻り方の案内は点滅させ、入力待ちであることを伝える。
     const float blink =
         0.5f + 0.5f * std::sin(static_cast<float>(GetNowCount()) * 0.005f);
+    UiDraw::DrawText(centerX, panelY + panelHeight - layout.Scale(72.0f),
+                     gameMode_ == GameMode::Rush ? "RUSH MODE" : "NORMAL MODE",
+                     gameMode_ == GameMode::Rush ? GetColor(255, 120, 110)
+                                                 : UiDraw::ColorGold(),
+                     UiDraw::FontRole::Caption, scale, 230,
+                     UiDraw::TextAlign::Center);
     UiDraw::DrawText(centerX, panelY + panelHeight - layout.Scale(46.0f),
                      "PRESS ENTER TO RETURN TO TITLE", UiDraw::ColorText(),
                      UiDraw::FontRole::Body, scale,
