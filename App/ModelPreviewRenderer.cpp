@@ -7,7 +7,10 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <iomanip>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "DxLib.h"
@@ -186,4 +189,211 @@ int RenderModelPreview(const ModelPreviewRequest& request)
         MV1DeleteModel(animationModelHandle);
     }
     return saveResult == 0 ? 0 : 4;
+}
+
+bool ParseModelMeshExportRequest(const char* commandLine,
+                                 ModelMeshExportRequest& request)
+{
+    const std::vector<std::string> arguments = SplitCommandLine(commandLine);
+    for (size_t i = 0; i < arguments.size(); ++i) {
+        if (arguments[i] != "--export-model-mesh") {
+            continue;
+        }
+        // model output [animation] [time]
+        if (i + 2 >= arguments.size()) {
+            return false;
+        }
+        request.modelPath = arguments[i + 1];
+        request.outputPath = arguments[i + 2];
+        if (i + 3 < arguments.size()) {
+            request.animationPath = arguments[i + 3];
+        }
+        if (i + 4 < arguments.size()) {
+            request.animationTimeSeconds =
+                std::strtof(arguments[i + 4].c_str(), nullptr);
+        }
+        return !request.modelPath.empty() && !request.outputPath.empty();
+    }
+    return false;
+}
+
+int ExportModelMesh(const ModelMeshExportRequest& request)
+{
+    const int modelHandle = MV1LoadModel(request.modelPath.c_str());
+    if (modelHandle == -1) {
+        return 2;
+    }
+
+    int animationModelHandle = -1;
+    int attachIndex = -1;
+    if (!request.animationPath.empty() && request.animationPath != "-") {
+        animationModelHandle = MV1LoadModel(request.animationPath.c_str());
+        if (animationModelHandle != -1) {
+            attachIndex =
+                MV1AttachAnim(modelHandle, 0, animationModelHandle, FALSE);
+            if (attachIndex != -1) {
+                const float totalTime =
+                    MV1GetAttachAnimTotalTime(modelHandle, attachIndex);
+                float time = request.animationTimeSeconds;
+                if (totalTime > 0.0f) {
+                    time = std::fmod(time, totalTime);
+                    if (time < 0.0f) {
+                        time += totalTime;
+                    }
+                }
+                MV1SetAttachAnimTime(modelHandle, attachIndex, time);
+            }
+        }
+    }
+
+    const auto cleanup = [&]() {
+        MV1TerminateReferenceMesh(modelHandle, -1, TRUE);
+        if (attachIndex != -1) {
+            MV1DetachAnim(modelHandle, attachIndex);
+        }
+        MV1DeleteModel(modelHandle);
+        if (animationModelHandle != -1) {
+            MV1DeleteModel(animationModelHandle);
+        }
+    };
+
+    // IsTransform=TRUE の参照用メッシュは、アニメーションのポーズが
+    // 反映された頂点位置・法線を返す。
+    if (MV1SetupReferenceMesh(modelHandle, -1, TRUE) == -1) {
+        cleanup();
+        return 3;
+    }
+    MV1RefreshReferenceMesh(modelHandle, -1, TRUE);
+    const MV1_REF_POLYGONLIST referenceMesh =
+        MV1GetReferenceMesh(modelHandle, -1, TRUE);
+    if (referenceMesh.PolygonNum <= 0 || referenceMesh.VertexNum <= 0 ||
+        referenceMesh.Polygons == nullptr ||
+        referenceMesh.Vertexs == nullptr) {
+        cleanup();
+        return 4;
+    }
+
+    // エディタ側の描画負荷を抑えるため、三角形数を上限へ間引く。
+    constexpr int kMaxTriangles = 6000;
+    const int stride = std::max(
+        1, (referenceMesh.PolygonNum + kMaxTriangles - 1) / kMaxTriangles);
+
+    struct ExportTriangle {
+        int indices[3];
+        int red;
+        int green;
+        int blue;
+    };
+    std::vector<VECTOR> vertices;
+    std::vector<ExportTriangle> triangles;
+    std::unordered_map<int, int> remappedIndex;
+    vertices.reserve(static_cast<size_t>(referenceMesh.PolygonNum / stride) *
+                     2);
+    triangles.reserve(static_cast<size_t>(referenceMesh.PolygonNum / stride));
+    for (int i = 0; i < referenceMesh.PolygonNum; i += stride) {
+        const MV1_REF_POLYGON& polygon = referenceMesh.Polygons[i];
+        ExportTriangle triangle{};
+        int red = 0;
+        int green = 0;
+        int blue = 0;
+        bool isValid = true;
+        for (int corner = 0; corner < 3; ++corner) {
+            const int sourceIndex = polygon.VIndex[corner];
+            if (sourceIndex < 0 ||
+                sourceIndex >= referenceMesh.VertexNum) {
+                isValid = false;
+                break;
+            }
+            const auto found = remappedIndex.find(sourceIndex);
+            if (found == remappedIndex.end()) {
+                const int newIndex = static_cast<int>(vertices.size());
+                remappedIndex.emplace(sourceIndex, newIndex);
+                vertices.push_back(
+                    referenceMesh.Vertexs[sourceIndex].Position);
+                triangle.indices[corner] = newIndex;
+            } else {
+                triangle.indices[corner] = found->second;
+            }
+            // 頂点カラーが無いメッシュでは、マテリアルの
+            // ディフューズカラーがここへ入る。
+            const COLOR_U8 color =
+                referenceMesh.Vertexs[sourceIndex].DiffuseColor;
+            red += color.r;
+            green += color.g;
+            blue += color.b;
+        }
+        if (!isValid) {
+            continue;
+        }
+        triangle.red = red / 3;
+        triangle.green = green / 3;
+        triangle.blue = blue / 3;
+        triangles.push_back(triangle);
+    }
+    if (triangles.empty()) {
+        cleanup();
+        return 5;
+    }
+
+    // 形状の規模が分かるよう、メッシュ構成の数も併せて書き出す。
+    const int meshCount = std::max(0, MV1GetMeshNum(modelHandle));
+    int meshTriangleListCount = 0;
+    for (int i = 0; i < meshCount; ++i) {
+        meshTriangleListCount +=
+            std::max(0, MV1GetMeshTListNum(modelHandle, i));
+    }
+    const int triangleListCount =
+        std::max(0, MV1GetTriangleListNum(modelHandle));
+    int triangleListVertexCount = 0;
+    for (int i = 0; i < triangleListCount; ++i) {
+        triangleListVertexCount +=
+            std::max(0, MV1GetTriangleListVertexNum(modelHandle, i));
+    }
+
+    std::error_code error;
+    const std::filesystem::path outputPath(request.outputPath);
+    if (outputPath.has_parent_path()) {
+        std::filesystem::create_directories(outputPath.parent_path(), error);
+    }
+    std::ofstream output(request.outputPath, std::ios::binary);
+    if (!output) {
+        cleanup();
+        return 6;
+    }
+    output << "{\"version\":1";
+    output << ",\"meshCount\":" << meshCount;
+    output << ",\"meshTriangleListCount\":" << meshTriangleListCount;
+    output << ",\"triangleListCount\":" << triangleListCount;
+    output << ",\"triangleListVertexCount\":" << triangleListVertexCount;
+    output << ",\"sourceTriangleCount\":" << referenceMesh.PolygonNum;
+    output << ",\"bounds\":{\"min\":[" << std::fixed << std::setprecision(4)
+           << referenceMesh.MinPosition.x << ','
+           << referenceMesh.MinPosition.y << ','
+           << referenceMesh.MinPosition.z << "],\"max\":["
+           << referenceMesh.MaxPosition.x << ','
+           << referenceMesh.MaxPosition.y << ','
+           << referenceMesh.MaxPosition.z << "]}";
+    output << ",\"vertices\":[";
+    for (size_t i = 0; i < vertices.size(); ++i) {
+        if (i != 0) {
+            output << ',';
+        }
+        output << '[' << vertices[i].x << ',' << vertices[i].y << ','
+               << vertices[i].z << ']';
+    }
+    output << "],\"triangles\":[";
+    for (size_t i = 0; i < triangles.size(); ++i) {
+        if (i != 0) {
+            output << ',';
+        }
+        const ExportTriangle& triangle = triangles[i];
+        output << '[' << triangle.indices[0] << ',' << triangle.indices[1]
+               << ',' << triangle.indices[2] << ',' << triangle.red << ','
+               << triangle.green << ',' << triangle.blue << ']';
+    }
+    output << "]}\n";
+    const bool isWritten = static_cast<bool>(output);
+    output.close();
+    cleanup();
+    return isWritten ? 0 : 7;
 }

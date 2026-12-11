@@ -38,9 +38,13 @@ void ConfigureFullscreenDisplay()
 bool InitializeDxLib(bool isModelPreview = false)
 {
     if (isModelPreview) {
-        // プレビュー画像生成は小さなウィンドウで短時間だけ起動する。
+        // 生成用モードは画面外の小さなウィンドウで短時間だけ起動し、
+        // 初期化直後に隠してフォーカスを奪わない。
         SetGraphMode(512, 512, 32);
         ChangeWindowMode(TRUE);
+        SetWindowStyleMode(2);
+        SetWindowInitPosition(-10000, -10000);
+        SetAlwaysRunFlag(TRUE);
     } else {
         ConfigureFullscreenDisplay();
     }
@@ -48,6 +52,12 @@ bool InitializeDxLib(bool isModelPreview = false)
     SetUseDirect3DVersion(DX_DIRECT3D_11);
     if (DxLib_Init() == -1) {
         return false;
+    }
+    if (isModelPreview) {
+        const HWND windowHandle = GetMainWindowHandle();
+        if (windowHandle != nullptr) {
+            ShowWindow(windowHandle, SW_HIDE);
+        }
     }
     SetBackgroundColor(5, 8, 18);
     SetDrawScreen(DX_SCREEN_BACK);
@@ -62,11 +72,19 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR commandLine, int)
     ModelPreviewRequest previewRequest;
     const bool isModelPreview =
         ParseModelPreviewRequest(commandLine, previewRequest);
-    if (!InitializeDxLib(isModelPreview)) {
+    ModelMeshExportRequest meshExportRequest;
+    const bool isModelMeshExport =
+        ParseModelMeshExportRequest(commandLine, meshExportRequest);
+    if (!InitializeDxLib(isModelPreview || isModelMeshExport)) {
         return -1;
     }
     if (isModelPreview) {
         const int result = RenderModelPreview(previewRequest);
+        DxLib_End();
+        return result;
+    }
+    if (isModelMeshExport) {
+        const int result = ExportModelMesh(meshExportRequest);
         DxLib_End();
         return result;
     }
