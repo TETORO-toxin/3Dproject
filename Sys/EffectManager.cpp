@@ -189,7 +189,7 @@ void EffectManager::Shutdown()
             handle = -1;
         }
     }
-    Effekseer_End();
+    Effkseer_End();
     isInitialized_ = false;
 #endif
 }
