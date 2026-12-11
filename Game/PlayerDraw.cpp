@@ -1,5 +1,5 @@
 ﻿/// @file PlayerDraw.cpp
-/// @brief プレイヤーモデル、コイン、反射弾道の描画。
+/// @brief プレイヤーモデル、銃、コイン、弾道と命中演出の描画。
 
 #include "Player.h"
 
@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "CameraRig.h"
+#include "GameParameters.h"
 
 namespace {
 
@@ -96,43 +97,109 @@ void Player::Draw() const
     SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
 }
 
-void Player::DrawCoinThrow() const
+void Player::DrawCoins() const
 {
-    if (!isCoinAlive_) {
-        return;
-    }
-    if (reflectCandidate_ != nullptr) {
-        // 離すと当たる相手を線で示す。ジャスト中は色で知らせる。
-        const unsigned int guideColor =
-            IsJustWindow() ? GetColor(0, 255, 255) : GetColor(255, 220, 90);
-        DrawLine3D(coinPosition_, reflectCandidatePosition_, guideColor);
-        DrawSphere3D(reflectCandidatePosition_, 0.32f, 12, guideColor, guideColor, FALSE);
-    }
-    if (IsJustWindow()) {
-        DrawSphere3D(coinPosition_, 0.38f, 16, GetColor(180, 255, 255),
-                     GetColor(0, 220, 255), TRUE);
-        DrawSphere3D(coinPosition_, 0.52f, 16, GetColor(0, 255, 255),
-                     GetColor(0, 180, 255), FALSE);
-    } else {
-        DrawSphere3D(coinPosition_, 0.25f, 16, GetColor(255, 210, 80),
-                     GetColor(255, 180, 20), TRUE);
+    for (const Coin& coin : coins_) {
+        if (!coin.isAlive) {
+            continue;
+        }
+        const bool isJust =
+            std::abs(coin.velocity.y) <=
+                GameParameters::kJustCoinVerticalSpeedThreshold;
+        if (coin.reflectCandidate != nullptr) {
+            // 撃つと反射する相手を線で示す。ジャスト中は色で知らせる。
+            const unsigned int guideColor =
+                isJust ? GetColor(0, 255, 255) : GetColor(255, 220, 90);
+            DrawLine3D(coin.position, coin.reflectCandidatePosition, guideColor);
+            DrawSphere3D(coin.reflectCandidatePosition, 0.32f, 12, guideColor,
+                         guideColor, FALSE);
+        }
+        if (isJust) {
+            DrawSphere3D(coin.position, 0.38f, 16, GetColor(180, 255, 255),
+                         GetColor(0, 220, 255), TRUE);
+            DrawSphere3D(coin.position, 0.55f, 16, GetColor(0, 255, 255),
+                         GetColor(0, 180, 255), FALSE);
+        } else {
+            DrawSphere3D(coin.position, 0.25f, 16, GetColor(255, 210, 80),
+                         GetColor(255, 180, 20), TRUE);
+            DrawSphere3D(coin.position, 0.34f, 16, GetColor(255, 230, 140),
+                         GetColor(255, 200, 60), FALSE);
+        }
     }
 }
 
-void Player::DrawReflectTrajectory() const
+void Player::DrawCombatEffects() const
 {
-    if (!isReflectShotVisible_ || reflectDrawTimer_ <= 0.0f) {
-        return;
-    }
-    VECTOR muzzlePosition = VAdd(position_, VGet(0.0f, 1.4f, 0.0f));
-    muzzlePosition = VAdd(muzzlePosition, VScale(GetCameraForwardXZ(), 1.5f));
+    // 銃はモデルが無いため、肩から前方へ伸びる簡易形状で表す。
+    const VECTOR forward = VGet(std::sin(currentYaw_), 0.0f, std::cos(currentYaw_));
+    const VECTOR right = VGet(forward.z, 0.0f, -forward.x);
+    VECTOR grip = VAdd(position_, VGet(0.0f, 1.38f, 0.0f));
+    grip = VAdd(grip, VScale(forward, 0.35f));
+    grip = VAdd(grip, VScale(right, 0.38f));
+    const VECTOR muzzle = GetMuzzlePosition();
+    const unsigned int gunColor = GetColor(45, 50, 62);
+    const unsigned int gunAccent = GetColor(255, 190, 70);
+    DrawLine3D(grip, muzzle, gunColor);
+    DrawLine3D(VAdd(grip, VGet(0.0f, 0.07f, 0.0f)),
+               VAdd(muzzle, VGet(0.0f, 0.07f, 0.0f)), gunColor);
+    DrawLine3D(grip, VAdd(grip, VGet(0.0f, -0.22f, 0.0f)), gunColor);
+    DrawSphere3D(muzzle, 0.055f, 8, gunAccent, gunAccent, TRUE);
 
-    const unsigned int hitColor =
-        wasLastHitJust_ ? GetColor(0, 255, 255) : GetColor(0, 255, 120);
-    DrawLine3D(muzzlePosition, coinPosition_, GetColor(255, 220, 90));
-    DrawLine3D(coinPosition_, reflectTargetPosition_,
-               didReflectHit_ ? hitColor : GetColor(255, 90, 90));
-    DrawSphere3D(reflectTargetPosition_, 0.18f, 10,
-                 didReflectHit_ ? hitColor : GetColor(255, 120, 120),
-                 didReflectHit_ ? GetColor(40, 180, 90) : GetColor(180, 60, 60), TRUE);
+    if (muzzleFlashTimer_ > 0.0f) {
+        // 発射直後だけ星形に光らせ、連射のリズムを見せる。
+        SetDrawBlendMode(DX_BLENDMODE_ADD, 220);
+        DrawSphere3D(muzzle, 0.20f, 10, GetColor(255, 240, 180),
+                     GetColor(255, 180, 60), TRUE);
+        const VECTOR flashTip = VAdd(muzzle, VScale(forward, 0.45f));
+        DrawLine3D(muzzle, flashTip, GetColor(255, 230, 150));
+        DrawLine3D(VAdd(muzzle, VScale(right, -0.22f)),
+                   VAdd(muzzle, VScale(right, 0.22f)), GetColor(255, 210, 110));
+        DrawLine3D(VAdd(muzzle, VGet(0.0f, -0.22f, 0.0f)),
+                   VAdd(muzzle, VGet(0.0f, 0.22f, 0.0f)), GetColor(255, 210, 110));
+        SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    }
+
+    for (const Tracer& tracer : tracers_) {
+        if (tracer.timer <= 0.0f) {
+            continue;
+        }
+        const float rate = tracer.duration > 0.0f
+                               ? tracer.timer / tracer.duration
+                               : 0.0f;
+        SetDrawBlendMode(DX_BLENDMODE_ADD,
+                         static_cast<int>(230.0f * rate));
+        DrawLine3D(tracer.from, tracer.to, tracer.color);
+        DrawSphere3D(tracer.to, 0.10f, 8, tracer.color, tracer.color, TRUE);
+        SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    }
+
+    for (const Particle& particle : particles_) {
+        if (particle.timer <= 0.0f) {
+            continue;
+        }
+        const float rate = particle.duration > 0.0f
+                               ? particle.timer / particle.duration
+                               : 0.0f;
+        SetDrawBlendMode(DX_BLENDMODE_ADD, static_cast<int>(220.0f * rate));
+        DrawSphere3D(particle.position, particle.size, 6, particle.color,
+                     particle.color, TRUE);
+        SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    }
+
+    for (const DamageNumber& number : damageNumbers_) {
+        if (number.timer <= 0.0f) {
+            continue;
+        }
+        const VECTOR screen = ConvWorldPosToScreenPos(number.position);
+        if (screen.z <= 0.01f || std::abs(screen.x) > 10000.0f ||
+            std::abs(screen.y) > 10000.0f) {
+            continue;
+        }
+        const unsigned int color = number.isKill ? GetColor(255, 120, 90)
+                                   : number.isJust ? GetColor(120, 255, 255)
+                                                   : GetColor(255, 235, 170);
+        DrawFormatString(static_cast<int>(screen.x) - 12,
+                         static_cast<int>(screen.y) - 10, color, "%d",
+                         number.value);
+    }
 }

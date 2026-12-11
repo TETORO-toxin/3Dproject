@@ -20,10 +20,10 @@ struct InputState {
     /// @brief 右スティックが実際に倒されているか。
     bool isCameraStickActive = false;
 
-    /// @brief コイン投げ／反射入力が押されているか。
-    bool isCoinAttackHeld = false;
+    /// @brief 射撃入力が押されているか。押しっぱなしで連射する。
+    bool isShootHeld = false;
     /// @brief コイン投げ入力がこのフレームで押されたか。
-    bool isCoinAttackPressed = false;
+    bool isCoinThrowPressed = false;
 
     /// @brief ジャンプ入力が押されているか。
     bool isJumpHeld = false;
@@ -51,7 +51,7 @@ public:
 
 private:
     // エッジ判定のためだけに前フレームの保持状態を覚える。
-    bool wasCoinAttackHeld_ = false;
+    bool wasCoinThrowHeld_ = false;
     bool wasJumpHeld_ = false;
     bool wasDodgeHeld_ = false;
     bool wasLockOnHeld_ = false;

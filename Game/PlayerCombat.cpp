@@ -1,5 +1,5 @@
 ﻿/// @file PlayerCombat.cpp
-/// @brief コイン投げ、スローモーション中の反射候補選択、ジャスト判定。
+/// @brief 銃撃、コイン投げ、コインを撃って跳弾させる反射、スタイル評価。
 
 #include "Player.h"
 
@@ -7,19 +7,38 @@
 #include <cmath>
 
 #include "../Sys/Input.h"
+#include "CameraRig.h"
 #include "Enemy.h"
 #include "GameParameters.h"
 
 namespace {
 
 constexpr float kComboWindowSeconds = 4.0f;
-constexpr float kReflectDrawSeconds = 0.8f;
 constexpr float kJustFeedbackSeconds = 0.9f;
+constexpr float kMuzzleFlashSeconds = 0.05f;
+constexpr float kStyleDecayPerSecond = 22.0f;
+constexpr float kStyleDecayDelaySeconds = 2.5f;
+
+/// @brief レイと球の交差距離を求める。交わらなければ負の値を返す。
+float RaySphereDistance(const VECTOR& origin, const VECTOR& direction,
+                        const VECTOR& center, float radius)
+{
+    const VECTOR toCenter = VSub(center, origin);
+    const float projection = VDot(toCenter, direction);
+    if (projection < 0.0f) {
+        return -1.0f;
+    }
+    const float distanceSquared = VDot(toCenter, toCenter) - projection * projection;
+    const float radiusSquared = radius * radius;
+    if (distanceSquared > radiusSquared) {
+        return -1.0f;
+    }
+    return projection - std::sqrt(radiusSquared - distanceSquared);
+}
 
 /// @brief 反射先の敵を選ぶ。
-/// @details 保持中に表示するガイドと、離した瞬間の命中判定で同じ選択を
-///          使うことで、「見えていた相手に当たる」ことを保証する。
-///          カメラ前方にいる敵を優先し、ロックオン対象は範囲内なら最優先する。
+/// @details ガイド表示と命中判定で同じ選択を使い、見えていた相手へ
+///          当たることを保証する。ロックオン対象は範囲内なら最優先する。
 Enemy* SelectReflectCandidate(const VECTOR& coinPosition,
                               const VECTOR& cameraForward,
                               const std::vector<std::unique_ptr<Enemy>>& enemies,
@@ -66,34 +85,358 @@ Enemy* SelectReflectCandidate(const VECTOR& coinPosition,
     return bestEnemy;
 }
 
+/// @brief 決定的な疑似乱数。破片の散らばりにだけ使う。
+float RandomUnit(unsigned int& seed)
+{
+    seed = seed * 1664525u + 1013904223u;
+    return static_cast<float>((seed >> 8) & 0xFFFFu) / 65535.0f;
+}
+
 } // namespace
+
+bool Player::HasCoinInAir() const
+{
+    for (const Coin& coin : coins_) {
+        if (coin.isAlive) {
+            return true;
+        }
+    }
+    return false;
+}
 
 bool Player::IsJustWindow() const
 {
-    return IsThrowCharging() && isCoinAlive_ &&
-           std::abs(coinVelocity_.y) <=
-               GameParameters::kJustCoinVerticalSpeedThreshold;
-}
-
-void Player::CancelCoinThrow()
-{
-    state_ = PlayerState::Normal;
-    isCoinAlive_ = false;
-    reflectCandidate_ = nullptr;
-}
-
-void Player::UpdateCoinThrow(float rawDeltaTime,
-                             const InputState& input,
-                             const std::vector<std::unique_ptr<Enemy>>& enemies,
-                             Enemy* preferredTarget)
-{
-    if (reflectDrawTimer_ > 0.0f) {
-        reflectDrawTimer_ -= rawDeltaTime;
-        if (reflectDrawTimer_ <= 0.0f) {
-            reflectDrawTimer_ = 0.0f;
-            isReflectShotVisible_ = false;
+    for (const Coin& coin : coins_) {
+        if (coin.isAlive &&
+            std::abs(coin.velocity.y) <=
+                GameParameters::kJustCoinVerticalSpeedThreshold) {
+            return true;
         }
     }
+    return false;
+}
+
+VECTOR Player::GetCoinPosition() const
+{
+    // 直近に投げたコインほど配列の後ろへ入るため、後ろから探す。
+    for (size_t i = coins_.size(); i > 0; --i) {
+        if (coins_[i - 1].isAlive) {
+            return coins_[i - 1].position;
+        }
+    }
+    return position_;
+}
+
+bool Player::HasReflectCandidate() const
+{
+    for (const Coin& coin : coins_) {
+        if (coin.isAlive && coin.reflectCandidate != nullptr) {
+            return true;
+        }
+    }
+    return false;
+}
+
+VECTOR Player::GetReflectCandidatePosition() const
+{
+    for (size_t i = coins_.size(); i > 0; --i) {
+        const Coin& coin = coins_[i - 1];
+        if (coin.isAlive && coin.reflectCandidate != nullptr) {
+            return coin.reflectCandidatePosition;
+        }
+    }
+    return GetCoinPosition();
+}
+
+float Player::GetCoinRechargeRate() const
+{
+    if (availableCoinCount_ >= GameParameters::kMaxCoinCount) {
+        return 1.0f;
+    }
+    return std::clamp(coinRechargeTimer_ / GameParameters::kCoinRechargeSeconds,
+                      0.0f, 1.0f);
+}
+
+const char* Player::GetStyleRank() const
+{
+    if (stylePoints_ >= 1200.0f) {
+        return "S";
+    }
+    if (stylePoints_ >= 700.0f) {
+        return "A";
+    }
+    if (stylePoints_ >= 350.0f) {
+        return "B";
+    }
+    if (stylePoints_ >= 150.0f) {
+        return "C";
+    }
+    return "D";
+}
+
+void Player::ClearCoins()
+{
+    for (Coin& coin : coins_) {
+        coin.isAlive = false;
+        coin.reflectCandidate = nullptr;
+    }
+    coinSlowMotionTimer_ = 0.0f;
+}
+
+VECTOR Player::GetMuzzlePosition() const
+{
+    const VECTOR forward = VGet(std::sin(currentYaw_), 0.0f, std::cos(currentYaw_));
+    const VECTOR right = VGet(forward.z, 0.0f, -forward.x);
+    VECTOR muzzle = VAdd(position_, VGet(0.0f, 1.45f, 0.0f));
+    muzzle = VAdd(muzzle, VScale(forward, 0.75f));
+    muzzle = VAdd(muzzle, VScale(right, 0.38f));
+    return muzzle;
+}
+
+void Player::AddStylePoints(float points)
+{
+    stylePoints_ += points;
+    maxStylePoints_ = std::max(maxStylePoints_, stylePoints_);
+    styleDecayTimer_ = kStyleDecayDelaySeconds;
+}
+
+void Player::AddTracer(const VECTOR& from, const VECTOR& to, unsigned int color,
+                       float duration)
+{
+    Tracer& tracer = tracers_[nextTracerIndex_];
+    nextTracerIndex_ = (nextTracerIndex_ + 1) % tracers_.size();
+    tracer.from = from;
+    tracer.to = to;
+    tracer.color = color;
+    tracer.timer = duration;
+    tracer.duration = duration;
+}
+
+void Player::SpawnParticles(const VECTOR& position, unsigned int color, int count,
+                            float speed, float size)
+{
+    static unsigned int seed = 123456789u;
+    for (int i = 0; i < count; ++i) {
+        Particle& particle = particles_[nextParticleIndex_];
+        nextParticleIndex_ = (nextParticleIndex_ + 1) % particles_.size();
+        const float angle = RandomUnit(seed) * DX_PI_F * 2.0f;
+        const float horizontal = (0.25f + RandomUnit(seed) * 0.75f) * speed;
+        particle.position = position;
+        particle.velocity = VGet(std::cos(angle) * horizontal,
+                                 (RandomUnit(seed) * 1.4f - 0.25f) * speed,
+                                 std::sin(angle) * horizontal);
+        particle.color = color;
+        particle.duration = 0.30f + RandomUnit(seed) * 0.35f;
+        particle.timer = particle.duration;
+        particle.size = size * (0.7f + RandomUnit(seed) * 0.7f);
+    }
+}
+
+void Player::ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
+                          float weakGain, bool isReflect, bool isJust)
+{
+    const bool wasAirborne = enemy.IsAirborne();
+    if (wasAirborne) {
+        damage *= GameParameters::kAirborneDamageMultiplier;
+    }
+    const bool wasKilled = enemy.ApplyHit(damage, weakGain);
+    if (!wasKilled && wasAirborne && isReflect) {
+        // 反射で空中追撃を決めたら着地させ、次の攻めへつなげる。
+        enemy.FinishAirborneAssault();
+    }
+
+    ++comboCount_;
+    maxComboCount_ = std::max(maxComboCount_, comboCount_);
+    comboTimer_ = kComboWindowSeconds;
+
+    float stylePoints = isReflect ? 60.0f : 10.0f;
+    if (isJust) {
+        stylePoints += 120.0f;
+        ++justCount_;
+        justFeedbackTimer_ = kJustFeedbackSeconds;
+    }
+    if (wasKilled) {
+        stylePoints += 100.0f;
+        if (isReflect) {
+            stylePoints += 80.0f;
+        }
+        if (wasAirborne) {
+            stylePoints += 150.0f;
+        }
+    }
+    AddStylePoints(stylePoints);
+
+    DamageNumber& number = damageNumbers_[nextDamageNumberIndex_];
+    nextDamageNumberIndex_ = (nextDamageNumberIndex_ + 1) % damageNumbers_.size();
+    number.position = VAdd(hitPosition, VGet(0.0f, 0.55f, 0.0f));
+    number.value = static_cast<int>(damage + 0.5f);
+    number.timer = 0.75f;
+    number.isJust = isJust;
+    number.isKill = wasKilled;
+
+    SpawnParticles(hitPosition,
+                   isJust ? GetColor(140, 255, 255) : GetColor(255, 190, 90),
+                   wasKilled ? 36 : (isReflect ? 18 : 9),
+                   wasKilled ? 6.5f : 4.0f, wasKilled ? 0.10f : 0.07f);
+    if (wasKilled) {
+        SpawnParticles(hitPosition, GetColor(255, 240, 180), 18, 3.0f, 0.13f);
+    }
+
+    // 強い命中ほど短く時間を止め、手応えを作る。
+    hitStopTimer_ = std::max(hitStopTimer_,
+                             wasKilled ? 0.055f : (isJust ? 0.045f : 0.018f));
+    if (camera_ != nullptr) {
+        camera_->AddShake(wasKilled ? 0.16f : (isReflect ? 0.10f : 0.045f));
+    }
+}
+
+void Player::ThrowCoin()
+{
+    if (availableCoinCount_ <= 0 || coinThrowCooldownTimer_ > 0.0f) {
+        return;
+    }
+    Coin* slot = nullptr;
+    for (Coin& coin : coins_) {
+        if (!coin.isAlive) {
+            slot = &coin;
+            break;
+        }
+    }
+    if (slot == nullptr) {
+        return;
+    }
+    --availableCoinCount_;
+    coinThrowCooldownTimer_ = GameParameters::kCoinThrowIntervalSeconds;
+    coinSlowMotionTimer_ = GameParameters::kCoinSlowMotionSeconds;
+
+    const VECTOR forward = GetCameraForwardXZ();
+    targetYaw_ = std::atan2(forward.x, forward.z);
+    currentYaw_ = targetYaw_;
+
+    // 肩越しカメラで隠れないよう、右肩の外側から投げる。
+    const VECTOR right = VGet(forward.z, 0.0f, -forward.x);
+    slot->isAlive = true;
+    slot->reflectCandidate = nullptr;
+    slot->position = VAdd(position_, VGet(0.0f, 1.55f, 0.0f));
+    slot->position = VAdd(slot->position, VScale(forward, 1.2f));
+    slot->position = VAdd(slot->position, VScale(right, 0.55f));
+    slot->velocity = VGet(forward.x * GameParameters::kCoinForwardSpeed,
+                          GameParameters::kCoinUpwardSpeed,
+                          forward.z * GameParameters::kCoinForwardSpeed);
+    PlayAnimation(PlayerAnimation::Aim, false, AnimationLayer::Upper);
+}
+
+void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
+                   Enemy* preferredTarget)
+{
+    if (camera_ == nullptr || shootCooldownTimer_ > 0.0f) {
+        return;
+    }
+    shootCooldownTimer_ = GameParameters::kShootIntervalSeconds;
+    muzzleFlashTimer_ = kMuzzleFlashSeconds;
+
+    const VECTOR forward = GetCameraForwardXZ();
+    targetYaw_ = std::atan2(forward.x, forward.z);
+    PlayAnimation(PlayerAnimation::Aim, false, AnimationLayer::Upper);
+
+    // 照準はカメラ中央。レイはカメラ位置から注視点方向へ飛ばす。
+    const VECTOR origin = camera_->GetPosition();
+    const VECTOR direction = camera_->GetAimDirection();
+    const VECTOR muzzle = GetMuzzlePosition();
+
+    Coin* hitCoin = nullptr;
+    float coinDistance = GameParameters::kShootRange;
+    for (Coin& coin : coins_) {
+        if (!coin.isAlive) {
+            continue;
+        }
+        const float distance = RaySphereDistance(
+            origin, direction, coin.position, GameParameters::kCoinHitRadius);
+        if (distance >= 0.0f && distance < coinDistance) {
+            coinDistance = distance;
+            hitCoin = &coin;
+        }
+    }
+
+    Enemy* hitEnemy = nullptr;
+    float enemyDistance = GameParameters::kShootRange;
+    VECTOR enemyHitPosition = VGet(0.0f, 0.0f, 0.0f);
+    for (const std::unique_ptr<Enemy>& enemy : enemies) {
+        if (!enemy || enemy->IsDead()) {
+            continue;
+        }
+        const VECTOR center = VAdd(enemy->GetPosition(), VGet(0.0f, 1.0f, 0.0f));
+        const float distance = RaySphereDistance(
+            origin, direction, center, GameParameters::kEnemyHitRadius);
+        if (distance >= 0.0f && distance < enemyDistance) {
+            enemyDistance = distance;
+            hitEnemy = enemy.get();
+            enemyHitPosition = VAdd(origin, VScale(direction, distance));
+        }
+    }
+
+    // コインが敵より少し奥にあっても、狙った反射を優先して気持ちよく当てる。
+    if (hitCoin != nullptr && coinDistance <= enemyDistance + 2.0f) {
+        const bool isJust =
+            std::abs(hitCoin->velocity.y) <=
+            GameParameters::kJustCoinVerticalSpeedThreshold;
+        const VECTOR coinPosition = hitCoin->position;
+        Enemy* targetEnemy = hitCoin->reflectCandidate;
+        const VECTOR targetPosition = hitCoin->reflectCandidatePosition;
+        hitCoin->isAlive = false;
+        hitCoin->reflectCandidate = nullptr;
+        if (!HasCoinInAir()) {
+            coinSlowMotionTimer_ = 0.0f;
+        }
+
+        AddTracer(muzzle, coinPosition, GetColor(255, 225, 130), 0.10f);
+        SpawnParticles(coinPosition, GetColor(255, 215, 90), 14, 3.5f, 0.07f);
+        if (targetEnemy != nullptr && !targetEnemy->IsDead()) {
+            float damage = GameParameters::kDamagePerCoin;
+            if (isJust) {
+                damage *= GameParameters::kJustDamageMultiplier;
+            }
+            const float weakGain = isJust
+                                       ? GameParameters::kWeakGainPerJustCoin
+                                       : GameParameters::kWeakGainPerCoin;
+            AddTracer(coinPosition, targetPosition,
+                      isJust ? GetColor(120, 255, 255) : GetColor(120, 255, 170),
+                      0.16f);
+            ApplyShotHit(*targetEnemy, targetPosition, damage, weakGain, true, isJust);
+        } else {
+            // 反射先がいなければ、弾はカメラ前方へ抜けていく。
+            const VECTOR missEnd =
+                VAdd(coinPosition, VScale(direction, 18.0f));
+            AddTracer(coinPosition, missEnd, GetColor(255, 130, 110), 0.12f);
+        }
+        (void)preferredTarget;
+        return;
+    }
+
+    if (hitEnemy != nullptr) {
+        AddTracer(muzzle, enemyHitPosition, GetColor(255, 225, 130), 0.08f);
+        ApplyShotHit(*hitEnemy, enemyHitPosition, GameParameters::kDamagePerShot,
+                     GameParameters::kWeakGainPerShot, false, false);
+        return;
+    }
+
+    const VECTOR missEnd = VAdd(origin, VScale(direction, GameParameters::kShootRange));
+    AddTracer(muzzle, missEnd, GetColor(200, 215, 235), 0.06f);
+    if (camera_ != nullptr) {
+        camera_->AddShake(0.035f);
+    }
+}
+
+void Player::UpdateCombat(float rawDeltaTime,
+                          const InputState& input,
+                          const std::vector<std::unique_ptr<Enemy>>& enemies,
+                          Enemy* preferredTarget)
+{
+    shootCooldownTimer_ = std::max(0.0f, shootCooldownTimer_ - rawDeltaTime);
+    coinThrowCooldownTimer_ =
+        std::max(0.0f, coinThrowCooldownTimer_ - rawDeltaTime);
+    muzzleFlashTimer_ = std::max(0.0f, muzzleFlashTimer_ - rawDeltaTime);
+    hitStopTimer_ = std::max(0.0f, hitStopTimer_ - rawDeltaTime);
     justFeedbackTimer_ = std::max(0.0f, justFeedbackTimer_ - rawDeltaTime);
     if (comboTimer_ > 0.0f) {
         comboTimer_ -= rawDeltaTime;
@@ -101,104 +444,84 @@ void Player::UpdateCoinThrow(float rawDeltaTime,
             comboCount_ = 0;
         }
     }
+    if (styleDecayTimer_ > 0.0f) {
+        styleDecayTimer_ -= rawDeltaTime;
+    } else if (stylePoints_ > 0.0f) {
+        stylePoints_ = std::max(0.0f, stylePoints_ -
+                                          kStyleDecayPerSecond * rawDeltaTime);
+    }
 
-    if (!IsThrowCharging()) {
-        if (!input.isCoinAttackPressed || IsDead() || IsDodging()) {
-            return;
+    // コインは1枚ずつ回復する。投げ切っても短時間で次が使える。
+    if (availableCoinCount_ < GameParameters::kMaxCoinCount) {
+        coinRechargeTimer_ += rawDeltaTime;
+        if (coinRechargeTimer_ >= GameParameters::kCoinRechargeSeconds) {
+            coinRechargeTimer_ = 0.0f;
+            ++availableCoinCount_;
         }
-        state_ = PlayerState::ThrowCharging;
-        isCoinAlive_ = true;
-        reflectCandidate_ = nullptr;
-        wasLastHitJust_ = false;
+    } else {
+        coinRechargeTimer_ = 0.0f;
+    }
 
-        const VECTOR forward = GetCameraForwardXZ();
-        targetYaw_ = std::atan2(forward.x, forward.z);
-        currentYaw_ = targetYaw_;
+    for (Tracer& tracer : tracers_) {
+        tracer.timer = std::max(0.0f, tracer.timer - rawDeltaTime);
+    }
+    for (Particle& particle : particles_) {
+        if (particle.timer <= 0.0f) {
+            continue;
+        }
+        particle.timer -= rawDeltaTime;
+        particle.velocity.y -= 9.0f * rawDeltaTime;
+        particle.position =
+            VAdd(particle.position, VScale(particle.velocity, rawDeltaTime));
+        if (particle.position.y < 0.03f) {
+            particle.position.y = 0.03f;
+            particle.velocity.y = std::abs(particle.velocity.y) * 0.35f;
+        }
+    }
+    for (DamageNumber& number : damageNumbers_) {
+        if (number.timer > 0.0f) {
+            number.timer -= rawDeltaTime;
+            number.position.y += 1.1f * rawDeltaTime;
+        }
+    }
 
-        // 肩越しカメラで隠れないよう、右肩の外側から投げる。
-        const VECTOR right = VGet(forward.z, 0.0f, -forward.x);
-        coinPosition_ = VAdd(position_, VGet(0.0f, 1.55f, 0.0f));
-        coinPosition_ = VAdd(coinPosition_, VScale(forward, 1.2f));
-        coinPosition_ = VAdd(coinPosition_, VScale(right, 0.55f));
-        coinVelocity_ = VGet(forward.x * GameParameters::kCoinForwardSpeed,
-                             GameParameters::kCoinUpwardSpeed,
-                             forward.z * GameParameters::kCoinForwardSpeed);
-        isReflectShotVisible_ = false;
-        didReflectHit_ = false;
-        reflectTargetPosition_ = coinPosition_;
-        reflectDrawTimer_ = 0.0f;
-        PlayAnimation(PlayerAnimation::Aim, false, AnimationLayer::Upper);
+    if (IsDead()) {
+        ClearCoins();
         return;
+    }
+
+    if (input.isCoinThrowPressed && !IsDodging()) {
+        ThrowCoin();
     }
 
     // コインだけは専用倍率で進める。世界側の倍率と二重に掛けない。
     const float coinDeltaTime = rawDeltaTime * GameParameters::kCoinTimescale;
-    coinVelocity_.y -= GameParameters::kCoinGravity * coinDeltaTime;
-    coinPosition_ = VAdd(coinPosition_, VScale(coinVelocity_, coinDeltaTime));
-    reflectCandidate_ = SelectReflectCandidate(
-        coinPosition_, GetCameraForwardXZ(), enemies, preferredTarget,
-        reflectCandidatePosition_);
-
-    if (coinPosition_.y <= 0.0f) {
-        // 地面に落ちたら反射は不成立。コンボも途切れる。
-        coinPosition_.y = 0.0f;
-        CancelCoinThrow();
-        isReflectShotVisible_ = false;
-        comboCount_ = 0;
-        comboTimer_ = 0.0f;
-        return;
+    for (Coin& coin : coins_) {
+        if (!coin.isAlive) {
+            continue;
+        }
+        coin.velocity.y -= GameParameters::kCoinGravity * coinDeltaTime;
+        coin.position = VAdd(coin.position, VScale(coin.velocity, coinDeltaTime));
+        if (coin.position.y <= 0.0f) {
+            coin.position.y = 0.0f;
+            coin.isAlive = false;
+            coin.reflectCandidate = nullptr;
+            SpawnParticles(coin.position, GetColor(255, 210, 90), 6, 2.0f, 0.05f);
+            continue;
+        }
+        coin.reflectCandidate = SelectReflectCandidate(
+            coin.position, GetCameraForwardXZ(), enemies, preferredTarget,
+            coin.reflectCandidatePosition);
     }
 
-    if (input.isCoinAttackHeld) {
-        return;
+    if (coinSlowMotionTimer_ > 0.0f) {
+        coinSlowMotionTimer_ -= rawDeltaTime;
+        if (!HasCoinInAir()) {
+            coinSlowMotionTimer_ = 0.0f;
+        }
     }
 
-    // 入力を離した瞬間に、ガイドが示していた候補へ反射させる。
-    const bool isJust = IsJustWindow();
-    Enemy* targetEnemy =
-        reflectCandidate_ != nullptr && !reflectCandidate_->IsDead()
-            ? reflectCandidate_
-            : nullptr;
-    wasLastHitJust_ = false;
-
-    if (targetEnemy != nullptr) {
-        const bool wasAirborne = targetEnemy->IsAirborne();
-        float damage = GameParameters::kDamagePerCoin;
-        if (isJust) {
-            damage *= GameParameters::kJustDamageMultiplier;
-        }
-        if (wasAirborne) {
-            damage *= GameParameters::kAirborneDamageMultiplier;
-        }
-        const float weakGain = isJust ? GameParameters::kWeakGainPerJustCoin
-                                      : GameParameters::kWeakGainPerCoin;
-
-        didReflectHit_ = true;
-        reflectTargetPosition_ = reflectCandidatePosition_;
-        const bool wasKilled = targetEnemy->ApplyReflectHit(damage, weakGain);
-        if (!wasKilled && wasAirborne) {
-            targetEnemy->FinishAirborneAssault();
-        }
-
-        ++comboCount_;
-        maxComboCount_ = std::max(maxComboCount_, comboCount_);
-        comboTimer_ = kComboWindowSeconds;
-        if (isJust) {
-            ++justCount_;
-            wasLastHitJust_ = true;
-            justFeedbackTimer_ = kJustFeedbackSeconds;
-        }
-    } else {
-        didReflectHit_ = false;
-        // 外れた弾道はカメラ前方へ伸ばし、狙った方向が分かるようにする。
-        const VECTOR forward = GetCameraForwardXZ();
-        reflectTargetPosition_ =
-            VAdd(coinPosition_, VAdd(VScale(forward, 6.0f), VGet(0.0f, 0.5f, 0.0f)));
-        comboCount_ = 0;
-        comboTimer_ = 0.0f;
+    if (input.isShootHeld && !IsDodging()) {
+        Shoot(enemies, preferredTarget);
     }
-
-    isReflectShotVisible_ = true;
-    reflectDrawTimer_ = kReflectDrawSeconds;
-    CancelCoinThrow();
 }

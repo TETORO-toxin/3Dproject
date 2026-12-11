@@ -58,11 +58,14 @@ public:
     /// @brief 攻撃の命中判定タイミングが来ていればtrueを返し、状態を消費する。
     bool ConsumeAttackHit();
 
-    /// @brief コイン反射の命中を適用する。
+    /// @brief 射撃またはコイン反射の命中を適用する。
     /// @param damage 与えるダメージ。
     /// @param weakGain WEAKゲージの増加量。
     /// @return この命中で倒れた場合はtrue。
-    bool ApplyReflectHit(float damage, float weakGain);
+    bool ApplyHit(float damage, float weakGain);
+
+    /// @brief 被弾フラッシュの残り時間。描画の強調表示に使う。
+    float GetHitFlashTimer() const { return hitFlashTimer_; }
 
     /// @brief 空中の敵への追撃を終え、地上へ戻す。
     void FinishAirborneAssault();
@@ -113,6 +116,7 @@ private:
     float attackWindupTimer_ = 0.0f;
     bool isAttackHitPending_ = false;
 
+    float hitFlashTimer_ = 0.0f;
     float weakGauge_ = 0.0f; ///< 0〜100。満タンでWEAK状態になる。
     bool isWeak_ = false;
     bool isAirborne_ = false;

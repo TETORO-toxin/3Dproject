@@ -1,5 +1,5 @@
 ﻿/// @file CameraRig.h
-/// @brief 自由視点・ロックオン・肩越し照準の3モードを持つカメラ。
+/// @brief 自由視点とロックオン追跡の2モードを持つカメラ。
 
 #pragma once
 
@@ -8,8 +8,8 @@
 struct InputState;
 
 /// @brief プレイヤーを追うカメラ。
-/// @details 通常はマウス／右スティックのオービット、ロックオン中は
-///          対象を捉える肩越し、コイン保持中は固定右肩越しへ切り替わる。
+/// @details 通常はマウス／右スティックのオービットで、コインや敵を
+///          自由に狙える。ロックオン中は対象を捉える追跡へ切り替わる。
 ///          目標位置へばねで追従し、地面へのめり込みを避ける。
 class CameraRig {
 public:
@@ -22,13 +22,11 @@ public:
     /// @param playerPosition プレイヤーの位置。
     /// @param targetPosition 注視対象（ロックオン対象やコイン候補）の位置。
     /// @param isTrackingTarget 対象を追跡するモードか。
-    /// @param isShoulderAim コイン保持中の固定右肩越しモードか。
     /// @param input このフレームの入力状態。ポーリングは呼び出し側で1回だけ行う。
     /// @param deltaTime 実時間の経過秒。
     void Update(const VECTOR& playerPosition,
                 const VECTOR& targetPosition,
                 bool isTrackingTarget,
-                bool isShoulderAim,
                 const InputState& input,
                 float deltaTime);
 
@@ -40,6 +38,13 @@ public:
 
     /// @brief 注視点へ向かうベクトル（正規化しない）。
     VECTOR GetForwardVector() const { return VSub(targetPosition_, position_); }
+
+    /// @brief 照準方向（カメラ位置から注視点への単位ベクトル）。
+    VECTOR GetAimDirection() const;
+
+    /// @brief 射撃や命中時の小さな画面揺れを加える。
+    /// @param amount 揺れの強さ。0.1前後を想定する。
+    void AddShake(float amount);
 
 private:
     VECTOR position_ = VGet(0.0f, 4.6f, -14.0f);
@@ -56,4 +61,7 @@ private:
     bool isFrozenAbovePlayer_ = false;
     bool wasTrackingTarget_ = false;
     float fieldOfView_ = 1.08f;
+    float shakeTimer_ = 0.0f;
+    float shakeDuration_ = 0.0f;
+    float shakeAmount_ = 0.0f;
 };
