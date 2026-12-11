@@ -406,6 +406,15 @@ class TunerApp:
         self.inspector_preview_time_var = None
         self.preview_phase = 0.0
         self.is_preview_paused = False
+        # Play／ゲーム起動で開いたプロセスは1つだけ管理する。
+        # 多重起動するとEscapeで1つ閉じても次のウィンドウが残り、
+        # 勝手に再起動したように見えるため。
+        self.game_process = None
+        self.game_process_kind = ""
+        self.play_button = None
+        self.display_mode_var = None
+        self.window_resolution_var = None
+        self.window_resolution_combo = None
         self.waveform_path = ""
         self.editor_settings = self.load_editor_settings()
         self._history_timer = None
@@ -550,7 +559,9 @@ class TunerApp:
     def _build_layout(self):
         toolbar = ttk.Frame(self.root)
         toolbar.pack(side=tk.TOP, fill=tk.X, padx=4, pady=4)
-        ttk.Button(toolbar, text="▶ Play", command=self.launch_preview).pack(side=tk.LEFT)
+        self.play_button = ttk.Button(
+            toolbar, text="▶ Play", command=self.toggle_play)
+        self.play_button.pack(side=tk.LEFT)
         self.pause_button = ttk.Button(
             toolbar, text="❚❚ Pause", command=self.toggle_preview_pause)
         self.pause_button.pack(side=tk.LEFT, padx=2)
@@ -570,6 +581,33 @@ class TunerApp:
                    command=self.reset_defaults).pack(side=tk.LEFT, padx=2)
         ttk.Button(toolbar, text="ゲーム起動",
                    command=self.launch_game).pack(side=tk.LEFT, padx=(8, 2))
+        ttk.Label(toolbar, text="表示").pack(side=tk.LEFT, padx=(8, 2))
+        display_mode = self.editor_settings.get("displayMode", "windowed")
+        if display_mode not in ("windowed", "fullscreen"):
+            display_mode = "windowed"
+        self.display_mode_var = tk.StringVar(
+            value="フルスクリーン" if display_mode == "fullscreen"
+            else "ウィンドウ")
+        display_combo = ttk.Combobox(
+            toolbar, textvariable=self.display_mode_var, state="readonly",
+            values=("ウィンドウ", "フルスクリーン"), width=14)
+        display_combo.pack(side=tk.LEFT)
+        display_combo.bind("<<ComboboxSelected>>",
+                           lambda _e: self._on_display_setting_changed())
+        resolution = self.editor_settings.get(
+            "windowResolution", "1280x720")
+        if resolution not in ("1280x720", "1600x900", "1920x1080"):
+            resolution = "1280x720"
+        self.window_resolution_var = tk.StringVar(value=resolution)
+        self.window_resolution_combo = ttk.Combobox(
+            toolbar, textvariable=self.window_resolution_var,
+            state="readonly",
+            values=("1280x720", "1600x900", "1920x1080"), width=11)
+        self.window_resolution_combo.pack(side=tk.LEFT, padx=2)
+        self.window_resolution_combo.bind(
+            "<<ComboboxSelected>>",
+            lambda _e: self._on_display_setting_changed())
+        self._update_display_controls()
         ttk.Button(toolbar, text="フォルダを開く",
                    command=lambda: self.open_folder(self.repository_root)).pack(side=tk.LEFT)
         self.save_state_label = ttk.Label(toolbar, text="保存済み")
@@ -726,6 +764,7 @@ class TunerApp:
         self.draw_preview()
 
     def _tick_preview(self):
+        self._poll_game_process()
         if not self.is_preview_paused:
             self.preview_phase += 0.05
             if self.inspector_preview_playing and \
@@ -4261,23 +4300,119 @@ class TunerApp:
         self.save_editor_settings()
         return Path(chosen)
 
+    def _on_display_setting_changed(self):
+        self.editor_settings["displayMode"] = (
+            "fullscreen"
+            if self.display_mode_var.get() == "フルスクリーン"
+            else "windowed")
+        self.editor_settings["windowResolution"] = \
+            self.window_resolution_var.get()
+        self.save_editor_settings()
+        self._update_display_controls()
+
+    def _update_display_controls(self):
+        if self.window_resolution_combo is None:
+            return
+        is_fullscreen = (
+            self.display_mode_var is not None and
+            self.display_mode_var.get() == "フルスクリーン")
+        self.window_resolution_combo.configure(
+            state="disabled" if is_fullscreen else "readonly")
+
+    def _display_arguments(self):
+        if self.display_mode_var is not None and \
+                self.display_mode_var.get() == "フルスクリーン":
+            return ["--fullscreen"]
+        resolution = "1280x720"
+        if self.window_resolution_var is not None:
+            resolution = self.window_resolution_var.get()
+        return ["--windowed", f"--resolution={resolution}"]
+
+    def _is_game_running(self):
+        return (self.game_process is not None and
+                self.game_process.poll() is None)
+
+    def _update_play_button(self):
+        if self.play_button is not None:
+            self.play_button.configure(
+                text="■ 停止" if self._is_game_running() else "▶ Play")
+
+    def _poll_game_process(self):
+        if self.game_process is None:
+            return
+        if self.game_process.poll() is None:
+            return
+        kind = self.game_process_kind or "ゲーム"
+        self.game_process = None
+        self.game_process_kind = ""
+        self._update_play_button()
+        self.log(f"{kind}を終了しました。")
+
+    def toggle_play(self):
+        # Play中は停止ボタンとして働く。連打しても多重起動しない。
+        if self._is_game_running():
+            self.stop_game()
+        else:
+            self.launch_game(preview=True)
+
+    def stop_game(self):
+        if not self._is_game_running():
+            self._poll_game_process()
+            self._update_play_button()
+            return
+        process = self.game_process
+        kind = self.game_process_kind or "ゲーム"
+        self.log(f"{kind}を停止します。")
+        try:
+            process.terminate()
+        except OSError as error:
+            self.log(f"停止できません: {error}", "error")
+            return
+
+        def force_kill_if_needed():
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                try:
+                    process.kill()
+                except OSError:
+                    pass
+
+        threading.Thread(target=force_kill_if_needed, daemon=True).start()
+        # 終了確認とボタン復帰は _poll_game_process が行う。
+
     def launch_game(self, preview=False):
+        self._poll_game_process()
+        if self._is_game_running():
+            self.log("既に起動中です。停止してから起動してください。",
+                     "warning")
+            self._update_play_button()
+            return False
         if self.is_dirty:
             self.save_config()
         executable = self.find_game_executable()
         if executable is None:
             self.log("ゲーム実行ファイルが見つかりません。Visual Studioで"
                      "ビルドしてから起動してください。", "warning")
-            return
+            return False
         arguments = [str(executable)]
         if preview:
             arguments.append("--tuning-preview")
+        arguments.extend(self._display_arguments())
         try:
-            subprocess.Popen(arguments, cwd=str(self.repository_root))
-            self.log(("プレビュー" if preview else "ゲーム") +
+            self.game_process = subprocess.Popen(
+                arguments, cwd=str(self.repository_root))
+            self.game_process_kind = "プレビュー" if preview else "ゲーム"
+            self._update_play_button()
+            self.log(self.game_process_kind +
                      f"を起動しました: {executable}", "ok")
+            return True
         except OSError as error:
+            self.game_process = None
+            self.game_process_kind = ""
+            self._update_play_button()
             self.log(f"起動できません: {error}", "error")
+            return False
 
     def launch_preview(self):
         self.launch_game(preview=True)
