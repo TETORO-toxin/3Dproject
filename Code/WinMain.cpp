@@ -30,8 +30,9 @@ void ConfigureFullscreenDisplay()
         }
     }
 
-    SetGraphMode(width, height, 32);
+    // ウィンドウ／フルスクリーンの切替は、解像度設定より前に行う。
     ChangeWindowMode(FALSE);
+    SetGraphMode(width, height, 32);
 }
 
 /// @brief 表示モードの指定。
@@ -82,16 +83,18 @@ bool InitializeDxLib(bool isModelPreview = false,
     if (isModelPreview) {
         // 生成用モードは画面外の小さなウィンドウで短時間だけ起動し、
         // 初期化直後に隠してフォーカスを奪わない。
-        SetGraphMode(512, 512, 32);
         ChangeWindowMode(TRUE);
+        SetGraphMode(512, 512, 32);
         SetWindowStyleMode(2);
         SetWindowInitPosition(-10000, -10000);
         SetAlwaysRunFlag(TRUE);
     } else if (display.isFullscreen) {
         ConfigureFullscreenDisplay();
     } else {
-        SetGraphMode(display.width, display.height, 32);
+        // ChangeWindowMode を先に呼ぶ。後から呼ぶと解像度設定が
+        // 巻き戻り、ウィンドウモードにならないことがある。
         ChangeWindowMode(TRUE);
+        SetGraphMode(display.width, display.height, 32);
     }
     // EffekseerとピクセルシェーダーのためDirect3D 11を使う。
     SetUseDirect3DVersion(DX_DIRECT3D_11);
@@ -123,6 +126,13 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR commandLine, int)
     const DisplayOptions displayOptions = ParseDisplayOptions(commandLine);
     if (!InitializeDxLib(isModelPreview || isModelMeshExport,
                          displayOptions)) {
+        if (isModelPreview) {
+            WriteGenerationLog(previewRequest.outputPath, -1,
+                               "DxLib initialization failed");
+        } else if (isModelMeshExport) {
+            WriteGenerationLog(meshExportRequest.outputPath, -1,
+                               "DxLib initialization failed");
+        }
         return -1;
     }
     if (isModelPreview) {

@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import os
+import queue
 import shutil
 import re
 import struct
@@ -392,9 +393,26 @@ class TunerApp:
         self.model_mesh_failed = set()
         self.model_meshes = {}
         # 実モデル生成は明示操作でのみ許可する。起動直後やScene描画では
-        # ゲーム実行ファイルを自動実行しない。
+        # ゲーム実行ファイルを自動実行しない。生成要求は単一キューで
+        # 順番に処理し、描画のたびに積み上がらないようにする。
+        # （積み上がると、Escapeで1つ閉じても次の生成が起動して
+        #   再起動し続けるように見える。）
         self.model_generation_enabled = set()
-        self.model_generation_lock = threading.Lock()
+        self.model_generation_queue = []
+        self.model_generation_current = None
+        self.model_generation_process = None
+        self.model_generation_worker_running = False
+        self.model_generation_stop_requested = False
+        # 古い実行ファイル等で生成が成立しない場合の理由。
+        # 同じ実行ファイルのまま生成を繰り返さないための歯止め。
+        self.model_generation_blocked_reason = ""
+        self.model_generation_blocked_executable = ""
+        # 失敗したモデル（種類＋モデルファイルの更新情報）。
+        self.model_generation_failed_kinds = set()
+        # ワーカースレッドからTkを直接触らないための受け渡しキュー。
+        self._ui_queue = queue.Queue()
+        self.exe_status_label = None
+        self._exe_stale_warned_key = None
         self.pose_mesh_timer = None
         self.pose_mesh_last_request = 0.0
         self.inspector_preview_kind = None
@@ -425,6 +443,7 @@ class TunerApp:
         self._build_hierarchy()
         self.select_node("player")
         self.log(f"リポジトリ: {self.repository_root}")
+        self._update_executable_status()
         self.log("モデル／アニメーション／音声／エフェクトのパス変更は、"
                  "ゲーム再起動かプレビューのRキー再読み込みで反映されます。")
         self.root.after(120, self._tick_preview)
@@ -469,6 +488,21 @@ class TunerApp:
                  "error": COLORS["error"], "ok": COLORS["ok"]}.get(level)
         self.console_list.itemconfig(tk.END, foreground=color)
         self.console_list.see(tk.END)
+
+    def _post_to_ui(self, func, *args):
+        """ワーカースレッドからUI処理を依頼する（Tkはメインスレッド専用）。"""
+        self._ui_queue.put((func, args))
+
+    def _drain_ui_queue(self):
+        while True:
+            try:
+                func, args = self._ui_queue.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                func(*args)
+            except tk.TclError:
+                pass
 
     def load_editor_settings(self):
         try:
@@ -610,6 +644,8 @@ class TunerApp:
         self._update_display_controls()
         ttk.Button(toolbar, text="フォルダを開く",
                    command=lambda: self.open_folder(self.repository_root)).pack(side=tk.LEFT)
+        self.exe_status_label = ttk.Label(toolbar, text="")
+        self.exe_status_label.pack(side=tk.LEFT, padx=(8, 2))
         self.save_state_label = ttk.Label(toolbar, text="保存済み")
         self.save_state_label.pack(side=tk.RIGHT)
 
@@ -764,6 +800,7 @@ class TunerApp:
         self.draw_preview()
 
     def _tick_preview(self):
+        self._drain_ui_queue()
         self._poll_game_process()
         if not self.is_preview_paused:
             self.preview_phase += 0.05
@@ -1148,6 +1185,11 @@ class TunerApp:
         self._number_row(transform, "Scale", ("gun", "scale"), 0.01, 10, 0.01)
         self._vector_rows(transform, "Muzzle Offset",
                           ("gun", "muzzleOffset"), -5, 5, 0.01)
+        self._note(transform, "位置・回転・大きさは保存すると実行中の"
+                              "ゲームへも反映されます（約0.5秒）。"
+                              "Play／ゲーム起動時は自動で保存されます。"
+                              "Visual Studioから直接起動する場合は、"
+                              "先にエディタで保存してください。")
 
     def _inspector_camera(self, parent):
         normal = self._section(parent, "Camera: 通常")
@@ -1829,6 +1871,12 @@ class TunerApp:
                      "インストールするか、MSBuild.exeを指定してください。",
                      "error")
             return
+        if self._is_game_running() or \
+                self.model_generation_worker_running:
+            self.log("ゲーム／生成プロセスが動いている間はビルド"
+                     "できません（実行ファイルがロックされます）。"
+                     "停止してからビルドしてください。", "warning")
+            return
         solution = self.repository_root / "Game.sln"
         command = [str(msbuild), str(solution),
                    f"/p:Configuration={configuration}",
@@ -1852,12 +1900,13 @@ class TunerApp:
                         error_count += 1
                     elif "warning" in text.lower() or "警告" in text:
                         level = "warning"
-                    self.root.after(0, self.log, text, level)
+                    self._post_to_ui(self.log, text, level)
                 process.wait()
                 if process.returncode == 0:
-                    self.root.after(0, self.log, "ビルド成功", "ok")
+                    self._post_to_ui(self.log, "ビルド成功", "ok")
+                    self._post_to_ui(self._on_build_succeeded)
                     if launch_after:
-                        self.root.after(0, self.launch_game)
+                        self._post_to_ui(self.launch_game)
                 else:
                     self.root.after(
                         0, self.log,
@@ -1865,10 +1914,22 @@ class TunerApp:
                         "赤い行のファイルと行番号を確認してください。",
                         "error")
             except OSError as error:
-                self.root.after(0, self.log, f"ビルドを実行できません: {error}",
+                self._post_to_ui(self.log, f"ビルドを実行できません: {error}",
                                 "error")
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _on_build_succeeded(self):
+        # 新しい実行ファイルになったので、生成の失敗記録と歯止めを解く。
+        self.model_generation_blocked_reason = ""
+        self.model_generation_blocked_executable = ""
+        self.model_generation_failed_kinds.clear()
+        self.model_preview_failed.clear()
+        self.model_mesh_failed.clear()
+        self._exe_stale_warned_key = None
+        self._update_executable_status()
+        self.log("実行ファイルが新しくなりました。実モデル生成を"
+                 "再試行できます。", "ok")
 
     def package_distribution(self):
         executable = None
@@ -1971,7 +2032,7 @@ class TunerApp:
                 latest = versions[0] if versions else None
             except OSError as error:
                 message = f"公式サイトへ接続できませんでした: {error}"
-                self.root.after(0, self.log, message, "warning")
+                self._post_to_ui(self.log, message, "warning")
                 self.root.after(
                     0, lambda: self.library_status_label.configure(
                         text="最新バージョンを確認できませんでした"
@@ -1987,7 +2048,7 @@ class TunerApp:
             else:
                 message = "公式サイトからバージョンを読み取れませんでした。"
                 level = "warning"
-            self.root.after(0, self.log, message, level)
+            self._post_to_ui(self.log, message, level)
             self.root.after(
                 0, lambda: self.library_status_label.configure(text=message))
 
@@ -2018,7 +2079,7 @@ class TunerApp:
                     encoding="utf-8", errors="replace")
                 for line in process.stdout:
                     if line.strip():
-                        self.root.after(0, self.log, line.rstrip())
+                        self._post_to_ui(self.log, line.rstrip())
                 process.wait()
                 if process.returncode == 0:
                     self.root.after(
@@ -2031,7 +2092,7 @@ class TunerApp:
                         "更新に失敗しました。バックアップから戻せます。",
                         "error")
             except OSError as error:
-                self.root.after(0, self.log,
+                self._post_to_ui(self.log,
                                 f"更新スクリプトを実行できません: {error}",
                                 "error")
 
@@ -2115,6 +2176,16 @@ class TunerApp:
         if self.find_game_executable(prompt=False) is None:
             return ("ゲーム実行ファイルがありません。Visual Studioで一度"
                     "ビルドすると実モデル表示になります。")
+        is_stale, _exe, _source = self._executable_freshness()
+        if is_stale:
+            return ("実行ファイルが古いため、実モデル生成はできません。"
+                    "先にゲームを再ビルドしてください。")
+        if self.model_generation_blocked_reason:
+            return self.model_generation_blocked_reason
+        if self._generation_failure_key(kind) in \
+                self.model_generation_failed_kinds:
+            return ("実モデル生成に失敗しました。Consoleの理由を確認し、"
+                    "再ビルド後に「実モデルを生成」を押してください。")
         return ("キャッシュがあれば実モデルを表示します。無い場合は仮形状です。"
                 "Inspectorの「実モデルを生成」を押すと裏で生成します。")
 
@@ -2164,20 +2235,368 @@ class TunerApp:
                 subprocess, "CREATE_NO_WINDOW", 0)
         return kwargs
 
+    # ------------------------------------------------------------------
+    # 実モデル生成キュー
+    # 生成は明示操作（ボタン、許可後のポーズ変更）でのみキューへ入れ、
+    # Scene描画やInspector表示では一切起動しない。同時に走るのは1つだけ。
+    # ------------------------------------------------------------------
+    def _generation_failure_key(self, kind):
+        info = self._model_preview_info(kind)
+        model_file = self.resolve_path(info["path"]) if info["path"] \
+            else None
+        try:
+            stat = model_file.stat() if model_file else None
+            stamp = f"{stat.st_mtime_ns}:{stat.st_size}" if stat \
+                else "missing"
+        except OSError:
+            stamp = "missing"
+        return f"{kind}:{info['path']}:{stamp}"
+
+    def _generation_blocked(self, executable):
+        """同じ実行ファイルで生成を繰り返してはいけない状態か。"""
+        if not self.model_generation_blocked_reason:
+            return False
+        # 実行ファイルが差し替わっていれば（再ビルド後）解除する。
+        try:
+            stat = executable.stat()
+            key = f"{executable}:{stat.st_mtime_ns}:{stat.st_size}"
+        except OSError:
+            key = str(executable)
+        if key != self.model_generation_blocked_executable:
+            self.model_generation_blocked_reason = ""
+            self.model_generation_blocked_executable = ""
+            return False
+        return True
+
+    def _block_generation(self, executable, reason):
+        try:
+            stat = executable.stat()
+            key = f"{executable}:{stat.st_mtime_ns}:{stat.st_size}"
+        except OSError:
+            key = str(executable)
+        self.model_generation_blocked_reason = reason
+        self.model_generation_blocked_executable = key
+        self.model_generation_queue.clear()
+
+    def _make_generation_job(self, job_type, kind, animation_key="",
+                             animation_time=0.0, yaw_degrees=0.0,
+                             pitch_degrees=20.0):
+        info = self._model_preview_info(kind)
+        animation = info["animations"].get(animation_key, {})
+        animation_path = animation.get("path", "") if animation_key else ""
+        animation_argument = str(self.resolve_path(animation_path)) \
+            if animation_path and \
+            self.resolve_path(animation_path).exists() else "-"
+        if job_type == "mesh":
+            cache_path = self._model_mesh_cache_path(
+                kind, animation_key, animation_time)
+        else:
+            cache_path = self._model_preview_cache_path(
+                kind, yaw_degrees, pitch_degrees, animation_key,
+                animation_time)
+        return {
+            "type": job_type, "kind": kind,
+            "model_file": self.resolve_path(info["path"]),
+            "cache_path": cache_path,
+            "animation_argument": animation_argument,
+            "animation_time": animation_time,
+            "yaw_degrees": yaw_degrees, "pitch_degrees": pitch_degrees,
+            "yaw_offset": info["yawOffset"],
+            "label": ("実モデルメッシュ" if job_type == "mesh"
+                      else "実モデルプレビュー画像"),
+        }
+
+    def _enqueue_model_generation(self, job, replace_pending=False):
+        """生成ジョブをキューへ入れる。重複は積まない。"""
+        if job["cache_path"].exists() and \
+                job["cache_path"].stat().st_size > 0:
+            return False
+        if replace_pending:
+            # ポーズ変更の連続要求は、未実行分を最新へ置き換える。
+            self.model_generation_queue = [
+                pending for pending in self.model_generation_queue
+                if not (pending["kind"] == job["kind"] and
+                        pending["type"] == job["type"])]
+        current = self.model_generation_current
+        if current is not None and \
+                current["cache_path"] == job["cache_path"]:
+            return False
+        if any(pending["cache_path"] == job["cache_path"]
+               for pending in self.model_generation_queue):
+            return False
+        self.model_generation_queue.append(job)
+        self._start_generation_worker()
+        return True
+
+    def _start_generation_worker(self):
+        if self.model_generation_worker_running:
+            return
+        self.model_generation_worker_running = True
+        self.model_generation_stop_requested = False
+        threading.Thread(target=self._generation_worker,
+                         daemon=True).start()
+
+    def _generation_worker(self):
+        try:
+            while self.model_generation_queue and \
+                    not self.model_generation_stop_requested:
+                job = self.model_generation_queue.pop(0)
+                self.model_generation_current = job
+                result = self._run_generation_job(job)
+                self.model_generation_current = None
+                self._post_to_ui(self._on_generation_finished, job, result)
+                if result.get("stop_queue"):
+                    self.model_generation_queue.clear()
+                    break
+        finally:
+            self.model_generation_current = None
+            self.model_generation_process = None
+            self.model_generation_worker_running = False
+
+    def _generation_command(self, executable, job):
+        if job["type"] == "mesh":
+            return [str(executable), "--export-model-mesh",
+                    str(job["model_file"]), str(job["cache_path"]),
+                    job["animation_argument"],
+                    f"{job['animation_time']:.3f}"]
+        return [str(executable), "--render-model-preview",
+                str(job["model_file"]), str(job["cache_path"]),
+                f"{job['yaw_degrees']:.1f}",
+                f"{job['pitch_degrees']:.1f}",
+                job["animation_argument"],
+                f"{job['animation_time']:.3f}",
+                f"{job['yaw_offset']:.1f}"]
+
+    @staticmethod
+    def _format_command(command):
+        return " ".join(
+            f'"{part}"' if " " in part else part for part in command)
+
+    def _run_generation_job(self, job):
+        """生成プロセスを1つ実行し、結果を辞書で返す。"""
+        executable = self.find_game_executable(prompt=False)
+        result = {"success": False, "returncode": None, "detail": "",
+                  "stop_queue": False, "executable": executable}
+        if executable is None:
+            result["detail"] = ("ゲーム実行ファイルがありません。"
+                                "Visual Studioでビルドしてください。")
+            result["stop_queue"] = True
+            return result
+        if self._generation_blocked(executable):
+            result["detail"] = self.model_generation_blocked_reason
+            result["stop_queue"] = True
+            return result
+        cache_path = job["cache_path"]
+        log_path = Path(str(cache_path) + ".log")
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            # 古い出力で成功と誤判定しないよう先に消す。
+            cache_path.unlink(missing_ok=True)
+            log_path.unlink(missing_ok=True)
+        except OSError as error:
+            result["detail"] = f"キャッシュフォルダへ書き込めません: {error}"
+            return result
+        command = self._generation_command(executable, job)
+        self._log_from_worker(
+            f"{job['label']}生成を開始: {self._format_command(command)}")
+        timeout = 30 if job["type"] == "mesh" else 20
+        started = time.monotonic()
+        try:
+            process = subprocess.Popen(
+                command, cwd=str(self.repository_root),
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                **self._hidden_subprocess_kwargs())
+        except OSError as error:
+            result["detail"] = f"生成プロセスを起動できません: {error}"
+            return result
+        self.model_generation_process = process
+        timed_out = False
+        while process.poll() is None:
+            if self.model_generation_stop_requested:
+                self._terminate_process(process)
+                break
+            if time.monotonic() - started > timeout:
+                timed_out = True
+                self._terminate_process(process)
+                break
+            time.sleep(0.05)
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self._terminate_process(process, force=True)
+            process.wait()
+        self.model_generation_process = None
+        result["returncode"] = process.returncode
+        output_size = cache_path.stat().st_size \
+            if cache_path.exists() else 0
+        result["output_size"] = output_size
+        generation_log = ""
+        try:
+            if log_path.exists():
+                generation_log = log_path.read_text(
+                    encoding="utf-8", errors="replace").strip()
+        except OSError:
+            pass
+        result["generation_log"] = generation_log
+        if self.model_generation_stop_requested:
+            result["detail"] = "生成を停止しました。"
+            result["stop_queue"] = True
+            return result
+        if timed_out:
+            result["detail"] = (
+                f"{timeout}秒で終わらなかったため生成を打ち切りました。"
+                "実行ファイルが古く、生成モードを知らずに通常ゲームとして"
+                "起動している可能性があります。ゲームを再ビルドして"
+                "ください。")
+            result["stop_queue"] = True
+            self._block_generation(executable, result["detail"])
+            return result
+        if process.returncode == 0 and output_size > 0:
+            result["success"] = True
+            return result
+        if process.returncode == 0 and output_size == 0:
+            # 生成モードを知らない古い実行ファイルは、引数を無視して
+            # 通常ゲームとして起動し、Escape等で正常終了する。
+            # 次の生成を続けて起動すると再起動し続けて見えるため止める。
+            result["detail"] = (
+                "生成プロセスは終了しましたが出力がありません。"
+                "実行ファイルが古く、生成モードの引数を無視して通常"
+                "ゲームとして起動した可能性が高いです。ゲームを"
+                "再ビルドしてから、もう一度「実モデルを生成」を"
+                "押してください。")
+            result["stop_queue"] = True
+            self._block_generation(executable, result["detail"])
+            return result
+        reasons = {
+            -1: "DxLibの初期化に失敗しました",
+            2: "モデルの読み込みに失敗しました",
+            8: "モデルファイルが見つかりません",
+            9: "アニメーションファイルの読み込みに失敗しました",
+            3: "生成用の描画／メッシュ取得に失敗しました",
+            4: "メッシュ情報が空か、画像の保存に失敗しました",
+            5: "有効な三角形がありませんでした",
+            6: "出力ファイルを開けませんでした",
+            7: "出力ファイルへの書き込みに失敗しました",
+        }
+        result["detail"] = reasons.get(
+            process.returncode, "生成に失敗しました")
+        return result
+
+    @staticmethod
+    def _terminate_process(process, force=False):
+        try:
+            if force:
+                process.kill()
+            else:
+                process.terminate()
+        except OSError:
+            pass
+
+    def _log_from_worker(self, message, level="info"):
+        self._post_to_ui(self.log, message, level)
+
+    def _on_generation_finished(self, job, result):
+        cache_key = str(job["cache_path"])
+        self.model_preview_in_progress.discard(cache_key)
+        self.model_mesh_in_progress.discard(cache_key)
+        if result["success"]:
+            self.model_preview_failed.discard(cache_key)
+            self.model_mesh_failed.discard(cache_key)
+            self.log(
+                f"{job['label']}を生成しました: "
+                f"{job['cache_path'].name}"
+                f"（終了コード {result['returncode']}、"
+                f"{result.get('output_size', 0)} bytes）", "ok")
+            if result.get("generation_log"):
+                self.log(f"生成ログ: {result['generation_log']}")
+        else:
+            # 同じモデルの生成を描画のたびに繰り返さない。
+            self.model_generation_failed_kinds.add(
+                self._generation_failure_key(job["kind"]))
+            if job["type"] == "mesh":
+                self.model_mesh_failed.add(cache_key)
+            else:
+                self.model_preview_failed.add(cache_key)
+            self.log(
+                f"{job['label']}の生成に失敗しました"
+                f"（終了コード {result['returncode']}）: "
+                f"{result['detail']}", "error")
+            if result.get("generation_log"):
+                self.log(f"生成ログ: {result['generation_log']}", "warning")
+            self.log("仮形状で表示します。再試行は「実モデルを生成」を"
+                     "押したときだけ行います。", "warning")
+        self.draw_preview()
+        self._update_inspector_model_preview()
+
+    def stop_model_generation(self):
+        """実行中と待機中の生成をすべて止める。"""
+        pending = len(self.model_generation_queue)
+        self.model_generation_queue.clear()
+        self.model_generation_stop_requested = True
+        process = self.model_generation_process
+        if process is not None and process.poll() is None:
+            self._terminate_process(process)
+        if process is None and pending == 0 and \
+                not self.model_generation_worker_running:
+            self.log("生成は実行されていません。")
+        else:
+            self.log(f"実モデル生成を停止します"
+                     f"（待機中 {pending} 件も取り消し）。", "warning")
+
+    def _request_model_generation(self, kind, animation_key="",
+                                  animation_time=0.0,
+                                  replace_pending=False):
+        """選択中のモデル1件分だけ、メッシュと画像の生成を依頼する。"""
+        info = self._model_preview_info(kind)
+        if not info["path"]:
+            self.log("モデルが未設定のため生成できません。", "warning")
+            return False
+        if info["path"].lower().endswith(".fbx"):
+            self.log("FBXはエディタが直接読むため生成は不要です。"
+                     "アニメーションポーズ表示にはMV1変換が必要です。",
+                     "info")
+            self.draw_preview()
+            return False
+        if not self.resolve_path(info["path"]).exists():
+            self.log(f"モデルが見つかりません: {info['path']}", "error")
+            return False
+        executable = self.find_game_executable(prompt=False)
+        if executable is None:
+            self.log("ゲーム実行ファイルがありません。Visual Studioで"
+                     "ビルドしてから生成してください。", "error")
+            return False
+        if self._generation_blocked(executable):
+            self.log(self.model_generation_blocked_reason, "error")
+            return False
+        if self._warn_if_executable_stale("実モデル生成"):
+            return False
+        self.model_generation_enabled.add(kind)
+        queued = 0
+        for job_type in ("mesh", "preview"):
+            job = self._make_generation_job(
+                job_type, kind, animation_key, animation_time)
+            if job_type == "mesh":
+                self.model_mesh_in_progress.add(str(job["cache_path"]))
+            else:
+                self.model_preview_in_progress.add(str(job["cache_path"]))
+            if self._enqueue_model_generation(
+                    job, replace_pending=replace_pending):
+                queued += 1
+        if queued:
+            self.log(f"実モデル生成を{queued}件キューへ入れました"
+                     "（同時に走るのは1つだけです）。")
+        else:
+            self.log("実モデルは生成済みか、既に生成中です。")
+        return True
+
     def ensure_model_preview(self, kind, yaw_degrees, pitch_degrees,
                              animation_key="", animation_time=0.0):
-        """キャッシュ画像があれば返す。生成は明示操作を許可済みの場合のみ。"""
+        """キャッシュ画像があれば返す。ここでは生成を起動しない。"""
         info = self._model_preview_info(kind)
         path = info["path"]
         if not path or path.lower().endswith(".fbx"):
-            if path.lower().endswith(".fbx"):
-                self._log_model_preview_once(
-                    f"fbx:{kind}:{path}",
-                    "FBXは未変換のため仮形状で表示します。"
-                    "MV1へ変換してください。")
             return None
-        model_file = self.resolve_path(path)
-        if not model_file.exists():
+        if not self.resolve_path(path).exists():
             self._log_model_preview_once(
                 f"missing:{kind}:{path}",
                 f"モデルが見つからないため仮形状で表示します: {path}")
@@ -2186,90 +2605,22 @@ class TunerApp:
             kind, yaw_degrees, pitch_degrees, animation_key, animation_time)
         if cache_path.exists() and cache_path.stat().st_size > 0:
             return cache_path
-        cache_key = str(cache_path)
-        if cache_key in self.model_preview_failed:
-            return None
-        if not self._generation_allowed(kind):
+        self._log_generation_guidance(kind)
+        return None
+
+    def _log_generation_guidance(self, kind):
+        if self._generation_failure_key(kind) in \
+                self.model_generation_failed_kinds:
+            self._log_model_preview_once(
+                f"generation-failed:{kind}",
+                "実モデル生成に失敗したため仮形状で表示します。"
+                "Consoleの理由を確認し、再ビルド後に「実モデルを生成」を"
+                "押してください。")
+        elif not self._generation_allowed(kind):
             self._log_model_preview_once(
                 f"generation-not-requested:{kind}",
                 "実モデルは未生成のため仮形状で表示します。"
                 "Inspectorの「実モデルを生成」を押してください。", "info")
-            return None
-        executable = self.find_game_executable(prompt=False)
-        if executable is None:
-            self._log_model_preview_once(
-                "no-executable",
-                "実モデル表示にはゲーム実行ファイルが必要です。"
-                "Visual Studioで一度ビルドしてください。")
-            return None
-        if cache_key in self.model_preview_in_progress:
-            return None
-        animation = info["animations"].get(animation_key, {})
-        animation_path = animation.get("path", "") if animation_key else ""
-        animation_argument = str(self.resolve_path(animation_path)) \
-            if animation_path and \
-            self.resolve_path(animation_path).exists() else "-"
-        self.model_preview_in_progress.add(cache_key)
-        self.log("実モデルプレビューを裏で生成しています…", "info")
-        thread = threading.Thread(
-            target=self._generate_model_preview,
-            args=(executable, model_file, cache_path, yaw_degrees,
-                  pitch_degrees, animation_argument, animation_time,
-                  info["yawOffset"]),
-            daemon=True)
-        thread.start()
-        return None
-
-    def _generate_model_preview(self, executable, model_file, cache_path,
-                                yaw_degrees, pitch_degrees,
-                                animation_argument, animation_time,
-                                yaw_offset):
-        cache_key = str(cache_path)
-        # 生成プロセスは同時に1つだけ走らせる。
-        with self.model_generation_lock:
-            success = self._run_model_preview_generation(
-                executable, model_file, cache_path, yaw_degrees,
-                pitch_degrees, animation_argument, animation_time,
-                yaw_offset)
-        self.model_preview_in_progress.discard(cache_key)
-        if not success:
-            self.model_preview_failed.add(cache_key)
-        try:
-            self.root.after(0, self._on_model_preview_generated,
-                            cache_path, success)
-        except tk.TclError:
-            pass
-
-    def _run_model_preview_generation(self, executable, model_file,
-                                      cache_path, yaw_degrees,
-                                      pitch_degrees, animation_argument,
-                                      animation_time, yaw_offset):
-        try:
-            cache_path.parent.mkdir(parents=True, exist_ok=True)
-            command = [str(executable), "--render-model-preview",
-                       str(model_file), str(cache_path),
-                       f"{yaw_degrees:.1f}", f"{pitch_degrees:.1f}",
-                       animation_argument, f"{animation_time:.3f}",
-                       f"{yaw_offset:.1f}"]
-            result = subprocess.run(
-                command, cwd=str(self.repository_root),
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                timeout=30, **self._hidden_subprocess_kwargs())
-            return result.returncode == 0 and cache_path.exists() and \
-                cache_path.stat().st_size > 0
-        except (OSError, subprocess.SubprocessError):
-            return False
-
-    def _on_model_preview_generated(self, cache_path, success):
-        if success:
-            self.log(f"実モデルプレビューを生成しました: {cache_path.name}",
-                     "ok")
-        else:
-            self.log("実モデルプレビューの生成に失敗したため、"
-                     "仮形状で表示します。ゲームをビルドし直して"
-                     "ください。", "warning")
-        self.draw_preview()
-        self._update_inspector_model_preview()
 
     def _load_model_preview_image(self, cache_path, target_height):
         """緑背景を透過し、目標高さへ縮小したPhotoImageを返す。"""
@@ -2407,80 +2758,9 @@ class TunerApp:
             kind, animation_key, animation_time)
         if cache_path.exists() and cache_path.stat().st_size > 0:
             return self._load_model_mesh_file(cache_path)
-        cache_key = str(cache_path)
-        if cache_key in self.model_mesh_failed:
-            return None
-        if not self._generation_allowed(kind):
-            self._log_model_preview_once(
-                f"generation-not-requested:{kind}",
-                "実モデルは未生成のため仮形状で表示します。"
-                "Inspectorの「実モデルを生成」を押してください。", "info")
-            return None
-        # 同じモデルの生成を並行させない（ポーズ変更時の連続生成対策）。
-        if any(key.startswith(str(self.model_mesh_cache_dir / kind))
-               for key in self.model_mesh_in_progress):
-            return None
-        executable = self.find_game_executable(prompt=False)
-        if executable is None:
-            self._log_model_preview_once(
-                "no-executable",
-                "実モデル表示にはゲーム実行ファイルが必要です。"
-                "Visual Studioで一度ビルドしてください。")
-            return None
-        animation = info["animations"].get(animation_key, {})
-        animation_path = animation.get("path", "") if animation_key else ""
-        animation_argument = str(self.resolve_path(animation_path)) \
-            if animation_path and \
-            self.resolve_path(animation_path).exists() else "-"
-        self.model_mesh_in_progress.add(cache_key)
-        self.log("実モデルメッシュを裏で生成しています…", "info")
-        thread = threading.Thread(
-            target=self._generate_model_mesh,
-            args=(executable, model_file, cache_path, animation_argument,
-                  animation_time),
-            daemon=True)
-        thread.start()
+        # ここでは生成を起動しない。生成は明示操作のキューだけが行う。
+        self._log_generation_guidance(kind)
         return None
-
-    def _generate_model_mesh(self, executable, model_file, cache_path,
-                             animation_argument, animation_time):
-        cache_key = str(cache_path)
-        with self.model_generation_lock:
-            success = self._run_model_mesh_generation(
-                executable, model_file, cache_path, animation_argument,
-                animation_time)
-        self.model_mesh_in_progress.discard(cache_key)
-        if not success:
-            self.model_mesh_failed.add(cache_key)
-        try:
-            self.root.after(0, self._on_model_mesh_generated, success)
-        except tk.TclError:
-            pass
-
-    def _run_model_mesh_generation(self, executable, model_file,
-                                   cache_path, animation_argument,
-                                   animation_time):
-        try:
-            cache_path.parent.mkdir(parents=True, exist_ok=True)
-            command = [str(executable), "--export-model-mesh",
-                       str(model_file), str(cache_path),
-                       animation_argument, f"{animation_time:.3f}"]
-            result = subprocess.run(
-                command, cwd=str(self.repository_root),
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                timeout=60, **self._hidden_subprocess_kwargs())
-            return result.returncode == 0 and cache_path.exists() and \
-                cache_path.stat().st_size > 0
-        except (OSError, subprocess.SubprocessError):
-            return False
-
-    def _on_model_mesh_generated(self, success):
-        if success:
-            self.log("実モデルメッシュを生成しました。", "ok")
-        else:
-            self.log("実モデルメッシュの生成に失敗したため、"
-                     "プレビュー画像か仮形状で表示します。", "warning")
-        self.draw_preview()
 
     @staticmethod
     def _normalize_mesh(vertices, triangles):
@@ -2829,9 +3109,17 @@ class TunerApp:
             variable=self.inspector_preview_time_var,
             command=self._on_inspector_preview_time)
         slider.pack(fill=tk.X)
-        ttk.Button(body, text="実モデルを生成（プレビュー再生成）",
+        button_row = ttk.Frame(body, style="Panel.TFrame")
+        button_row.pack(fill=tk.X, pady=2)
+        ttk.Button(button_row, text="実モデルを生成（プレビュー再生成）",
                    command=self._regenerate_inspector_preview).pack(
-                       anchor=tk.W, pady=2)
+                       side=tk.LEFT)
+        ttk.Button(button_row, text="生成を停止",
+                   command=self.stop_model_generation).pack(
+                       side=tk.LEFT, padx=4)
+        self._note(body, "生成はこのモデルの分だけを順番に行います。"
+                         "失敗した場合はConsoleに理由が出て、自動では"
+                         "再試行しません。")
         self._update_inspector_model_preview()
 
     def _inspector_preview_duration(self, kind):
@@ -2859,21 +3147,34 @@ class TunerApp:
     def _apply_pose_mesh_update(self):
         self.pose_mesh_timer = None
         self.pose_mesh_last_request = time.monotonic()
+        kind = self.inspector_preview_kind
+        # 生成を許可済みで失敗していないモデルだけ、ポーズ分を
+        # 未実行キューへ置き換えて入れる。再生中の連続生成はしない。
+        if kind is not None and self._generation_allowed(kind) and \
+                not self.inspector_preview_playing and \
+                self._generation_failure_key(kind) not in \
+                self.model_generation_failed_kinds:
+            quantized_time = round(self.inspector_preview_time * 10) / 10.0
+            self._request_model_generation(
+                kind, self.inspector_preview_animation, quantized_time,
+                replace_pending=True)
         self.draw_preview()
 
     def _regenerate_inspector_preview(self):
         kind = self.inspector_preview_kind
         if kind is None:
             return
-        # 明示操作なので、ここで初めて生成を許可する。
-        self.model_generation_enabled.update(("player", "enemy", "gun"))
-        self.log("実モデルを裏で生成します。ウィンドウは表示されません。",
-                 "info")
-        # 失敗記録を消して再試行できるようにする。
-        self.model_preview_failed.clear()
-        self.model_mesh_failed.clear()
-        self.model_preview_log_keys = {key for key in self.model_preview_log_keys if not key.startswith("generation-not-requested")}
-        self.model_preview_log_keys.discard("no-executable")
+        # 明示操作なので、このモデルの失敗記録だけ消して再試行を許可する。
+        # 他のモデルまで一斉に生成しない（連続起動の原因になるため）。
+        self.model_generation_failed_kinds.discard(
+            self._generation_failure_key(kind))
+        self.model_preview_log_keys = {
+            key for key in self.model_preview_log_keys
+            if not key.startswith(("generation-not-requested",
+                                   "generation-failed"))}
+        quantized_time = round(self.inspector_preview_time * 10) / 10.0
+        self._request_model_generation(
+            kind, self.inspector_preview_animation, quantized_time)
         self._update_inspector_model_preview()
         self.draw_preview()
 
@@ -4273,20 +4574,48 @@ class TunerApp:
         self.draw_preview()
         self.log("既定値へ戻しました。保存するまでファイルは変わりません。")
 
-    def find_game_executable(self, prompt=True):
+    # 表示モードや生成モードの挙動を決めるソース。
+    # これらより実行ファイルが古いと、引数を無視して通常ゲームとして
+    # 起動する等の症状になるため、鮮度を確認する。
+    _EXECUTABLE_SOURCE_PATHS = (
+        "Code/WinMain.cpp",
+        "App/ModelPreviewRenderer.cpp",
+        "App/ModelPreviewRenderer.h",
+        "App/GameApplication.cpp",
+        "App/GameApplication.h",
+        "Sys/TuningConfig.cpp",
+        "Game/PlayerDraw.cpp",
+        "Game/PlayerCombat.cpp",
+    )
+
+    def _game_executable_candidates(self):
+        candidates = []
         configured = self.editor_settings.get("gameExecutablePath", "")
-        if configured and Path(configured).exists():
-            return Path(configured)
-        candidates = [
-            self.repository_root / "ThroallIn.exe",
+        if configured:
+            candidates.append(Path(configured))
+        candidates.extend([
             self.repository_root / "x64" / "Release" / "ThroallIn.exe",
             self.repository_root / "x64" / "Debug" / "ThroallIn.exe",
             self.repository_root / "Release" / "ThroallIn.exe",
             self.repository_root / "Debug" / "ThroallIn.exe",
-        ]
+            self.repository_root / "ThroallIn.exe",
+        ])
+        existing = []
+        seen = set()
         for candidate in candidates:
-            if candidate.exists():
-                return candidate
+            key = str(candidate).lower()
+            if key not in seen and candidate.exists():
+                seen.add(key)
+                existing.append(candidate)
+        return existing
+
+    def find_game_executable(self, prompt=True):
+        # ルート直下の古いコピー等を掴まないよう、候補の中で
+        # 最も新しい実行ファイルを使う。
+        candidates = self._game_executable_candidates()
+        if candidates:
+            return max(candidates,
+                       key=lambda path: path.stat().st_mtime_ns)
         if not prompt:
             return None
         chosen = filedialog.askopenfilename(
@@ -4299,6 +4628,84 @@ class TunerApp:
         self.editor_settings["gameExecutablePath"] = chosen
         self.save_editor_settings()
         return Path(chosen)
+
+    def _executable_freshness(self, executable=None):
+        """(古いか, 実行ファイル, 最も新しい関係ソース) を返す。"""
+        if executable is None:
+            executable = self.find_game_executable(prompt=False)
+        if executable is None:
+            return False, None, None
+        try:
+            executable_time = executable.stat().st_mtime
+        except OSError:
+            return False, executable, None
+        newest_source = None
+        newest_time = 0.0
+        for relative in self._EXECUTABLE_SOURCE_PATHS:
+            source = self.repository_root / relative
+            try:
+                modified = source.stat().st_mtime
+            except OSError:
+                continue
+            if modified > newest_time:
+                newest_time = modified
+                newest_source = source
+        # ファイルコピー直後等の誤判定を避けるため数秒の猶予を持つ。
+        is_stale = newest_source is not None and \
+            executable_time + 2.0 < newest_time
+        return is_stale, executable, newest_source
+
+    def _update_executable_status(self):
+        is_stale, executable, newest_source = \
+            self._executable_freshness()
+        if self.exe_status_label is not None:
+            if executable is None:
+                text, color = "exe未ビルド", COLORS["warning"]
+            elif is_stale:
+                text, color = "要再ビルド", COLORS["error"]
+            else:
+                text, color = "exe最新", COLORS["muted"]
+            try:
+                self.exe_status_label.configure(text=text, foreground=color)
+            except tk.TclError:
+                pass
+        if executable is None:
+            self._log_model_preview_once(
+                "no-executable",
+                "ゲーム実行ファイルがありません。Visual Studioで"
+                "ビルドしてください。", "warning")
+        elif is_stale:
+            key = f"{executable}:{executable.stat().st_mtime_ns}"
+            if key != self._exe_stale_warned_key:
+                self._exe_stale_warned_key = key
+                self.log(
+                    f"ゲームの再ビルドが必要です。実行ファイル "
+                    f"{executable} が {newest_source.name} より古いため、"
+                    "表示モードや実モデル生成の引数が効かない可能性が"
+                    "あります。HierarchyのBuildかVisual Studioで"
+                    "ビルドしてください。", "error")
+        return is_stale, executable, newest_source
+
+    def _warn_if_executable_stale(self, context):
+        """古ければ警告してTrue（生成は止める）。"""
+        is_stale, executable, newest_source = \
+            self._update_executable_status()
+        if not is_stale:
+            return False
+        self.log(
+            f"{context}を中止しました。実行ファイルが古いままでは"
+            "引数が無視され、通常ゲームとして起動してしまいます。"
+            "先にゲームを再ビルドしてください。", "error")
+        if messagebox.askyesno(
+                "ゲームの再ビルドが必要です",
+                f"実行ファイルが {newest_source.name} より古いため、"
+                f"{context}の引数が効かない可能性があります。\n\n"
+                "今すぐビルドしますか？"):
+            self.run_build(
+                self.editor_settings.get("buildConfiguration", "Release"),
+                self.editor_settings.get("buildPlatform", "x64"),
+                launch_after=False)
+        return True
 
     def _on_display_setting_changed(self):
         self.editor_settings["displayMode"] = (
@@ -4389,16 +4796,45 @@ class TunerApp:
             self._update_play_button()
             return False
         if self.is_dirty:
-            self.save_config()
+            self.log("未保存の変更を設定ファイルへ保存してから起動します。")
+            if not self.save_config():
+                return False
+        gun_offset = self.config["gun"]["offset"]
+        self.log(f"設定ファイル: {self.config_path}"
+                 f"（銃オフセット X{gun_offset['x']:.2f} "
+                 f"Y{gun_offset['y']:.2f} Z{gun_offset['z']:.2f}）")
         executable = self.find_game_executable()
         if executable is None:
             self.log("ゲーム実行ファイルが見つかりません。Visual Studioで"
                      "ビルドしてから起動してください。", "warning")
             return False
+        is_stale, _exe, newest_source = self._update_executable_status()
+        if is_stale:
+            choice = messagebox.askyesnocancel(
+                "ゲームの再ビルドが必要です",
+                f"実行ファイルが {newest_source.name} より古いため、"
+                "ウィンドウ／フルスクリーンの選択が効かない可能性が"
+                "あります。\n\n「はい」: 今すぐビルドする\n"
+                "「いいえ」: このまま起動する\n"
+                "「キャンセル」: 起動しない")
+            if choice is None:
+                self.log("起動を取り消しました。先に再ビルドして"
+                         "ください。", "warning")
+                return False
+            if choice:
+                self.run_build(
+                    self.editor_settings.get(
+                        "buildConfiguration", "Release"),
+                    self.editor_settings.get("buildPlatform", "x64"),
+                    launch_after=False)
+                return False
+            self.log("古い実行ファイルのまま起動します。表示モードが"
+                     "効かない場合は再ビルドしてください。", "warning")
         arguments = [str(executable)]
         if preview:
             arguments.append("--tuning-preview")
         arguments.extend(self._display_arguments())
+        self.log("起動コマンド: " + self._format_command(arguments))
         try:
             self.game_process = subprocess.Popen(
                 arguments, cwd=str(self.repository_root))

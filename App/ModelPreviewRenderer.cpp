@@ -53,7 +53,32 @@ float ToRadians(float degrees)
     return degrees * kPi / 180.0f;
 }
 
+/// @brief 結果を書いて終了コードを返す。
+int FinishGeneration(const std::string& outputPath, int resultCode,
+                     const std::string& detail)
+{
+    WriteGenerationLog(outputPath, resultCode, detail);
+    return resultCode;
+}
+
 } // namespace
+
+void WriteGenerationLog(const std::string& outputPath, int resultCode,
+                        const std::string& detail)
+{
+    if (outputPath.empty()) {
+        return;
+    }
+    std::error_code error;
+    const std::filesystem::path logPath(outputPath + ".log");
+    if (logPath.has_parent_path()) {
+        std::filesystem::create_directories(logPath.parent_path(), error);
+    }
+    std::ofstream output(logPath, std::ios::binary | std::ios::trunc);
+    if (output) {
+        output << "result=" << resultCode << " " << detail << "\n";
+    }
+}
 
 bool ParseModelPreviewRequest(const char* commandLine,
                               ModelPreviewRequest& request)
@@ -85,15 +110,27 @@ bool ParseModelPreviewRequest(const char* commandLine,
 
 int RenderModelPreview(const ModelPreviewRequest& request)
 {
+    if (!std::filesystem::exists(request.modelPath)) {
+        return FinishGeneration(request.outputPath, 8,
+                                "model file not found: " +
+                                    request.modelPath);
+    }
     const int modelHandle = MV1LoadModel(request.modelPath.c_str());
     if (modelHandle == -1) {
-        return 2;
+        return FinishGeneration(request.outputPath, 2,
+                                "model load failed: " + request.modelPath);
     }
 
     int animationModelHandle = -1;
     int attachIndex = -1;
     if (!request.animationPath.empty() && request.animationPath != "-") {
         animationModelHandle = MV1LoadModel(request.animationPath.c_str());
+        if (animationModelHandle == -1) {
+            MV1DeleteModel(modelHandle);
+            return FinishGeneration(
+                request.outputPath, 9,
+                "animation load failed: " + request.animationPath);
+        }
         if (animationModelHandle != -1) {
             attachIndex =
                 MV1AttachAnim(modelHandle, 0, animationModelHandle, FALSE);
@@ -139,7 +176,8 @@ int RenderModelPreview(const ModelPreviewRequest& request)
         if (animationModelHandle != -1) {
             MV1DeleteModel(animationModelHandle);
         }
-        return 3;
+        return FinishGeneration(request.outputPath, 3,
+                                "preview screen creation failed");
     }
 
     SetDrawScreen(screenHandle);
@@ -188,7 +226,12 @@ int RenderModelPreview(const ModelPreviewRequest& request)
     if (animationModelHandle != -1) {
         MV1DeleteModel(animationModelHandle);
     }
-    return saveResult == 0 ? 0 : 4;
+    if (saveResult != 0) {
+        return FinishGeneration(request.outputPath, 4,
+                                "preview image save failed: " +
+                                    request.outputPath);
+    }
+    return FinishGeneration(request.outputPath, 0, "preview image saved");
 }
 
 bool ParseModelMeshExportRequest(const char* commandLine,
@@ -219,15 +262,27 @@ bool ParseModelMeshExportRequest(const char* commandLine,
 
 int ExportModelMesh(const ModelMeshExportRequest& request)
 {
+    if (!std::filesystem::exists(request.modelPath)) {
+        return FinishGeneration(request.outputPath, 8,
+                                "model file not found: " +
+                                    request.modelPath);
+    }
     const int modelHandle = MV1LoadModel(request.modelPath.c_str());
     if (modelHandle == -1) {
-        return 2;
+        return FinishGeneration(request.outputPath, 2,
+                                "model load failed: " + request.modelPath);
     }
 
     int animationModelHandle = -1;
     int attachIndex = -1;
     if (!request.animationPath.empty() && request.animationPath != "-") {
         animationModelHandle = MV1LoadModel(request.animationPath.c_str());
+        if (animationModelHandle == -1) {
+            MV1DeleteModel(modelHandle);
+            return FinishGeneration(
+                request.outputPath, 9,
+                "animation load failed: " + request.animationPath);
+        }
         if (animationModelHandle != -1) {
             attachIndex =
                 MV1AttachAnim(modelHandle, 0, animationModelHandle, FALSE);
@@ -261,7 +316,8 @@ int ExportModelMesh(const ModelMeshExportRequest& request)
     // 反映された頂点位置・法線を返す。
     if (MV1SetupReferenceMesh(modelHandle, -1, TRUE) == -1) {
         cleanup();
-        return 3;
+        return FinishGeneration(request.outputPath, 3,
+                                "reference mesh setup failed");
     }
     MV1RefreshReferenceMesh(modelHandle, -1, TRUE);
     const MV1_REF_POLYGONLIST referenceMesh =
@@ -270,7 +326,8 @@ int ExportModelMesh(const ModelMeshExportRequest& request)
         referenceMesh.Polygons == nullptr ||
         referenceMesh.Vertexs == nullptr) {
         cleanup();
-        return 4;
+        return FinishGeneration(request.outputPath, 4,
+                                "reference mesh is empty");
     }
 
     // エディタ側の描画負荷を抑えるため、三角形数を上限へ間引く。
@@ -332,7 +389,8 @@ int ExportModelMesh(const ModelMeshExportRequest& request)
     }
     if (triangles.empty()) {
         cleanup();
-        return 5;
+        return FinishGeneration(request.outputPath, 5,
+                                "no valid triangles");
     }
 
     // 形状の規模が分かるよう、メッシュ構成の数も併せて書き出す。
@@ -358,7 +416,9 @@ int ExportModelMesh(const ModelMeshExportRequest& request)
     std::ofstream output(request.outputPath, std::ios::binary);
     if (!output) {
         cleanup();
-        return 6;
+        return FinishGeneration(request.outputPath, 6,
+                                "output file open failed: " +
+                                    request.outputPath);
     }
     output << "{\"version\":1";
     output << ",\"meshCount\":" << meshCount;
@@ -395,5 +455,10 @@ int ExportModelMesh(const ModelMeshExportRequest& request)
     const bool isWritten = static_cast<bool>(output);
     output.close();
     cleanup();
-    return isWritten ? 0 : 7;
+    if (!isWritten) {
+        return FinishGeneration(request.outputPath, 7,
+                                "output file write failed: " +
+                                    request.outputPath);
+    }
+    return FinishGeneration(request.outputPath, 0, "model mesh exported");
 }
