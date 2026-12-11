@@ -16,11 +16,17 @@ namespace Params {
 
     // ========== Timescale ==========
     constexpr float TIMESCALE_NORMAL = 1.0f;         // Normal speed
-    constexpr float TIMESCALE_SLOW = 0.2f;           // Slow-mo multiplier (adjustable later)
+    constexpr float TIMESCALE_SLOW = 0.25f;          // World slow-mo while holding the coin throw
+    constexpr float COIN_TIMESCALE = 0.60f;          // Coin uses raw dt * this (never world dt * this)
+    constexpr float COIN_FORWARD_SPEED = 6.5f;
+    constexpr float COIN_UP_SPEED = 7.5f;
+    constexpr float COIN_GRAVITY = 22.0f;
+    constexpr float COIN_HIT_RANGE = 6.5f;
     constexpr float SLOW_TRANSITION_SPEED = 5.0f;    // frames to transition into slow
 
     // ========== Just Timing ==========
-    constexpr int JUST_TOLERANCE_FRAMES = 3;         // ±3 frames 60fps = ~100ms
+    constexpr int JUST_TOLERANCE_FRAMES = 3;         // Legacy design note: about +/-3 frames
+    constexpr float JUST_COIN_VY_THRESHOLD = 1.6f;   // |coin vy| at/near apex; about 0.24s real time
     constexpr float JUST_HIT_DAMAGE_MULT = 2.5f;     // Damage multiplier on just hit
 
     // ========== Reload System ==========
@@ -29,7 +35,10 @@ namespace Params {
     constexpr float RELOAD_SPEED = 2.0f;             // bar travel speed (1.0 = full traverse per second)
 
     // ========== Damage System ==========
-    constexpr float DAMAGE_PER_COIN = 10.0f;         // Base damage per coin hit
+    constexpr float DAMAGE_PER_COIN = 25.0f;         // Base reflect damage (enemy HP is 100)
+    constexpr float WEAK_PER_COIN = 50.0f;           // Normal hit: two hits to WEAK/launch
+    constexpr float WEAK_PER_JUST_COIN = 100.0f;     // Just hit: immediate WEAK/launch
+    constexpr float AIRBORNE_DAMAGE_MULT = 2.0f;     // Airborne follow-up / finish bonus
     constexpr float SELF_HIT_DAMAGE = 5.0f;          // Damage if shot misses and hits self
 
     // ========== Audio ==========

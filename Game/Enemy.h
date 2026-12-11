@@ -26,7 +26,14 @@ public:
     float GetWeakGauge() const { return weakGauge; }
     bool  IsWeak() const { return isWeak; }
     bool  IsAirborne() const { return airborne; }
+    float GetHP() const { return hp_; }
+    float GetMaxHP() const { return maxHp_; }
+    bool  IsDead() const { return dead_; }
+    bool  IsAttacking() const { return attackWindupTimer_ > 0.0f; }
+    bool  ConsumeAttackHit();
 
+    // Returns true when this hit kills the enemy.
+    bool ApplyReflectHit(float damage, float weakGain);
     void ApplyHitWEAK(float weakGain);
     void Launch();
     void FinishAssault();
@@ -74,6 +81,13 @@ private:
     std::vector<VECTOR> path_;
     int currentPathIndex_ = 0;
     float pathRecalcTimer_ = 0.0f;
+
+    float hp_ = 100.0f;
+    float maxHp_ = 100.0f;
+    bool dead_ = false;
+    float attackCooldownTimer_ = 1.2f;
+    float attackWindupTimer_ = 0.0f;
+    bool attackHitPending_ = false;
 
     // WEAK / airborne
     float weakGauge = 0.0f; // 0..100

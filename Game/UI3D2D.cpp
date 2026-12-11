@@ -6,6 +6,13 @@ void DrawEnemyUI(const Enemy& e, bool lockedOn)
     VECTOR head = VAdd(e.GetPosition(), VGet(0.0f, 2.0f, 0.0f));
     VECTOR s = ConvWorldPosToScreenPos(head);
 
+    if (e.IsDead()) return;
+    // HP bar above the WEAK gauge
+    DrawBox((int)s.x-30, (int)s.y-48, (int)s.x+30, (int)s.y-44, GetColor(40,40,40), TRUE);
+    int hpw = (int)(60.0f * (e.GetHP() / e.GetMaxHP()));
+    if (hpw < 0) hpw = 0;
+    if (hpw > 60) hpw = 60;
+    DrawBox((int)s.x-30, (int)s.y-48, (int)s.x-30 + hpw, (int)s.y-44, GetColor(80,220,120), TRUE);
     // background
     DrawBox((int)s.x-30, (int)s.y-40, (int)s.x+30, (int)s.y-36, GetColor(40,40,40), TRUE);
     int w = (int)(60.0f * (e.GetWeakGauge()/100.0f));

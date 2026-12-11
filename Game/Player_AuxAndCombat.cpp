@@ -1,7 +1,7 @@
-// Player_AuxAndCombat.cpp
-// ŠT—v:
-//  - •â•ƒ†ƒjƒbƒgiAuxj‚ÌŠÇ—‚Æí“¬ŠÖ˜Aˆ—‚ğˆµ‚¤ƒtƒ@ƒCƒ‹B
-//  - Aux ‚Ì”­ËAƒQ[ƒW‰ñ•œAŠoÁó‘Ô‚ÌŠÇ—‚È‚Ç‚Ì API ‚ğ’ñ‹Ÿ‚µ‚Ü‚·B
+ï»¿// Player_AuxAndCombat.cpp
+// æ¦‚è¦:
+//  - è£œåŠ©ãƒ¦ãƒ‹ãƒƒãƒˆï¼ˆAuxï¼‰ã®ç®¡ç†ã¨æˆ¦é—˜é–¢é€£å‡¦ç†ã‚’æ‰±ã†ãƒ•ã‚¡ã‚¤ãƒ«ã€‚
+//  - Aux ã®ç™ºå°„ã€ã‚²ãƒ¼ã‚¸å›å¾©ã€è¦šé†’çŠ¶æ…‹ã®ç®¡ç†ãªã©ã® API ã‚’æä¾›ã—ã¾ã™ã€‚
 
 #include "Player.h"
 #include "../Sys/Assets.h"
@@ -21,9 +21,9 @@ Game::WeaponType Player::GetEquippedWeapon() const
     return equippedWeapon_;
 }
 
-// `newWeapon` ‚ğ‘•”õ‚µ‚æ‚¤‚Æ‚·‚éBŒğŠ·‚ª”­¶‚µ‚½ê‡‚Í true ‚ğ•Ô‚µA
-// ˆÈ‘O‚Ì‘•”õ‚ğ `oldOut` ‚É‘‚«‚Şinullptr ‚Å‚È‚¯‚ê‚ÎjB
-// `newWeapon` ‚ªŒ»İ‚Ì‘•”õ‚Æ“¯‚¶‚Å•ÏX‚ª‚È‚©‚Á‚½ê‡‚Í false ‚ğ•Ô‚·B
+// `newWeapon` ã‚’è£…å‚™ã—ã‚ˆã†ã¨ã™ã‚‹ã€‚äº¤æ›ãŒç™ºç”Ÿã—ãŸå ´åˆã¯ true ã‚’è¿”ã—ã€
+// ä»¥å‰ã®è£…å‚™ã‚’ `oldOut` ã«æ›¸ãè¾¼ã‚€ï¼ˆnullptr ã§ãªã‘ã‚Œã°ï¼‰ã€‚
+// `newWeapon` ãŒç¾åœ¨ã®è£…å‚™ã¨åŒã˜ã§å¤‰æ›´ãŒãªã‹ã£ãŸå ´åˆã¯ false ã‚’è¿”ã™ã€‚
 bool Player::TryEquipWeapon(Game::WeaponType newWeapon, Game::WeaponType* oldOut)
 {
     // No-op when equipping the same weapon
@@ -81,8 +81,8 @@ bool Player::TryEquipWeapon(Game::WeaponType newWeapon, Game::WeaponType* oldOut
     return true;
 }
 
-// Œã•ûŒİŠ·—p‚Ìƒwƒ‹ƒp[: ŒğŠ·‚ªs‚í‚ê‚½ê‡‚ÍˆÈ‘O‚Ì•Ší‚ğ•Ô‚µA
-// ‚»‚¤‚Å‚È‚¢ê‡‚Í `Game::WeaponType::None` ‚ğ•Ô‚·B
+// å¾Œæ–¹äº’æ›ç”¨ã®ãƒ˜ãƒ«ãƒ‘ãƒ¼: äº¤æ›ãŒè¡Œã‚ã‚ŒãŸå ´åˆã¯ä»¥å‰ã®æ­¦å™¨ã‚’è¿”ã—ã€
+// ãã†ã§ãªã„å ´åˆã¯ `Game::WeaponType::None` ã‚’è¿”ã™ã€‚
 Game::WeaponType Player::EquipWeapon(Game::WeaponType newWeapon)
 {
     Game::WeaponType old = Game::WeaponType::None;
@@ -102,15 +102,14 @@ void Player::OnIncomingAttack()
 
 bool Player::IsInvulnerable() const
 {
-    unsigned int now = GetNowCount();
-    return (now - lastDodgeTimeMs_) < dodgeDurationMs_;
+    return dodgeTimer_ > 0.0f || hurtInvulnerableTimer_ > 0.0f;
 }
 
 void Player::SetAwakened(bool v)
 {
     awakened = v;
     if (v) {
-        // ƒoƒtƒpƒ‰ƒ[ƒ^
+        // ãƒãƒ•ãƒ‘ãƒ©ãƒ¡ãƒ¼ã‚¿
         attackCooldownMs_ = baseAttackCooldownMs_ * 0.6f;
         auxGaugeRegenRate = baseAuxGaugeRegenRate * 3.0f;
         justWindowMs_ = baseJustWindowMs_ + 100;
@@ -132,12 +131,12 @@ void Player::UpdateAux(float dt, ProjectileManager& pm)
     if (auxLeft) auxLeft->Update(dt);
     if (auxRight) auxRight->Update(dt);
 
-    // ƒpƒbƒVƒu‰ñ•œ
+    // ãƒ‘ãƒƒã‚·ãƒ–å›å¾©
     if (!awakened) {
         auxGauge += auxGaugeRegenRate * dt;
         if (auxGauge > 100.0f) auxGauge = 100.0f;
     } else {
-        // awakenedó‘Ô: ”­ËƒRƒXƒg‚È‚µ‚¾‚ªƒQ[ƒW‚ÍãŒÀ‚Å§ŒÀ
+        // awakenedçŠ¶æ…‹: ç™ºå°„ã‚³ã‚¹ãƒˆãªã—ã ãŒã‚²ãƒ¼ã‚¸ã¯ä¸Šé™ã§åˆ¶é™
         auxGauge += auxGaugeRegenRate * dt;
         if (auxGauge > 100.0f) auxGauge = 100.0f;
     }

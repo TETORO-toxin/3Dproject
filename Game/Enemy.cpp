@@ -132,126 +132,117 @@ void Enemy::Update(float dt)
 
 void Enemy::Update(float dt, const std::vector<Enemy*>& neighbors, const VECTOR& playerPos)
 {
-    // airborne vertical physics
+    if (dead_) return;
+
+    if (attackCooldownTimer_ > 0.0f) attackCooldownTimer_ = (std::max)(0.0f, attackCooldownTimer_ - dt);
+
+    // Airborne vertical physics. Landing without a follow-up resets WEAK.
     if (airborne) {
-        velY -= 9.8f * dt; // 重力
+        velY -= 9.8f * dt;
         pos_.y += velY * dt;
         if (pos_.y <= 0.0f) {
             pos_.y = 0.0f;
             airborne = false;
             velY = 0.0f;
+            isWeak = false;
+            weakGauge = 0.0f;
         }
     }
 
-    // ensure current animation is attached; retry attach if missing
     if (attachedAnimAttachIndex_ == -1 && modelHandle_ >= 0 && !currentAnim_.empty()) {
         PlayAnimation(currentAnim_, animLoop_);
-
-        static std::string lastMissingAnim;
-        if (attachedAnimAttachIndex_ == -1 && lastMissingAnim != currentAnim_) {
-            std::cerr << "Enemy: attach missing for anim '" << currentAnim_ << "' (modelHandle=" << modelHandle_ << ")\n";
-            for (auto &p : animModelHandles_) {
-                std::cerr << "  anim candidate '" << p.first << "' -> handle=" << p.second << "\n";
-            }
-            lastMissingAnim = currentAnim_;
-        }
     }
 
-    // path-following: if navMesh_ is set, periodically request path to targetPos_
+    VECTOR toPlayer = VSub(playerPos, pos_);
+    const float playerDistXZ = sqrtf(toPlayer.x * toPlayer.x + toPlayer.z * toPlayer.z);
+    auto facePlayer = [&]() {
+        if (playerDistXZ <= 0.001f) return;
+        float targetYaw = atan2f(toPlayer.x, toPlayer.z) + 3.14159265f;
+        yaw_ = ApproachAngle(yaw_, targetYaw, turnSpeed_ * dt);
+    };
+
+    // Attack: clear wind-up, then one pending hit for SceneMgr to resolve.
+    if (attackWindupTimer_ > 0.0f) {
+        attackWindupTimer_ -= dt;
+        facePlayer();
+        if (attackWindupTimer_ <= 0.0f) {
+            attackWindupTimer_ = 0.0f;
+            attackHitPending_ = true;
+            attackCooldownTimer_ = 1.6f;
+            if (currentAnim_ != "idle") PlayAnimation("idle", true);
+        }
+        UpdateAnimation(dt);
+        return;
+    }
+    if (!airborne && playerDistXZ <= 2.45f && attackCooldownTimer_ <= 0.0f) {
+        attackWindupTimer_ = 0.45f;
+        facePlayer();
+        PlayAnimation("attack", false);
+        UpdateAnimation(dt);
+        return;
+    }
+
     pathRecalcTimer_ -= dt;
-    if (navMesh_ && pathRecalcTimer_ <= 0.0f) {
+    if (navMesh_ && pathRecalcTimer_ <= 0.0f && !airborne) {
         pathRecalcTimer_ = 0.2f;
         RequestPathTo(targetPos_);
     }
 
-    // temporarily pause chase when the enemy gets too close to the player
-    if (chasePauseTimer_ > 0.0f) {
-        chasePauseTimer_ -= dt;
-        if (currentAnim_ != "idle") PlayAnimation("idle", true);
-    }
-
+    // Follow the NavMesh path; only cut directly to the player with line of sight.
     VECTOR moveTarget = targetPos_;
-    int bestIndex = currentPathIndex_;
     if (!path_.empty() && currentPathIndex_ < (int)path_.size()) {
-        const int maxAdvance = 4;
-        int lastIndex = (int)path_.size() - 1;
-        for (int i = currentPathIndex_; i <= lastIndex && i <= currentPathIndex_ + maxAdvance; ++i) {
-            if (HasLineOfSight(pos_, path_[i])) {
-                bestIndex = i;
-            }
+        while (currentPathIndex_ < (int)path_.size()) {
+            VECTOR wp = path_[currentPathIndex_];
+            float dx = wp.x - pos_.x;
+            float dz = wp.z - pos_.z;
+            if (dx * dx + dz * dz > 0.36f) break;
+            ++currentPathIndex_;
         }
-        moveTarget = path_[bestIndex];
+        if (currentPathIndex_ < (int)path_.size()) {
+            int bestIndex = currentPathIndex_;
+            const int lastIndex = (int)path_.size() - 1;
+            for (int i = currentPathIndex_; i <= lastIndex && i <= currentPathIndex_ + 4; ++i) {
+                if (HasLineOfSight(pos_, path_[i])) bestIndex = i;
+            }
+            currentPathIndex_ = bestIndex;
+            moveTarget = path_[bestIndex];
+        }
+    } else if (navMesh_ && !HasLineOfSight(pos_, targetPos_)) {
+        moveTarget = pos_; // no path and no sight: do not walk through blocked cells
     }
-
-    if (navMesh_ && path_.empty()) {
-        moveTarget = pos_;
-    }
+    if (HasLineOfSight(pos_, playerPos)) moveTarget = playerPos;
 
     VECTOR desiredMove = VGet(0.0f, 0.0f, 0.0f);
-
-    // 1) Preserve a safe player distance. Once very close, pause for a beat instead of zipping to zero.
-    VECTOR toPlayer = VSub(playerPos, pos_);
-    float playerDistXZ = sqrtf(toPlayer.x * toPlayer.x + toPlayer.z * toPlayer.z);
-    if (playerDistXZ > 0.001f) {
-        if (playerDistXZ < playerStopDistance_ && chasePauseTimer_ <= 0.0f) {
-            chasePauseTimer_ = chasePauseDuration_;
-        }
-
-        if (chasePauseTimer_ <= 0.0f) {
-            VECTOR dir = VGet(toPlayer.x / playerDistXZ, 0.0f, toPlayer.z / playerDistXZ);
-            desiredMove = VAdd(desiredMove, VScale(dir, 1.0f));
-        }
+    if (!airborne && playerDistXZ > playerStopDistance_) {
+        VECTOR toTarget = VSub(moveTarget, pos_);
+        float len = sqrtf(toTarget.x * toTarget.x + toTarget.z * toTarget.z);
+        if (len > 0.001f) desiredMove = VGet(toTarget.x / len, 0.0f, toTarget.z / len);
     }
 
-    // 2) Keep a buffer between nearby enemies so they don't stack into each other.
     for (Enemy* other : neighbors) {
-        if (other == this) continue;
-
+        if (!other || other == this || other->IsDead()) continue;
         VECTOR diff = VSub(pos_, other->GetPosition());
-        float dx = diff.x;
-        float dz = diff.z;
-        float distXZ = sqrtf(dx * dx + dz * dz);
-
+        float distXZ = sqrtf(diff.x * diff.x + diff.z * diff.z);
         if (distXZ > 0.0001f && distXZ < enemySeparationRadius_) {
             float push = enemySeparationRadius_ - distXZ;
-            float nx = dx / distXZ;
-            float nz = dz / distXZ;
-
-            VECTOR repel = VGet(nx * push * enemySeparationStrength_,
-                                0.0f,
-                                nz * push * enemySeparationStrength_);
-            desiredMove = VAdd(desiredMove, repel);
+            desiredMove.x += (diff.x / distXZ) * push * enemySeparationStrength_;
+            desiredMove.z += (diff.z / distXZ) * push * enemySeparationStrength_;
         }
     }
 
-    // 3) Apply movement if there is any desired direction.
     float moveLen = sqrtf(desiredMove.x * desiredMove.x + desiredMove.z * desiredMove.z);
-    if (moveLen > 0.0001f) {
+    if (moveLen > 0.0001f && !airborne) {
         VECTOR dir = VGet(desiredMove.x / moveLen, 0.0f, desiredMove.z / moveLen);
-        float move = moveSpeed_ * dt;
-        if (move > moveLen) move = moveLen;
-
-        pos_.x += dir.x * move;
-        pos_.z += dir.z * move;
-
-        // face the player while not paused
-        if (chasePauseTimer_ <= 0.0f) {
-            VECTOR lookDiff = VSub(playerPos, pos_);
-            float ldx = lookDiff.x;
-            float ldz = lookDiff.z;
-            float lookDist = sqrtf(ldx * ldx + ldz * ldz);
-            if (lookDist > 0.001f) {
-                float targetYaw = atan2f(ldx, ldz) + 3.14159265f; // flip so model faces forward
-                yaw_ = ApproachAngle(yaw_, targetYaw, turnSpeed_ * dt);
-            }
-        }
-
+        pos_.x += dir.x * moveSpeed_ * dt;
+        pos_.z += dir.z * moveSpeed_ * dt;
+        pos_.x = (std::max)(-48.0f, (std::min)(48.0f, pos_.x));
+        pos_.z = (std::max)(-48.0f, (std::min)(48.0f, pos_.z));
+        facePlayer();
         if (currentAnim_ != "move") PlayAnimation("move", true);
-    } else {
-        if (currentAnim_ != "idle") PlayAnimation("idle", true);
+    } else if (!airborne && currentAnim_ != "idle") {
+        PlayAnimation("idle", true);
     }
 
-    // update animation playhead
     UpdateAnimation(dt);
 }
 
@@ -315,35 +306,57 @@ void Enemy::NudgePosition(const VECTOR& delta)
     pos_.z += delta.z;
 }
 
+bool Enemy::ConsumeAttackHit()
+{
+    const bool pending = attackHitPending_;
+    attackHitPending_ = false;
+    return pending && !dead_;
+}
+
+bool Enemy::ApplyReflectHit(float damage, float weakGain)
+{
+    if (dead_ || damage <= 0.0f) return dead_;
+    hp_ = (std::max)(0.0f, hp_ - damage);
+    if (hp_ <= 0.0f) {
+        dead_ = true;
+        airborne = false;
+        isWeak = false;
+        attackWindupTimer_ = 0.0f;
+        attackHitPending_ = false;
+        pos_.y = 0.0f;
+        velY = 0.0f;
+        return true;
+    }
+    ApplyHitWEAK(weakGain);
+    if (isWeak) Launch();
+    return false;
+}
+
 void Enemy::ApplyHitWEAK(float weakGain)
 {
-    if (!isWeak) {
-        // WEAK �Q�[�W�����Z
-        weakGauge = weakGauge + weakGain;
-        if (weakGauge > 100.0f) weakGauge = 100.0f;
-        if (weakGauge >= 100.0f) {
-            isWeak = true;
-            // TODO: �G�t�F�N�g����
-        }
-    }
+    if (dead_ || isWeak) return;
+    weakGauge = (std::min)(100.0f, weakGauge + weakGain);
+    if (weakGauge >= 100.0f) isWeak = true;
 }
 
 void Enemy::Launch()
 {
-    if (isWeak && !airborne) {
+    if (!dead_ && isWeak && !airborne) {
         airborne = true;
-        velY = 12.0f; // initial upward velocity
+        velY = 12.0f;
+        attackWindupTimer_ = 0.0f;
+        attackHitPending_ = false;
     }
 }
 
 void Enemy::FinishAssault()
 {
     if (airborne) {
-        // big damage / down
         airborne = false;
         isWeak = false;
         weakGauge = 0.0f;
-        pos_.y = 0.0f; // ensure grounded
+        pos_.y = 0.0f;
         velY = 0.0f;
+        attackCooldownTimer_ = (std::max)(attackCooldownTimer_, 0.8f);
     }
 }

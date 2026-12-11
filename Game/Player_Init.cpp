@@ -1,9 +1,9 @@
-// Player_Init.cpp
-// ƒTƒ}ƒŠ[:
-//  - ƒvƒŒƒCƒ„[‚Ì¶¬/”jŠü‚ÉŠÖ‚·‚éÀ‘•‚ğ‚Ü‚Æ‚ß‚½ƒtƒ@ƒCƒ‹‚Å‚·B
-//  - ƒ‚ƒfƒ‹‚ÆƒAƒjƒ[ƒVƒ‡ƒ“ƒ‚ƒfƒ‹‚Ì“Ç‚İ‚İAƒAƒjƒ[ƒVƒ‡ƒ“ƒƒ^ƒf[ƒ^‚Ì‰Šú‰»A
-//    ƒfƒoƒbƒOŒü‚¯‚ÌŠÂ‹«•Ï”ƒ`ƒFƒbƒN‚È‚ÇAƒŠƒ\[ƒX‰Šú‰»‚ÉŠÖ‚í‚éˆ—‚ğ’S‚¢‚Ü‚·B
-//  - ƒfƒXƒgƒ‰ƒNƒ^‚Å‚ÍŠeíƒAƒ^ƒbƒ`‰ğœ‚ÆƒŠƒ\[ƒX‰ğ•ú‚ğs‚¢‚Ü‚·B
+ï»¿// Player_Init.cpp
+// ã‚µãƒãƒªãƒ¼:
+//  - ãƒ—ãƒ¬ã‚¤ãƒ¤ãƒ¼ã®ç”Ÿæˆ/ç ´æ£„ã«é–¢ã™ã‚‹å®Ÿè£…ã‚’ã¾ã¨ã‚ãŸãƒ•ã‚¡ã‚¤ãƒ«ã§ã™ã€‚
+//  - ãƒ¢ãƒ‡ãƒ«ã¨ã‚¢ãƒ‹ãƒ¡ãƒ¼ã‚·ãƒ§ãƒ³ãƒ¢ãƒ‡ãƒ«ã®èª­ã¿è¾¼ã¿ã€ã‚¢ãƒ‹ãƒ¡ãƒ¼ã‚·ãƒ§ãƒ³ãƒ¡ã‚¿ãƒ‡ãƒ¼ã‚¿ã®åˆæœŸåŒ–ã€
+//    ãƒ‡ãƒãƒƒã‚°å‘ã‘ã®ç’°å¢ƒå¤‰æ•°ãƒã‚§ãƒƒã‚¯ãªã©ã€ãƒªã‚½ãƒ¼ã‚¹åˆæœŸåŒ–ã«é–¢ã‚ã‚‹å‡¦ç†ã‚’æ‹…ã„ã¾ã™ã€‚
+//  - ãƒ‡ã‚¹ãƒˆãƒ©ã‚¯ã‚¿ã§ã¯å„ç¨®ã‚¢ã‚¿ãƒƒãƒè§£é™¤ã¨ãƒªã‚½ãƒ¼ã‚¹è§£æ”¾ã‚’è¡Œã„ã¾ã™ã€‚
 
 #include "Player.h"
 #include "../Sys/Assets.h"
@@ -19,20 +19,20 @@
 #include <cctype>
 #include <cstdlib>
 
-// ƒRƒ“ƒXƒgƒ‰ƒNƒ^
-//  - ƒAƒZƒbƒgƒ}ƒl[ƒWƒƒ‚ª—^‚¦‚ç‚ê‚Ä‚¢‚ê‚Î‚»‚ê‚ğg‚Á‚Äƒx[ƒXƒ‚ƒfƒ‹‚ğæ“¾‚·‚éB
-//  - ’è‹`Ï‚İ‚ÌƒAƒjƒ[ƒVƒ‡ƒ“MV1ƒtƒ@ƒCƒ‹‚ğ—ñ‹“‚µ‚Ä“Ç‚İ‚İAƒ‚[ƒVƒ‡ƒ“ƒCƒ“ƒfƒbƒNƒX‚âÄ¶ŠÔ‚ğ„’è‚µ‚ÄŠi”[‚·‚éB
-//  - ƒtƒŒ[ƒ€/ƒ{[ƒ“–¼‚Ì·ˆÙ‚ğf’f‚·‚é‚½‚ß‚ÌƒƒMƒ“ƒO‚ğs‚¤iAPI‚ª‘¶İ‚·‚éê‡jB
-//  - ŠÂ‹«•Ï”`DEBUG_FORCE_DRAW_ANIM`‚ªİ’è‚³‚ê‚Ä‚¢‚éê‡‚ÍAƒx[ƒXƒ‚ƒfƒ‹‚Ì‘ã‚í‚è‚ÉƒAƒjƒƒ‚ƒfƒ‹‚ğ’¼Ú•`‰æ‚·‚éƒIƒvƒVƒ‡ƒ“‚ğ—LŒø‚É‚·‚éB
-//  - ÅŒã‚É•â•ƒ†ƒjƒbƒg‚ğ¶¬‚·‚éB
+// ã‚³ãƒ³ã‚¹ãƒˆãƒ©ã‚¯ã‚¿
+//  - ã‚¢ã‚»ãƒƒãƒˆãƒãƒãƒ¼ã‚¸ãƒ£ãŒä¸ãˆã‚‰ã‚Œã¦ã„ã‚Œã°ãã‚Œã‚’ä½¿ã£ã¦ãƒ™ãƒ¼ã‚¹ãƒ¢ãƒ‡ãƒ«ã‚’å–å¾—ã™ã‚‹ã€‚
+//  - å®šç¾©æ¸ˆã¿ã®ã‚¢ãƒ‹ãƒ¡ãƒ¼ã‚·ãƒ§ãƒ³MV1ãƒ•ã‚¡ã‚¤ãƒ«ã‚’åˆ—æŒ™ã—ã¦èª­ã¿è¾¼ã¿ã€ãƒ¢ãƒ¼ã‚·ãƒ§ãƒ³ã‚¤ãƒ³ãƒ‡ãƒƒã‚¯ã‚¹ã‚„å†ç”Ÿæ™‚é–“ã‚’æ¨å®šã—ã¦æ ¼ç´ã™ã‚‹ã€‚
+//  - ãƒ•ãƒ¬ãƒ¼ãƒ /ãƒœãƒ¼ãƒ³åã®å·®ç•°ã‚’è¨ºæ–­ã™ã‚‹ãŸã‚ã®ãƒ­ã‚®ãƒ³ã‚°ã‚’è¡Œã†ï¼ˆAPIãŒå­˜åœ¨ã™ã‚‹å ´åˆï¼‰ã€‚
+//  - ç’°å¢ƒå¤‰æ•°`DEBUG_FORCE_DRAW_ANIM`ãŒè¨­å®šã•ã‚Œã¦ã„ã‚‹å ´åˆã¯ã€ãƒ™ãƒ¼ã‚¹ãƒ¢ãƒ‡ãƒ«ã®ä»£ã‚ã‚Šã«ã‚¢ãƒ‹ãƒ¡ãƒ¢ãƒ‡ãƒ«ã‚’ç›´æ¥æç”»ã™ã‚‹ã‚ªãƒ—ã‚·ãƒ§ãƒ³ã‚’æœ‰åŠ¹ã«ã™ã‚‹ã€‚
+//  - æœ€å¾Œã«è£œåŠ©ãƒ¦ãƒ‹ãƒƒãƒˆã‚’ç”Ÿæˆã™ã‚‹ã€‚
 Player::Player(AssetsMgr* assets)
 {
-    // ƒAƒZƒbƒgƒ}ƒl[ƒWƒƒQÆ‚ğ•Û
+    // ã‚¢ã‚»ãƒƒãƒˆãƒãƒãƒ¼ã‚¸ãƒ£å‚ç…§ã‚’ä¿æŒ
     assets_ = assets;
     DebugPrint("Player ctor: entered\n");
 
-    // ‰EèƒtƒŒ[ƒ€’TõŒó•âƒŠƒXƒg‚Íƒwƒbƒ_‚Ìƒe[ƒuƒ‹‚ğ—˜—p
-    // ƒx[ƒXƒ‚ƒfƒ‹iƒAƒCƒhƒ‹j‚ğƒ[ƒh
+    // å³æ‰‹ãƒ•ãƒ¬ãƒ¼ãƒ æ¢ç´¢å€™è£œãƒªã‚¹ãƒˆã¯ãƒ˜ãƒƒãƒ€ã®ãƒ†ãƒ¼ãƒ–ãƒ«ã‚’åˆ©ç”¨
+    // ãƒ™ãƒ¼ã‚¹ãƒ¢ãƒ‡ãƒ«ï¼ˆã‚¢ã‚¤ãƒ‰ãƒ«ï¼‰ã‚’ãƒ­ãƒ¼ãƒ‰
     if (assets) {
         baseModelHandle_ = assets->LoadModel("assets/models/mirai2.mv1");
         ownsBaseModel_ = false;
@@ -46,8 +46,8 @@ Player::Player(AssetsMgr* assets)
 
 // (Conditional frame-enumeration logging lives later where APIs are present.)
 
-    // ƒx[ƒXƒ‚ƒfƒ‹‚Ìƒ[ƒh’¼Œã‚É‰EèƒtƒŒ[ƒ€‚ğ’Tõ‚µ‚ÄƒLƒƒƒbƒVƒ…‚·‚é
-    // MV1SearchFrame ‚ª‚È‚¢ŠÂ‹«‚Å‚àƒtƒŒ[ƒ€—ñ‹“ API ‚ª‚ ‚ê‚Î–¼‘O‚ğÆ‡‚µ‚Ä‰ğŒˆ‚·‚éBs
+    // ãƒ™ãƒ¼ã‚¹ãƒ¢ãƒ‡ãƒ«ã®ãƒ­ãƒ¼ãƒ‰ç›´å¾Œã«å³æ‰‹ãƒ•ãƒ¬ãƒ¼ãƒ ã‚’æ¢ç´¢ã—ã¦ã‚­ãƒ£ãƒƒã‚·ãƒ¥ã™ã‚‹
+    // MV1SearchFrame ãŒãªã„ç’°å¢ƒã§ã‚‚ãƒ•ãƒ¬ãƒ¼ãƒ åˆ—æŒ™ API ãŒã‚ã‚Œã°åå‰ã‚’ç…§åˆã—ã¦è§£æ±ºã™ã‚‹ã€‚s
     rightHandFrameIndex_ = -1;
     rightHandFrameName_.clear();
 
@@ -144,7 +144,7 @@ Player::Player(AssetsMgr* assets)
             }
         }
 
-        // ã”¼gƒ‹[ƒgŒó•â‚à’T‚·iSpine / Chest “™j
+        // ä¸ŠåŠèº«ãƒ«ãƒ¼ãƒˆå€™è£œã‚‚æ¢ã™ï¼ˆSpine / Chest ç­‰ï¼‰
         upperBodyFrameIndex_ = -1;
         upperBodyFrameName_.clear();
         for (const char* const* p = kUpperBodyFrameCandidates; *p != nullptr; ++p) {
@@ -224,33 +224,31 @@ Player::Player(AssetsMgr* assets)
         }
     }
 
-    // ‚¢‚­‚Â‚©‚ÌƒAƒjƒ[ƒVƒ‡ƒ“‚ğ“o˜^iŠµ—á: mirai_anim_<name>.mv1j
+    // ã„ãã¤ã‹ã®ã‚¢ãƒ‹ãƒ¡ãƒ¼ã‚·ãƒ§ãƒ³ã‚’ç™»éŒ²ï¼ˆæ…£ä¾‹: mirai_anim_<name>.mv1ï¼‰
     std::vector<std::pair<std::string, std::string>> animFiles = {
         {"idle", "assets/models/mirai_Idle.mv1"},
-        {"idle_weapon", "assets/models/mirai_Weapon_id.mv1"},
         {"dodge", "assets/models/mirai_dodge.mv1"},
         {"move", "assets/models/mirai_move2.mv1"},
         {"jump", "assets/models/mirai_jump.mv1"},
         {"attack", "assets/models/mirai_attack.mv1"},
-        {"attack_weapon", "assets/models/mirai_Weapon_atk.mv1"},
         {"aim", "assets/models/mirai_Aim.mv1"}
     };
     for (auto &p : animFiles) {
         int h = MV1LoadModel(p.second.c_str());
         if (h != -1) {
-            // —˜—p‰Â”\‚È‚çA“Ç‚İ‚ñ‚¾MV1‚ªÀÛ‚ÉƒAƒjƒ[ƒVƒ‡ƒ“ƒ‚[ƒVƒ‡ƒ“‚ğŠÜ‚Ş‚©Šm”F‚·‚éB
+            // åˆ©ç”¨å¯èƒ½ãªã‚‰ã€èª­ã¿è¾¼ã‚“ã MV1ãŒå®Ÿéš›ã«ã‚¢ãƒ‹ãƒ¡ãƒ¼ã‚·ãƒ§ãƒ³ãƒ¢ãƒ¼ã‚·ãƒ§ãƒ³ã‚’å«ã‚€ã‹ç¢ºèªã™ã‚‹ã€‚
             int animCount = -1;
 #ifdef MV1GetAnimNum
             animCount = MV1GetAnimNum(h);
 #endif
             if (animCount == 0) {
-                // ‚±‚ÌMV1‚Éƒ‚[ƒVƒ‡ƒ“‚ª‚È‚¢ ? ƒXƒLƒbƒv‚µ‚Äƒ‚ƒfƒ‹‚ğ‰ğ•ú‚·‚é
+                // ã“ã®MV1ã«ãƒ¢ãƒ¼ã‚·ãƒ§ãƒ³ãŒãªã„ ? ã‚¹ã‚­ãƒƒãƒ—ã—ã¦ãƒ¢ãƒ‡ãƒ«ã‚’è§£æ”¾ã™ã‚‹
                 DebugPrint("Warning: animation model '%s' contains 0 motions, skipping.\n", p.second.c_str());
                 MV1DeleteModel(h);
                 continue;
             }
 
-            // API‚ª—˜—p‰Â”\‚È‚çAŠÜ‚Ü‚ê‚éƒ‚[ƒVƒ‡ƒ“–¼‚ğ—ñ‹“‚µ‚Ä–¼‘O‚Ì•sˆê’v‚ğf’f‚·‚é
+            // APIãŒåˆ©ç”¨å¯èƒ½ãªã‚‰ã€å«ã¾ã‚Œã‚‹ãƒ¢ãƒ¼ã‚·ãƒ§ãƒ³åã‚’åˆ—æŒ™ã—ã¦åå‰ã®ä¸ä¸€è‡´ã‚’è¨ºæ–­ã™ã‚‹
 #ifdef MV1GetAnimNum
 #ifdef MV1GetAnimName
             if (animCount > 0) {
@@ -263,7 +261,7 @@ Player::Player(AssetsMgr* assets)
 #endif
 #endif
 
-            // “Ç‚İ‚ñ‚¾ƒAƒjƒƒ‚ƒfƒ‹“à‚Ìƒ‚[ƒVƒ‡ƒ“ƒCƒ“ƒfƒbƒNƒX‚ğŒˆ’èBAPI‚ª‚È‚¢‚©–¼‘O‚ªŒ©‚Â‚©‚ç‚È‚¯‚ê‚ÎƒfƒtƒHƒ‹ƒg0B
+            // èª­ã¿è¾¼ã‚“ã ã‚¢ãƒ‹ãƒ¡ãƒ¢ãƒ‡ãƒ«å†…ã®ãƒ¢ãƒ¼ã‚·ãƒ§ãƒ³ã‚¤ãƒ³ãƒ‡ãƒƒã‚¯ã‚¹ã‚’æ±ºå®šã€‚APIãŒãªã„ã‹åå‰ãŒè¦‹ã¤ã‹ã‚‰ãªã‘ã‚Œã°ãƒ‡ãƒ•ã‚©ãƒ«ãƒˆ0ã€‚
             int motionIndex = 0;
 #ifdef MV1GetAnimIndex
             {
@@ -271,7 +269,7 @@ Player::Player(AssetsMgr* assets)
                 if (idx >= 0) {
                     motionIndex = idx;
                 } else {
-                    // –¼‘O‚Ì•sˆê’v‚ğŒyŒ¸‚·‚é‚½‚ß‚Ìˆê”Ê“I‚ÈƒtƒH[ƒ‹ƒoƒbƒN‚ğsi—á: 'Armature|Idle'Aæ“ª‘å•¶š‚È‚Çj
+                    // åå‰ã®ä¸ä¸€è‡´ã‚’è»½æ¸›ã™ã‚‹ãŸã‚ã®ä¸€èˆ¬çš„ãªãƒ•ã‚©ãƒ¼ãƒ«ãƒãƒƒã‚¯ã‚’è©¦è¡Œï¼ˆä¾‹: 'Armature|Idle'ã€å…ˆé ­å¤§æ–‡å­—ãªã©ï¼‰
                     std::vector<std::string> candidates;
                     candidates.push_back(std::string("Armature|") + p.first);
                     candidates.push_back(std::string("Armature.") + p.first);
@@ -291,7 +289,7 @@ Player::Player(AssetsMgr* assets)
                         }
                     }
 
-                    // ‚»‚ê‚Å‚àˆê’v‚µ‚È‚¢ê‡AiAPI‚ª‚ ‚ê‚ÎjŠÜ‚Ü‚ê‚éƒ‚[ƒVƒ‡ƒ“–¼‚ğ‘å•¶š¬•¶š–³‹‚Ì•”•ª•¶š—ñƒ`ƒFƒbƒN‚Å‘–¸
+                    // ãã‚Œã§ã‚‚ä¸€è‡´ã—ãªã„å ´åˆã€ï¼ˆAPIãŒã‚ã‚Œã°ï¼‰å«ã¾ã‚Œã‚‹ãƒ¢ãƒ¼ã‚·ãƒ§ãƒ³åã‚’å¤§æ–‡å­—å°æ–‡å­—ç„¡è¦–ã®éƒ¨åˆ†æ–‡å­—åˆ—ãƒã‚§ãƒƒã‚¯ã§èµ°æŸ»
 #ifdef MV1GetAnimNum
 #ifdef MV1GetAnimName
                     if (!matched) {
@@ -326,14 +324,14 @@ Player::Player(AssetsMgr* assets)
             animModelHandles_.emplace(p.first, h);
             animModelAnimIndex_.emplace(p.first, motionIndex);
 
-            // ‰Â”\‚È‚çÀÛ‚ÌƒAƒjƒ[ƒVƒ‡ƒ“’·‚ğ“Ç‚İæ‚éBƒfƒtƒHƒ‹ƒg‚Í1.0•b
+            // å¯èƒ½ãªã‚‰å®Ÿéš›ã®ã‚¢ãƒ‹ãƒ¡ãƒ¼ã‚·ãƒ§ãƒ³é•·ã‚’èª­ã¿å–ã‚‹ã€‚ãƒ‡ãƒ•ã‚©ãƒ«ãƒˆã¯1.0ç§’
             float dur = 1.0f;
 #ifdef MV1GetAnimTotalTime
             {
                 float t = MV1GetAnimTotalTime(h, motionIndex);
                 if (t > 0.0f) {
-                    // ˆê•”‚Ìƒrƒ‹ƒh‚Å‚Í•b‚Å‚Í‚È‚­ƒtƒŒ[ƒ€/ƒeƒBƒbƒN‚ğ•Ô‚·‚±‚Æ‚ª‚ ‚éB
-                    // ’l‚ªƒeƒBƒbƒN‚ç‚µ‚¢ê‡i‘å‚«‚¢j‚É‚Í60‚ÅŠ„‚Á‚Ä•b‚É•ÏŠ·‚·‚éƒqƒ…[ƒŠƒXƒeƒBƒbƒN‚ğg‚¤B
+                    // ä¸€éƒ¨ã®ãƒ“ãƒ«ãƒ‰ã§ã¯ç§’ã§ã¯ãªããƒ•ãƒ¬ãƒ¼ãƒ /ãƒ†ã‚£ãƒƒã‚¯ã‚’è¿”ã™ã“ã¨ãŒã‚ã‚‹ã€‚
+                    // å€¤ãŒãƒ†ã‚£ãƒƒã‚¯ã‚‰ã—ã„å ´åˆï¼ˆå¤§ãã„ï¼‰ã«ã¯60ã§å‰²ã£ã¦ç§’ã«å¤‰æ›ã™ã‚‹ãƒ’ãƒ¥ãƒ¼ãƒªã‚¹ãƒ†ã‚£ãƒƒã‚¯ã‚’ä½¿ã†ã€‚
                     if (t > 10.0f) {
                         DebugPrint("MV1GetAnimTotalTime for model '%s' motion %d returned %.3f - treating as ticks and converting to seconds by /60\n", p.second.c_str(), motionIndex, t);
                         t = t / 60.0f;
@@ -344,37 +342,37 @@ Player::Player(AssetsMgr* assets)
 #endif
             animDurations_.emplace(p.first, dur);
 
-            // moveƒAƒjƒ‚Ìƒ‹[ƒv‚ğ‚â‚â’Z‚­‚µ‚Ä‚æ‚è—‚¿’…‚¢‚½Š´‚¶‚É‚·‚é
+            // moveã‚¢ãƒ‹ãƒ¡ã®ãƒ«ãƒ¼ãƒ—ã‚’ã‚„ã‚„çŸ­ãã—ã¦ã‚ˆã‚Šè½ã¡ç€ã„ãŸæ„Ÿã˜ã«ã™ã‚‹
             if (p.first == "move") {
-                // moveƒ‹[ƒv‚ÌŠÔŠu‚ğ’Z‚­‚µ‚Äƒ‹[ƒvŠÔŠu‚ğ’Z‚­‚·‚é
+                // moveãƒ«ãƒ¼ãƒ—ã®é–“éš”ã‚’çŸ­ãã—ã¦ãƒ«ãƒ¼ãƒ—é–“éš”ã‚’çŸ­ãã™ã‚‹
                 float newDur = dur * 2.5f;
                 animDurations_["move"] = newDur;
                 DebugPrint("Adjusted move anim duration from %.3f -> %.3f\n", dur, newDur);
             }
 
-            // --- ‚±‚±‚É idle ‚ÌÄ¶‘¬“x‚ğ’x‚­‚·‚é‚½‚ß‚Ì’²®‚ğ’Ç‰Á ---
+            // --- ã“ã“ã« idle ã®å†ç”Ÿé€Ÿåº¦ã‚’é…ãã™ã‚‹ãŸã‚ã®èª¿æ•´ã‚’è¿½åŠ  ---
             if (p.first == "idle") {
-                // idle ‚ğ’x‚­‚·‚éiƒfƒtƒHƒ‹ƒg‚Ì2”{‚Ì’·‚³‚É‚µ‚ÄÄ¶‘¬“x‚ğ”¼•ª‚É‚·‚éj
+                // idle ã‚’é…ãã™ã‚‹ï¼ˆãƒ‡ãƒ•ã‚©ãƒ«ãƒˆã®2å€ã®é•·ã•ã«ã—ã¦å†ç”Ÿé€Ÿåº¦ã‚’åŠåˆ†ã«ã™ã‚‹ï¼‰
                 float newDur = dur * 2.0f;
                 animDurations_["idle"] = newDur;
                 DebugPrint("Adjusted idle anim duration from %.3f -> %.3f\n", dur, newDur);
             }
 
-            // idle_weapon ‚ğ‘•”õ—p‚É­‚µ’x‚­‚·‚éi‘•”õ‚É‚æ‚è—‚¿’…‚¢‚½ƒ‹[ƒv‚É‚·‚éj
+            // idle_weapon ã‚’è£…å‚™æ™‚ç”¨ã«å°‘ã—é…ãã™ã‚‹ï¼ˆè£…å‚™æ™‚ã«ã‚ˆã‚Šè½ã¡ç€ã„ãŸãƒ«ãƒ¼ãƒ—ã«ã™ã‚‹ï¼‰
             if (p.first == "idle_weapon") {
                 float newDur = dur * 2.0f;
                 animDurations_["idle_weapon"] = newDur;
                 DebugPrint("Adjusted idle_weapon anim duration from %.3f -> %.3f\n", dur, newDur);
             }
 
-            // ƒfƒoƒbƒO: ƒ[ƒh‚µ‚½ƒAƒjƒƒ‚ƒfƒ‹‚Æƒƒ^ƒf[ƒ^‚ğƒƒOo—Í
+            // ãƒ‡ãƒãƒƒã‚°: ãƒ­ãƒ¼ãƒ‰ã—ãŸã‚¢ãƒ‹ãƒ¡ãƒ¢ãƒ‡ãƒ«ã¨ãƒ¡ã‚¿ãƒ‡ãƒ¼ã‚¿ã‚’ãƒ­ã‚°å‡ºåŠ›
             DebugPrint("Loaded anim '%s' handle=%d motionIndex=%d dur=%.3f\n", p.first.c_str(), h, motionIndex, dur);
 
-            // ‚±‚±‚Åƒx[ƒXƒ‚ƒfƒ‹‚ğ·‚µ‘Ö‚¦‚È‚¢; ƒAƒjƒ‚Íƒx[ƒXƒ‚ƒfƒ‹‚ÉƒAƒ^ƒbƒ`‚³‚ê‚é
+            // ã“ã“ã§ãƒ™ãƒ¼ã‚¹ãƒ¢ãƒ‡ãƒ«ã‚’å·®ã—æ›¿ãˆãªã„; ã‚¢ãƒ‹ãƒ¡ã¯ãƒ™ãƒ¼ã‚¹ãƒ¢ãƒ‡ãƒ«ã«ã‚¢ã‚¿ãƒƒãƒã•ã‚Œã‚‹
         }
     }
 
-    // ‰Â”\‚È‚çƒtƒŒ[ƒ€/ƒ{[ƒ“–¼‚ğŒŸ¸‚µ‚ÄƒAƒ^ƒbƒ`•sˆê’v‚ğf’f‚·‚éB
+    // å¯èƒ½ãªã‚‰ãƒ•ãƒ¬ãƒ¼ãƒ /ãƒœãƒ¼ãƒ³åã‚’æ¤œæŸ»ã—ã¦ã‚¢ã‚¿ãƒƒãƒä¸ä¸€è‡´ã‚’è¨ºæ–­ã™ã‚‹ã€‚
 #ifdef MV1GetFrameNum
 #ifdef MV1GetFrameName
     if (baseModelHandle_ != -1) {
@@ -397,7 +395,7 @@ Player::Player(AssetsMgr* assets)
                 if (fn) animNames.emplace_back(fn);
             }
 
-            // ’Pƒ‚È‹¤’Ê—v‘f”‚ğŒvZi‘å•¶š¬•¶š–³‹j
+            // å˜ç´”ãªå…±é€šè¦ç´ æ•°ã‚’è¨ˆç®—ï¼ˆå¤§æ–‡å­—å°æ–‡å­—ç„¡è¦–ï¼‰
             auto toLower = [](const std::string &s){ std::string r = s; std::transform(r.begin(), r.end(), r.begin(), [](unsigned char c){ return static_cast<char>(std::tolower(c)); }); return r; };
             std::vector<std::string> baseLow, animLow;
             for (auto &s : baseNames) baseLow.push_back(toLower(s));
@@ -409,7 +407,7 @@ Player::Player(AssetsMgr* assets)
             }
             DebugPrint("Anim model '%s' common frame names with base: %d / %d\n", kv.first.c_str(), common, (int)animNames.size());
 
-            // ŒŸ¸—p‚ÉÅ‘å10Œ‚ÌŒ‡—–¼‚ğ•\¦
+            // æ¤œæŸ»ç”¨ã«æœ€å¤§10ä»¶ã®æ¬ è½åã‚’è¡¨ç¤º
             int printed = 0;
             for (size_t i = 0; i < animNames.size() && printed < 10; ++i) {
                 std::string low = animLow[i];
@@ -423,8 +421,8 @@ Player::Player(AssetsMgr* assets)
 #endif
 #endif
 
-    // ŠÂ‹«•Ï”‚ÅƒAƒjƒƒ‚ƒfƒ‹‚Ì‹­§•`‰æ‚ğs‚¢‹Šo“I‚ÉŠm”F‚·‚éB
-    // MSVC‚Å‚Í”ñ„§ŒxC4996‚ğ”ğ‚¯‚é‚½‚ßˆÀ‘S‚ÈgetenvƒoƒŠƒAƒ“ƒg‚ğg—p
+    // ç’°å¢ƒå¤‰æ•°ã§ã‚¢ãƒ‹ãƒ¡ãƒ¢ãƒ‡ãƒ«ã®å¼·åˆ¶æç”»ã‚’è¡Œã„è¦–è¦šçš„ã«ç¢ºèªã™ã‚‹ã€‚
+    // MSVCã§ã¯éæ¨å¥¨è­¦å‘ŠC4996ã‚’é¿ã‘ã‚‹ãŸã‚å®‰å…¨ãªgetenvãƒãƒªã‚¢ãƒ³ãƒˆã‚’ä½¿ç”¨
 #if defined(_MSC_VER)
     char* envVal = nullptr;
     size_t envLen = 0;
@@ -449,20 +447,20 @@ Player::Player(AssetsMgr* assets)
     }
 #endif
 
-    // ŠJn‚ÉƒAƒCƒhƒ‹ƒAƒjƒ‚ªÄ¶‚³‚ê‚é‚æ‚¤‚É‚·‚é
+    // é–‹å§‹æ™‚ã«ã‚¢ã‚¤ãƒ‰ãƒ«ã‚¢ãƒ‹ãƒ¡ãŒå†ç”Ÿã•ã‚Œã‚‹ã‚ˆã†ã«ã™ã‚‹
     PlayAnimation("idle", true);
 
-    auxLeft = new AuxUnit(0, 0.2f, 3.0f, 60.0f); // ‹@ŠÖe
-    auxRight = new AuxUnit(1, 1.0f, 12.0f, 40.0f); // ƒ~ƒTƒCƒ‹
+    auxLeft = new AuxUnit(0, 0.2f, 3.0f, 60.0f); // æ©Ÿé–¢éŠƒ
+    auxRight = new AuxUnit(1, 1.0f, 12.0f, 40.0f); // ãƒŸã‚µã‚¤ãƒ«
 }
 
-// ƒfƒXƒgƒ‰ƒNƒ^
-//  - MV1‚ÌƒAƒ^ƒbƒ`‚ğ‰ğœ‚µA“Ç‚İ‚ñ‚¾ƒAƒjƒƒ‚ƒfƒ‹‚ğ‰ğ•ú‚·‚éB
-//  - ƒx[ƒXƒ‚ƒfƒ‹‚ğ©g‚ÅŠ—L‚µ‚Ä‚¢‚éê‡‚Í‚»‚ê‚ğíœ‚·‚éB
-//  - •â•ƒ†ƒjƒbƒg‚ğ”jŠü‚·‚éB
+// ãƒ‡ã‚¹ãƒˆãƒ©ã‚¯ã‚¿
+//  - MV1ã®ã‚¢ã‚¿ãƒƒãƒã‚’è§£é™¤ã—ã€èª­ã¿è¾¼ã‚“ã ã‚¢ãƒ‹ãƒ¡ãƒ¢ãƒ‡ãƒ«ã‚’è§£æ”¾ã™ã‚‹ã€‚
+//  - ãƒ™ãƒ¼ã‚¹ãƒ¢ãƒ‡ãƒ«ã‚’è‡ªèº«ã§æ‰€æœ‰ã—ã¦ã„ã‚‹å ´åˆã¯ãã‚Œã‚’å‰Šé™¤ã™ã‚‹ã€‚
+//  - è£œåŠ©ãƒ¦ãƒ‹ãƒƒãƒˆã‚’ç ´æ£„ã™ã‚‹ã€‚
 Player::~Player()
 {
-    // Œ»İ‚Æ‘O‰ñ‚ÌƒAƒ^ƒbƒ`ƒAƒjƒ‚ğƒfƒ^ƒbƒ`
+    // ç¾åœ¨ã¨å‰å›ã®ã‚¢ã‚¿ãƒƒãƒã‚¢ãƒ‹ãƒ¡ã‚’ãƒ‡ã‚¿ãƒƒãƒ
     if (attachedAnimAttachIndex_ != -1) {
         MV1DetachAnim(baseModelHandle_, attachedAnimAttachIndex_);
         attachedAnimAttachIndex_ = -1;
@@ -486,12 +484,12 @@ Player::~Player()
         prevUpperAttachedAnimTotalTime_ = 0.0f;
     }
 
-    // ƒAƒjƒƒ‚ƒfƒ‹‚ğíœ
+    // ã‚¢ãƒ‹ãƒ¡ãƒ¢ãƒ‡ãƒ«ã‚’å‰Šé™¤
     for (auto &kv : animModelHandles_) {
         if (kv.second != -1) MV1DeleteModel(kv.second);
     }
 
-    // ©•ª‚ÅŠ—L‚µ‚Ä‚¢‚éƒx[ƒXƒ‚ƒfƒ‹‚ğíœ
+    // è‡ªåˆ†ã§æ‰€æœ‰ã—ã¦ã„ã‚‹ãƒ™ãƒ¼ã‚¹ãƒ¢ãƒ‡ãƒ«ã‚’å‰Šé™¤
     if (ownsBaseModel_ && baseModelHandle_ != -1) {
         MV1DeleteModel(baseModelHandle_);
     }

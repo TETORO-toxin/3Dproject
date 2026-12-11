@@ -79,11 +79,6 @@ void SceneMgr::Init()
         effects_ = nullptr;
     }
 
-    enemies_.push_back(new Enemy(VGet(6.0f, 0.0f, 10.0f)));
-    enemies_.push_back(new Enemy(VGet(-8.0f, 0.0f, 18.0f)));
-    enemies_.push_back(new Enemy(VGet(2.0f, 0.0f, 26.0f)));
-    for (auto e : enemies_) { e->SetNavMesh(&navMesh_); }
-
     prevTimeMs_ = GetNowCount();
 
     titleScene_ = new TitleScene();
@@ -93,9 +88,59 @@ void SceneMgr::Init()
     groundNormal_ = VGet(0.0f, 1.0f, 0.0f);
     camera_->SetGroundPlane(groundPoint_, groundNormal_);
 
-    VECTOR ppos = player_->GetPosition();
-    weaponPickups_.push_back(Game::WeaponPickup(Game::WeaponType::IronPipe, VAdd(ppos, VGet(0.0f, 0.0f, 3.0f)), assets_));
-    weaponPickups_.push_back(Game::WeaponPickup(Game::WeaponType::IronPipe, VAdd(ppos, VGet(2.0f, 0.0f, 4.0f)), assets_));
+    ResetBattle();
+}
+
+void SceneMgr::ResetBattle()
+{
+    for (auto e : enemies_) delete e;
+    enemies_.clear();
+    weaponPickups_.clear();
+    lastNearestPickupIdx_ = -1;
+    if (player_) player_->ResetForBattle();
+    enemies_.push_back(new Enemy(VGet(6.0f, 0.0f, 10.0f)));
+    enemies_.push_back(new Enemy(VGet(-8.0f, 0.0f, 18.0f)));
+    enemies_.push_back(new Enemy(VGet(2.0f, 0.0f, 26.0f)));
+    for (auto e : enemies_) e->SetNavMesh(&navMesh_);
+    timescaleManager_.SetTimescaleImmediate(1.0f);
+    defeatedCount_ = 0;
+    battleTime_ = 0.0f;
+    resultClear_ = false;
+    battleReady_ = true;
+    prevTimeMs_ = GetNowCount();
+}
+
+void SceneMgr::DrawBattleHud() const
+{
+    if (!player_) return;
+    const float hpRate = player_->GetMaxHP() > 0.0f ? player_->GetHP() / player_->GetMaxHP() : 0.0f;
+    DrawBox(10, 10, 270, 28, GetColor(35, 35, 35), TRUE);
+    DrawBox(10, 10, 10 + (int)(260.0f * hpRate), 28, GetColor(80, 220, 120), TRUE);
+    DrawFormatString(10, 34, GetColor(255,255,255), "HP %.0f / %.0f    Enemies %d    Time %.1f",
+                     player_->GetHP(), player_->GetMaxHP(), (int)enemies_.size(), battleTime_);
+    if (player_->GetCombo() > 1) {
+        DrawFormatString(10, 56, GetColor(255,220,90), "%d COMBO", player_->GetCombo());
+    }
+    if (player_->IsJustWindow()) {
+        DrawFormatString(560, 70, GetColor(0,255,255), "JUST WINDOW - RELEASE!");
+    } else if (player_->GetJustFeedbackTimer() > 0.0f) {
+        DrawFormatString(600, 70, GetColor(0,255,255), "JUST!");
+    }
+    DrawFormatString(10, 680, GetColor(190,200,210),
+                     "WASD:Move  Mouse:Camera  Hold/Release LMB:Coin  X:Dodge  Space:Jump  Q/PadY:Lock");
+}
+
+void SceneMgr::DrawResult() const
+{
+    DrawBox(0, 0, 1920, 1080, GetColor(5, 8, 14), TRUE);
+    DrawFormatString(540, 240, resultClear_ ? GetColor(120,255,180) : GetColor(255,110,110),
+                     resultClear_ ? "MISSION CLEAR" : "GAME OVER");
+    if (player_) {
+        DrawFormatString(540, 290, GetColor(255,255,255),
+                         "Defeated %d / 3    Just %d    Max Combo %d    Time %.1f",
+                         defeatedCount_, player_->GetJustCount(), player_->GetMaxCombo(), battleTime_);
+    }
+    DrawFormatString(540, 340, GetColor(220,230,240), "Press Enter to return to Title");
 }
 
 SceneMgr::~SceneMgr()
@@ -113,39 +158,72 @@ void SceneMgr::Update()
 {
     InputState in = PollInput();
     PadState pad = PollPad();
-    bool lockButton = IsButtonDown(pad, PAD_INPUT_4);
+    const bool lockButton = IsButtonDown(pad, PAD_INPUT_4) || CheckHitKey(KEY_INPUT_Q);
+    const bool enterDown = CheckHitKey(KEY_INPUT_RETURN) != 0;
+    const bool enterPressed = enterDown && !prevEnterDown_;
+    prevEnterDown_ = enterDown;
 
     unsigned int now = GetNowCount();
     float dt = (now - prevTimeMs_) / 1000.0f;
     prevTimeMs_ = now;
-
     if (dt < 0.0f) dt = 0.0f;
     if (dt > 0.05f) dt = 0.05f;
 
-    if (player_ && player_->IsThrowCharging()) {
-        timescaleManager_.SetTargetTimescale(0.2f);
-    } else {
-        timescaleManager_.SetTargetTimescale(1.0f);
-    }
+    const bool charging = currentScene_ == Scene::Base && player_ && player_->IsThrowCharging();
+    timescaleManager_.SetTargetTimescale(charging ? 0.25f : 1.0f);
     timescaleManager_.Update(dt);
-    float effectiveDt = dt * timescaleManager_.GetCurrentTimescale();
+    const float effectiveDt = dt * timescaleManager_.GetCurrentTimescale();
 
     if (currentScene_ == Scene::Title) {
-        bool start = titleScene_->Update();
+        const bool start = titleScene_->Update();
         titleScene_->Draw();
-        if (start) ChangeScene(Scene::Base);
+        if (start && enterPressed) {
+            if (!battleReady_) ResetBattle();
+            battleReady_ = false;
+            prevTimeMs_ = GetNowCount();
+            ChangeScene(Scene::Base);
+        }
         return;
     }
 
+    if (currentScene_ == Scene::Result) {
+        DrawResult();
+        if (enterPressed) {
+            ResetBattle();
+            if (titleScene_) titleScene_->ResetStartRequest();
+            ChangeScene(Scene::Title);
+        }
+        return;
+    }
+
+    // Battle (Base). Mission is retained as a legacy enum value only.
+    battleTime_ += dt;
     player_->UpdateLogic(effectiveDt, in);
+    player_->UpdateCoinThrow(dt, in, enemies_); // raw dt: coin scales itself once
+
+    auto pruneDeadEnemies = [&]() {
+        for (auto it = enemies_.begin(); it != enemies_.end();) {
+            if ((*it)->IsDead()) {
+                delete *it;
+                it = enemies_.erase(it);
+                ++defeatedCount_;
+            } else {
+                ++it;
+            }
+        }
+    };
+    pruneDeadEnemies();
+    if (enemies_.empty()) {
+        resultClear_ = true;
+        ChangeScene(Scene::Result);
+        DrawResult();
+        return;
+    }
+
     VECTOR ppos = player_->GetPosition();
-
-    player_->UpdateCoinThrow(effectiveDt, in, enemies_);
-
     EffectManager* gem = GetGlobalEffectManager();
     if (gem) {
-        VECTOR forward = VGet(0.0f, 0.0f, 1.0f);
-        if (camera_) forward = camera_->GetForwardXZ();
+        VECTOR forward = camera_ ? camera_->GetForwardXZ() : VGet(0.0f, 0.0f, 1.0f);
         float fl = sqrtf(forward.x*forward.x + forward.y*forward.y + forward.z*forward.z);
         if (fl > 1e-6f) forward = VGet(forward.x/fl, forward.y/fl, forward.z/fl);
         else forward = VGet(0.0f, 0.0f, 1.0f);
@@ -153,42 +231,47 @@ void SceneMgr::Update()
     }
 
     DrawGroundGrid(groundPoint_, groundNormal_, 60.0f, 1.0f);
-    navMesh_.DebugDraw();
 
-    float bestScore = 1e9f;
+    // Lock-on candidate: alive enemy nearest the camera-forward direction.
     Enemy* best = nullptr;
+    float bestScore = 1e9f;
+    VECTOR camForward = camera_ ? camera_->GetForwardXZ() : VGet(0.0f, 0.0f, 1.0f);
     for (auto e : enemies_) {
-        VECTOR epos = e->GetPosition();
-        VECTOR toEnemy = VSub(epos, ppos);
-        float dist = VSize(toEnemy);
-        VECTOR forward = VSub(target_, ppos);
-        float flen = VSize(forward);
-        if (flen < 0.0001f) forward = VGet(0,0,1);
-        else forward = VScale(forward, 1.0f / flen);
+        if (e->IsDead()) continue;
+        VECTOR toEnemy = VSub(e->GetPosition(), ppos);
+        toEnemy.y = 0.0f;
+        const float dist = VSize(toEnemy);
+        if (dist < 0.001f || dist > 30.0f) continue;
+        const float dot = clamp((camForward.x * toEnemy.x + camForward.z * toEnemy.z) / dist, -1.0f, 1.0f);
+        const float angle = acosf(dot);
+        if (angle > 35.0f * 3.14159f / 180.0f) continue;
+        const float score = angle * 2.0f + dist * 0.05f;
+        if (score < bestScore) { bestScore = score; best = e; }
+    }
+    const bool locked = best != nullptr && lockButton;
 
-        float dot = (forward.x * toEnemy.x + forward.y * toEnemy.y + forward.z * toEnemy.z) / (dist);
-        dot = clamp(dot, -1.0f, 1.0f);
-        float angle = acosf(dot);
+    if (player_->IsThrowCharging() || player_->HasCoinInAir()) {
+        camera_->Update(ppos, player_->GetCoinPosition(), true, dt);
+    } else if (locked) {
+        camera_->Update(ppos, best->GetPosition(), true, dt);
+    } else {
+        camera_->Update(ppos, VGet(0,0,0), false, dt);
+    }
 
-        float score = angle * 2.0f + dist * 0.1f;
-        if (angle < (30.0f * 3.14159f / 180.0f)) {
-            if (score < bestScore) { bestScore = score; best = e; }
+    ppos = player_->GetPosition();
+    for (auto e : enemies_) {
+        e->SetTarget(ppos);
+        e->Update(effectiveDt, enemies_, ppos);
+        if (e->ConsumeAttackHit()) {
+            VECTOR diff = VSub(ppos, e->GetPosition());
+            const float distXZ = sqrtf(diff.x * diff.x + diff.z * diff.z);
+            if (distXZ <= 2.7f && fabsf(diff.y) < 2.0f) player_->TakeDamage(12.0f);
         }
     }
+    pruneDeadEnemies();
 
-    bool locked = (best != nullptr) && lockButton;
-
-    if (player_ && (player_->IsThrowCharging() || player_->HasCoinInAir())) {
-        camera_->Update(ppos, player_->GetCoinPosition(), true, effectiveDt);
-    } else if (locked && best) {
-        camera_->Update(ppos, best->GetPosition(), true, effectiveDt);
-    } else {
-        camera_->Update(ppos, VGet(0,0,0), false, effectiveDt);
-    }
-
-    struct EnemyDepth { Enemy* e; float z; bool uiVisible; float screenZ; float screenX; float screenY; };
+    struct EnemyDepth { Enemy* e; float z; bool uiVisible; float screenX; float screenY; };
     std::vector<EnemyDepth> edepths;
-
     VECTOR camPos = camera_->GetCameraPosition();
     VECTOR fwd = camera_->GetForward();
     float fl = sqrtf(fwd.x*fwd.x + fwd.y*fwd.y + fwd.z*fwd.z);
@@ -196,119 +279,50 @@ void SceneMgr::Update()
     else fwd = VGet(fwd.x/fl, fwd.y/fl, fwd.z/fl);
 
     for (auto e : enemies_) {
-        e->SetTarget(ppos);
-        e->Update(effectiveDt);
-
         VECTOR epos = e->GetPosition();
         VECTOR camTo = VSub(epos, camPos);
-        float zcam = fwd.x * camTo.x + fwd.y * camTo.y + fwd.z * camTo.z;
-
+        const float zcam = fwd.x * camTo.x + fwd.y * camTo.y + fwd.z * camTo.z;
         VECTOR head = VAdd(epos, VGet(0.0f, 2.0f, 0.0f));
         VECTOR camToHead = VSub(head, camPos);
-        float zcamHead = fwd.x * camToHead.x + fwd.y * camToHead.y + fwd.z * camToHead.z;
+        const float zcamHead = fwd.x * camToHead.x + fwd.y * camToHead.y + fwd.z * camToHead.z;
         bool uiVis = false;
-        float sX=0, sY=0, sZ=0;
+        float sX = 0.0f, sY = 0.0f;
         if (zcamHead > 0.001f) {
             VECTOR scr = ConvWorldPosToScreenPos(head);
-            sX = scr.x; sY = scr.y; sZ = scr.z;
-            const float minFrontZ = 0.01f;
-            const float screenPosLimit = 10000.0f;
-            if (scr.z > minFrontZ && std::fabs(scr.x) < screenPosLimit && std::fabs(scr.y) < screenPosLimit) {
-                uiVis = true;
-            }
+            sX = scr.x; sY = scr.y;
+            uiVis = scr.z > 0.01f && std::fabs(scr.x) < 10000.0f && std::fabs(scr.y) < 10000.0f;
         }
-
-        edepths.push_back({e, zcam, uiVis, sZ, sX, sY});
+        edepths.push_back({e, zcam, uiVis, sX, sY});
     }
 
-    const float minSeparation = 1.0f;
-    const float minSepSq = minSeparation * minSeparation;
-    for (size_t i = 0; i < edepths.size(); ++i) {
-        for (size_t j = i + 1; j < edepths.size(); ++j) {
-            Enemy* a = edepths[i].e;
-            Enemy* b = edepths[j].e;
-            if (a->IsAirborne() || b->IsAirborne()) continue;
-            VECTOR pa = a->GetPosition();
-            VECTOR pb = b->GetPosition();
-            float dx = pb.x - pa.x;
-            float dz = pb.z - pa.z;
-            float d2 = dx*dx + dz*dz;
-            if (d2 < minSepSq) {
-                float d = sqrtf(d2);
-                if (d < 1e-5f) {
-                    float push = minSeparation * 0.5f;
-                    a->NudgePosition(VGet(-push, 0.0f, 0.0f));
-                    b->NudgePosition(VGet(push, 0.0f, 0.0f));
-                } else {
-                    float overlap = minSeparation - d;
-                    float half = overlap * 0.5f;
-                    float nx = dx / d;
-                    float nz = dz / d;
-                    a->NudgePosition(VGet(-nx * half, 0.0f, -nz * half));
-                    b->NudgePosition(VGet(nx * half, 0.0f, nz * half));
-                }
-            }
-        }
-    }
-
-    for (auto &ed : edepths) {
-        VECTOR epos = ed.e->GetPosition();
-        VECTOR camTo = VSub(epos, camPos);
-        ed.z = fwd.x * camTo.x + fwd.y * camTo.y + fwd.z * camTo.z;
-
-        VECTOR head = VAdd(epos, VGet(0.0f, 2.0f, 0.0f));
-        VECTOR camToHead = VSub(head, camPos);
-        float zcamHead = fwd.x * camToHead.x + fwd.y * camToHead.y + fwd.z * camToHead.z;
-        ed.uiVisible = false;
-        ed.screenX = 0; ed.screenY = 0; ed.screenZ = 0;
-        if (zcamHead > 0.001f) {
-            VECTOR scr = ConvWorldPosToScreenPos(head);
-            ed.screenX = scr.x; ed.screenY = scr.y; ed.screenZ = scr.z;
-            const float minFrontZ = 0.01f;
-            const float screenPosLimit = 10000.0f;
-            if (scr.z > minFrontZ && std::fabs(scr.x) < screenPosLimit && std::fabs(scr.y) < screenPosLimit) {
-                ed.uiVisible = true;
-            }
-        }
-    }
-
-    Enemy* bestForUI = best;
-    for (const auto &ed : edepths) {
+    for (const auto& ed : edepths) {
         if (!ed.uiVisible) continue;
         DrawCircle((int)ed.screenX, (int)ed.screenY, 18, GetColor(0,255,255), FALSE, 2);
-        DrawEnemyUI(*ed.e, ed.e == bestForUI);
+        DrawEnemyUI(*ed.e, locked && ed.e == best);
+        if (ed.e->IsAttacking()) {
+            DrawFormatString((int)ed.screenX - 10, (int)ed.screenY - 78, GetColor(255,80,80), "!");
+        }
     }
 
     VECTOR camToPlayer = VSub(ppos, camPos);
-    float playerZ = fwd.x * camToPlayer.x + fwd.y * camToPlayer.y + fwd.z * camToPlayer.z;
-
-    std::sort(edepths.begin(), edepths.end(), [](const EnemyDepth&a, const EnemyDepth&b){ return a.z > b.z; });
-
-    for (const auto &ed : edepths) {
-        if (ed.z > playerZ) {
-            ed.e->Draw();
-        }
-    }
-
+    const float playerZ = fwd.x * camToPlayer.x + fwd.y * camToPlayer.y + fwd.z * camToPlayer.z;
+    std::sort(edepths.begin(), edepths.end(),
+              [](const EnemyDepth& a, const EnemyDepth& b) { return a.z > b.z; });
+    for (const auto& ed : edepths) if (ed.z > playerZ) ed.e->Draw();
     player_->Draw();
     player_->DrawCoinThrowEffect();
     player_->DrawReflectTrajectory();
-
-    for (const auto &ed : edepths) {
-        if (ed.z <= playerZ) {
-            ed.e->Draw();
-        }
-    }
-
+    for (const auto& ed : edepths) if (ed.z <= playerZ) ed.e->Draw();
     if (gem) gem->Draw();
+    DrawBattleHud();
 
-    DrawFormatString(10, 10, GetColor(255,255,255), "Enemies: %d  Best: %s", (int)enemies_.size(), best ? "Yes" : "No");
-
-    UpdateWeaponPickups(in, ppos);
-    DrawWeaponPickups();
-
-    const char* eq = Game::GetWeaponName(player_->GetEquippedWeapon());
-    DrawFormatString(10, 50, GetColor(200,200,255), "Weapon: %s", eq);
+    if (enemies_.empty()) {
+        resultClear_ = true;
+        ChangeScene(Scene::Result);
+    } else if (player_->IsDead()) {
+        resultClear_ = false;
+        ChangeScene(Scene::Result);
+    }
 }
 
 void SceneMgr::ChangeScene(Scene s)
