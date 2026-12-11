@@ -24,7 +24,8 @@ inline void Write(const char* format, ...)
     std::vsnprintf(buffer, sizeof(buffer), format, args);
     va_end(args);
     OutputDebugStringA(buffer);
-    if (std::FILE* file = std::fopen("debug_log.txt", "a")) {
+    std::FILE* file = nullptr;
+    if (fopen_s(&file, "debug_log.txt", "a") == 0 && file != nullptr) {
         std::fputs(buffer, file);
         std::fflush(file);
         std::fclose(file);
