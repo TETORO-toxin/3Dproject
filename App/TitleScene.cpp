@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include "../Sys/AudioManager.h"
 #include "../Sys/Input.h"
@@ -15,7 +16,6 @@ namespace {
 
 constexpr float kIntroSeconds = 2.2f;
 constexpr float kIntroSlamSeconds = 0.55f;
-constexpr float kTransitionSeconds = 0.45f;
 constexpr float kBattleTransitionSeconds = 0.75f;
 constexpr float kPi = 3.14159265f;
 
@@ -74,7 +74,27 @@ void CameraForState(int stateIndex, float& radius, float& height)
     height = kHeights[index];
 }
 
+/// @brief TuningColorをDxLibの色へ変換する。
+unsigned int ToColor(const TuningColor& color)
+{
+    return GetColor(color.red, color.green, color.blue);
+}
+
 } // namespace
+
+const TitleTuning& TitleScene::TitleSettings() const
+{
+    static const TitleTuning kDefaults;
+    return tuningConfig_ != nullptr ? tuningConfig_->GetValues().title
+                                    : kDefaults;
+}
+
+const LoadingTuning& TitleScene::LoadingSettings() const
+{
+    static const LoadingTuning kDefaults;
+    return tuningConfig_ != nullptr ? tuningConfig_->GetValues().loading
+                                    : kDefaults;
+}
 
 TitleScene::~TitleScene()
 {
@@ -86,7 +106,9 @@ TitleScene::~TitleScene()
 void TitleScene::Initialize()
 {
     // ロゴは透過PNGを読み、無い場合は文字タイトルで代替する。
-    logoGraphHandle_ = LoadGraph("assets/ui/title_logo.png");
+    const std::string& logoPath = TitleSettings().logoPath;
+    logoGraphHandle_ =
+        logoPath.empty() ? -1 : LoadGraph(logoPath.c_str());
     if (logoGraphHandle_ != -1) {
         GetGraphSize(logoGraphHandle_, &logoWidth_, &logoHeight_);
     }
@@ -108,6 +130,7 @@ void TitleScene::Reset(bool playIntro)
     loadingRate_ = 0.0f;
     loadingDisplayRate_ = 0.0f;
     loadingItemName_.clear();
+    loadingDebugText_.clear();
     for (Particle& particle : particles_) {
         particle.lifeSeconds = 0.0f;
     }
@@ -129,7 +152,14 @@ void TitleScene::SetState(State state)
 void TitleScene::PlayMenuMoveSound()
 {
     if (audioManager_ != nullptr) {
-        audioManager_->Play(SoundEffect::LockOn, 0.45f);
+        audioManager_->Play(SoundEffect::MenuMove, 0.45f);
+    }
+}
+
+void TitleScene::PlayMenuCancelSound()
+{
+    if (audioManager_ != nullptr) {
+        audioManager_->Play(SoundEffect::MenuCancel, 0.45f);
     }
 }
 
@@ -138,7 +168,13 @@ void TitleScene::SpawnSparks(const VECTOR& origin, int count, float speed)
     std::uniform_real_distribution<float> angleDistribution(0.0f, kPi * 2.0f);
     std::uniform_real_distribution<float> speedDistribution(0.35f, 1.0f);
     std::uniform_real_distribution<float> lifeDistribution(0.35f, 0.9f);
-    for (int i = 0; i < count; ++i) {
+    const int particleLimit =
+        std::clamp(TitleSettings().particleCount, 0, kMaxParticles);
+    const int scaledCount = particleLimit <= 0
+                                ? 0
+                                : std::max(1, count * particleLimit /
+                                                  kMaxParticles);
+    for (int i = 0; i < scaledCount; ++i) {
         Particle& particle = particles_[static_cast<size_t>(nextParticleIndex_)];
         nextParticleIndex_ = (nextParticleIndex_ + 1) % kMaxParticles;
         const float angle = angleDistribution(randomEngine_);
@@ -158,7 +194,15 @@ void TitleScene::UpdateParticles(float deltaTime)
 {
     // 周囲を漂う火の粉を一定間隔で補充する。総数は固定配列の上限内。
     particleSpawnTimer_ -= deltaTime;
-    if (particleSpawnTimer_ <= 0.0f) {
+    const int particleLimit =
+        std::clamp(TitleSettings().particleCount, 0, kMaxParticles);
+    int activeParticles = 0;
+    for (const Particle& particle : particles_) {
+        if (particle.lifeSeconds > 0.0f) {
+            ++activeParticles;
+        }
+    }
+    if (particleSpawnTimer_ <= 0.0f && activeParticles < particleLimit) {
         particleSpawnTimer_ = 0.06f;
         std::uniform_real_distribution<float> radiusDistribution(2.0f, 15.0f);
         std::uniform_real_distribution<float> angleDistribution(0.0f, kPi * 2.0f);
@@ -208,8 +252,9 @@ TitleAction TitleScene::Update(float deltaTime, const InputState& input)
 {
     elapsedSeconds_ += deltaTime;
     stateSeconds_ += deltaTime;
-    transitionRate_ =
-        ClampRate(transitionRate_ + deltaTime / kTransitionSeconds);
+    transitionRate_ = ClampRate(
+        transitionRate_ +
+        deltaTime / std::max(0.05f, TitleSettings().transitionSeconds));
     shakeSeconds_ = std::max(0.0f, shakeSeconds_ - deltaTime);
     UpdateParticles(deltaTime);
 
@@ -242,19 +287,23 @@ TitleAction TitleScene::Update(float deltaTime, const InputState& input)
                 audioManager_->Play(SoundEffect::CoinThrow);
             }
         }
-        if (!introSlamSoundPlayed_ && stateSeconds_ >= kIntroSlamSeconds) {
+        const float introSeconds =
+            std::max(0.1f, TitleSettings().introSeconds);
+        const float introSlamSeconds = introSeconds * 0.25f;
+        if (!introSlamSoundPlayed_ && stateSeconds_ >= introSlamSeconds) {
             introSlamSoundPlayed_ = true;
             shakeSeconds_ = 0.38f;
             SpawnSparks(VGet(0.0f, 2.4f, 0.0f), 70, 5.5f);
             if (audioManager_ != nullptr) {
-                audioManager_->Play(SoundEffect::Shoot);
-                audioManager_->Play(SoundEffect::Reflect);
-                audioManager_->Play(SoundEffect::JustReflect, 0.8f);
+                audioManager_->Play(SoundEffect::TitleIntroShoot);
+                audioManager_->Play(SoundEffect::TitleIntroReflect);
+                audioManager_->Play(SoundEffect::TitleLogoLand, 0.8f);
             }
         }
         const bool isSkipRequested =
-            stateSeconds_ > 0.15f && (isConfirm || input.isCancelPressed);
-        if (isSkipRequested || stateSeconds_ >= kIntroSeconds) {
+            TitleSettings().introSkippable && stateSeconds_ > 0.15f &&
+            (isConfirm || input.isCancelPressed);
+        if (isSkipRequested || stateSeconds_ >= introSeconds) {
             // スキップの入力でSTARTまで押してしまわないよう、このフレームで消費する。
             state_ = State::MainMenu;
             previousState_ = State::MainMenu;
@@ -276,7 +325,7 @@ TitleAction TitleScene::Update(float deltaTime, const InputState& input)
         }
         if (isMenuReady && isConfirm) {
             if (audioManager_ != nullptr) {
-                audioManager_->Play(SoundEffect::UiConfirm);
+                audioManager_->Play(SoundEffect::MenuConfirm);
                 audioManager_->Play(SoundEffect::CoinHit, 0.7f);
             }
             SpawnSparks(VGet(0.0f, 1.8f, 0.0f), 36, 4.0f);
@@ -302,14 +351,14 @@ TitleAction TitleScene::Update(float deltaTime, const InputState& input)
         }
         if (isMenuReady && input.isCancelPressed) {
             transitionDirection_ = -1;
-            PlayMenuMoveSound();
+            PlayMenuCancelSound();
             SetState(State::MainMenu);
             break;
         }
         if (isMenuReady && isConfirm) {
             if (modeMenuIndex_ == 2) {
                 transitionDirection_ = -1;
-                PlayMenuMoveSound();
+                PlayMenuCancelSound();
                 SetState(State::MainMenu);
                 break;
             }
@@ -318,9 +367,8 @@ TitleAction TitleScene::Update(float deltaTime, const InputState& input)
             shakeSeconds_ = 0.25f;
             SpawnSparks(VGet(0.0f, 2.2f, 0.0f), 60, 5.0f);
             if (audioManager_ != nullptr) {
-                audioManager_->Play(SoundEffect::Shoot);
+                audioManager_->Play(SoundEffect::ModeSelect);
                 audioManager_->Play(SoundEffect::CoinHit);
-                audioManager_->Play(SoundEffect::UiConfirm);
             }
             transitionDirection_ = 1;
             SetState(State::Loading);
@@ -331,7 +379,7 @@ TitleAction TitleScene::Update(float deltaTime, const InputState& input)
     case State::Controls: {
         if (isMenuReady && (isConfirm || input.isCancelPressed)) {
             transitionDirection_ = -1;
-            PlayMenuMoveSound();
+            PlayMenuCancelSound();
             SetState(State::MainMenu);
         }
         break;
@@ -364,11 +412,17 @@ VECTOR TitleScene::GetCameraPosition() const
     float height = Lerp(fromHeight, toHeight, rate);
     if (state_ == State::Intro) {
         // 起動時は遠くから寄り、ロゴの着地で止まる。
-        const float introRate = EaseInOut(stateSeconds_ / 1.4f);
+        const float introRate = EaseInOut(
+            stateSeconds_ /
+            std::max(0.1f, TitleSettings().introSeconds * (1.4f / 2.2f)));
         radius = Lerp(24.0f, 16.0f, introRate);
         height = Lerp(8.5f, 5.2f, introRate);
     }
-    const float orbitAngle = elapsedSeconds_ * 0.055f + mouseParallaxX_ * 0.06f;
+    radius *= TitleSettings().cameraDistanceScale;
+    height *= TitleSettings().cameraHeightScale;
+    const float orbitAngle =
+        elapsedSeconds_ * TitleSettings().cameraOrbitSpeed +
+        mouseParallaxX_ * 0.06f;
     VECTOR position = VGet(std::sin(orbitAngle) * radius,
                            height + mouseParallaxY_ * -0.4f,
                            -std::cos(orbitAngle) * radius);
@@ -514,6 +568,8 @@ void TitleScene::DrawMenuItems(int centerX, int topY, float slideRate,
 {
     const UiDraw::Layout layout = UiDraw::GetLayout();
     const float scale = layout.scale;
+    centerX += layout.Scale(TitleSettings().menuOffsetX);
+    topY += layout.Scale(TitleSettings().menuOffsetY);
     const int itemWidth = layout.Scale(470.0f);
     const int itemHeight = layout.Scale(62.0f);
     const int itemGap = layout.Scale(18.0f);
@@ -566,8 +622,10 @@ void TitleScene::DrawMenuItems(int centerX, int topY, float slideRate,
         UiDraw::DrawText(
             centerX + slideOffset + (isSelected ? layout.Scale(16.0f) : 0),
             itemY + layout.Scale(13.0f), labels[i],
-            isSelected ? UiDraw::ColorText() : UiDraw::ColorMuted(),
-            UiDraw::FontRole::Heading, scale * 1.15f, alpha,
+            isSelected ? ToColor(TitleSettings().menuSelectedColor)
+                       : ToColor(TitleSettings().menuColor),
+            UiDraw::FontRole::Heading,
+            scale * 1.15f * TitleSettings().menuTextScale, alpha,
             UiDraw::TextAlign::Center);
         (void)ease;
     }
@@ -604,19 +662,24 @@ void TitleScene::DrawOverlay()
     int logoAlpha = 255;
     float shineRate = -1.0f;
     const float breath = 1.0f + std::sin(elapsedSeconds_ * 1.8f) * 0.008f;
-    logoWidth *= breath;
+    logoWidth *= breath * TitleSettings().logoScale;
 
+    const float introTimeScale =
+        std::max(0.1f, TitleSettings().introSeconds) / kIntroSeconds;
+    const float introSlamSeconds = kIntroSlamSeconds * introTimeScale;
     if (state_ == State::Intro) {
-        if (stateSeconds_ < kIntroSlamSeconds) {
+        if (stateSeconds_ < introSlamSeconds) {
             logoAlpha = 0;
         } else {
-            const float slamRate =
-                ClampRate((stateSeconds_ - kIntroSlamSeconds) / 0.55f);
+            const float slamRate = ClampRate(
+                (stateSeconds_ - introSlamSeconds) / (0.55f * introTimeScale));
             logoWidth *= Lerp(1.85f, 1.0f, EaseOutBack(slamRate));
             logoAngle += (1.0f - slamRate) * -0.055f;
             logoAlpha = static_cast<int>(255.0f * ClampRate(slamRate * 2.5f));
-            shineRate = ClampRate((stateSeconds_ - 0.85f) / 0.8f);
-            if (stateSeconds_ < 0.85f || stateSeconds_ > 1.75f) {
+            shineRate = ClampRate((stateSeconds_ - 0.85f * introTimeScale) /
+                                  (0.8f * introTimeScale));
+            if (stateSeconds_ < 0.85f * introTimeScale ||
+                stateSeconds_ > 1.75f * introTimeScale) {
                 shineRate = -1.0f;
             }
         }
@@ -633,9 +696,9 @@ void TitleScene::DrawOverlay()
         logoAlpha = static_cast<int>(255.0f * (1.0f - rate));
     }
 
-    int logoDrawX = centerX +
+    int logoDrawX = centerX + layout.Scale(TitleSettings().logoOffsetX) +
                     static_cast<int>(mouseParallaxX_ * layout.Scale(14.0f));
-    int logoDrawY = layout.Scale(logoCenterY) +
+    int logoDrawY = layout.Scale(logoCenterY + TitleSettings().logoOffsetY) +
                     static_cast<int>(mouseParallaxY_ * layout.Scale(8.0f)) +
                     static_cast<int>(std::sin(elapsedSeconds_ * 1.4f) *
                                      layout.Scale(4.0f));
@@ -648,12 +711,14 @@ void TitleScene::DrawOverlay()
         tuningConfig_ == nullptr || tuningConfig_->GetValues().ui.title.isVisible;
     if (isTitleVisible) {
         DrawLogo(logoDrawX, logoDrawY, layout.Scale(logoWidth), logoAngle,
-                 logoAlpha, shineRate);
+                 static_cast<int>(logoAlpha *
+                                  TitleSettings().logoOpacity),
+                 shineRate);
     }
 
     // 起動アニメーション中は、コインが弧を描いてロゴへ飛ぶ。
-    if (state_ == State::Intro && stateSeconds_ < kIntroSlamSeconds + 0.08f) {
-        const float coinRate = ClampRate(stateSeconds_ / kIntroSlamSeconds);
+    if (state_ == State::Intro && stateSeconds_ < introSlamSeconds + 0.08f * introTimeScale) {
+        const float coinRate = ClampRate(stateSeconds_ / introSlamSeconds);
         const float eased = coinRate * coinRate;
         const int coinX = static_cast<int>(
             Lerp(-layout.Scale(80.0f), static_cast<float>(centerX), eased));
@@ -690,10 +755,10 @@ void TitleScene::DrawOverlay()
                    coinRadius * 0.7f, 28, GetColor(255, 236, 160), TRUE);
     }
     // ロゴ着地の閃光。
-    if (state_ == State::Intro && stateSeconds_ >= kIntroSlamSeconds &&
-        stateSeconds_ < kIntroSlamSeconds + 0.22f) {
+    if (state_ == State::Intro && stateSeconds_ >= introSlamSeconds &&
+        stateSeconds_ < introSlamSeconds + 0.22f * introTimeScale) {
         const float flashRate =
-            1.0f - (stateSeconds_ - kIntroSlamSeconds) / 0.22f;
+            1.0f - (stateSeconds_ - introSlamSeconds) / (0.22f * introTimeScale);
         SetDrawBlendMode(DX_BLENDMODE_ADD,
                          static_cast<int>(150.0f * flashRate));
         DrawBox(0, 0, layout.screenWidth, layout.screenHeight,
@@ -704,8 +769,10 @@ void TitleScene::DrawOverlay()
     const int footerY = layout.screenHeight - layout.Scale(42.0f);
     switch (state_) {
     case State::Intro: {
-        if (stateSeconds_ > 1.15f) {
-            const float menuRate = ClampRate((stateSeconds_ - 1.15f) / 0.6f);
+        if (stateSeconds_ > 1.15f * introTimeScale) {
+            const float menuRate = ClampRate(
+                (stateSeconds_ - 1.15f * introTimeScale) /
+                (0.6f * introTimeScale));
             const char* labels[] = {"START", "CONTROLS"};
             DrawMenuItems(centerX, layout.Scale(468.0f), menuRate, labels, 2,
                           mainMenuIndex_, mainMenuRects_.data());
@@ -731,12 +798,19 @@ void TitleScene::DrawOverlay()
         const char* labels[] = {"NORMAL MODE", "RUSH MODE", "BACK"};
         DrawMenuItems(centerX, layout.Scale(306.0f), transitionRate_, labels, 3,
                       modeMenuIndex_, modeMenuRects_.data());
-        const char* description =
-            modeMenuIndex_ == 0
-                ? "3 WAVES - STANDARD ARENA COMBAT"
-                : modeMenuIndex_ == 1
-                      ? "5 WAVES - MORE ENEMIES, 4:00 TIME LIMIT, SCORE x2"
-                      : "RETURN TO TITLE MENU";
+        char rushDescription[128];
+        const int rushMinutes =
+            static_cast<int>(TitleSettings().rushTimeLimitSeconds) / 60;
+        const int rushSeconds =
+            static_cast<int>(TitleSettings().rushTimeLimitSeconds) % 60;
+        std::snprintf(rushDescription, sizeof(rushDescription),
+                      "%d WAVES - MORE ENEMIES, %d:%02d TIME LIMIT, SCORE x%.1f",
+                      TitleSettings().rushWaveCount, rushMinutes, rushSeconds,
+                      static_cast<double>(TitleSettings().rushScoreScale));
+        const char* description = modeMenuIndex_ == 0
+                                      ? "3 WAVES - STANDARD ARENA COMBAT"
+                                  : modeMenuIndex_ == 1 ? rushDescription
+                                                        : "RETURN TO TITLE MENU";
         UiDraw::DrawText(centerX, layout.Scale(566.0f), description,
                          modeMenuIndex_ == 1 ? GetColor(255, 120, 110)
                                              : UiDraw::ColorMuted(),
@@ -829,18 +903,22 @@ void TitleScene::DrawOverlay()
             DrawBox(barX, waveY - barHeight / 2,
                     barX + std::max(2, layout.Scale(7.0f)),
                     waveY + barHeight / 2,
-                    isLoadedPart ? UiDraw::ColorGold()
+                    isLoadedPart ? ToColor(LoadingSettings().progressColor)
                                  : GetColor(120, 40, 40),
                     TRUE);
         }
         SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
         // 進捗バーと項目名。
-        const int barWidth = layout.Scale(640.0f);
-        const int barHeight = layout.Scale(16.0f);
-        const int barX = centerX - barWidth / 2;
-        const int barY = layout.Scale(528.0f);
+        const int barWidth = layout.Scale(
+            640.0f * LoadingSettings().progressWidthScale);
+        const int barHeight = layout.Scale(
+            16.0f * LoadingSettings().progressHeightScale);
+        const int barX = centerX - barWidth / 2 +
+                         layout.Scale(LoadingSettings().progressOffsetX);
+        const int barY = layout.Scale(528.0f +
+                                      LoadingSettings().progressOffsetY);
         UiDraw::DrawGauge(barX, barY, barWidth, barHeight, loadingDisplayRate_,
-                          UiDraw::ColorGold(), alpha, 8);
+                          ToColor(LoadingSettings().progressColor), alpha, 8);
         UiDraw::DrawTextFormat(
             centerX, barY + layout.Scale(26.0f), UiDraw::ColorText(),
             UiDraw::FontRole::Body, scale, alpha, UiDraw::TextAlign::Center,
@@ -852,6 +930,14 @@ void TitleScene::DrawOverlay()
                              UiDraw::FontRole::Caption, scale, alpha,
                              UiDraw::TextAlign::Center);
         }
+#ifdef _DEBUG
+        if (!loadingDebugText_.empty()) {
+            UiDraw::DrawText(centerX, barY + layout.Scale(82.0f),
+                             loadingDebugText_.c_str(),
+                             GetColor(255, 180, 120), UiDraw::FontRole::Caption,
+                             scale * 0.82f, alpha, UiDraw::TextAlign::Center);
+        }
+#endif
         const char* tips[] = {
             "TIP : SHOOT THE COIN AT ITS PEAK FOR A JUST REFLECT",
             "TIP : A REFLECTED SHOT BUILDS THE WEAK GAUGE FAST",
@@ -859,9 +945,12 @@ void TitleScene::DrawOverlay()
         };
         const int tipIndex =
             static_cast<int>(elapsedSeconds_ / 3.5f) % 3;
-        UiDraw::DrawText(centerX, footerY, tips[tipIndex],
-                         UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale,
-                         190, UiDraw::TextAlign::Center);
+        if (LoadingSettings().showTips) {
+            UiDraw::DrawText(centerX, footerY, tips[tipIndex],
+                             UiDraw::ColorMuted(),
+                             UiDraw::FontRole::Caption, scale, 190,
+                             UiDraw::TextAlign::Center);
+        }
         break;
     }
     case State::BattleTransition: {
@@ -885,10 +974,12 @@ void TitleScene::DrawOverlay()
     (void)centerY;
 }
 
-void TitleScene::SetLoadingProgress(float rate, const std::string& itemName)
+void TitleScene::SetLoadingProgress(float rate, const std::string& itemName,
+                                    const std::string& debugText)
 {
     loadingRate_ = ClampRate(rate);
     loadingItemName_ = itemName;
+    loadingDebugText_ = debugText;
 }
 
 void TitleScene::BeginBattleTransition()
@@ -899,7 +990,7 @@ void TitleScene::BeginBattleTransition()
     SetState(State::BattleTransition);
     SpawnSparks(VGet(0.0f, 2.4f, 0.0f), 50, 5.0f);
     if (audioManager_ != nullptr) {
-        audioManager_->Play(SoundEffect::WaveStart);
+        audioManager_->Play(SoundEffect::BattleStart);
     }
 }
 

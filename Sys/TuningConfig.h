@@ -168,6 +168,16 @@ struct AudioTuning {
     AudioFileTuning enemyShoot;
     AudioFileTuning projectilePass;
     AudioFileTuning styleRankUp;
+    AudioFileTuning titleIntroShoot;
+    AudioFileTuning titleIntroReflect;
+    AudioFileTuning titleLogoLand;
+    AudioFileTuning menuMove;
+    AudioFileTuning menuConfirm;
+    AudioFileTuning menuCancel;
+    AudioFileTuning modeSelect;
+    AudioFileTuning loadingStart;
+    AudioFileTuning loadingComplete;
+    AudioFileTuning battleStart;
 };
 
 /// @brief Effekseerエフェクト1つ分の設定。空欄ならコード描画を使う。
@@ -336,6 +346,45 @@ struct GameplayTuning {
     bool showFps = false;
 };
 
+/// @brief タイトル画面の設定。既定値は現在の見た目と一致する。
+struct TitleTuning {
+    std::string logoPath = "assets/ui/title_logo.png";
+    float logoOffsetX = 0.0f;
+    float logoOffsetY = 0.0f;
+    float logoScale = 1.0f;
+    float logoOpacity = 1.0f;
+    float introSeconds = 2.2f;
+    bool introSkippable = true;
+    float cameraOrbitSpeed = 0.055f; ///< 周回速度（rad/秒）。
+    float cameraDistanceScale = 1.0f;
+    float cameraHeightScale = 1.0f;
+    int particleCount = 160;
+    float menuOffsetX = 0.0f;
+    float menuOffsetY = 0.0f;
+    float menuTextScale = 1.0f;
+    TuningColor menuColor{155, 175, 195};
+    TuningColor menuSelectedColor{235, 245, 252};
+    float transitionSeconds = 0.45f;
+    int rushWaveCount = 5;
+    float rushEnemyScale = 1.0f;
+    float rushTimeLimitSeconds = 240.0f;
+    float rushScoreScale = 2.0f;
+};
+
+/// @brief ロード画面の設定。既定値は現在の見た目と挙動に一致する。
+struct LoadingTuning {
+    float progressOffsetX = 0.0f;
+    float progressOffsetY = 0.0f;
+    float progressWidthScale = 1.0f;
+    float progressHeightScale = 1.0f;
+    TuningColor progressColor{255, 205, 70};
+    bool showTips = true;
+    float minimumSeconds = 1.4f;
+    float stallTimeoutSeconds = 4.0f;
+    float itemTimeoutSeconds = 10.0f;
+    float absoluteTimeoutSeconds = 15.0f;
+};
+
 /// @brief 設定ファイル全体。既定値は従来の見た目・挙動と一致する。
 struct TuningValues {
     PlayerTuning player;
@@ -355,6 +404,8 @@ struct TuningValues {
     std::vector<WaveTuning> waves{{4, 0, 0}, {3, 2, 0}, {3, 2, 1}};
     ShaderTuning shader;
     UiTuning ui;
+    TitleTuning title;
+    LoadingTuning loading;
     GameplayTuning gameplay;
 };
 

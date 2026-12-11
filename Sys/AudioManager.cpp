@@ -374,6 +374,21 @@ struct SynthesizedEffect {
 /// @brief 効果音を種類ごとに合成する。
 SynthesizedEffect SynthesizeEffect(SoundEffect effect)
 {
+    // タイトル／ロード用SEの合成音は、従来使っていた音を既定とする。
+    // ファイル差し替え時はこの合成音ではなく指定ファイルが使われる。
+    switch (effect) {
+    case SoundEffect::TitleIntroShoot: effect = SoundEffect::Shoot; break;
+    case SoundEffect::TitleIntroReflect: effect = SoundEffect::Reflect; break;
+    case SoundEffect::TitleLogoLand: effect = SoundEffect::JustReflect; break;
+    case SoundEffect::MenuMove: effect = SoundEffect::LockOn; break;
+    case SoundEffect::MenuConfirm: effect = SoundEffect::UiConfirm; break;
+    case SoundEffect::MenuCancel: effect = SoundEffect::LockOn; break;
+    case SoundEffect::ModeSelect: effect = SoundEffect::JustReflect; break;
+    case SoundEffect::LoadingStart: effect = SoundEffect::CoinThrow; break;
+    case SoundEffect::LoadingComplete: effect = SoundEffect::UiConfirm; break;
+    case SoundEffect::BattleStart: effect = SoundEffect::WaveStart; break;
+    default: break;
+    }
     SynthesizedEffect result;
     std::uint32_t noiseState =
         0x9E3779B9u + static_cast<std::uint32_t>(effect) * 2654435761u;
@@ -629,7 +644,7 @@ SynthesizedEffect SynthesizeEffect(SoundEffect effect)
         result.minimumIntervalSeconds = 0.18f;
         break;
     }
-    case SoundEffect::Count:
+    default:
         result.pcm = MakeBuffer(0.01f);
         break;
     }
@@ -736,6 +751,16 @@ const AudioFileTuning& AudioTuningFor(const AudioTuning& audio,
     case SoundEffect::EnemyShoot: return audio.enemyShoot;
     case SoundEffect::ProjectilePass: return audio.projectilePass;
     case SoundEffect::StyleRankUp: return audio.styleRankUp;
+    case SoundEffect::TitleIntroShoot: return audio.titleIntroShoot;
+    case SoundEffect::TitleIntroReflect: return audio.titleIntroReflect;
+    case SoundEffect::TitleLogoLand: return audio.titleLogoLand;
+    case SoundEffect::MenuMove: return audio.menuMove;
+    case SoundEffect::MenuConfirm: return audio.menuConfirm;
+    case SoundEffect::MenuCancel: return audio.menuCancel;
+    case SoundEffect::ModeSelect: return audio.modeSelect;
+    case SoundEffect::LoadingStart: return audio.loadingStart;
+    case SoundEffect::LoadingComplete: return audio.loadingComplete;
+    case SoundEffect::BattleStart: return audio.battleStart;
     case SoundEffect::Shoot:
     case SoundEffect::Count:
     default: return audio.shoot;

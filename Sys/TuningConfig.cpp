@@ -724,6 +724,26 @@ TuningValues ValuesFromJson(const JsonValue& root)
         audioEffects, "projectilePass", values.audio.projectilePass);
     values.audio.styleRankUp =
         ReadAudioFile(audioEffects, "styleRankUp", values.audio.styleRankUp);
+    values.audio.titleIntroShoot = ReadAudioFile(
+        audioEffects, "titleIntroShoot", values.audio.titleIntroShoot);
+    values.audio.titleIntroReflect = ReadAudioFile(
+        audioEffects, "titleIntroReflect", values.audio.titleIntroReflect);
+    values.audio.titleLogoLand = ReadAudioFile(
+        audioEffects, "titleLogoLand", values.audio.titleLogoLand);
+    values.audio.menuMove =
+        ReadAudioFile(audioEffects, "menuMove", values.audio.menuMove);
+    values.audio.menuConfirm =
+        ReadAudioFile(audioEffects, "menuConfirm", values.audio.menuConfirm);
+    values.audio.menuCancel =
+        ReadAudioFile(audioEffects, "menuCancel", values.audio.menuCancel);
+    values.audio.modeSelect =
+        ReadAudioFile(audioEffects, "modeSelect", values.audio.modeSelect);
+    values.audio.loadingStart = ReadAudioFile(
+        audioEffects, "loadingStart", values.audio.loadingStart);
+    values.audio.loadingComplete = ReadAudioFile(
+        audioEffects, "loadingComplete", values.audio.loadingComplete);
+    values.audio.battleStart =
+        ReadAudioFile(audioEffects, "battleStart", values.audio.battleStart);
 
     const JsonValue* effects = FindChild(&root, "effects");
     values.effects.muzzle = ReadEffect(effects, "muzzle", values.effects.muzzle);
@@ -900,6 +920,75 @@ TuningValues ValuesFromJson(const JsonValue& root)
     readUiElement("controlHint", values.ui.controlHint);
     readUiElement("result", values.ui.result);
     readUiElement("title", values.ui.title);
+
+    const JsonValue* title = FindChild(&root, "title");
+    values.title.logoPath = ReadString(title, "logoPath", values.title.logoPath);
+    values.title.logoOffsetX =
+        ReadNumber(title, "logoOffsetX", values.title.logoOffsetX, -640.0f, 640.0f);
+    values.title.logoOffsetY =
+        ReadNumber(title, "logoOffsetY", values.title.logoOffsetY, -360.0f, 360.0f);
+    values.title.logoScale =
+        ReadNumber(title, "logoScale", values.title.logoScale, 0.1f, 4.0f);
+    values.title.logoOpacity =
+        ReadNumber(title, "logoOpacity", values.title.logoOpacity, 0.0f, 1.0f);
+    values.title.introSeconds =
+        ReadNumber(title, "introSeconds", values.title.introSeconds, 0.1f, 30.0f);
+    values.title.introSkippable =
+        ReadBool(title, "introSkippable", values.title.introSkippable);
+    values.title.cameraOrbitSpeed = ReadNumber(
+        title, "cameraOrbitSpeed", values.title.cameraOrbitSpeed, -2.0f, 2.0f);
+    values.title.cameraDistanceScale = ReadNumber(
+        title, "cameraDistanceScale", values.title.cameraDistanceScale, 0.2f, 4.0f);
+    values.title.cameraHeightScale = ReadNumber(
+        title, "cameraHeightScale", values.title.cameraHeightScale, 0.0f, 4.0f);
+    values.title.particleCount = static_cast<int>(ReadNumber(
+        title, "particleCount", static_cast<float>(values.title.particleCount),
+        0.0f, 160.0f));
+    values.title.menuOffsetX =
+        ReadNumber(title, "menuOffsetX", values.title.menuOffsetX, -640.0f, 640.0f);
+    values.title.menuOffsetY =
+        ReadNumber(title, "menuOffsetY", values.title.menuOffsetY, -360.0f, 360.0f);
+    values.title.menuTextScale =
+        ReadNumber(title, "menuTextScale", values.title.menuTextScale, 0.3f, 3.0f);
+    values.title.menuColor = ReadColor(title, "menuColor", values.title.menuColor);
+    values.title.menuSelectedColor =
+        ReadColor(title, "menuSelectedColor", values.title.menuSelectedColor);
+    values.title.transitionSeconds = ReadNumber(
+        title, "transitionSeconds", values.title.transitionSeconds, 0.05f, 5.0f);
+    values.title.rushWaveCount = static_cast<int>(ReadNumber(
+        title, "rushWaveCount", static_cast<float>(values.title.rushWaveCount),
+        1.0f, 20.0f));
+    values.title.rushEnemyScale = ReadNumber(
+        title, "rushEnemyScale", values.title.rushEnemyScale, 0.1f, 5.0f);
+    values.title.rushTimeLimitSeconds = ReadNumber(
+        title, "rushTimeLimitSeconds", values.title.rushTimeLimitSeconds,
+        10.0f, 3600.0f);
+    values.title.rushScoreScale = ReadNumber(
+        title, "rushScoreScale", values.title.rushScoreScale, 0.0f, 20.0f);
+
+    const JsonValue* loading = FindChild(&root, "loading");
+    values.loading.progressOffsetX = ReadNumber(
+        loading, "progressOffsetX", values.loading.progressOffsetX, -640.0f, 640.0f);
+    values.loading.progressOffsetY = ReadNumber(
+        loading, "progressOffsetY", values.loading.progressOffsetY, -360.0f, 360.0f);
+    values.loading.progressWidthScale = ReadNumber(
+        loading, "progressWidthScale", values.loading.progressWidthScale, 0.1f, 3.0f);
+    values.loading.progressHeightScale = ReadNumber(
+        loading, "progressHeightScale", values.loading.progressHeightScale, 0.1f, 5.0f);
+    values.loading.progressColor =
+        ReadColor(loading, "progressColor", values.loading.progressColor);
+    values.loading.showTips = ReadBool(loading, "showTips", values.loading.showTips);
+    values.loading.minimumSeconds = ReadNumber(
+        loading, "minimumSeconds", values.loading.minimumSeconds, 0.0f, 30.0f);
+    values.loading.stallTimeoutSeconds = ReadNumber(
+        loading, "stallTimeoutSeconds", values.loading.stallTimeoutSeconds,
+        0.5f, 60.0f);
+    values.loading.itemTimeoutSeconds = ReadNumber(
+        loading, "itemTimeoutSeconds", values.loading.itemTimeoutSeconds,
+        0.5f, 120.0f);
+    values.loading.absoluteTimeoutSeconds = ReadNumber(
+        loading, "absoluteTimeoutSeconds", values.loading.absoluteTimeoutSeconds,
+        1.0f, 180.0f);
 
     const JsonValue* gameplay = FindChild(&root, "gameplay");
     values.gameplay.stylePointScale = ReadNumber(

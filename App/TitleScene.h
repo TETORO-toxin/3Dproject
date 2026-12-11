@@ -11,6 +11,8 @@
 
 class AudioManager;
 class TuningConfig;
+struct TitleTuning;
+struct LoadingTuning;
 
 struct InputState;
 
@@ -74,7 +76,9 @@ public:
     /// @brief ロードの進み具合を表示へ反映する。
     /// @param rate 0.0〜1.0。
     /// @param itemName 読み込み中の項目名。
-    void SetLoadingProgress(float rate, const std::string& itemName);
+    /// @param debugText Debugビルドで出す残り項目とハンドル状態。通常は空。
+    void SetLoadingProgress(float rate, const std::string& itemName,
+                            const std::string& debugText = std::string());
 
     /// @brief ロード完了後の戦闘遷移アニメーションを始める。
     void BeginBattleTransition();
@@ -118,10 +122,13 @@ private:
         int height = 0;
     };
 
+    const TitleTuning& TitleSettings() const;
+    const LoadingTuning& LoadingSettings() const;
     void SetState(State state);
     void UpdateParticles(float deltaTime);
     void SpawnSparks(const VECTOR& origin, int count, float speed);
     void PlayMenuMoveSound();
+    void PlayMenuCancelSound();
     void DrawLogo(int centerX, int centerY, float width, float angle,
                   int alpha, float shineRate) const;
     void DrawMenuItems(int centerX, int topY, float slideRate,
@@ -155,6 +162,7 @@ private:
     float loadingRate_ = 0.0f;
     float loadingDisplayRate_ = 0.0f;
     std::string loadingItemName_;
+    std::string loadingDebugText_;
 
     static constexpr int kMaxParticles = 160;
     std::array<Particle, kMaxParticles> particles_{};
