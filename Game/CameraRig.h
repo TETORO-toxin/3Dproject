@@ -1,4 +1,4 @@
-#pragma once
+ï»¿#pragma once
 #include "DxLib.h"
 
 class CameraRig
@@ -10,42 +10,44 @@ public:
     void Update(const VECTOR& playerPos, const VECTOR& targetPos, bool lockedOn, float dt);
     void SetTarget(float x, float y, float z);
     void SetGroundPlane(const VECTOR& point, const VECTOR& normal);
+    void ResetForBattle();
 
-    // ƒJƒƒ‰‚Ì‘O•ûŒü‚ğ XZ •½–Ê‚Ö“Š‰e‚µ‚Ä³‹K‰»‚µ‚½ƒxƒNƒgƒ‹‚ğ•Ô‚·B
+    // ã‚«ãƒ¡ãƒ©ã®å‰æ–¹å‘ã‚’ XZ å¹³é¢ã¸æŠ•å½±ã—ã¦æ­£è¦åŒ–ã—ãŸãƒ™ã‚¯ãƒˆãƒ«ã‚’è¿”ã™ã€‚
     VECTOR GetForwardXZ() const;
 
-    // ƒJƒƒ‰ˆÊ’u‚Æƒtƒ‹ƒtƒHƒ[ƒhƒxƒNƒgƒ‹‚Ìæ“¾iƒwƒ‹ƒp[j
+    // ã‚«ãƒ¡ãƒ©ä½ç½®ã¨ãƒ•ãƒ«ãƒ•ã‚©ãƒ¯ãƒ¼ãƒ‰ãƒ™ã‚¯ãƒˆãƒ«ã®å–å¾—ï¼ˆãƒ˜ãƒ«ãƒ‘ãƒ¼ï¼‰
     VECTOR GetCameraPosition() const;
     VECTOR GetForward() const;
 
 private:
-    VECTOR camPos_{0.0f, 12.0f, -24.0f};
+    VECTOR camPos_{0.0f, 4.1f, -11.0f};
     VECTOR camVel_{0.0f, 0.0f, 0.0f};
-    VECTOR target_{0.0f, 6.0f, 0.0f};
+    VECTOR target_{0.0f, 1.6f, 0.0f};
 
     // ground represented as a point on the plane and a unit normal
     VECTOR groundPoint_{0.0f, 0.0f, 0.0f};
     VECTOR groundNormal_{0.0f, 1.0f, 0.0f};
 
     // spring params
-    float springStiffness_ = 80.0f; // higher = stiffer
-    float springDamping_ = 12.0f;
+    float springStiffness_ = 55.0f;
+    float springDamping_ = 15.0f; // near critical damping: 2*sqrt(55) ~= 14.8
 
     // orbit state
-    float yaw_ = 0.0f;   // radians
-    float pitch_ = 0.25f; // radians (slightly looking down)
+    float yaw_ = 3.14159265f; // orbit offset is behind the view: yaw=pi faces +Z (the enemies)
+    float pitch_ = 0.22f; // radians (slightly looking down)
     int prevMouseX_ = -1;
     int prevMouseY_ = -1;
 
     // tuning
-    float controllerYawSpeed_ = 1.5f; // rad/s at full stick (reduced for slower response)
-    float controllerPitchSpeed_ = 1.2f; // reduced for slower response
-    float mouseSensitivity_ = 0.003f; // rad per pixel (reduced for smoother mouse)
-    float orbitRadius_ = 18.0f;
+    float controllerYawSpeed_ = 2.2f; // rad/s at full stick
+    float controllerPitchSpeed_ = 1.7f;
+    float mouseSensitivity_ = 0.0022f; // rad per pixel
+    float orbitRadius_ = 11.5f;
 
     // If true, camera is snapped directly above the player and should not be moved by inputs or springs.
     bool frozenAbove_ = false;
+    bool wasLockedOn_ = false;
 
-    // ƒJƒƒ‰‚Ì‘O•ûXZ•½–ÊƒxƒNƒgƒ‹i³‹K‰»Ï‚İj
+    // ã‚«ãƒ¡ãƒ©ã®å‰æ–¹XZå¹³é¢ãƒ™ã‚¯ãƒˆãƒ«ï¼ˆæ­£è¦åŒ–æ¸ˆã¿ï¼‰
     VECTOR lastForwardXZ_{0.0f, 0.0f, 1.0f};
 };

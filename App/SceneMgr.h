@@ -71,6 +71,8 @@ private:
     bool prevEnterDown_ = false;
     int defeatedCount_ = 0;
     float battleTime_ = 0.0f;
+    Enemy* lockTarget_ = nullptr;
+    bool prevLockButton_ = false;
     void UpdateWeaponPickups(const InputState& in, const VECTOR& ppos);
     void DrawWeaponPickups();
     int FindNearestPickupIndex(const VECTOR& ppos) const;

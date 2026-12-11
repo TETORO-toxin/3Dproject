@@ -202,7 +202,8 @@ inline InputState PollInput(int padIndex = 0)
             // mouse aiming: convert mouse pos to -1..1 around screen centre
             int mxp = 0, myp = 0;
             GetMousePoint(&mxp, &myp);
-            const int screenW = 800, screenH = 600; // match TitleScene default; adapt if needed
+            int screenW = 1280, screenH = 720;
+            GetDrawScreenSize(&screenW, &screenH);
             out.aimX = clamp((mxp - screenW * 0.5f) / (screenW * 0.5f), -1.0f, 1.0f);
             out.aimY = clamp((myp - screenH * 0.5f) / (screenH * 0.5f), -1.0f, 1.0f);
 
@@ -247,8 +248,9 @@ inline InputState PollInput(int padIndex = 0)
     bool dodgeDown = out.btnB;
     // AttackLight: controller X or mouse left
     bool attackLightDown = out.btnX || out.mouseLeft;
-    // AttackHeavy: right trigger or mouse right
-    bool attackHeavyDown = (out.rightTrigger > 0.5f) || out.mouseRight;
+    // Coin attack is light only (LMB / C / pad X). Right click is reserved
+    // for lock-on toggling in SceneMgr, so heavy attack stays unbound.
+    bool attackHeavyDown = false;
     // Interact: Y or E
     bool interactDown = out.btnY || CheckHitKey(KEY_INPUT_E);
 
