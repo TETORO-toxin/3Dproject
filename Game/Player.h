@@ -72,6 +72,17 @@ public:
 
     void OnIncomingAttack();
     bool IsInvulnerable() const;
+    bool TakeDamage(float amount);
+    void ResetForBattle();
+    bool IsDead() const { return hp <= 0.0f; }
+    float GetMaxHP() const { return maxHp; }
+    bool IsJustWindow() const;
+    bool WasLastHitJust() const { return lastHitJust_; }
+    float GetJustFeedbackTimer() const { return justFeedbackTimer_; }
+    int GetCombo() const { return comboCount_; }
+    int GetMaxCombo() const { return maxComboCount_; }
+    int GetJustCount() const { return justCount_; }
+    bool IsDodging() const { return dodgeTimer_ > 0.0f; }
 
     void UpdateAux(float dt, ProjectileManager& pm);
     void FireAuxLeft(ProjectileManager& pm);
@@ -210,4 +221,14 @@ private:
     float reflectDrawTimer_ = 0.0f;
     VECTOR coinFocusTarget_ = VGet(0.0f, 0.0f, 0.0f);
     Enemy* reflectHitEnemy_ = nullptr;
+    bool lastHitJust_ = false;
+    float justFeedbackTimer_ = 0.0f;
+    int comboCount_ = 0;
+    int maxComboCount_ = 0;
+    int justCount_ = 0;
+    float comboTimer_ = 0.0f;
+    float dodgeTimer_ = 0.0f;
+    float dodgeCooldownTimer_ = 0.0f;
+    float hurtInvulnerableTimer_ = 0.0f;
+    VECTOR dodgeDirection_ = VGet(0.0f, 0.0f, 1.0f);
 };

@@ -72,24 +72,8 @@ AssetsMgr& GetAssetsMgr()
 
 void AssetsMgr::Init()
 {
-    // Preload commonly used weapon models here. This avoids per-frame MV1LoadModel calls.
-    // For now we attempt to preload the IronPipe models if paths are provided in WeaponSpec.
-    using namespace Game;
-    const WeaponSpec& w = GetWeaponSpec(WeaponType::IronPipe);
-    if (w.pickupModelPath) {
-        int h = LoadModel(w.pickupModelPath);
-        if (h != -1) {
-            int key = (static_cast<int>(WeaponType::IronPipe) << 1) | 0;
-            weaponModelHandles_[key] = h;
-        }
-    }
-    if (w.equipModelPath) {
-        int h = LoadModel(w.equipModelPath);
-        if (h != -1) {
-            int key = (static_cast<int>(WeaponType::IronPipe) << 1) | 1;
-            weaponModelHandles_[key] = h;
-        }
-    }
+    // Weapon pickups are legacy and unreachable in THROALL`IN, so do not
+    // preload the iron-pipe model. Enemy/player models load lazily via cache.
 }
 
 int AssetsMgr::LoadModel(const std::string& path)

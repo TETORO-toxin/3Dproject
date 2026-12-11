@@ -1,4 +1,4 @@
-#pragma once
+ï»¿#pragma once
 #include "DxLib.h"
 #include <vector>
 class Player;
@@ -6,7 +6,7 @@ class CameraRig;
 class AssetsMgr;
 
 // =========================
-//  TitleScene À‘•
+//  TitleScene å®Ÿè£…
 // =========================
 
 class TitleScene
@@ -18,9 +18,10 @@ public:
     void Finalize();
 
     bool IsStartRequested() const { return mStartRequested; }
+    void ResetStartRequest() { mStartRequested = false; mTime = 0.0f; }
 
 private:
-    // ---- ƒŠƒ\[ƒX/ó‘Ô----
+    // ---- ãƒªã‚½ãƒ¼ã‚¹/çŠ¶æ…‹----
     int mSceneGraph = -1;
     int mFontTitle = -1;
     int mFontSub = -1;

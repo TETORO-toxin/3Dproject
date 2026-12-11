@@ -1,8 +1,8 @@
-// Player_Draw.cpp
-// ƒTƒ}ƒŠ[:
-//  - •`‰æ‚ÉŠÖ‚·‚éˆ—‚ğW–ñ‚µ‚½ƒtƒ@ƒCƒ‹‚Å‚·B
-//  - ƒJƒƒ‰‚Æ‚Ì‘Š‘ÎˆÊ’u‚ÉŠî‚Ã‚­ƒtƒF[ƒh”»’èAƒ‚ƒfƒ‹‚ÌƒAƒ‹ƒtƒ@ƒuƒŒƒ“ƒhAƒ‚ƒfƒ‹/ƒvƒŒ[ƒXƒzƒ‹ƒ_‚Ì•`‰æA
-//    ‹y‚ÑŠÈˆÕUI•¶š—ñ‚Ì•`‰æ‚ğ’S“–‚µ‚Ü‚·B
+ï»¿// Player_Draw.cpp
+// ã‚µãƒãƒªãƒ¼:
+//  - æç”»ã«é–¢ã™ã‚‹å‡¦ç†ã‚’é›†ç´„ã—ãŸãƒ•ã‚¡ã‚¤ãƒ«ã§ã™ã€‚
+//  - ã‚«ãƒ¡ãƒ©ã¨ã®ç›¸å¯¾ä½ç½®ã«åŸºã¥ããƒ•ã‚§ãƒ¼ãƒ‰åˆ¤å®šã€ãƒ¢ãƒ‡ãƒ«ã®ã‚¢ãƒ«ãƒ•ã‚¡ãƒ–ãƒ¬ãƒ³ãƒ‰ã€ãƒ¢ãƒ‡ãƒ«/ãƒ—ãƒ¬ãƒ¼ã‚¹ãƒ›ãƒ«ãƒ€ã®æç”»ã€
+//    åŠã³ç°¡æ˜“UIæ–‡å­—åˆ—ã®æç”»ã‚’æ‹…å½“ã—ã¾ã™ã€‚
 
 #include "Player.h"
 #include "CameraRig.h"
@@ -17,15 +17,15 @@
 
 void Player::Draw()
 {
-    // ƒJƒƒ‰‹——£‚ÉŠî‚Ã‚¢‚ÄƒtƒF[ƒhƒAƒ‹ƒtƒ@‚ğŒvZ‚µAƒJƒƒ‰‚ªƒvƒŒƒCƒ„[“à•”‚É“ü‚è‚Ş‚Ì‚ğ‰ñ”ğ
+    // ã‚«ãƒ¡ãƒ©è·é›¢ã«åŸºã¥ã„ã¦ãƒ•ã‚§ãƒ¼ãƒ‰ã‚¢ãƒ«ãƒ•ã‚¡ã‚’è¨ˆç®—ã—ã€ã‚«ãƒ¡ãƒ©ãŒãƒ—ãƒ¬ã‚¤ãƒ¤ãƒ¼å†…éƒ¨ã«å…¥ã‚Šè¾¼ã‚€ã®ã‚’å›é¿
     int drawAlpha = 255;
     if (camera_ != nullptr) {
         VECTOR camPos = camera_->GetCameraPosition();
 
-        // ŠÈˆÕŠÑ’Ê”»’è: ƒJƒƒ‰‚ªƒvƒŒƒCƒ„[‚Ìƒ[ƒJƒ‹ƒoƒEƒ“ƒfƒBƒ“ƒOƒ{ƒbƒNƒX“à‚È‚çŠ®‘S‚É‰B‚·
-        float halfX = 0.6f * visualScale_; // ”¼•
-        float halfZ = 0.6f * visualScale_; // ”¼‰œs
-        float height = 1.6f * visualScale_; // ‚‚³
+        // ç°¡æ˜“è²«é€šåˆ¤å®š: ã‚«ãƒ¡ãƒ©ãŒãƒ—ãƒ¬ã‚¤ãƒ¤ãƒ¼ã®ãƒ­ãƒ¼ã‚«ãƒ«ãƒã‚¦ãƒ³ãƒ‡ã‚£ãƒ³ã‚°ãƒœãƒƒã‚¯ã‚¹å†…ãªã‚‰å®Œå…¨ã«éš ã™
+        float halfX = 0.6f * visualScale_; // åŠå¹…
+        float halfZ = 0.6f * visualScale_; // åŠå¥¥è¡Œ
+        float height = 1.6f * visualScale_; // é«˜ã•
 
         float dx = camPos.x - x_;
         float dy = camPos.y - y_;
@@ -37,8 +37,8 @@ void Player::Draw()
         } else {
             VECTOR toCam = VSub(camPos, GetPosition());
             float dist = VSize(toCam);
-            const float fadeStart = 2.0f; // ƒtƒF[ƒhŠJn‹——£
-            const float fadeEnd = 0.6f;   // Š®‘S“§–¾‚É‚È‚é‹——£
+            const float fadeStart = 2.0f; // ãƒ•ã‚§ãƒ¼ãƒ‰é–‹å§‹è·é›¢
+            const float fadeEnd = 0.6f;   // å®Œå…¨é€æ˜ã«ãªã‚‹è·é›¢
             if (dist < fadeStart) {
                 float t = (dist - fadeEnd) / (fadeStart - fadeEnd);
                 if (t < 0.0f) t = 0.0f;
@@ -48,13 +48,13 @@ void Player::Draw()
         }
     }
 
-    // ƒ‚ƒfƒ‹/ƒvƒŠƒ~ƒeƒBƒu•`‰æ‚ÉƒAƒ‹ƒtƒ@ƒuƒŒƒ“ƒh‚ğ“K—p
+    // ãƒ¢ãƒ‡ãƒ«/ãƒ—ãƒªãƒŸãƒ†ã‚£ãƒ–æç”»ã«ã‚¢ãƒ«ãƒ•ã‚¡ãƒ–ãƒ¬ãƒ³ãƒ‰ã‚’é©ç”¨
     DxLib::SetDrawBlendMode(DX_BLENDMODE_ALPHA, drawAlpha);
 
-    // ƒ‚ƒfƒ‹‚ğ•`‰æ
-    // ƒAƒNƒeƒBƒu‚Èƒ‚ƒfƒ‹ƒnƒ“ƒhƒ‹‚ğ—Dæ‚µ‚Ä•`‰æ‚·‚éBMV1AttachModel‚ª—˜—p‚Å‚«‚È‚¢ê‡‚ÌƒtƒH[ƒ‹ƒoƒbƒN‚Å‚Í
-    // ˆÈ‘O‚Í`modelHandle_`‚ğƒAƒjƒƒ‚ƒfƒ‹‚É·‚µ‘Ö‚¦‚Ä‚¢‚½‚½‚ßAÅ‰‚É`baseModelHandle_`‚ğ•`‰æ‚·‚é‚ÆƒtƒH[ƒ‹ƒoƒbƒN‚ªŒ©‚¦‚È‚­‚È‚Á‚Ä‚¢‚½B
-    // ƒRƒ“ƒXƒgƒ‰ƒNƒ^‚Å`modelHandle_`‚Íƒx[ƒX‚É‰Šú‰»‚³‚ê‚Ä‚¢‚é‚½‚ßA‚±‚ê‚ğå—v‚È•`‰æƒnƒ“ƒhƒ‹‚Æ‚µ‚Äg‚¤B
+    // ãƒ¢ãƒ‡ãƒ«ã‚’æç”»
+    // ã‚¢ã‚¯ãƒ†ã‚£ãƒ–ãªãƒ¢ãƒ‡ãƒ«ãƒãƒ³ãƒ‰ãƒ«ã‚’å„ªå…ˆã—ã¦æç”»ã™ã‚‹ã€‚MV1AttachModelãŒåˆ©ç”¨ã§ããªã„å ´åˆã®ãƒ•ã‚©ãƒ¼ãƒ«ãƒãƒƒã‚¯ã§ã¯
+    // ä»¥å‰ã¯`modelHandle_`ã‚’ã‚¢ãƒ‹ãƒ¡ãƒ¢ãƒ‡ãƒ«ã«å·®ã—æ›¿ãˆã¦ã„ãŸãŸã‚ã€æœ€åˆã«`baseModelHandle_`ã‚’æç”»ã™ã‚‹ã¨ãƒ•ã‚©ãƒ¼ãƒ«ãƒãƒƒã‚¯ãŒè¦‹ãˆãªããªã£ã¦ã„ãŸã€‚
+    // ã‚³ãƒ³ã‚¹ãƒˆãƒ©ã‚¯ã‚¿ã§`modelHandle_`ã¯ãƒ™ãƒ¼ã‚¹ã«åˆæœŸåŒ–ã•ã‚Œã¦ã„ã‚‹ãŸã‚ã€ã“ã‚Œã‚’ä¸»è¦ãªæç”»ãƒãƒ³ãƒ‰ãƒ«ã¨ã—ã¦ä½¿ã†ã€‚
     if (modelHandle_ != -1)
     {
         // Restore transform (position/scale/rotation) before drawing the model so
@@ -65,7 +65,7 @@ void Player::Draw()
         // Apply yaw rotation (currentYaw_ is in radians)
         // Model's forward vector is rotated 180 degrees relative to yaw; add PI to match orientation.
         ::MV1SetRotationXYZ(modelHandle_, VGet(0.0f, currentYaw_ + DX_PI_F, 0.0f));
-        ::MV1DrawModel(modelHandle_); // ƒOƒ[ƒoƒ‹–¼‘O‹óŠÔ‚ğ–¾¦
+        ::MV1DrawModel(modelHandle_); // ã‚°ãƒ­ãƒ¼ãƒãƒ«åå‰ç©ºé–“ã‚’æ˜ç¤º
     }
     else if (baseModelHandle_ != -1)
     {
@@ -76,21 +76,21 @@ void Player::Draw()
         ::MV1SetRotationXYZ(baseModelHandle_, VGet(0.0f, currentYaw_ + DX_PI_F, 0.0f));
         ::MV1DrawModel(baseModelHandle_);
     }
-    // ‘•”õ•Ší‚Ì•`‰æ‚Í‰º•”‚ÅˆêŒ³“I‚És‚¤‚½‚ß‚±‚±‚Å‚Í‰½‚à‚µ‚È‚¢
+    // è£…å‚™æ­¦å™¨ã®æç”»ã¯ä¸‹éƒ¨ã§ä¸€å…ƒçš„ã«è¡Œã†ãŸã‚ã“ã“ã§ã¯ä½•ã‚‚ã—ãªã„
     else
     {
-        // ƒvƒŒ[ƒXƒzƒ‹ƒ_: ƒ[ƒ‹ƒhã‚ÌŠp‚ğ“Š‰e‚µ‚ÄƒvƒŒƒCƒ„[‚Ìü‚è‚É3DƒLƒ…[ƒu‚ğ•`‚­
-        float halfX = 0.6f * visualScale_; // ”¼•
-        float halfZ = 0.6f * visualScale_; // ”¼‰œs
-        float height = 1.6f * visualScale_; // ‚‚³
+        // ãƒ—ãƒ¬ãƒ¼ã‚¹ãƒ›ãƒ«ãƒ€: ãƒ¯ãƒ¼ãƒ«ãƒ‰ä¸Šã®è§’ã‚’æŠ•å½±ã—ã¦ãƒ—ãƒ¬ã‚¤ãƒ¤ãƒ¼ã®å‘¨ã‚Šã«3Dã‚­ãƒ¥ãƒ¼ãƒ–ã‚’æã
+        float halfX = 0.6f * visualScale_; // åŠå¹…
+        float halfZ = 0.6f * visualScale_; // åŠå¥¥è¡Œ
+        float height = 1.6f * visualScale_; // é«˜ã•
         VECTOR base = VGet(x_, y_, z_);
         VECTOR corners[8];
-        // ‰º–Ê
+        // ä¸‹é¢
         corners[0] = VAdd(base, VGet(-halfX, 0.0f, -halfZ));
         corners[1] = VAdd(base, VGet( halfX, 0.0f, -halfZ));
         corners[2] = VAdd(base, VGet( halfX, 0.0f,  halfZ));
         corners[3] = VAdd(base, VGet(-halfX, 0.0f,  halfZ));
-        // ã–Ê
+        // ä¸Šé¢
         corners[4] = VAdd(base, VGet(-halfX, height, -halfZ));
         corners[5] = VAdd(base, VGet( halfX, height, -halfZ));
         corners[6] = VAdd(base, VGet( halfX, height,  halfZ));
@@ -107,18 +107,18 @@ void Player::Draw()
 
         unsigned int colFill = GetColor(100,100,255);
         unsigned int colEdge = GetColor(255,255,255);
-        // ƒGƒbƒW: ‰º–Ê
+        // ã‚¨ãƒƒã‚¸: ä¸‹é¢
         drawEdge(0,1,colEdge); drawEdge(1,2,colEdge); drawEdge(2,3,colEdge); drawEdge(3,0,colEdge);
-        // ƒGƒbƒW: ã–Ê
+        // ã‚¨ãƒƒã‚¸: ä¸Šé¢
         drawEdge(4,5,colEdge); drawEdge(5,6,colEdge); drawEdge(6,7,colEdge); drawEdge(7,4,colEdge);
-        // cü
+        // ç¸¦ç·š
         drawEdge(0,4,colEdge); drawEdge(1,5,colEdge); drawEdge(2,6,colEdge); drawEdge(3,7,colEdge);
     }
 
-    // ƒuƒŒƒ“ƒh‚ğ‰ğœ‚µ‚Ä‚»‚ÌŒã‚ÌUI/ƒeƒLƒXƒg•`‰æ‚É‰e‹¿‚µ‚È‚¢‚æ‚¤‚É‚·‚é
+    // ãƒ–ãƒ¬ãƒ³ãƒ‰ã‚’è§£é™¤ã—ã¦ãã®å¾Œã®UI/ãƒ†ã‚­ã‚¹ãƒˆæç”»ã«å½±éŸ¿ã—ãªã„ã‚ˆã†ã«ã™ã‚‹
     DxLib::SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
 
-    // --- ‘•”õ•Ší‚Ì•`‰æ: ‰EèƒtƒŒ[ƒ€‚É’Ç]‚·‚é ---
+    // --- è£…å‚™æ­¦å™¨ã®æç”»: å³æ‰‹ãƒ•ãƒ¬ãƒ¼ãƒ ã«è¿½å¾“ã™ã‚‹ ---
     bool usedFollow = false;
     // Prepare diagnostic info for follow/fallback
     int fh = rightHandFrameIndex_;
@@ -146,8 +146,8 @@ void Player::Draw()
                 // entering follow branch
                 usedFollow = true;
                 pathStr = "Follow";
-                // MV1GetFrameLocalWorldMatrix ‚ğg‚Á‚ÄƒtƒŒ[ƒ€‚Ìƒ[ƒ‹ƒhs—ñ‚ğæ“¾
-                // ŠÈˆÕŒŸØ‚Ì‚½‚ßA‚Ü‚¸‚ÍƒtƒŒ[ƒ€ˆÊ’u‚É•Ší‚ğ’u‚­‚¾‚¯‚ÌÅ¬\¬‚É‚·‚éB
+                // MV1GetFrameLocalWorldMatrix ã‚’ä½¿ã£ã¦ãƒ•ãƒ¬ãƒ¼ãƒ ã®ãƒ¯ãƒ¼ãƒ«ãƒ‰è¡Œåˆ—ã‚’å–å¾—
+                // ç°¡æ˜“æ¤œè¨¼ã®ãŸã‚ã€ã¾ãšã¯ãƒ•ãƒ¬ãƒ¼ãƒ ä½ç½®ã«æ­¦å™¨ã‚’ç½®ãã ã‘ã®æœ€å°æ§‹æˆã«ã™ã‚‹ã€‚
                 MATRIX fm = MV1GetFrameLocalWorldMatrix(baseModelHandle_, fh);
                 VECTOR framePos = VGet(fm.m[3][0], fm.m[3][1], fm.m[3][2]);
                 pickedFramePos = framePos;
@@ -182,7 +182,7 @@ void Player::Draw()
                 ::MV1SetRotationXYZ(wh, VGet(rx, ry, rz));
                 ::MV1DrawModel(wh);
             } else {
-                // ƒtƒH[ƒ‹ƒoƒbƒN: ƒvƒŒƒCƒ„[ˆÊ’u‚©‚ç‚Ì‘Š‘ÎƒIƒtƒZƒbƒg‚Å”z’u
+                // ãƒ•ã‚©ãƒ¼ãƒ«ãƒãƒƒã‚¯: ãƒ—ãƒ¬ã‚¤ãƒ¤ãƒ¼ä½ç½®ã‹ã‚‰ã®ç›¸å¯¾ã‚ªãƒ•ã‚»ãƒƒãƒˆã§é…ç½®
                 // Use spec.equipOffset directly (world-relative) and spec.equipScale for weapon size.
                 VECTOR wpos = VAdd(VGet(x_, y_, z_), VGet(spec.equipOffset.x, spec.equipOffset.y, spec.equipOffset.z));
                 // when not following a frame, record the fallback weapon position for diagnostics
@@ -216,20 +216,7 @@ void Player::Draw()
     } else {
         followReason = "";
     }
-
-    // show some debug info: current right-hand frame index, frame name, follow path/reason, frame world pos, whether we used follow, and equipped weapon model handle
-    DrawFormatString(10, 30, GetColor(255, 255, 255), "Mode: %s  Just:%s  AuxGauge: %.1f  HP: %.0f",
-        mode_==Mode::Melee?"Melee":"Ranged", justExecuted_?"Yes":"No", auxGauge, hp);
-
-    DrawFormatString(10, 50, GetColor(255,255,255), "RHFrameIdx: %d  RHFrameName: %s  Path: %s  FollowUsed: %s  WpnHandle: %d",
-        rightHandFrameIndex_, rightHandFrameName_.c_str(), pathStr, usedFollow?"Y":"N", whDiag);
-
-    DrawFormatString(10, 70, GetColor(255,255,0), "FollowFailReason: %s",
-        followReason);
-
-    if (havePickedFramePos) {
-        DrawFormatString(10, 90, GetColor(200,255,200), "PickedFramePos: (%.2f, %.2f, %.2f)", pickedFramePos.x, pickedFramePos.y, pickedFramePos.z);
-    } else {
-        DrawFormatString(10, 90, GetColor(200,255,200), "PickedFramePos: n/a");
-    }
+    (void)havePickedFramePos;
+    (void)followReason;
+    (void)pathStr;
 }

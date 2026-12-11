@@ -1,4 +1,4 @@
-#pragma once
+Ôªø#pragma once
 #include "DxLib.h"
 #include <vector>
 #include "../Sys/Input.h"
@@ -54,7 +54,7 @@ private:
     TitleScene* titleScene_ = nullptr;
     // owned effect manager (registered as global)
     EffectManager* effects_ = nullptr;
-    // --- ÅEΩÅEΩÅEΩÅEΩÅEΩsÅEΩbÅEΩNÅEΩAÅEΩbÅEΩvÅEΩ«óÔøΩ ---
+    // --- „ÉªÔΩΩ„ÉªÔΩΩ„ÉªÔΩΩ„ÉªÔΩΩ„ÉªÔΩΩs„ÉªÔΩΩb„ÉªÔΩΩN„ÉªÔΩΩA„ÉªÔΩΩb„ÉªÔΩΩv„ÉªÔΩΩÔæáÊö¶ÔΩøÔΩΩ ---
     std::vector<Game::WeaponPickup> weaponPickups_;
     float pickupRange_ = 2.0f;
   
@@ -62,6 +62,15 @@ private:
     float lastNearestPickupDist2_ = 1e9f;
 
 
+    // Legacy weapon-pickup code is kept compiled but unreachable in THROALL`IN.
+    void ResetBattle();
+    void DrawBattleHud() const;
+    void DrawResult() const;
+    bool resultClear_ = false;
+    bool battleReady_ = false;
+    bool prevEnterDown_ = false;
+    int defeatedCount_ = 0;
+    float battleTime_ = 0.0f;
     void UpdateWeaponPickups(const InputState& in, const VECTOR& ppos);
     void DrawWeaponPickups();
     int FindNearestPickupIndex(const VECTOR& ppos) const;

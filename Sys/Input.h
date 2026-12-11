@@ -1,22 +1,22 @@
-#pragma once
+ï»¿#pragma once
 #include "DxLib.h"
 #include <cmath>
 #include "InputActions.h"
 
-// “ü—Íƒ‰ƒbƒp[ (XInput / Joypad / Keyboard+Mouse)
+// å…¥åŠ›ãƒ©ãƒƒãƒ‘ãƒ¼ (XInput / Joypad / Keyboard+Mouse)
 //
-// ‚±‚Ìƒtƒ@ƒCƒ‹‚Í’áƒŒƒCƒ„[‚Ì•¨—“ü—ÍiXInput Œo—R‚ÌƒRƒ“ƒgƒ[ƒ‰ADXLib ‚Ì
-// GetJoypadInputState / GetMouseInput / CheckHitKey “™j‚ğ“Ç‚İæ‚èAƒQ[ƒ€‘¤‚ª
-// g‚¢‚â‚·‚¢Œ`iƒAƒiƒƒO’l‚âˆÓ–¡ƒx[ƒX‚ÌƒAƒNƒVƒ‡ƒ“ƒtƒ‰ƒOj‚Ö•ÏŠ·‚·‚é‚½‚ß‚Ì
-// ƒwƒ‹ƒp[ŒQ‚ğ’ñ‹Ÿ‚µ‚Ü‚·B
+// ã“ã®ãƒ•ã‚¡ã‚¤ãƒ«ã¯ä½ãƒ¬ã‚¤ãƒ¤ãƒ¼ã®ç‰©ç†å…¥åŠ›ï¼ˆXInput çµŒç”±ã®ã‚³ãƒ³ãƒˆãƒ­ãƒ¼ãƒ©ã€DXLib ã®
+// GetJoypadInputState / GetMouseInput / CheckHitKey ç­‰ï¼‰ã‚’èª­ã¿å–ã‚Šã€ã‚²ãƒ¼ãƒ å´ãŒ
+// ä½¿ã„ã‚„ã™ã„å½¢ï¼ˆã‚¢ãƒŠãƒ­ã‚°å€¤ã‚„æ„å‘³ãƒ™ãƒ¼ã‚¹ã®ã‚¢ã‚¯ã‚·ãƒ§ãƒ³ãƒ•ãƒ©ã‚°ï¼‰ã¸å¤‰æ›ã™ã‚‹ãŸã‚ã®
+// ãƒ˜ãƒ«ãƒ‘ãƒ¼ç¾¤ã‚’æä¾›ã—ã¾ã™ã€‚
 //
-// –Ú“I:
-//  - ƒXƒeƒBƒbƒN‚Ìƒfƒbƒhƒ][ƒ“³‹K‰»‚âƒgƒŠƒK[³‹K‰»‚ğW’†ŠÇ—‚·‚éB
-//  - •¨—ƒ{ƒ^ƒ“iA/B/X/YAƒ}ƒEƒXƒ{ƒ^ƒ“AƒL[j‚ğˆê’UŒİŠ·ƒtƒB[ƒ‹ƒh‚ÉŠi”[‚µA
-//    ‚³‚ç‚ÉƒQ[ƒ€‘¤‚ÅˆÓ–¡‚ğ‚ÂƒAƒNƒVƒ‡ƒ“iJump / Dodge / Attack “™j‚Ö‚Æ
-//    ƒ}ƒbƒsƒ“ƒO‚·‚é–ğŠ„‚ğ’S‚¢‚Ü‚·B
-//  - «—ˆ“I‚É‚Í `Sys/InputActions.h` ‚Ì `InputAction` ‚ğ—˜—p‚µ‚ÄŠO•”İ’è‰»
-//    ‚Å‚«‚é‚æ‚¤‚É‚·‚é—\’è‚Å‚·iŒ»İ‚Íb’è“I‚ÈƒR[ƒh“àƒ}ƒbƒsƒ“ƒOjB
+// ç›®çš„:
+//  - ã‚¹ãƒ†ã‚£ãƒƒã‚¯ã®ãƒ‡ãƒƒãƒ‰ã‚¾ãƒ¼ãƒ³æ­£è¦åŒ–ã‚„ãƒˆãƒªã‚¬ãƒ¼æ­£è¦åŒ–ã‚’é›†ä¸­ç®¡ç†ã™ã‚‹ã€‚
+//  - ç‰©ç†ãƒœã‚¿ãƒ³ï¼ˆA/B/X/Yã€ãƒã‚¦ã‚¹ãƒœã‚¿ãƒ³ã€ã‚­ãƒ¼ï¼‰ã‚’ä¸€æ—¦äº’æ›ãƒ•ã‚£ãƒ¼ãƒ«ãƒ‰ã«æ ¼ç´ã—ã€
+//    ã•ã‚‰ã«ã‚²ãƒ¼ãƒ å´ã§æ„å‘³ã‚’æŒã¤ã‚¢ã‚¯ã‚·ãƒ§ãƒ³ï¼ˆJump / Dodge / Attack ç­‰ï¼‰ã¸ã¨
+//    ãƒãƒƒãƒ”ãƒ³ã‚°ã™ã‚‹å½¹å‰²ã‚’æ‹…ã„ã¾ã™ã€‚
+//  - å°†æ¥çš„ã«ã¯ `Sys/InputActions.h` ã® `InputAction` ã‚’åˆ©ç”¨ã—ã¦å¤–éƒ¨è¨­å®šåŒ–
+//    ã§ãã‚‹ã‚ˆã†ã«ã™ã‚‹äºˆå®šã§ã™ï¼ˆç¾åœ¨ã¯æš«å®šçš„ãªã‚³ãƒ¼ãƒ‰å†…ãƒãƒƒãƒ”ãƒ³ã‚°ï¼‰ã€‚
 struct PadState {
     XINPUT_STATE xi{}; // raw XInput state
     int          pad;  // DXLib pad bitflags (GetJoypadInputState)
@@ -66,12 +66,12 @@ inline float RightTrigger(const PadState& s) { return s.RT; }
 
 // Unified input state combining controller and keyboard+mouse
 //
-// ‚±‚Ì\‘¢‘Ì‚Í2‚Â‚Ì–Ú“I‚ğŒ“‚Ë‚Ü‚·:
-//  1) ƒAƒiƒƒO“I‚È“ü—Í’l (ˆÚ“®‚âƒGƒCƒ€AƒgƒŠƒK[) ‚ğ•Û‚·‚é
-//  2) ˆÓ–¡ƒx[ƒX‚ÌƒAƒNƒVƒ‡ƒ“ó‘Ô (‰Ÿ‰º’† / ‰Ÿ‰ºŠJn / ƒŠƒŠ[ƒX) ‚ğ•Û‚·‚é
+// ã“ã®æ§‹é€ ä½“ã¯2ã¤ã®ç›®çš„ã‚’å…¼ã­ã¾ã™:
+//  1) ã‚¢ãƒŠãƒ­ã‚°çš„ãªå…¥åŠ›å€¤ (ç§»å‹•ã‚„ã‚¨ã‚¤ãƒ ã€ãƒˆãƒªã‚¬ãƒ¼) ã‚’ä¿æŒã™ã‚‹
+//  2) æ„å‘³ãƒ™ãƒ¼ã‚¹ã®ã‚¢ã‚¯ã‚·ãƒ§ãƒ³çŠ¶æ…‹ (æŠ¼ä¸‹ä¸­ / æŠ¼ä¸‹é–‹å§‹ / ãƒªãƒªãƒ¼ã‚¹) ã‚’ä¿æŒã™ã‚‹
 //
-// «—ˆ“I‚É“ü—Íˆ—‚ğƒAƒNƒVƒ‡ƒ“’†S‚Éˆµ‚¤‚½‚ß‚ÌŠî”Õ‚ÅA•¨—“I‚Èƒ{ƒ^ƒ“–¼
-// (btnA/btnB “™) ‚ÍŒã•ûŒİŠ·‚Ì‚½‚ß‚Éc‚µ‚Ä‚ ‚è‚Ü‚·B
+// å°†æ¥çš„ã«å…¥åŠ›å‡¦ç†ã‚’ã‚¢ã‚¯ã‚·ãƒ§ãƒ³ä¸­å¿ƒã«æ‰±ã†ãŸã‚ã®åŸºç›¤ã§ã€ç‰©ç†çš„ãªãƒœã‚¿ãƒ³å
+// (btnA/btnB ç­‰) ã¯å¾Œæ–¹äº’æ›ã®ãŸã‚ã«æ®‹ã—ã¦ã‚ã‚Šã¾ã™ã€‚
 struct InputState {
     // movement -1..1
     float moveX = 0.0f;
@@ -83,51 +83,51 @@ struct InputState {
     float leftTrigger = 0.0f;
     float rightTrigger = 0.0f;
     // buttons
-    // •¨—ƒ{ƒ^ƒ“ŒİŠ·ƒtƒB[ƒ‹ƒh (legacy)
-    // ’ˆÓ: ‚±‚ê‚ç‚Í«—ˆ“I‚ÉˆÓ–¡ƒx[ƒXƒAƒNƒVƒ‡ƒ“‚ÖˆÚs‚·‚é‚½‚ß‚ÌŒİŠ·—p‚Å‚ ‚èA
-    //       V‹KƒR[ƒh‚ÍˆÓ–¡ƒx[ƒX‚Ìƒtƒ‰ƒO (jumpDown / interactDown “™) ‚ğQÆ
-    //       ‚·‚é‚×‚«‚Å‚·B‚±‚±‚Å‚ÍŒã•ûŒİŠ·‚Ì‚½‚ß‚Éc‚µ‚Ä‚¢‚Ü‚·B
-    bool btnA = false; // legacy (å‚É Jump ‚Éƒ}ƒbƒv‚³‚ê‚é)
-    bool btnB = false; // legacy (å‚É Dodge ‚Éƒ}ƒbƒv‚³‚ê‚é)
+    // ç‰©ç†ãƒœã‚¿ãƒ³äº’æ›ãƒ•ã‚£ãƒ¼ãƒ«ãƒ‰ (legacy)
+    // æ³¨æ„: ã“ã‚Œã‚‰ã¯å°†æ¥çš„ã«æ„å‘³ãƒ™ãƒ¼ã‚¹ã‚¢ã‚¯ã‚·ãƒ§ãƒ³ã¸ç§»è¡Œã™ã‚‹ãŸã‚ã®äº’æ›ç”¨ã§ã‚ã‚Šã€
+    //       æ–°è¦ã‚³ãƒ¼ãƒ‰ã¯æ„å‘³ãƒ™ãƒ¼ã‚¹ã®ãƒ•ãƒ©ã‚° (jumpDown / interactDown ç­‰) ã‚’å‚ç…§
+    //       ã™ã‚‹ã¹ãã§ã™ã€‚ã“ã“ã§ã¯å¾Œæ–¹äº’æ›ã®ãŸã‚ã«æ®‹ã—ã¦ã„ã¾ã™ã€‚
+    bool btnA = false; // legacy (ä¸»ã« Jump ã«ãƒãƒƒãƒ—ã•ã‚Œã‚‹)
+    bool btnB = false; // legacy (ä¸»ã« Dodge ã«ãƒãƒƒãƒ—ã•ã‚Œã‚‹)
     bool btnX = false; // legacy
     bool btnY = false; // legacy
     bool mouseLeft = false;
     bool mouseRight = false;
 
-    // --- «—ˆŠg’£—p: D-Pad / \šƒL[ (ˆÓ–¡“Iƒ{ƒ^ƒ“‚Æ‚µ‚Ä—\–ñ) ---
-    // –Ú“I: D-pad ‚ğ•ŠíƒXƒƒbƒgØ‘Ö‚âƒAƒCƒeƒ€‘€ì‚ÉŠ„‚è“–‚Ä‚é‘z’èB
-    // ‚±‚Ìƒtƒ‰ƒO‚Í PollInput ‚Åİ’è‚³‚êASceneMgr “™‚ª‰ğß‚µ‚Äˆ—‚ğs‚¢‚Ü‚·B
-    // Left/Right ‚Í¶‰E‚Ì•ŠíƒXƒƒbƒgØ‘ÖAUp ‚ÍƒAƒCƒeƒ€g—pADown ‚ÍƒAƒCƒeƒ€Ø‘Ö“™‚ÉŠ„“–—\’èB
-    bool dpadLeftDown = false;   // © ‰Ÿ‰º’†
-    bool dpadRightDown = false;  // ¨ ‰Ÿ‰º’†
-    bool dpadUpDown = false;     // ª ‰Ÿ‰º’†
-    bool dpadDownDown = false;   // « ‰Ÿ‰º’†
+    // --- å°†æ¥æ‹¡å¼µç”¨: D-Pad / åå­—ã‚­ãƒ¼ (æ„å‘³çš„ãƒœã‚¿ãƒ³ã¨ã—ã¦äºˆç´„) ---
+    // ç›®çš„: D-pad ã‚’æ­¦å™¨ã‚¹ãƒ­ãƒƒãƒˆåˆ‡æ›¿ã‚„ã‚¢ã‚¤ãƒ†ãƒ æ“ä½œã«å‰²ã‚Šå½“ã¦ã‚‹æƒ³å®šã€‚
+    // ã“ã®ãƒ•ãƒ©ã‚°ã¯ PollInput ã§è¨­å®šã•ã‚Œã€SceneMgr ç­‰ãŒè§£é‡ˆã—ã¦å‡¦ç†ã‚’è¡Œã„ã¾ã™ã€‚
+    // Left/Right ã¯å·¦å³ã®æ­¦å™¨ã‚¹ãƒ­ãƒƒãƒˆåˆ‡æ›¿ã€Up ã¯ã‚¢ã‚¤ãƒ†ãƒ ä½¿ç”¨ã€Down ã¯ã‚¢ã‚¤ãƒ†ãƒ åˆ‡æ›¿ç­‰ã«å‰²å½“äºˆå®šã€‚
+    bool dpadLeftDown = false;   // â† æŠ¼ä¸‹ä¸­
+    bool dpadRightDown = false;  // â†’ æŠ¼ä¸‹ä¸­
+    bool dpadUpDown = false;     // â†‘ æŠ¼ä¸‹ä¸­
+    bool dpadDownDown = false;   // â†“ æŠ¼ä¸‹ä¸­
 
-    // --- «—ˆŠg’£—p: modifier (Cüƒ{ƒ^ƒ“) ‚Ì—\–ñ ---
-    // —á: L1/L2/R1/R2 ‚ğ modifier ‚Æ‚µ‚Ä‚¿ASceneMgr ‚â CombatController ‘¤‚Å‰ğß‚µ‚Ä
-    // —á‚¦‚Î "L2 + face button" ‚Ì‚æ‚¤‚È•¡‡“ü—Í‚ğÀŒ»‚µ‚Ü‚·B
+    // --- å°†æ¥æ‹¡å¼µç”¨: modifier (ä¿®é£¾ãƒœã‚¿ãƒ³) ã®äºˆç´„ ---
+    // ä¾‹: L1/L2/R1/R2 ã‚’ modifier ã¨ã—ã¦æŒã¡ã€SceneMgr ã‚„ CombatController å´ã§è§£é‡ˆã—ã¦
+    // ä¾‹ãˆã° "L2 + face button" ã®ã‚ˆã†ãªè¤‡åˆå…¥åŠ›ã‚’å®Ÿç¾ã—ã¾ã™ã€‚
     bool modifierL1 = false;
     bool modifierL2 = false;
     bool modifierR1 = false;
     bool modifierR2 = false;
 
-    // --- ˆÓ–¡ƒx[ƒX‚ÌƒAƒNƒVƒ‡ƒ“ƒtƒ‰ƒO ---
-    // Down = ‰Ÿ‰º’† (–ˆƒtƒŒ[ƒ€)
-    // Pressed = ¡ƒtƒŒ[ƒ€‰Ÿ‰º‚ªŠJn‚³‚ê‚½ (ƒGƒbƒWŒŸo)
-    // Released = ¡ƒtƒŒ[ƒ€—£‚³‚ê‚½
-    // «—ˆ“I‚É‚Í holdTime “™‚à’Ç‰Á‚µA’·‰Ÿ‚µ”»’è‚É‘Î‰‚Å‚«‚é‚æ‚¤‚É‚·‚é—\’è
-    bool interactDown = false;    // ”Ä—pƒRƒ“ƒeƒLƒXƒg‘€ì (E‚¤ / ’²‚×‚é “™)
+    // --- æ„å‘³ãƒ™ãƒ¼ã‚¹ã®ã‚¢ã‚¯ã‚·ãƒ§ãƒ³ãƒ•ãƒ©ã‚° ---
+    // Down = æŠ¼ä¸‹ä¸­ (æ¯ãƒ•ãƒ¬ãƒ¼ãƒ )
+    // Pressed = ä»Šãƒ•ãƒ¬ãƒ¼ãƒ æŠ¼ä¸‹ãŒé–‹å§‹ã•ã‚ŒãŸ (ã‚¨ãƒƒã‚¸æ¤œå‡º)
+    // Released = ä»Šãƒ•ãƒ¬ãƒ¼ãƒ é›¢ã•ã‚ŒãŸ
+    // å°†æ¥çš„ã«ã¯ holdTime ç­‰ã‚‚è¿½åŠ ã—ã€é•·æŠ¼ã—åˆ¤å®šã«å¯¾å¿œã§ãã‚‹ã‚ˆã†ã«ã™ã‚‹äºˆå®š
+    bool interactDown = false;    // æ±ç”¨ã‚³ãƒ³ãƒ†ã‚­ã‚¹ãƒˆæ“ä½œ (æ‹¾ã† / èª¿ã¹ã‚‹ ç­‰)
     bool interactPressed = false;
     bool interactReleased = false;
 
-    // --- ’·‰Ÿ‚µ‘Î‰: ŠeƒAƒNƒVƒ‡ƒ“‚Ì hold ŠÔ‚ğ•Û‘¶ ---
-    // PollInput ‚ÍƒtƒŒ[ƒ€’PˆÊ‚ÅŒÄ‚Î‚ê‚é‘O’ñ‚È‚Ì‚ÅA‚±‚±‚Å‚Í•b’PˆÊ‚Ì—İÏŠÔ‚ğ•Û‚µ‚Ü‚·B
-    // ’·‰Ÿ‚µ”»’è (—á: R2 ’·‰Ÿ‚µ‚Å—­‚ßUŒ‚) ‚Í SceneMgr / CombatController ‘¤‚Å holdTime ‚ğQÆ‚µ‚Äs‚¢‚Ü‚·B
-    float interactHoldTime = 0.0f;    // •b
-    float attackLightHoldTime = 0.0f; // •b
-    float attackHeavyHoldTime = 0.0f; // •b
-    float leftTriggerHoldTime = 0.0f; // •b (ƒAƒiƒƒOƒgƒŠƒK[—p)
-    float rightTriggerHoldTime = 0.0f; // •b
+    // --- é•·æŠ¼ã—å¯¾å¿œ: å„ã‚¢ã‚¯ã‚·ãƒ§ãƒ³ã® hold æ™‚é–“ã‚’ä¿å­˜ ---
+    // PollInput ã¯ãƒ•ãƒ¬ãƒ¼ãƒ å˜ä½ã§å‘¼ã°ã‚Œã‚‹å‰æãªã®ã§ã€ã“ã“ã§ã¯ç§’å˜ä½ã®ç´¯ç©æ™‚é–“ã‚’ä¿æŒã—ã¾ã™ã€‚
+    // é•·æŠ¼ã—åˆ¤å®š (ä¾‹: R2 é•·æŠ¼ã—ã§æºœã‚æ”»æ’ƒ) ã¯ SceneMgr / CombatController å´ã§ holdTime ã‚’å‚ç…§ã—ã¦è¡Œã„ã¾ã™ã€‚
+    float interactHoldTime = 0.0f;    // ç§’
+    float attackLightHoldTime = 0.0f; // ç§’
+    float attackHeavyHoldTime = 0.0f; // ç§’
+    float leftTriggerHoldTime = 0.0f; // ç§’ (ã‚¢ãƒŠãƒ­ã‚°ãƒˆãƒªã‚¬ãƒ¼ç”¨)
+    float rightTriggerHoldTime = 0.0f; // ç§’
 
     bool jumpDown = false;
     bool jumpPressed = false;
@@ -149,25 +149,25 @@ struct InputState {
 // Poll unified input. Uses controller if present, otherwise keyboard+mouse.
 // Poll unified input. Uses controller if present, otherwise keyboard+mouse.
 //
-// ‚±‚±‚Å‚Í•¨—“ü—Í (ƒL[/ƒpƒbƒh) ‚ğuƒQ[ƒ€“àƒAƒNƒVƒ‡ƒ“v‚Öƒ}ƒbƒsƒ“ƒO‚µA
-// ‘OƒtƒŒ[ƒ€ó‘Ô‚Æ‚Ì·•ª‚©‚ç Pressed / Released ‚ğZo‚µ‚Ü‚·B
-// PollInput ‚ÍƒtƒŒ[ƒ€‚²‚Æ‚É1‰ñ‚¾‚¯ŒÄ‚Ô‚±‚Æ‚ğ‘z’è‚µ‚Ä‚¢‚Ü‚·B
+// ã“ã“ã§ã¯ç‰©ç†å…¥åŠ› (ã‚­ãƒ¼/ãƒ‘ãƒƒãƒ‰) ã‚’ã€Œã‚²ãƒ¼ãƒ å†…ã‚¢ã‚¯ã‚·ãƒ§ãƒ³ã€ã¸ãƒãƒƒãƒ”ãƒ³ã‚°ã—ã€
+// å‰ãƒ•ãƒ¬ãƒ¼ãƒ çŠ¶æ…‹ã¨ã®å·®åˆ†ã‹ã‚‰ Pressed / Released ã‚’ç®—å‡ºã—ã¾ã™ã€‚
+// PollInput ã¯ãƒ•ãƒ¬ãƒ¼ãƒ ã”ã¨ã«1å›ã ã‘å‘¼ã¶ã“ã¨ã‚’æƒ³å®šã—ã¦ã„ã¾ã™ã€‚
 inline InputState PollInput(int padIndex = 0)
 {
     InputState out;
 
     // -------------------------
-    // •¨—“ü—Í‚Ì“Ç‚İæ‚èƒtƒF[ƒY
+    // ç‰©ç†å…¥åŠ›ã®èª­ã¿å–ã‚Šãƒ•ã‚§ãƒ¼ã‚º
     // -------------------------
     PadState pad = PollPad(padIndex);
-    // ƒRƒ“ƒgƒ[ƒ‰‚Ì‘¶İ”»’è: ‰½‚©“ü—Í‚ª‚ ‚é‚©Aƒpƒbƒhƒtƒ‰ƒO‚ª—§‚Á‚Ä‚¢‚é‚©‚Å”»’è
+    // ã‚³ãƒ³ãƒˆãƒ­ãƒ¼ãƒ©ã®å­˜åœ¨åˆ¤å®š: ä½•ã‹å…¥åŠ›ãŒã‚ã‚‹ã‹ã€ãƒ‘ãƒƒãƒ‰ãƒ•ãƒ©ã‚°ãŒç«‹ã£ã¦ã„ã‚‹ã‹ã§åˆ¤å®š
     bool controllerPresent = (pad.pad != 0) || (pad.xi.ThumbLX != 0) || (pad.xi.ThumbLY != 0) || (pad.xi.ThumbRX != 0) || (pad.xi.ThumbRY != 0) || (pad.xi.LeftTrigger != 0) || (pad.xi.RightTrigger != 0);
 
-    // readPhysical: controllerPresent ‚É‰‚¶‚Ä out ‚Ì•¨—ŒnƒtƒB[ƒ‹ƒh‚ğ–„‚ß‚é
+    // readPhysical: controllerPresent ã«å¿œã˜ã¦ out ã®ç‰©ç†ç³»ãƒ•ã‚£ãƒ¼ãƒ«ãƒ‰ã‚’åŸ‹ã‚ã‚‹
     auto readPhysical = [&]() {
         if (controllerPresent) {
             out.moveX = pad.LX;
-            out.moveY = pad.LY;
+            out.moveY = -pad.LY; // pad up = forward, matching keyboard W (moveY=-1)
             out.aimX = pad.RX;
             out.aimY = pad.RY;
             out.leftTrigger = pad.LT;
@@ -176,16 +176,16 @@ inline InputState PollInput(int padIndex = 0)
             out.btnB = IsButtonDown(pad, PAD_INPUT_2);
             out.btnX = IsButtonDown(pad, PAD_INPUT_3);
             out.btnY = IsButtonDown(pad, PAD_INPUT_4);
-            // D-pad ‚ğˆÓ–¡“I‚Èƒtƒ‰ƒO‚Æ‚µ‚Äİ’è («—ˆ‚Ì•ŠíØ‘Ö“™‚É—˜—p—\’è)
+            // D-pad ã‚’æ„å‘³çš„ãªãƒ•ãƒ©ã‚°ã¨ã—ã¦è¨­å®š (å°†æ¥ã®æ­¦å™¨åˆ‡æ›¿ç­‰ã«åˆ©ç”¨äºˆå®š)
             out.dpadLeftDown = IsButtonDown(pad, PAD_INPUT_LEFT);
             out.dpadRightDown = IsButtonDown(pad, PAD_INPUT_RIGHT);
             out.dpadUpDown = IsButtonDown(pad, PAD_INPUT_UP);
             out.dpadDownDown = IsButtonDown(pad, PAD_INPUT_DOWN);
 
-            // Cüƒ{ƒ^ƒ“‚Ìb’èƒ}ƒbƒsƒ“ƒO: •¨—ƒ{ƒ^ƒ“‚ÉŠ„“–‚Ä‚é‘z’è
-            out.modifierL1 = IsButtonDown(pad, PAD_INPUT_5); // b’è: L1
-            out.modifierR1 = IsButtonDown(pad, PAD_INPUT_6); // b’è: R1
-            // L2/R2 ‚ÍƒgƒŠƒK[‚ğCü‚Æ‚µ‚Äˆµ‚¤‚±‚Æ‚à‘½‚¢‚½‚ß modifierL2/modifierR2 ‚ÍƒgƒŠƒK[’lè‡’l‚Å‰ğß‚³‚ê‚é‘z’è
+            // ä¿®é£¾ãƒœã‚¿ãƒ³ã®æš«å®šãƒãƒƒãƒ”ãƒ³ã‚°: ç‰©ç†ãƒœã‚¿ãƒ³ã«å‰²å½“ã¦ã‚‹æƒ³å®š
+            out.modifierL1 = IsButtonDown(pad, PAD_INPUT_5); // æš«å®š: L1
+            out.modifierR1 = IsButtonDown(pad, PAD_INPUT_6); // æš«å®š: R1
+            // L2/R2 ã¯ãƒˆãƒªã‚¬ãƒ¼ã‚’ä¿®é£¾ã¨ã—ã¦æ‰±ã†ã“ã¨ã‚‚å¤šã„ãŸã‚ modifierL2/modifierR2 ã¯ãƒˆãƒªã‚¬ãƒ¼å€¤é–¾å€¤ã§è§£é‡ˆã•ã‚Œã‚‹æƒ³å®š
         } else {
             // keyboard WASD / arrows for movement
             float mx = 0.0f, my = 0.0f;
@@ -210,35 +210,35 @@ inline InputState PollInput(int padIndex = 0)
             out.mouseLeft = (mouseInput & MOUSE_INPUT_LEFT) != 0;
             out.mouseRight = (mouseInput & MOUSE_INPUT_RIGHT) != 0;
 
-            // map keyboard buttons (•¨—->ˆÓ–¡‚Ìb’èƒ}ƒbƒsƒ“ƒO)
+            // map keyboard buttons (ç‰©ç†->æ„å‘³ã®æš«å®šãƒãƒƒãƒ”ãƒ³ã‚°)
             // Jump should be triggered by Space or Z
             out.btnA = CheckHitKey(KEY_INPUT_SPACE) || CheckHitKey(KEY_INPUT_Z);
             out.btnB = CheckHitKey(KEY_INPUT_X);
-            out.btnX = CheckHitKey(KEY_INPUT_C); // ‰¼: C ‚ğ X ‘Š“–‚ÉŠ„“–iƒWƒƒƒ“ƒv“™‚Ì‘ã‘Öj
-            out.btnY = CheckHitKey(KEY_INPUT_E); // ‰¼: E ‚ğ Y ‘Š“–‚ÉŠ„“–iƒCƒ“ƒ^ƒ‰ƒNƒgj
+            out.btnX = CheckHitKey(KEY_INPUT_C); // ä»®: C ã‚’ X ç›¸å½“ã«å‰²å½“ï¼ˆã‚¸ãƒ£ãƒ³ãƒ—ç­‰ã®ä»£æ›¿ï¼‰
+            out.btnY = CheckHitKey(KEY_INPUT_E); // ä»®: E ã‚’ Y ç›¸å½“ã«å‰²å½“ï¼ˆã‚¤ãƒ³ã‚¿ãƒ©ã‚¯ãƒˆï¼‰
             out.leftTrigger = out.mouseLeft ? 1.0f : 0.0f;
             out.rightTrigger = out.mouseRight ? 1.0f : 0.0f;
 
-            // Keyboard ‚É‚æ‚é D-pad “I‘€ì‚à—\–ñ (¶/‰E/ã‰º–îˆóƒL[)
+            // Keyboard ã«ã‚ˆã‚‹ D-pad çš„æ“ä½œã‚‚äºˆç´„ (å·¦/å³/ä¸Šä¸‹çŸ¢å°ã‚­ãƒ¼)
             out.dpadLeftDown = CheckHitKey(KEY_INPUT_LEFT);
             out.dpadRightDown = CheckHitKey(KEY_INPUT_RIGHT);
             out.dpadUpDown = CheckHitKey(KEY_INPUT_UP);
             out.dpadDownDown = CheckHitKey(KEY_INPUT_DOWN);
 
-            // CüƒL[‚Ìb’è—á: Shift/Ctrl ‚ğ modifier ‚Æ‚µ‚Äˆµ‚¤ («—ˆ‚ÍƒRƒ“ƒgƒ[ƒ‰‚Æ‚Ì“‡‚ğs‚¤)
+            // ä¿®é£¾ã‚­ãƒ¼ã®æš«å®šä¾‹: Shift/Ctrl ã‚’ modifier ã¨ã—ã¦æ‰±ã† (å°†æ¥ã¯ã‚³ãƒ³ãƒˆãƒ­ãƒ¼ãƒ©ã¨ã®çµ±åˆã‚’è¡Œã†)
             out.modifierL1 = (GetKeyState(KEY_INPUT_LSHIFT) & 0x8000) != 0;
             out.modifierR1 = (GetKeyState(KEY_INPUT_RSHIFT) & 0x8000) != 0;
         }
     };
 
-    // •¨—“ü—Í‚ğ“Ç‚İæ‚è
+    // ç‰©ç†å…¥åŠ›ã‚’èª­ã¿å–ã‚Š
     readPhysical();
 
     // ---------------------------
-    // Action mapping (ˆÓ–¡ƒx[ƒX)
+    // Action mapping (æ„å‘³ãƒ™ãƒ¼ã‚¹)
     // ---------------------------
-    // b’è‚Ìƒ}ƒbƒsƒ“ƒO: «—ˆ“I‚É Sys/InputActions.h ‚ğg‚Á‚ÄŠO•”İ’è‰Â”\‚É‚·‚é
-    // Move / Look ‚ÍƒAƒiƒƒO’l‚ğ‚»‚Ì‚Ü‚Ü—˜—p
+    // æš«å®šã®ãƒãƒƒãƒ”ãƒ³ã‚°: å°†æ¥çš„ã« Sys/InputActions.h ã‚’ä½¿ã£ã¦å¤–éƒ¨è¨­å®šå¯èƒ½ã«ã™ã‚‹
+    // Move / Look ã¯ã‚¢ãƒŠãƒ­ã‚°å€¤ã‚’ãã®ã¾ã¾åˆ©ç”¨
 
     // Jump: controller A / keyboard (Space or Z)
     // Avoid using C here to prevent conflicts with other keyboard mappings (C is mapped to btnX).
@@ -276,8 +276,8 @@ inline InputState PollInput(int padIndex = 0)
     out.interactPressed = interactDown && !prev.interactDown;
     out.interactReleased = !interactDown && prev.interactDown;
 
-    // --- Hold time XV (ŠÈˆÕÀ‘•: ƒtƒŒ[ƒ€’·‚Í60FPS ‘z’è‚Å 1/60 •b‚ğ‰ÁZ) ---
-    // «—ˆ“I‚É‚ÍŠO•”‚©‚ç³Šm‚È dt ‚ğ“n‚µ‚ÄXV‚·‚é•ûj‚ª–]‚Ü‚µ‚¢B
+    // --- Hold time æ›´æ–° (ç°¡æ˜“å®Ÿè£…: ãƒ•ãƒ¬ãƒ¼ãƒ é•·ã¯60FPS æƒ³å®šã§ 1/60 ç§’ã‚’åŠ ç®—) ---
+    // å°†æ¥çš„ã«ã¯å¤–éƒ¨ã‹ã‚‰æ­£ç¢ºãª dt ã‚’æ¸¡ã—ã¦æ›´æ–°ã™ã‚‹æ–¹é‡ãŒæœ›ã¾ã—ã„ã€‚
     const float assumedDt = 1.0f / 60.0f;
     out.interactHoldTime = prev.interactHoldTime + (out.interactDown ? assumedDt : 0.0f);
     out.attackLightHoldTime = prev.attackLightHoldTime + (out.attackLightDown ? assumedDt : 0.0f);
