@@ -121,8 +121,10 @@ private:
     float loadingStallSeconds_ = 0.0f; ///< 完了数が増えていない時間。
     float loadingReadySeconds_ = 0.0f; ///< 100%表示を保つ時間。
     int loadingDoneCount_ = 0;
+    int loadingStepIndex_ = 0; ///< 段階準備の次に進める位置。
+    bool isBattlePrepared_ = false; ///< ロード中に戦闘状態を用意済みか。
 
-    /// @brief 非同期読み込み1件分。完了後にハンドルを解放する。
+    /// @brief ロード段階1件分。実体は起動時に読み込み済みのため、ハンドルは持たない。
     struct AsyncLoadItem {
         int handle = -1;
         int kind = 0; ///< 0=モデル、1=画像、2=音声。

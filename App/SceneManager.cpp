@@ -234,6 +234,12 @@ void SceneManager::SpawnWave(int wave, bool playStartSound)
     int shooterCount = 0;
     int heavyCount = 0;
     WaveComposition(wave, meleeCount, shooterCount, heavyCount);
+    // 設定値が壊れていても、負数をsize_tへ変換して大量確保しない。
+    meleeCount = std::clamp(meleeCount, 0, 16);
+    shooterCount = std::clamp(shooterCount, 0, 16);
+    heavyCount = std::clamp(heavyCount, 0, 16);
+    DebugLog::Write("Battle: SpawnWave wave=%d melee=%d shooter=%d heavy=%d\n",
+                    wave, meleeCount, shooterCount, heavyCount);
     composition.insert(composition.end(), static_cast<size_t>(heavyCount),
                        EnemyType::Heavy);
     composition.insert(composition.end(), static_cast<size_t>(meleeCount),
@@ -273,6 +279,8 @@ void SceneManager::SpawnWave(int wave, bool playStartSound)
 
 void SceneManager::ResetBattle()
 {
+    DebugLog::Write("Battle: ResetBattle開始 mode=%s\n",
+                    gameMode_ == GameMode::Rush ? "RUSH" : "NORMAL");
     player_->ResetForBattle();
     timescaleManager_.SetTimescaleImmediately(1.0f);
     camera_->ResetForBattle();
@@ -281,6 +289,8 @@ void SceneManager::ResetBattle()
     isResultClear_ = false;
     isTimeUp_ = false;
     SpawnWave(1);
+    DebugLog::Write("Battle: ResetBattle完了 enemies=%d\n",
+                    static_cast<int>(enemies_.size()));
     isBattleReady_ = true;
     previousTimeMilliseconds_ = GetNowCount();
 }
@@ -399,79 +409,64 @@ void SceneManager::UpdateTitle(const InputState& input, float deltaTime)
         titleBackdropReady_ = false;
         previousTimeMilliseconds_ = GetNowCount();
         currentScene_ = Scene::Battle;
+        DebugLog::Write("Battle: 戦闘シーンへ遷移\n");
     }
 }
 
 void SceneManager::BeginLoading()
 {
+    if (isLoading_ || titleScene_ == nullptr || player_ == nullptr ||
+        camera_ == nullptr) {
+        DebugLog::Write("Loading: 開始を中止 isLoading=%d title=%p player=%p camera=%p\n",
+                        isLoading_ ? 1 : 0,
+                        static_cast<void*>(titleScene_.get()),
+                        static_cast<void*>(player_.get()),
+                        static_cast<void*>(camera_.get()));
+        return;
+    }
     isLoading_ = true;
+    DebugLog::Write("Loading: モード決定 mode=%s\n",
+                    gameMode_ == GameMode::Rush ? "RUSH" : "NORMAL");
     audioManager_.Play(SoundEffect::LoadingStart);
     isBattleTransition_ = false;
     loadingSeconds_ = 0.0f;
     loadingStallSeconds_ = 0.0f;
     loadingReadySeconds_ = 0.0f;
     loadingDoneCount_ = 0;
+    loadingStepIndex_ = 0;
+    isBattlePrepared_ = false;
     asyncLoadItems_.clear();
 
-    // 戦闘で使うモデル・画像・差し替え音声を非同期で読み、進捗を表示する。
-    // 読み込み中もタイトルのアニメーションは止まらない。
-    // 空パスと存在しないファイルは最初から対象外にする。非同期読み込みでは
-    // 欠落ファイルのハンドルが完了扱いにならない場合があり、最後の1件で
-    // 止まる原因になるためである（既定の11項目では10/11=91%で止まる）。
+    // 戦闘用アセットは起動時に読み込み済みであり、タイトル背景でも使用中である。
+    // ここで同じモデル・画像・音声を非同期で二重に読み込み、確認用ハンドルを
+    // 削除すると、使用中の複製モデルや派生元を壊す場合がある。特に未完了の
+    // 非同期ハンドル削除と、タイムアウト時の同期二重読み込みは危険なため行わない。
+    // 代わりに、存在確認と戦闘準備を1フレーム1段階ずつ進める。
     const TuningValues& tuning = tuningConfig_.GetValues();
-    std::vector<std::string> seenPaths;
-    const auto addItem = [this, &seenPaths](const std::string& path, int kind,
-                                            const char* label) {
+    const auto addCheck = [this](const std::string& path, const char* label) {
         if (path.empty()) {
             return;
         }
-        std::error_code error;
-        if (!std::filesystem::is_regular_file(path, error)) {
-            DebugLog::Write("Loading: 存在しないため対象外 path=%s\n",
-                            path.c_str());
-            return;
-        }
-        const std::string seenKey = std::to_string(kind) + ":" + path;
-        for (const std::string& seen : seenPaths) {
-            if (seen == seenKey) {
-                return;
-            }
-        }
-        seenPaths.push_back(seenKey);
         AsyncLoadItem item;
-        item.kind = kind;
         item.path = path;
-        // どのファイルで待っているか分かるよう、ファイル名まで表示する。
         const std::string fileName =
             std::filesystem::path(path).filename().string();
         item.label = fileName.empty() ? label
                                       : std::string(label) + " : " + fileName;
-        item.handle = kind == 0 ? MV1LoadModel(path.c_str())
-                      : kind == 1 ? LoadGraph(path.c_str())
-                                  : LoadSoundMem(path.c_str());
-        if (item.handle == -1) {
-            // 発行時点で失敗した項目は完了待ちにしない。
-            item.isDone = true;
-            item.isFailed = true;
-            DebugLog::Write("Loading: 読み込み発行に失敗 path=%s\n",
-                            path.c_str());
-        }
         asyncLoadItems_.push_back(item);
     };
-
-    SetUseASyncLoadFlag(TRUE);
-    addItem(tuning.title.logoPath, 1, "TITLE LOGO");
-    addItem(tuning.player.modelPath, 0, "PLAYER MODEL");
-    addItem(tuning.player.idle.path, 0, "PLAYER ANIMATION");
-    addItem(tuning.player.move.path, 0, "PLAYER ANIMATION");
-    addItem(tuning.player.jump.path, 0, "PLAYER ANIMATION");
-    addItem(tuning.player.dodge.path, 0, "PLAYER ANIMATION");
-    addItem(tuning.player.aim.path, 0, "PLAYER ANIMATION");
-    addItem(tuning.enemy.modelPath, 0, "ENEMY MODEL");
-    addItem(tuning.enemy.idle.path, 0, "ENEMY ANIMATION");
-    addItem(tuning.enemy.move.path, 0, "ENEMY ANIMATION");
-    addItem(tuning.enemy.attack.path, 0, "ENEMY ANIMATION");
-    addItem(tuning.gun.modelPath, 0, "GUN MODEL");
+    addCheck(tuning.title.logoPath, "TITLE LOGO");
+    addCheck(tuning.player.modelPath, "PLAYER MODEL");
+    addCheck(tuning.player.idle.path, "PLAYER ANIMATION");
+    addCheck(tuning.player.move.path, "PLAYER ANIMATION");
+    addCheck(tuning.player.jump.path, "PLAYER ANIMATION");
+    addCheck(tuning.player.dodge.path, "PLAYER ANIMATION");
+    addCheck(tuning.player.aim.path, "PLAYER ANIMATION");
+    addCheck(tuning.enemy.modelPath, "ENEMY MODEL");
+    addCheck(tuning.enemy.idle.path, "ENEMY ANIMATION");
+    addCheck(tuning.enemy.move.path, "ENEMY ANIMATION");
+    addCheck(tuning.enemy.attack.path, "ENEMY ANIMATION");
+    addCheck(tuning.gun.modelPath, "GUN MODEL");
     const AudioFileTuning* audioFiles[] = {
         &tuning.audio.titleMusic, &tuning.audio.battleMusic,
         &tuning.audio.shoot,      &tuning.audio.coinThrow,
@@ -486,171 +481,109 @@ void SceneManager::BeginLoading()
         &tuning.audio.loadingComplete, &tuning.audio.battleStart,
     };
     for (const AudioFileTuning* audioFile : audioFiles) {
-        addItem(audioFile->path, 2, "SOUND");
+        addCheck(audioFile->path, "SOUND");
     }
-    SetUseASyncLoadFlag(FALSE);
+    // 最後の段階で戦闘状態を用意する。
+    AsyncLoadItem prepareItem;
+    prepareItem.label = "PREPARING ARENA";
+    asyncLoadItems_.push_back(prepareItem);
+    DebugLog::Write("Loading: 段階準備を開始 steps=%d\n",
+                    static_cast<int>(asyncLoadItems_.size()));
     titleScene_->SetLoadingProgress(0.0f, "PREPARING ARENA");
 }
 
 void SceneManager::UpdateLoading(float deltaTime)
 {
-    loadingSeconds_ += deltaTime;
+    if (!isLoading_ || titleScene_ == nullptr) {
+        return;
+    }
+    loadingSeconds_ += std::max(0.0f, deltaTime);
 
-    const auto releaseHandle = [](AsyncLoadItem& item) {
-        if (item.handle == -1) {
-            return;
-        }
-        if (item.kind == 0) {
-            MV1DeleteModel(item.handle);
-        } else if (item.kind == 1) {
-            DeleteGraph(item.handle);
+    // 1フレームに1段階だけ進め、ロード画面のアニメーションを止めない。
+    // ファイルが無い項目は失敗として記録するだけで、戦闘開始は止めない。
+    // 実体は起動時に読み込み済みか、代替表示・合成音でまかなわれる。
+    if (loadingStepIndex_ < static_cast<int>(asyncLoadItems_.size())) {
+        AsyncLoadItem& item =
+            asyncLoadItems_[static_cast<size_t>(loadingStepIndex_)];
+        const bool isPrepareStep =
+            loadingStepIndex_ ==
+            static_cast<int>(asyncLoadItems_.size()) - 1;
+        DebugLog::Write("Loading: 段階開始 %d/%d %s path=%s\n",
+                        loadingStepIndex_ + 1,
+                        static_cast<int>(asyncLoadItems_.size()),
+                        item.label.c_str(), item.path.c_str());
+        if (isPrepareStep) {
+            if (!isBattlePrepared_) {
+                ResetBattle();
+                isBattlePrepared_ = true;
+            }
         } else {
-            DeleteSoundMem(item.handle);
+            std::error_code error;
+            item.isFailed =
+                !std::filesystem::is_regular_file(item.path, error);
+            if (item.isFailed) {
+                DebugLog::Write("Loading: ファイルが無いため代替で継続 path=%s\n",
+                                item.path.c_str());
+            }
         }
-        item.handle = -1;
-    };
-    // 非同期の完了通知が来ない項目は、同期読み込みで結果を確かめて先へ進む。
-    // このロードは戦闘用アセットの先読み確認であり、実体は既に読み込み済みの
-    // ものが多いため、失敗しても戦闘開始を止めない。
-    const auto finishBySyncLoad = [&releaseHandle](AsyncLoadItem& item) {
-        SetUseASyncLoadFlag(FALSE);
-        const int syncHandle = item.kind == 0 ? MV1LoadModel(item.path.c_str())
-                               : item.kind == 1 ? LoadGraph(item.path.c_str())
-                                                : LoadSoundMem(item.path.c_str());
         item.isDone = true;
-        item.isTimedOut = true;
-        item.isFailed = syncHandle == -1;
-        DebugLog::Write(
-            "Loading: タイムアウトのため同期読み込みへ切替 path=%s result=%d\n",
-            item.path.c_str(), syncHandle);
-        if (syncHandle != -1) {
-            AsyncLoadItem syncItem;
-            syncItem.handle = syncHandle;
-            syncItem.kind = item.kind;
-            releaseHandle(syncItem);
-        }
-        // 非同期側のハンドルは完了後の削除をDxLibへ任せ、ここでは保持しない。
-        releaseHandle(item);
-    };
-
-    int doneCount = 0;
-    for (AsyncLoadItem& item : asyncLoadItems_) {
-        if (!item.isDone) {
-            item.waitSeconds += deltaTime;
-            if (item.handle == -1) {
-                item.isDone = true;
-                item.isFailed = true;
-            } else {
-                item.asyncState = CheckHandleASyncLoad(item.handle);
-                if (item.asyncState == FALSE) {
-                    item.isDone = true;
-                }
-            }
-        }
-        if (item.isDone) {
-            ++doneCount;
-        }
+        ++loadingStepIndex_;
+        DebugLog::Write("Loading: 段階完了 %d/%d %s failed=%d\n",
+                        loadingStepIndex_,
+                        static_cast<int>(asyncLoadItems_.size()),
+                        item.label.c_str(), item.isFailed ? 1 : 0);
     }
 
-    if (doneCount != loadingDoneCount_) {
-        loadingDoneCount_ = doneCount;
-        loadingStallSeconds_ = 0.0f;
-    } else if (doneCount < static_cast<int>(asyncLoadItems_.size())) {
-        loadingStallSeconds_ += deltaTime;
-    }
-
-    // 停滞、項目ごとの待ち過ぎ、全体の上限のいずれかで必ず先へ進む。
-    const bool isStalled =
-        loadingStallSeconds_ >=
-        tuningConfig_.GetValues().loading.stallTimeoutSeconds;
-    const bool isAbsoluteTimeout =
-        loadingSeconds_ >=
-        tuningConfig_.GetValues().loading.absoluteTimeoutSeconds;
-    if (isStalled || isAbsoluteTimeout) {
-        for (AsyncLoadItem& item : asyncLoadItems_) {
-            if (!item.isDone) {
-                finishBySyncLoad(item);
-            }
-        }
-        loadingStallSeconds_ = 0.0f;
-    } else {
-        for (AsyncLoadItem& item : asyncLoadItems_) {
-            if (!item.isDone &&
-                item.waitSeconds >=
-                   tuningConfig_.GetValues().loading.itemTimeoutSeconds) {
-                finishBySyncLoad(item);
-            }
-        }
-    }
-
-    doneCount = 0;
-    std::string currentLabel = "PREPARING ARENA";
-    std::string debugText;
-    for (const AsyncLoadItem& item : asyncLoadItems_) {
-        if (item.isDone) {
-            ++doneCount;
-        } else {
-            if (currentLabel == "PREPARING ARENA") {
-                currentLabel = item.label;
-            }
-#ifdef _DEBUG
-            if (debugText.size() < 180) {
-                char buffer[192];
-                std::snprintf(buffer, sizeof(buffer),
-                              "%s%s handle=%d state=%d wait=%.1fs",
-                              debugText.empty() ? "DEBUG REMAIN: " : " / ",
-                              item.label.c_str(), item.handle,
-                              item.asyncState, item.waitSeconds);
-                debugText += buffer;
-            }
-#endif
-        }
-    }
-#ifdef _DEBUG
-    {
-        char buffer[96];
-        std::snprintf(buffer, sizeof(buffer), "  done=%d/%d asyncNum=%d",
-                      doneCount, static_cast<int>(asyncLoadItems_.size()),
-                      GetASyncLoadNum());
-        debugText += buffer;
-    }
-#endif
+    const int totalCount = static_cast<int>(asyncLoadItems_.size());
+    const int doneCount = std::clamp(loadingStepIndex_, 0, totalCount);
     loadingDoneCount_ = doneCount;
-
-    const float loadRate = asyncLoadItems_.empty()
+    const float loadRate = totalCount <= 0
                                ? 1.0f
                                : static_cast<float>(doneCount) /
-                                     static_cast<float>(asyncLoadItems_.size());
+                                     static_cast<float>(totalCount);
+    const float minimumSeconds =
+        std::max(0.01f, tuningConfig_.GetValues().loading.minimumSeconds);
     const float timeRate =
-        std::clamp(loadingSeconds_ /
-                       std::max(0.01f, tuningConfig_.GetValues()
-                                           .loading.minimumSeconds),
-                   0.0f, 1.0f);
-    // 進捗は実完了数に基づく。GetASyncLoadNumは対象外の非同期処理も数える
-    // ため完了条件には使わず、Debug表示にだけ出す。
+        std::clamp(loadingSeconds_ / minimumSeconds, 0.0f, 1.0f);
     const float progress = std::min(loadRate, timeRate);
     const bool isLoadFinished =
-        loadRate >= 1.0f &&
-        loadingSeconds_ >= tuningConfig_.GetValues().loading.minimumSeconds;
-    if (isLoadFinished) {
-        loadingReadySeconds_ += deltaTime;
-        titleScene_->SetLoadingProgress(1.0f, "READY", debugText);
-        if (loadingReadySeconds_ < kLoadingReadyHoldSeconds) {
-            return;
-        }
-    } else {
+        doneCount >= totalCount && loadingSeconds_ >= minimumSeconds;
+
+    std::string currentLabel = "PREPARING ARENA";
+    if (doneCount < totalCount) {
+        currentLabel = asyncLoadItems_[static_cast<size_t>(doneCount)].label;
+    }
+    std::string debugText;
+#ifdef _DEBUG
+    {
+        char buffer[192];
+        std::snprintf(buffer, sizeof(buffer),
+                      "DEBUG step=%d/%d time=%.2fs prepared=%d",
+                      doneCount, totalCount, loadingSeconds_,
+                      isBattlePrepared_ ? 1 : 0);
+        debugText = buffer;
+    }
+#endif
+
+    if (!isLoadFinished) {
         titleScene_->SetLoadingProgress(progress, currentLabel, debugText);
         return;
     }
-
-    // 読み込み確認用ハンドルを解放し、戦闘状態を用意して遷移へ入る。
-    for (AsyncLoadItem& item : asyncLoadItems_) {
-        releaseHandle(item);
+    loadingReadySeconds_ += std::max(0.0f, deltaTime);
+    titleScene_->SetLoadingProgress(1.0f, "READY", debugText);
+    if (loadingReadySeconds_ < kLoadingReadyHoldSeconds) {
+        return;
     }
+
     asyncLoadItems_.clear();
+    loadingStepIndex_ = 0;
     isLoading_ = false;
+    DebugLog::Write("Loading: 完了、戦闘遷移へ\n");
     audioManager_.Play(SoundEffect::LoadingComplete);
-    ResetBattle();
+    if (!isBattlePrepared_) {
+        ResetBattle();
+        isBattlePrepared_ = true;
+    }
     titleScene_->SetLoadingProgress(1.0f, "READY");
     titleScene_->BeginBattleTransition();
     isBattleTransition_ = true;
