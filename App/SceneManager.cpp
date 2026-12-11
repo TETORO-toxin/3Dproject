@@ -112,9 +112,11 @@ void SceneManager::Initialize()
 
     SetUseLighting(FALSE);
 
+    audioManager_.Initialize();
     camera_ = std::make_unique<CameraRig>();
     player_ = std::make_unique<Player>(assetManager_);
     player_->SetCamera(camera_.get());
+    player_->SetAudioManager(&audioManager_);
 
     navMesh_.Initialize(100, 100, 1.0f, VGet(-50.0f, 0.0f, -50.0f));
     // 柱と遮蔽物のセルを通行不可にし、敵が造形を抜けて追跡しないようにする。
@@ -136,13 +138,16 @@ void SceneManager::Initialize()
     ResetBattle();
 }
 
-void SceneManager::SpawnWave(int wave)
+void SceneManager::SpawnWave(int wave, bool playStartSound)
 {
     lockOnTarget_ = nullptr;
     enemies_.clear();
     enemyProjectiles_.clear();
     currentWave_ = wave;
     waveBannerTimer_ = kWaveBannerSeconds;
+    if (playStartSound) {
+        audioManager_.Play(SoundEffect::WaveStart);
+    }
 
     // ウェーブごとの編成。序盤は近接、次に射撃、最後に大型を混ぜる。
     std::vector<EnemyType> composition;
@@ -199,6 +204,9 @@ void SceneManager::Update()
 {
     // 入力はここで1回だけ読み、押下エッジを全消費者で共有する。
     const InputState input = inputPoller_.Poll();
+    if (input.isMutePressed) {
+        audioManager_.ToggleMute();
+    }
 
     const unsigned int nowMilliseconds = GetNowCount();
     float rawDeltaTime =
@@ -211,6 +219,12 @@ void SceneManager::Update()
     timescaleManager_.SetTargetTimescale(
         isCoinSlowMotion ? GameParameters::kSlowMotionTimescale : 1.0f);
     timescaleManager_.Update(rawDeltaTime);
+
+    const MusicMode musicMode = currentScene_ == Scene::Title    ? MusicMode::Title
+                                : currentScene_ == Scene::Battle ? MusicMode::Battle
+                                                                  : MusicMode::Result;
+    audioManager_.Update(rawDeltaTime, musicMode,
+                         isCoinSlowMotion ? 1.0f : 0.0f);
 
     switch (currentScene_) {
     case Scene::Title:
@@ -230,9 +244,11 @@ void SceneManager::UpdateTitle(const InputState& input, float deltaTime)
     const bool isStartRequested = titleScene_->Update(deltaTime, input);
     titleScene_->Draw();
     if (isStartRequested && input.isConfirmPressed) {
+        audioManager_.Play(SoundEffect::UiConfirm);
         if (!isBattleReady_) {
             ResetBattle();
         }
+        audioManager_.Play(SoundEffect::WaveStart);
         isBattleReady_ = false;
         previousTimeMilliseconds_ = GetNowCount();
         currentScene_ = Scene::Battle;
@@ -243,10 +259,22 @@ void SceneManager::UpdateResult(const InputState& input)
 {
     DrawResult();
     if (input.isConfirmPressed) {
+        audioManager_.Play(SoundEffect::UiConfirm);
         ResetBattle();
         titleScene_->Reset();
         currentScene_ = Scene::Title;
     }
+}
+
+void SceneManager::EnterResult(bool isClear)
+{
+    if (currentScene_ == Scene::Result) {
+        return;
+    }
+    isResultClear_ = isClear;
+    currentScene_ = Scene::Result;
+    audioManager_.Play(isClear ? SoundEffect::MissionClear
+                               : SoundEffect::GameOver);
 }
 
 void SceneManager::PruneDefeatedEnemies()
@@ -335,10 +363,9 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
     PruneDefeatedEnemies();
     if (enemies_.empty()) {
         if (currentWave_ < kWaveCount) {
-            SpawnWave(currentWave_ + 1);
+            SpawnWave(currentWave_ + 1, true);
         } else {
-            isResultClear_ = true;
-            currentScene_ = Scene::Result;
+            EnterResult(true);
             DrawResult();
             return;
         }
@@ -348,6 +375,9 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
 
     if (input.isLockOnPressed) {
         lockOnTarget_ = lockOnTarget_ != nullptr ? nullptr : FindLockOnCandidate();
+        if (lockOnTarget_ != nullptr) {
+            audioManager_.Play(SoundEffect::LockOn);
+        }
     }
 
     const VECTOR playerPosition = player_->GetPosition();
@@ -374,7 +404,9 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
             if (length > 0.001f) {
                 direction = VScale(direction, 1.0f / length);
                 enemyProjectiles_.push_back(
-                    {origin, VScale(direction, kEnemyProjectileSpeed), 4.0f});
+                    {origin, VScale(direction, kEnemyProjectileSpeed), 4.0f,
+                     false});
+                audioManager_.Play(SoundEffect::EnemyShoot);
             }
         }
         if (enemy->ConsumeAttackHit()) {
@@ -392,7 +424,7 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
     UpdateEnemyProjectiles(enemyDeltaTime);
     PruneDefeatedEnemies();
     if (enemies_.empty() && currentWave_ < kWaveCount && !player_->IsDead()) {
-        SpawnWave(currentWave_ + 1);
+        SpawnWave(currentWave_ + 1, true);
     }
 
     // 敵の描画順とHUD表示可否を、カメラからの深度で決める。
@@ -457,11 +489,9 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
     DrawBattleHud();
 
     if (enemies_.empty() && currentWave_ >= kWaveCount) {
-        isResultClear_ = true;
-        currentScene_ = Scene::Result;
+        EnterResult(true);
     } else if (player_->IsDead()) {
-        isResultClear_ = false;
-        currentScene_ = Scene::Result;
+        EnterResult(false);
     }
 }
 
@@ -484,6 +514,18 @@ void SceneManager::UpdateEnemyProjectiles(float deltaTime)
             VAdd(projectile.position, VScale(projectile.velocity, deltaTime));
 
         const VECTOR toPlayer = VSub(playerCenter, projectile.position);
+        // 最接近点を過ぎて遠ざかり始めたら、通過音を一度だけ鳴らす。
+        if (!projectile.hasPassedPlayer) {
+            const float distance = VSize(toPlayer);
+            const bool isMovingAway =
+                VDot(projectile.velocity, toPlayer) < 0.0f;
+            if (distance < 3.2f && isMovingAway) {
+                projectile.hasPassedPlayer = true;
+                const float volumeScale =
+                    std::clamp(1.0f - distance / 3.2f, 0.25f, 1.0f);
+                audioManager_.Play(SoundEffect::ProjectilePass, volumeScale);
+            }
+        }
         const bool hitsPlayer =
             VDot(toPlayer, toPlayer) <=
             (kEnemyProjectileRadius + 0.75f) * (kEnemyProjectileRadius + 0.75f);
@@ -851,7 +893,7 @@ void SceneManager::DrawBattleHud() const
                          UiDraw::ColorText(), UiDraw::FontRole::Caption, scale,
                          alpha, UiDraw::TextAlign::Center);
         UiDraw::DrawText(centerX, panelY + layout.Scale(30.0f),
-                         "Q  LOCK-ON    X  DODGE    SPACE  JUMP",
+                         "Q  LOCK-ON    X  DODGE    SPACE  JUMP    M  MUTE",
                          UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale,
                          alpha, UiDraw::TextAlign::Center);
     }

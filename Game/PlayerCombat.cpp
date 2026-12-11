@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "../Sys/AudioManager.h"
 #include "../Sys/Input.h"
 #include "Arena.h"
 #include "CameraRig.h"
@@ -206,7 +207,19 @@ VECTOR Player::GetMuzzlePosition() const
 
 void Player::AddStylePoints(float points)
 {
+    // ランク帯をまたいだ瞬間だけ、短いアクセント音を重ねる。
+    const auto rankIndex = [](float value) {
+        if (value >= 1200.0f) return 4;
+        if (value >= 700.0f) return 3;
+        if (value >= 350.0f) return 2;
+        if (value >= 150.0f) return 1;
+        return 0;
+    };
+    const int previousRank = rankIndex(stylePoints_);
     stylePoints_ += points;
+    if (audioManager_ != nullptr && rankIndex(stylePoints_) > previousRank) {
+        audioManager_->Play(SoundEffect::StyleRankUp);
+    }
     maxStylePoints_ = std::max(maxStylePoints_, stylePoints_);
     styleDecayTimer_ = kStyleDecayDelaySeconds;
 }
@@ -251,6 +264,10 @@ void Player::ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
         damage *= GameParameters::kAirborneDamageMultiplier;
     }
     const bool wasKilled = enemy.ApplyHit(damage, weakGain);
+    if (audioManager_ != nullptr) {
+        audioManager_->Play(wasKilled ? SoundEffect::EnemyKill
+                                      : SoundEffect::EnemyHit);
+    }
     if (!wasKilled && wasAirborne && isReflect) {
         // 反射で空中追撃を決めたら着地させ、次の攻めへつなげる。
         enemy.FinishAirborneAssault();
@@ -342,6 +359,9 @@ void Player::ThrowCoin()
     slot->nextTrailPointIndex = 0;
     slot->trailSampleTimer = 0.0f;
     slot->sparkTimer = 0.0f;
+    if (audioManager_ != nullptr) {
+        audioManager_->Play(SoundEffect::CoinThrow);
+    }
     PlayAnimation(PlayerAnimation::Aim, false, AnimationLayer::Upper);
 }
 
@@ -353,6 +373,9 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
     }
     shootCooldownTimer_ = GameParameters::kShootIntervalSeconds;
     muzzleFlashTimer_ = kMuzzleFlashSeconds;
+    if (audioManager_ != nullptr) {
+        audioManager_->Play(SoundEffect::Shoot);
+    }
 
     const VECTOR forward = GetCameraForwardXZ();
     targetYaw_ = std::atan2(forward.x, forward.z);
@@ -422,6 +445,11 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
             coinSlowMotionTimer_ = 0.0f;
         }
 
+        if (audioManager_ != nullptr) {
+            audioManager_->Play(SoundEffect::CoinHit);
+            audioManager_->Play(isJust ? SoundEffect::JustReflect
+                                       : SoundEffect::Reflect);
+        }
         AddTracer(muzzle, coinPosition, GetColor(255, 225, 130), 0.10f);
         SpawnParticles(coinPosition, GetColor(255, 215, 90), 14, 3.5f, 0.07f);
         if (targetEnemy != nullptr && !targetEnemy->IsDead()) {

@@ -36,6 +36,7 @@
     <ClCompile Include="Game\PlayerMovement.cpp" />
     <ClCompile Include="Game\TimescaleManager.cpp" />
     <ClCompile Include="Sys\AssetManager.cpp" />
+    <ClCompile Include="Sys\AudioManager.cpp" />
     <ClCompile Include="Sys\FrameLimiter.cpp" />
     <ClCompile Include="Sys\Input.cpp" />
   </ItemGroup>
@@ -52,6 +53,7 @@
     <ClInclude Include="Game\Player.h" />
     <ClInclude Include="Game\TimescaleManager.h" />
     <ClInclude Include="Sys\AssetManager.h" />
+    <ClInclude Include="Sys\AudioManager.h" />
     <ClInclude Include="Sys\DebugLog.h" />
     <ClInclude Include="Sys\FrameLimiter.h" />
     <ClInclude Include="Sys\Input.h" />

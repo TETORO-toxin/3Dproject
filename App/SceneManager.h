@@ -9,6 +9,7 @@
 #include "../Game/NavMesh.h"
 #include "../Game/TimescaleManager.h"
 #include "../Sys/AssetManager.h"
+#include "../Sys/AudioManager.h"
 #include "../Sys/Input.h"
 
 class CameraRig;
@@ -48,7 +49,8 @@ private:
     void UpdateResult(const InputState& input);
     void UpdateBattle(const InputState& input, float rawDeltaTime);
     void PruneDefeatedEnemies();
-    void SpawnWave(int wave);
+    void SpawnWave(int wave, bool playStartSound = false);
+    void EnterResult(bool isClear);
     void UpdateEnemyProjectiles(float deltaTime);
     void DrawEnemyProjectiles() const;
     Enemy* FindLockOnCandidate() const;
@@ -57,6 +59,7 @@ private:
 
     // 所有順序が破棄順序を決めるため、アセットを先に宣言する。
     AssetManager assetManager_;
+    AudioManager audioManager_;
     NavMesh navMesh_;
     InputPoller inputPoller_;
     TimescaleManager timescaleManager_;
@@ -70,6 +73,7 @@ private:
         VECTOR position = VGet(0.0f, 0.0f, 0.0f);
         VECTOR velocity = VGet(0.0f, 0.0f, 0.0f);
         float timer = 0.0f;
+        bool hasPassedPlayer = false; ///< 通過音を一度だけ鳴らすための記録。
     };
     std::vector<EnemyProjectile> enemyProjectiles_;
 

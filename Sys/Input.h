@@ -35,6 +35,8 @@ struct InputState {
     bool isLockOnPressed = false;
     /// @brief 決定入力（Enter）がこのフレームで押されたか。
     bool isConfirmPressed = false;
+    /// @brief ミュート切替入力（M）がこのフレームで押されたか。
+    bool isMutePressed = false;
 };
 
 /// @brief 入力デバイスをポーリングし、前フレーム状態からエッジを判定する。
@@ -56,5 +58,6 @@ private:
     bool wasDodgeHeld_ = false;
     bool wasLockOnHeld_ = false;
     bool wasConfirmHeld_ = false;
+    bool wasMuteHeld_ = false;
     bool hasPreviousState_ = false;
 };
