@@ -82,6 +82,16 @@ AUDIO_EFFECT_KEYS = [
     ("enemyShoot", "敵射撃"),
     ("projectilePass", "弾通過"),
     ("styleRankUp", "スタイルランク上昇"),
+    ("titleIntroShoot", "タイトル：起動アニメーションの銃声"),
+    ("titleIntroReflect", "タイトル：コイン反射"),
+    ("titleLogoLand", "タイトル：ロゴ着地"),
+    ("menuMove", "メニュー移動"),
+    ("menuConfirm", "メニュー決定"),
+    ("menuCancel", "メニューキャンセル"),
+    ("modeSelect", "モード選択"),
+    ("loadingStart", "ロード開始"),
+    ("loadingComplete", "ロード完了"),
+    ("battleStart", "戦闘開始"),
 ]
 
 EFFECT_KEYS = [
@@ -238,6 +248,30 @@ def default_config():
             {"meleeCount": 3, "shooterCount": 2, "heavyCount": 1},
         ],
         "ui": _ui_defaults(),
+        "title": {
+            "logoPath": "assets/ui/title_logo.png",
+            "logoOffsetX": 0.0, "logoOffsetY": 0.0,
+            "logoScale": 1.0, "logoOpacity": 1.0,
+            "introSeconds": 2.2, "introSkippable": True,
+            "cameraOrbitSpeed": 0.055,
+            "cameraDistanceScale": 1.0, "cameraHeightScale": 1.0,
+            "particleCount": 160,
+            "menuOffsetX": 0.0, "menuOffsetY": 0.0,
+            "menuTextScale": 1.0,
+            "menuColor": _color(155, 175, 195),
+            "menuSelectedColor": _color(235, 245, 252),
+            "transitionSeconds": 0.45,
+            "rushWaveCount": 5, "rushEnemyScale": 1.0,
+            "rushTimeLimitSeconds": 240.0, "rushScoreScale": 2.0,
+        },
+        "loading": {
+            "progressOffsetX": 0.0, "progressOffsetY": 0.0,
+            "progressWidthScale": 1.0, "progressHeightScale": 1.0,
+            "progressColor": _color(255, 205, 70),
+            "showTips": True, "minimumSeconds": 1.4,
+            "stallTimeoutSeconds": 4.0, "itemTimeoutSeconds": 10.0,
+            "absoluteTimeoutSeconds": 15.0,
+        },
         "gameplay": {
             "stylePointScale": 1.0, "enemyHitPointScale": 1.0,
             "enemyDamageScale": 1.0, "playerDamageScale": 1.0,
@@ -812,7 +846,8 @@ class TunerApp:
             ("camera", "Camera"), ("coin", "Coin"), ("arena", "Arena"),
             ("lights", "Lights"), ("spawn", "SpawnPoints"),
             ("waves", "Waves"), ("audio", "Audio"), ("effects", "Effects"),
-            ("ui", "UI"), ("shaders", "Shaders"), ("assets", "Assets"),
+            ("ui", "UI"), ("title", "Title"), ("loading", "Loading"),
+            ("shaders", "Shaders"), ("assets", "Assets"),
             ("build", "Build"), ("library", "Library / DxLib"),
         ]
         for node_id, label in nodes:
@@ -884,6 +919,8 @@ class TunerApp:
             "audio": self._inspector_audio,
             "effects": self._inspector_effects,
             "ui": self._inspector_ui,
+            "title": self._inspector_title,
+            "loading": self._inspector_loading,
             "assets": self._inspector_assets,
             "build": self._inspector_build,
             "library": self._inspector_library,
@@ -1597,6 +1634,96 @@ class TunerApp:
                    lambda _e: self.set_value(path, variable.get().strip()))
         self._note(parent, "空欄は既定フォントです。存在しない名前は"
                            "ゲーム側で既定へ戻ります。")
+
+    def _checkbox_row(self, parent, label, path):
+        variable = tk.BooleanVar(value=bool(self.get_value(path)))
+        ttk.Checkbutton(
+            parent, text=label, variable=variable,
+            command=lambda: self.set_value(
+                path, bool(variable.get()))).pack(anchor=tk.W, pady=1)
+        return variable
+
+    def _inspector_title(self, parent):
+        note = self._section(parent, "Title")
+        self._note(note, "数値は保存すると実行中のゲームへ反映されます。"
+                         "ロゴ画像の差し替えは再起動で反映されます。"
+                         "Scene欄にタイトル画面の簡易プレビューが出ます。"
+                         "タイトル／メニュー／ロードのSEはAudioで"
+                         "差し替えと試聴ができます。")
+        logo = self._section(parent, "ロゴ")
+        self._path_row(logo, "ロゴ画像（空欄で文字タイトル）",
+                       ("title", "logoPath"),
+                       [("画像", "*.png *.jpg *.jpeg *.bmp"),
+                        ("すべてのファイル", "*.*")])
+        self._number_row(logo, "位置オフセットX", ("title", "logoOffsetX"),
+                         -640, 640, 1)
+        self._number_row(logo, "位置オフセットY", ("title", "logoOffsetY"),
+                         -360, 360, 1)
+        self._number_row(logo, "大きさ", ("title", "logoScale"), 0.1, 4, 0.05)
+        self._number_row(logo, "透明度", ("title", "logoOpacity"), 0, 1, 0.05)
+        intro = self._section(parent, "起動アニメーション／カメラ／粒子")
+        self._number_row(intro, "起動アニメーション時間（秒）",
+                         ("title", "introSeconds"), 0.1, 30, 0.1)
+        self._checkbox_row(intro, "起動アニメーションをスキップできる",
+                           ("title", "introSkippable"))
+        self._number_row(intro, "カメラ周回速度（rad/秒）",
+                         ("title", "cameraOrbitSpeed"), -2, 2, 0.005)
+        self._number_row(intro, "カメラ距離倍率",
+                         ("title", "cameraDistanceScale"), 0.2, 4, 0.05)
+        self._number_row(intro, "カメラ高さ倍率",
+                         ("title", "cameraHeightScale"), 0, 4, 0.05)
+        self._number_row(intro, "粒子数", ("title", "particleCount"),
+                         0, 160, 1)
+        menu = self._section(parent, "メニュー／モード選択")
+        self._number_row(menu, "メニュー位置オフセットX",
+                         ("title", "menuOffsetX"), -640, 640, 1)
+        self._number_row(menu, "メニュー位置オフセットY",
+                         ("title", "menuOffsetY"), -360, 360, 1)
+        self._number_row(menu, "メニュー文字大きさ",
+                         ("title", "menuTextScale"), 0.3, 3, 0.05)
+        self._color_row(menu, "メニュー文字色", ("title", "menuColor"))
+        self._color_row(menu, "選択中文字色",
+                        ("title", "menuSelectedColor"))
+        self._number_row(menu, "モード選択の遷移時間（秒）",
+                         ("title", "transitionSeconds"), 0.05, 5, 0.05)
+        rush = self._section(parent, "ラッシュモード")
+        self._number_row(rush, "ウェーブ数", ("title", "rushWaveCount"),
+                         1, 20, 1)
+        self._number_row(rush, "敵倍率", ("title", "rushEnemyScale"),
+                         0.1, 5, 0.05)
+        self._number_row(rush, "制限時間（秒）",
+                         ("title", "rushTimeLimitSeconds"), 10, 3600, 10)
+        self._number_row(rush, "スコア倍率", ("title", "rushScoreScale"),
+                         0, 20, 0.1)
+
+    def _inspector_loading(self, parent):
+        note = self._section(parent, "Loading")
+        self._note(note, "数値は保存すると実行中のゲームへ反映されます。"
+                         "Scene欄にロード画面の簡易プレビューが出ます。"
+                         "ロード開始／完了／戦闘開始のSEはAudioで"
+                         "差し替えと試聴ができます。")
+        bar = self._section(parent, "進捗バー")
+        self._number_row(bar, "位置オフセットX",
+                         ("loading", "progressOffsetX"), -640, 640, 1)
+        self._number_row(bar, "位置オフセットY",
+                         ("loading", "progressOffsetY"), -360, 360, 1)
+        self._number_row(bar, "幅倍率", ("loading", "progressWidthScale"),
+                         0.1, 3, 0.05)
+        self._number_row(bar, "高さ倍率",
+                         ("loading", "progressHeightScale"), 0.1, 5, 0.05)
+        self._color_row(bar, "進捗バーの色", ("loading", "progressColor"))
+        self._checkbox_row(bar, "Tipsを表示する", ("loading", "showTips"))
+        timing = self._section(parent, "ロード時間／タイムアウト")
+        self._number_row(timing, "最低表示時間（秒）",
+                         ("loading", "minimumSeconds"), 0, 30, 0.1)
+        self._number_row(timing, "停滞タイムアウト（秒）",
+                         ("loading", "stallTimeoutSeconds"), 0.5, 60, 0.5)
+        self._number_row(timing, "項目タイムアウト（秒）",
+                         ("loading", "itemTimeoutSeconds"), 0.5, 120, 0.5)
+        self._number_row(timing, "全体タイムアウト（秒）",
+                         ("loading", "absoluteTimeoutSeconds"), 1, 180, 1)
+        self._note(timing, "進まない項目は同期読み込みへ切り替えて"
+                           "先へ進みます。無限に待つことはありません。")
 
     def _inspector_ui(self, parent):
         body = self._section(parent, "UI全体")
@@ -3957,6 +4084,105 @@ class TunerApp:
             fill=COLORS["muted"])
         self._draw_side_preview()
 
+    def _draw_title_loading_preview(self):
+        """タイトル／ロード画面のレイアウト模式図をScene欄へ描く。"""
+        canvas = self.scene_canvas
+        canvas.delete("all")
+        origin_x, origin_y, scale = self._ui_preview_transform()
+        title = self.config["title"]
+        loading = self.config["loading"]
+
+        def rect(x, y, rect_width, rect_height, **kwargs):
+            return canvas.create_rectangle(
+                origin_x + x * scale, origin_y + y * scale,
+                origin_x + (x + rect_width) * scale,
+                origin_y + (y + rect_height) * scale, **kwargs)
+
+        def text(x, y, value, **kwargs):
+            kwargs.setdefault("fill", "#ffffff")
+            kwargs.setdefault("font", ("Yu Gothic UI", 10, "bold"))
+            return canvas.create_text(
+                origin_x + x * scale, origin_y + y * scale,
+                text=value, **kwargs)
+
+        rect(0, 0, 1280, 720, fill="#10141f", outline="#5a6a82")
+        # 3D背景と粒子を模式化する。
+        rect(0, 430, 1280, 290, fill="#18202f", outline="")
+        canvas.create_oval(origin_x + 590 * scale, origin_y + 330 * scale,
+                           origin_x + 690 * scale, origin_y + 470 * scale,
+                           fill="#2b3a52", outline="#46e1ff")
+        particle_count = int(title["particleCount"])
+        for index in range(min(particle_count, 80)):
+            px = (index * 173) % 1280
+            py = (index * 97) % 620
+            canvas.create_oval(origin_x + px * scale, origin_y + py * scale,
+                               origin_x + (px + 4) * scale,
+                               origin_y + (py + 4) * scale,
+                               fill="#ffcd46", outline="")
+        # ロゴ枠。実画像はゲーム側で表示し、ここでは位置と大きさを見る。
+        logo_width = 760 * title["logoScale"]
+        logo_height = logo_width * 0.52
+        logo_x = 640 + title["logoOffsetX"] - logo_width / 2
+        logo_y = 235 + title["logoOffsetY"] - logo_height / 2
+        rect(logo_x, logo_y, logo_width, logo_height,
+             fill="#2a0f12", outline="#ffcd46", width=2)
+        text(640 + title["logoOffsetX"], 235 + title["logoOffsetY"],
+             "THROALL'IN", fill="#ff2d2d",
+             font=("Yu Gothic UI", max(10, int(34 * scale * title["logoScale"])),
+                   "bold"))
+        text(640 + title["logoOffsetX"], logo_y + logo_height + 18,
+             title["logoPath"] or "(文字タイトル)", fill=COLORS["muted"],
+             font=("Yu Gothic UI", 8))
+        if self.selected_node == "title":
+            menu_x = 640 + title["menuOffsetX"]
+            menu_y = 468 + title["menuOffsetY"]
+            for index, label in enumerate(("START", "CONTROLS")):
+                selected = index == 0
+                rect(menu_x - 235, menu_y + index * 80, 470, 62,
+                     fill="#2e0e10" if selected else "#0a121e",
+                     outline="#ffcd46" if selected else "#2882a5", width=2)
+                color = title["menuSelectedColor"] if selected \
+                    else title["menuColor"]
+                text(menu_x, menu_y + index * 80 + 31, label,
+                     fill="#%02x%02x%02x" % (color["red"], color["green"],
+                                             color["blue"]),
+                     font=("Yu Gothic UI",
+                           max(9, int(18 * scale * title["menuTextScale"])),
+                           "bold"))
+            text(640, 690,
+                 f"起動 {title['introSeconds']:.1f}秒 / "
+                 f"遷移 {title['transitionSeconds']:.2f}秒 / "
+                 f"粒子 {particle_count} / "
+                 f"RUSH {int(title['rushWaveCount'])}WAVE "
+                 f"{title['rushTimeLimitSeconds']:.0f}秒 "
+                 f"x{title['rushScoreScale']:.1f}",
+                 fill=COLORS["muted"], font=("Yu Gothic UI", 9))
+        else:
+            text(640, 310, "NORMAL MODE / RUSH MODE", fill="#ffcd46")
+            canvas.create_oval(origin_x + 596 * scale, origin_y + 348 * scale,
+                               origin_x + 684 * scale, origin_y + 436 * scale,
+                               fill="#ffcd46", outline="#fff0a0")
+            bar_width = 640 * loading["progressWidthScale"]
+            bar_height = max(4.0, 16 * loading["progressHeightScale"])
+            bar_x = 640 + loading["progressOffsetX"] - bar_width / 2
+            bar_y = 528 + loading["progressOffsetY"]
+            color = loading["progressColor"]
+            hex_color = "#%02x%02x%02x" % (color["red"], color["green"],
+                                           color["blue"])
+            rect(bar_x, bar_y, bar_width, bar_height,
+                 fill="#222a38", outline="#5a6a82")
+            rect(bar_x, bar_y, bar_width * 0.65, bar_height,
+                 fill=hex_color, outline="")
+            text(640 + loading["progressOffsetX"], bar_y + bar_height + 24,
+                 "NOW LOADING 65%", font=("Yu Gothic UI", 11, "bold"))
+            if loading["showTips"]:
+                text(640, 690, "TIP : SHOOT THE COIN AT ITS PEAK",
+                     fill=COLORS["muted"], font=("Yu Gothic UI", 9))
+        text(12, 18, "Titleプレビュー" if self.selected_node == "title"
+             else "Loadingプレビュー", anchor=tk.W, fill=COLORS["muted"],
+             font=("Yu Gothic UI", 9, "bold"))
+        self._draw_side_preview()
+
     def _scene_signature(self):
         return (
             id(self.config), self._config_revision, self.selected_node,
@@ -4015,6 +4241,8 @@ class TunerApp:
         self._scene_model_polygon_count = 0
         if self.selected_node == "ui":
             self._draw_ui_preview()
+        elif self.selected_node in ("title", "loading"):
+            self._draw_title_loading_preview()
         elif self.scene_view_mode == "3d":
             self._draw_preview_3d()
             self._draw_side_preview()
@@ -4876,7 +5104,8 @@ class TunerApp:
         self.draw_preview()
 
     def _on_scene_orbit_start(self, event):
-        if self.selected_node == "ui" or self.scene_view_mode != "3d":
+        if self.selected_node in ("ui", "title", "loading") or \
+                self.scene_view_mode != "3d":
             return
         self.scene_canvas.focus_set()
         self.scene_drag_mode = "pan" if event.state & 0x0001 else "orbit"
@@ -4893,7 +5122,7 @@ class TunerApp:
             self.draw_preview(force=True)
 
     def _on_scene_wheel(self, event):
-        if self.selected_node == "ui":
+        if self.selected_node in ("ui", "title", "loading"):
             return
         if self.scene_view_mode != "3d":
             return
@@ -4950,6 +5179,8 @@ class TunerApp:
                                fill="#ffd166")
 
     def _on_scene_click(self, event):
+        if self.selected_node in ("title", "loading"):
+            return
         if self.selected_node != "ui" and self.scene_view_mode == "3d":
             self._on_scene_click_3d(event)
             return
@@ -4998,6 +5229,8 @@ class TunerApp:
             self.select_node("arena")
 
     def _on_scene_drag(self, event):
+        if self.selected_node in ("title", "loading"):
+            return
         if self.selected_node != "ui" and self.scene_view_mode == "3d":
             self._on_scene_drag_3d(event)
             return

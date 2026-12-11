@@ -15,6 +15,7 @@
 #include "../Game/EnemyHud.h"
 #include "../Game/GameParameters.h"
 #include "../Game/Player.h"
+#include "../Sys/DebugLog.h"
 #include "../Sys/UiDraw.h"
 #include "TitleScene.h"
 
@@ -33,11 +34,10 @@ constexpr float kEnemyProjectileRadius = 0.34f;
 constexpr float kControlHintSeconds = 6.0f;
 /// @brief HP表示を警告色へ切り替える残り割合。
 constexpr float kLowHitPointRate = 0.3f;
-/// @brief ラッシュモードのウェーブ数と制限時間（秒）。
-constexpr int kRushWaveCount = 5;
-constexpr float kRushTimeLimitSeconds = 240.0f;
-/// @brief ロード画面を最低限見せる秒数。演出と進捗表示のため。
-constexpr float kMinimumLoadingSeconds = 1.4f;
+// ラッシュモードとロードの数値は config/tuning.json の title / loading
+// で調整できる。既定値は従来値（5ウェーブ、240秒、停滞4秒など）。
+/// @brief 100%表示を見せてから戦闘遷移へ入るまでの秒数。
+constexpr float kLoadingReadyHoldSeconds = 0.35f;
 
 /// @brief スタイルポイントに応じたランク文字。表示専用の判定。
 const char* StyleRankLabel(float stylePoints)
@@ -110,7 +110,7 @@ SceneManager::~SceneManager() = default;
 int SceneManager::WaveCount() const
 {
     if (gameMode_ == GameMode::Rush) {
-        return kRushWaveCount;
+        return tuningConfig_.GetValues().title.rushWaveCount;
     }
     return static_cast<int>(tuningConfig_.GetValues().waves.size());
 }
@@ -136,6 +136,12 @@ void SceneManager::WaveComposition(int wave, int& meleeCount,
         meleeCount += 2 + wave;
         shooterCount += (wave >= 2 ? 1 : 0) + (wave >= 4 ? 1 : 0);
         heavyCount += wave >= 4 ? 1 : 0;
+        const float enemyScale =
+            tuningConfig_.GetValues().title.rushEnemyScale;
+        meleeCount = static_cast<int>(std::lround(meleeCount * enemyScale));
+        shooterCount =
+            static_cast<int>(std::lround(shooterCount * enemyScale));
+        heavyCount = static_cast<int>(std::lround(heavyCount * enemyScale));
         // 同時出現は描画と追跡の上限内に収める。
         meleeCount = std::min(meleeCount, 10);
         shooterCount = std::min(shooterCount, 5);
@@ -399,12 +405,19 @@ void SceneManager::UpdateTitle(const InputState& input, float deltaTime)
 void SceneManager::BeginLoading()
 {
     isLoading_ = true;
+    audioManager_.Play(SoundEffect::LoadingStart);
     isBattleTransition_ = false;
     loadingSeconds_ = 0.0f;
+    loadingStallSeconds_ = 0.0f;
+    loadingReadySeconds_ = 0.0f;
+    loadingDoneCount_ = 0;
     asyncLoadItems_.clear();
 
     // 戦闘で使うモデル・画像・差し替え音声を非同期で読み、進捗を表示する。
     // 読み込み中もタイトルのアニメーションは止まらない。
+    // 空パスと存在しないファイルは最初から対象外にする。非同期読み込みでは
+    // 欠落ファイルのハンドルが完了扱いにならない場合があり、最後の1件で
+    // 止まる原因になるためである（既定の11項目では10/11=91%で止まる）。
     const TuningValues& tuning = tuningConfig_.GetValues();
     std::vector<std::string> seenPaths;
     const auto addItem = [this, &seenPaths](const std::string& path, int kind,
@@ -412,28 +425,42 @@ void SceneManager::BeginLoading()
         if (path.empty()) {
             return;
         }
+        std::error_code error;
+        if (!std::filesystem::is_regular_file(path, error)) {
+            DebugLog::Write("Loading: 存在しないため対象外 path=%s\n",
+                            path.c_str());
+            return;
+        }
+        const std::string seenKey = std::to_string(kind) + ":" + path;
         for (const std::string& seen : seenPaths) {
-            if (seen == path) {
+            if (seen == seenKey) {
                 return;
             }
         }
-        seenPaths.push_back(path);
+        seenPaths.push_back(seenKey);
         AsyncLoadItem item;
         item.kind = kind;
-        item.label = label;
-        asyncLoadItems_.push_back(item);
-        // パスは読み込み発行時にだけ使うため、項目へは保持しない。
-        asyncLoadItems_.back().handle =
-            kind == 0 ? MV1LoadModel(path.c_str())
-            : kind == 1 ? LoadGraph(path.c_str())
-                        : LoadSoundMem(path.c_str());
-        if (asyncLoadItems_.back().handle == -1) {
-            asyncLoadItems_.back().isDone = true;
+        item.path = path;
+        // どのファイルで待っているか分かるよう、ファイル名まで表示する。
+        const std::string fileName =
+            std::filesystem::path(path).filename().string();
+        item.label = fileName.empty() ? label
+                                      : std::string(label) + " : " + fileName;
+        item.handle = kind == 0 ? MV1LoadModel(path.c_str())
+                      : kind == 1 ? LoadGraph(path.c_str())
+                                  : LoadSoundMem(path.c_str());
+        if (item.handle == -1) {
+            // 発行時点で失敗した項目は完了待ちにしない。
+            item.isDone = true;
+            item.isFailed = true;
+            DebugLog::Write("Loading: 読み込み発行に失敗 path=%s\n",
+                            path.c_str());
         }
+        asyncLoadItems_.push_back(item);
     };
 
     SetUseASyncLoadFlag(TRUE);
-    addItem("assets/ui/title_logo.png", 1, "TITLE LOGO");
+    addItem(tuning.title.logoPath, 1, "TITLE LOGO");
     addItem(tuning.player.modelPath, 0, "PLAYER MODEL");
     addItem(tuning.player.idle.path, 0, "PLAYER ANIMATION");
     addItem(tuning.player.move.path, 0, "PLAYER ANIMATION");
@@ -452,6 +479,11 @@ void SceneManager::BeginLoading()
         &tuning.audio.justReflect, &tuning.audio.enemyHit,
         &tuning.audio.enemyKill,  &tuning.audio.waveStart,
         &tuning.audio.missionClear, &tuning.audio.gameOver,
+        &tuning.audio.titleIntroShoot, &tuning.audio.titleIntroReflect,
+        &tuning.audio.titleLogoLand, &tuning.audio.menuMove,
+        &tuning.audio.menuConfirm, &tuning.audio.menuCancel,
+        &tuning.audio.modeSelect, &tuning.audio.loadingStart,
+        &tuning.audio.loadingComplete, &tuning.audio.battleStart,
     };
     for (const AudioFileTuning* audioFile : audioFiles) {
         addItem(audioFile->path, 2, "SOUND");
@@ -463,49 +495,161 @@ void SceneManager::BeginLoading()
 void SceneManager::UpdateLoading(float deltaTime)
 {
     loadingSeconds_ += deltaTime;
+
+    const auto releaseHandle = [](AsyncLoadItem& item) {
+        if (item.handle == -1) {
+            return;
+        }
+        if (item.kind == 0) {
+            MV1DeleteModel(item.handle);
+        } else if (item.kind == 1) {
+            DeleteGraph(item.handle);
+        } else {
+            DeleteSoundMem(item.handle);
+        }
+        item.handle = -1;
+    };
+    // 非同期の完了通知が来ない項目は、同期読み込みで結果を確かめて先へ進む。
+    // このロードは戦闘用アセットの先読み確認であり、実体は既に読み込み済みの
+    // ものが多いため、失敗しても戦闘開始を止めない。
+    const auto finishBySyncLoad = [&releaseHandle](AsyncLoadItem& item) {
+        SetUseASyncLoadFlag(FALSE);
+        const int syncHandle = item.kind == 0 ? MV1LoadModel(item.path.c_str())
+                               : item.kind == 1 ? LoadGraph(item.path.c_str())
+                                                : LoadSoundMem(item.path.c_str());
+        item.isDone = true;
+        item.isTimedOut = true;
+        item.isFailed = syncHandle == -1;
+        DebugLog::Write(
+            "Loading: タイムアウトのため同期読み込みへ切替 path=%s result=%d\n",
+            item.path.c_str(), syncHandle);
+        if (syncHandle != -1) {
+            AsyncLoadItem syncItem;
+            syncItem.handle = syncHandle;
+            syncItem.kind = item.kind;
+            releaseHandle(syncItem);
+        }
+        // 非同期側のハンドルは完了後の削除をDxLibへ任せ、ここでは保持しない。
+        releaseHandle(item);
+    };
+
     int doneCount = 0;
-    std::string currentLabel = "PREPARING ARENA";
     for (AsyncLoadItem& item : asyncLoadItems_) {
-        if (!item.isDone && item.handle != -1 &&
-            CheckHandleASyncLoad(item.handle) == FALSE) {
-            item.isDone = true;
+        if (!item.isDone) {
+            item.waitSeconds += deltaTime;
+            if (item.handle == -1) {
+                item.isDone = true;
+                item.isFailed = true;
+            } else {
+                item.asyncState = CheckHandleASyncLoad(item.handle);
+                if (item.asyncState == FALSE) {
+                    item.isDone = true;
+                }
+            }
         }
         if (item.isDone) {
             ++doneCount;
-        } else if (currentLabel == "PREPARING ARENA") {
-            currentLabel = item.label;
         }
     }
+
+    if (doneCount != loadingDoneCount_) {
+        loadingDoneCount_ = doneCount;
+        loadingStallSeconds_ = 0.0f;
+    } else if (doneCount < static_cast<int>(asyncLoadItems_.size())) {
+        loadingStallSeconds_ += deltaTime;
+    }
+
+    // 停滞、項目ごとの待ち過ぎ、全体の上限のいずれかで必ず先へ進む。
+    const bool isStalled =
+        loadingStallSeconds_ >=
+        tuningConfig_.GetValues().loading.stallTimeoutSeconds;
+    const bool isAbsoluteTimeout =
+        loadingSeconds_ >=
+        tuningConfig_.GetValues().loading.absoluteTimeoutSeconds;
+    if (isStalled || isAbsoluteTimeout) {
+        for (AsyncLoadItem& item : asyncLoadItems_) {
+            if (!item.isDone) {
+                finishBySyncLoad(item);
+            }
+        }
+        loadingStallSeconds_ = 0.0f;
+    } else {
+        for (AsyncLoadItem& item : asyncLoadItems_) {
+            if (!item.isDone &&
+                item.waitSeconds >=
+                   tuningConfig_.GetValues().loading.itemTimeoutSeconds) {
+                finishBySyncLoad(item);
+            }
+        }
+    }
+
+    doneCount = 0;
+    std::string currentLabel = "PREPARING ARENA";
+    std::string debugText;
+    for (const AsyncLoadItem& item : asyncLoadItems_) {
+        if (item.isDone) {
+            ++doneCount;
+        } else {
+            if (currentLabel == "PREPARING ARENA") {
+                currentLabel = item.label;
+            }
+#ifdef _DEBUG
+            if (debugText.size() < 180) {
+                char buffer[192];
+                std::snprintf(buffer, sizeof(buffer),
+                              "%s%s handle=%d state=%d wait=%.1fs",
+                              debugText.empty() ? "DEBUG REMAIN: " : " / ",
+                              item.label.c_str(), item.handle,
+                              item.asyncState, item.waitSeconds);
+                debugText += buffer;
+            }
+#endif
+        }
+    }
+#ifdef _DEBUG
+    {
+        char buffer[96];
+        std::snprintf(buffer, sizeof(buffer), "  done=%d/%d asyncNum=%d",
+                      doneCount, static_cast<int>(asyncLoadItems_.size()),
+                      GetASyncLoadNum());
+        debugText += buffer;
+    }
+#endif
+    loadingDoneCount_ = doneCount;
+
     const float loadRate = asyncLoadItems_.empty()
                                ? 1.0f
                                : static_cast<float>(doneCount) /
                                      static_cast<float>(asyncLoadItems_.size());
-    // 非同期読み込みの残数も見て、進捗が100%で止まらないようにする。
-    const bool isAsyncFinished = GetASyncLoadNum() == 0;
     const float timeRate =
-        std::clamp(loadingSeconds_ / kMinimumLoadingSeconds, 0.0f, 1.0f);
+        std::clamp(loadingSeconds_ /
+                       std::max(0.01f, tuningConfig_.GetValues()
+                                           .loading.minimumSeconds),
+                   0.0f, 1.0f);
+    // 進捗は実完了数に基づく。GetASyncLoadNumは対象外の非同期処理も数える
+    // ため完了条件には使わず、Debug表示にだけ出す。
     const float progress = std::min(loadRate, timeRate);
-    titleScene_->SetLoadingProgress(progress, currentLabel);
-
-    if (loadRate < 1.0f || !isAsyncFinished ||
-        loadingSeconds_ < kMinimumLoadingSeconds) {
+    const bool isLoadFinished =
+        loadRate >= 1.0f &&
+        loadingSeconds_ >= tuningConfig_.GetValues().loading.minimumSeconds;
+    if (isLoadFinished) {
+        loadingReadySeconds_ += deltaTime;
+        titleScene_->SetLoadingProgress(1.0f, "READY", debugText);
+        if (loadingReadySeconds_ < kLoadingReadyHoldSeconds) {
+            return;
+        }
+    } else {
+        titleScene_->SetLoadingProgress(progress, currentLabel, debugText);
         return;
     }
+
     // 読み込み確認用ハンドルを解放し、戦闘状態を用意して遷移へ入る。
     for (AsyncLoadItem& item : asyncLoadItems_) {
-        if (item.handle != -1) {
-            if (item.kind == 0) {
-                MV1DeleteModel(item.handle);
-            } else if (item.kind == 1) {
-                DeleteGraph(item.handle);
-            } else {
-                DeleteSoundMem(item.handle);
-            }
-            item.handle = -1;
-        }
+        releaseHandle(item);
     }
     asyncLoadItems_.clear();
     isLoading_ = false;
+    audioManager_.Play(SoundEffect::LoadingComplete);
     ResetBattle();
     titleScene_->SetLoadingProgress(1.0f, "READY");
     titleScene_->BeginBattleTransition();
@@ -593,7 +737,8 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
     battleTimeSeconds_ += rawDeltaTime;
     // ラッシュモードは制限時間を超えたら時間切れで終了する。
     if (gameMode_ == GameMode::Rush &&
-        battleTimeSeconds_ >= kRushTimeLimitSeconds) {
+        battleTimeSeconds_ >=
+        tuningConfig_.GetValues().title.rushTimeLimitSeconds) {
         EnterResult(false, true);
         DrawResult();
         return;
@@ -993,7 +1138,9 @@ void SceneManager::DrawBattleHud() const
     // ラッシュモードの残り時間。残り30秒で赤く脈動させる。
     if (gameMode_ == GameMode::Rush) {
         const float remainingSeconds =
-            std::max(0.0f, kRushTimeLimitSeconds - battleTimeSeconds_);
+            std::max(0.0f, tuningConfig_.GetValues()
+                               .title.rushTimeLimitSeconds -
+                           battleTimeSeconds_);
         char remainingBuffer[32];
         FormatBattleTime(remainingBuffer, sizeof(remainingBuffer),
                          remainingSeconds);
@@ -1380,11 +1527,15 @@ void SceneManager::DrawResult() const
                   WaveCount());
     drawStatRow("WAVE", valueBuffer);
     const GameplayTuning& gameplay = tuningConfig_.GetValues().gameplay;
-    const int scoreMultiplier = gameMode_ == GameMode::Rush ? 2 : 1;
-    const int score = (defeatedCount_ * gameplay.scorePerDefeat +
-                       player_->GetJustCount() * gameplay.scorePerJust +
-                       player_->GetMaxComboCount() * gameplay.scorePerCombo) *
-                      scoreMultiplier;
+    const float scoreMultiplier =
+        gameMode_ == GameMode::Rush
+            ? tuningConfig_.GetValues().title.rushScoreScale
+            : 1.0f;
+    const int score = static_cast<int>(
+        (defeatedCount_ * gameplay.scorePerDefeat +
+         player_->GetJustCount() * gameplay.scorePerJust +
+         player_->GetMaxComboCount() * gameplay.scorePerCombo) *
+        scoreMultiplier);
     std::snprintf(valueBuffer, sizeof(valueBuffer), "%d", score);
     drawStatRow("SCORE", valueBuffer);
 

@@ -29,6 +29,16 @@ enum class SoundEffect {
     EnemyShoot,
     ProjectilePass,
     StyleRankUp,
+    TitleIntroShoot,   ///< 起動アニメーションの銃声。
+    TitleIntroReflect, ///< 起動アニメーションのコイン反射。
+    TitleLogoLand,     ///< ロゴ着地。
+    MenuMove,          ///< メニュー移動。
+    MenuConfirm,       ///< メニュー決定。
+    MenuCancel,        ///< メニューキャンセル／戻る。
+    ModeSelect,        ///< モード決定。
+    LoadingStart,      ///< ロード開始。
+    LoadingComplete,   ///< ロード完了。
+    BattleStart,       ///< 戦闘開始。
     Count,
 };
 

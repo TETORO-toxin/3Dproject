@@ -118,13 +118,21 @@ private:
     bool isLoading_ = false;
     bool isBattleTransition_ = false;
     float loadingSeconds_ = 0.0f;
+    float loadingStallSeconds_ = 0.0f; ///< 完了数が増えていない時間。
+    float loadingReadySeconds_ = 0.0f; ///< 100%表示を保つ時間。
+    int loadingDoneCount_ = 0;
 
     /// @brief 非同期読み込み1件分。完了後にハンドルを解放する。
     struct AsyncLoadItem {
         int handle = -1;
         int kind = 0; ///< 0=モデル、1=画像、2=音声。
+        std::string path;
         std::string label;
         bool isDone = false;
+        bool isFailed = false;   ///< 読み込みに失敗して先へ進んだか。
+        bool isTimedOut = false; ///< 同期読み込みへ切り替えたか。
+        float waitSeconds = 0.0f;
+        int asyncState = 0; ///< 直近のCheckHandleASyncLoadの戻り値。
     };
     std::vector<AsyncLoadItem> asyncLoadItems_;
     int defeatedCount_ = 0;
