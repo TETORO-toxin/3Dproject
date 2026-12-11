@@ -42,18 +42,18 @@ public:
     VECTOR GetForwardVector() const { return VSub(targetPosition_, position_); }
 
 private:
-    VECTOR position_ = VGet(0.0f, 4.1f, -11.0f);
+    VECTOR position_ = VGet(0.0f, 4.6f, -14.0f);
     VECTOR velocity_ = VGet(0.0f, 0.0f, 0.0f);
     VECTOR targetPosition_ = VGet(0.0f, 1.6f, 0.0f);
     VECTOR lastForwardXZ_ = VGet(0.0f, 0.0f, 1.0f);
 
     // オービット状態。yaw=πでカメラが-Z側に置かれ、+Z方向を向く。
     float yaw_ = DX_PI_F;
-    float pitch_ = 0.22f;
+    float pitch_ = 0.18f;
     bool hasMouseCenter_ = false;
 
     // 真上に固定された状態では入力とばねを止め、視点の暴れを防ぐ。
     bool isFrozenAbovePlayer_ = false;
     bool wasTrackingTarget_ = false;
-    float fieldOfView_ = 0.96f;
+    float fieldOfView_ = 1.08f;
 };

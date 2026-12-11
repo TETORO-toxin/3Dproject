@@ -25,6 +25,8 @@ struct InputState {
     /// @brief コイン投げ入力がこのフレームで押されたか。
     bool isCoinAttackPressed = false;
 
+    /// @brief ジャンプ入力が押されているか。
+    bool isJumpHeld = false;
     /// @brief ジャンプ入力がこのフレームで押されたか。
     bool isJumpPressed = false;
     /// @brief 回避入力がこのフレームで押されたか。

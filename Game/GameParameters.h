@@ -7,6 +7,8 @@ namespace GameParameters {
 
 /// @brief コインを保持している間の世界全体の時間倍率。
 inline constexpr float kSlowMotionTimescale = 0.25f;
+/// @brief コイン保持中のプレイヤー側の時間倍率。世界より速く動ける。
+inline constexpr float kPlayerSlowMotionTimescale = 0.80f;
 /// @brief コイン自体の時間倍率。世界側の倍率とは別に一度だけ適用する。
 inline constexpr float kCoinTimescale = 0.60f;
 /// @brief スローモーションへ移行する速度（倍率/秒）。

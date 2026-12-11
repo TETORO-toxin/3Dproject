@@ -95,6 +95,7 @@ InputState InputPoller::Poll()
 
     state.isCoinAttackPressed =
         WasPressed(state.isCoinAttackHeld, wasCoinAttackHeld_, hasPreviousState_);
+    state.isJumpHeld = isJumpHeld;
     state.isJumpPressed = WasPressed(isJumpHeld, wasJumpHeld_, hasPreviousState_);
     state.isDodgePressed = WasPressed(isDodgeHeld, wasDodgeHeld_, hasPreviousState_);
     state.isLockOnPressed = WasPressed(isLockOnHeld, wasLockOnHeld_, hasPreviousState_);
