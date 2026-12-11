@@ -929,7 +929,8 @@ void AudioManager::Play(SoundEffect effect, float volumeScale)
         }
         Initialize(*tuningConfig_);
     }
-    if (isMuted_ || effect == SoundEffect::Count) {
+    if (isMuted_ || effect < SoundEffect::Shoot ||
+        effect >= SoundEffect::Count) {
         return;
     }
     EffectVoicePool& pool = effectPools_[static_cast<size_t>(effect)];
@@ -954,6 +955,7 @@ void AudioManager::Play(SoundEffect effect, float volumeScale)
     if (selectedVoice < 0) {
         selectedVoice = pool.nextVoiceIndex % pool.voiceCount;
     }
+    selectedVoice = std::clamp(selectedVoice, 0, pool.voiceCount - 1);
     pool.nextVoiceIndex = (selectedVoice + 1) % pool.voiceCount;
 
     const int handle = pool.handles[static_cast<size_t>(selectedVoice)];
