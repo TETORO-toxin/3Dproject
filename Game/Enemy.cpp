@@ -134,6 +134,7 @@ void Enemy::Update(float deltaTime,
         return;
     }
     attackCooldownTimer_ = std::max(0.0f, attackCooldownTimer_ - deltaTime);
+    hitFlashTimer_ = std::max(0.0f, hitFlashTimer_ - deltaTime);
 
     // 打ち上げ中は重力で落下し、着地したらWEAK状態を解除する。
     if (isAirborne_) {
@@ -269,6 +270,14 @@ void Enemy::Update(float deltaTime,
 
 void Enemy::Draw() const
 {
+    if (hitFlashTimer_ > 0.0f) {
+        // 被弾した瞬間だけ白く光らせ、命中を目で追えるようにする。
+        const VECTOR center = VAdd(position_, VGet(0.0f, 1.0f, 0.0f));
+        SetDrawBlendMode(DX_BLENDMODE_ADD, 160);
+        DrawSphere3D(center, 1.05f, 12, GetColor(255, 255, 255),
+                     GetColor(255, 240, 200), TRUE);
+        SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    }
     if (directAnimationModelHandle_ != -1) {
         MV1SetScale(directAnimationModelHandle_,
                     VGet(kModelScale, kModelScale, kModelScale));
@@ -312,12 +321,13 @@ bool Enemy::ConsumeAttackHit()
     return wasPending && !isDead_;
 }
 
-bool Enemy::ApplyReflectHit(float damage, float weakGain)
+bool Enemy::ApplyHit(float damage, float weakGain)
 {
     if (isDead_ || damage <= 0.0f) {
         return isDead_;
     }
     hitPoints_ = std::max(0.0f, hitPoints_ - damage);
+    hitFlashTimer_ = 0.14f;
     if (hitPoints_ <= 0.0f) {
         isDead_ = true;
         isAirborne_ = false;

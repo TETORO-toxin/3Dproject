@@ -95,10 +95,10 @@ void SceneManager::Update()
     previousTimeMilliseconds_ = nowMilliseconds;
     rawDeltaTime = std::clamp(rawDeltaTime, 0.0f, 0.05f);
 
-    const bool isChargingCoin =
-        currentScene_ == Scene::Battle && player_->IsThrowCharging();
+    const bool isCoinSlowMotion =
+        currentScene_ == Scene::Battle && player_->IsCoinSlowMotionActive();
     timescaleManager_.SetTargetTimescale(
-        isChargingCoin ? GameParameters::kSlowMotionTimescale : 1.0f);
+        isCoinSlowMotion ? GameParameters::kSlowMotionTimescale : 1.0f);
     timescaleManager_.Update(rawDeltaTime);
 
     switch (currentScene_) {
@@ -200,13 +200,16 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
     }
 
     // 敵と世界は遅いまま、プレイヤーだけ相対的に速く動けるようにする。
-    const float playerTimescale = player_->IsThrowCharging()
+    const float playerTimescale = player_->IsCoinSlowMotionActive()
         ? std::max(timescaleManager_.GetCurrentTimescale(),
                    GameParameters::kPlayerSlowMotionTimescale)
         : timescaleManager_.GetCurrentTimescale();
     player_->UpdateLogic(rawDeltaTime * playerTimescale, input);
     // コインは内部で専用倍率を一度だけ適用するため、実時間を渡す。
-    player_->UpdateCoinThrow(rawDeltaTime, input, enemies_, lockOnTarget_);
+    player_->UpdateCombat(rawDeltaTime, input, enemies_, lockOnTarget_);
+    // 命中直後は敵側だけほぼ止め、ヒットストップの手応えを作る。
+    const float enemyDeltaTime =
+        player_->IsHitStopActive() ? worldDeltaTime * 0.05f : worldDeltaTime;
 
     PruneDefeatedEnemies();
     if (enemies_.empty()) {
@@ -223,26 +226,20 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
     }
 
     const VECTOR playerPosition = player_->GetPosition();
-    if (player_->IsThrowCharging()) {
-        // コインと反射候補の間を見て、両方が照準付近に収まるようにする。
-        VECTOR aimLookPosition = player_->GetCoinPosition();
-        if (player_->HasReflectCandidate()) {
-            aimLookPosition = VAdd(VScale(aimLookPosition, 0.45f),
-                                   VScale(player_->GetReflectCandidatePosition(), 0.55f));
-        }
-        camera_->Update(playerPosition, aimLookPosition, true, true, input, rawDeltaTime);
-    } else if (lockOnTarget_ != nullptr) {
+    // コインを撃つにはマウスで狙える必要があるため、通常は自由視点のまま。
+    // ロックオン中だけ対象を捉える追跡カメラへ切り替える。
+    if (lockOnTarget_ != nullptr) {
         camera_->Update(playerPosition,
                         VAdd(lockOnTarget_->GetPosition(), VGet(0.0f, 1.2f, 0.0f)),
-                        true, false, input, rawDeltaTime);
+                        true, input, rawDeltaTime);
     } else {
         camera_->Update(playerPosition, VGet(0.0f, 0.0f, 0.0f),
-                        false, false, input, rawDeltaTime);
+                        false, input, rawDeltaTime);
     }
 
     for (const std::unique_ptr<Enemy>& enemy : enemies_) {
         enemy->SetTargetPosition(playerPosition);
-        enemy->Update(worldDeltaTime, enemies_, playerPosition);
+        enemy->Update(enemyDeltaTime, enemies_, playerPosition);
         if (enemy->ConsumeAttackHit()) {
             const VECTOR difference = VSub(playerPosition, enemy->GetPosition());
             const float horizontalDistance =
@@ -318,8 +315,8 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
         }
     }
     player_->Draw();
-    player_->DrawCoinThrow();
-    player_->DrawReflectTrajectory();
+    player_->DrawCoins();
+    player_->DrawCombatEffects();
     for (size_t i = 0; i < enemyDrawCount; ++i) {
         if (enemyDrawInfos[i].depth <= playerDepth) {
             enemyDrawInfos[i].enemy->Draw();
@@ -370,12 +367,42 @@ void SceneManager::DrawBattleHud() const
         DrawFormatString(10, 56, GetColor(255, 220, 90), "%d COMBO",
                          player_->GetComboCount());
     }
+    // コインの所持数と、次が回復するまでの進み具合を表示する。
+    for (int i = 0; i < GameParameters::kMaxCoinCount; ++i) {
+        const int coinX = 24 + i * 34;
+        const bool isAvailable = i < player_->GetAvailableCoinCount();
+        const unsigned int coinColor =
+            isAvailable ? GetColor(255, 210, 80) : GetColor(90, 95, 105);
+        DrawCircle(coinX, 96, 12, coinColor, isAvailable ? TRUE : FALSE, 2);
+        if (!isAvailable && i == player_->GetAvailableCoinCount()) {
+            const int rechargeHeight =
+                static_cast<int>(24.0f * player_->GetCoinRechargeRate());
+            DrawBox(coinX - 12, 108 - rechargeHeight, coinX + 12, 108,
+                    GetColor(255, 210, 80), TRUE);
+        }
+    }
 
     int screenWidth = 1280;
     int screenHeight = 720;
     GetDrawScreenSize(&screenWidth, &screenHeight);
     const int centerX = screenWidth / 2;
     const int centerY = screenHeight / 2;
+
+    // スタイルランクは右上に大きく出し、攻め続ける理由にする。
+    const float stylePoints = player_->GetStylePoints();
+    const unsigned int styleColor = stylePoints >= 700.0f
+                                        ? GetColor(255, 120, 200)
+                                        : GetColor(255, 220, 90);
+    DrawFormatString(screenWidth - 150, 18, styleColor, "STYLE %s",
+                     player_->GetStyleRank());
+    DrawBox(screenWidth - 150, 42, screenWidth - 20, 52, GetColor(35, 35, 35), TRUE);
+    DrawBox(screenWidth - 150, 42,
+            screenWidth - 150 +
+                static_cast<int>(130.0f *
+                                 std::clamp(stylePoints / 1200.0f, 0.0f, 1.0f)),
+            52, styleColor, TRUE);
+    DrawFormatString(screenWidth - 150, 56, GetColor(230, 235, 240), "%.0f pts",
+                     stylePoints);
 
     // 照準はジャスト中が水色、反射候補がある間は黄色で知らせる。
     const unsigned int crosshairColor =
@@ -393,13 +420,13 @@ void SceneManager::DrawBattleHud() const
     }
     if (player_->IsJustWindow()) {
         DrawFormatString(centerX - 110, centerY - 64, GetColor(0, 255, 255),
-                         "JUST WINDOW - RELEASE!");
+                         "JUST WINDOW - SHOOT THE COIN!");
     } else if (player_->IsJustFeedbackActive()) {
         DrawFormatString(centerX - 26, centerY - 64, GetColor(0, 255, 255), "JUST!");
     }
     DrawFormatString(
         10, screenHeight - 28, GetColor(190, 200, 210),
-        "WASD:Move  Mouse:Camera  Hold/Release LMB:Coin  RMB/Q/PadY:Lock  X:Dodge  Space:Jump");
+        "WASD:Move  Mouse:Camera  LMB/RT:Shoot  RMB/C/PadX:Coin  Q/PadY:Lock  X:Dodge  Space:Jump");
 }
 
 void SceneManager::DrawResult() const
@@ -418,6 +445,8 @@ void SceneManager::DrawResult() const
                      "Defeated %d / %d    Just %d    Max Combo %d    Time %.1f",
                      defeatedCount_, kEnemyCount, player_->GetJustCount(),
                      player_->GetMaxComboCount(), battleTimeSeconds_);
+    DrawFormatString(textX, textY + 78, GetColor(255, 220, 90),
+                     "Max Style %.0f pts", player_->GetMaxStylePoints());
     DrawFormatString(textX, textY + 100, GetColor(220, 230, 240),
                      "Press Enter to return to Title");
 }

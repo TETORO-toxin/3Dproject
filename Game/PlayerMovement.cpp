@@ -12,8 +12,8 @@
 namespace {
 
 constexpr float kMoveSpeed = 9.6f;
-/// @brief コイン保持中の移動速度。照準中は少し落とすが、位置調整は止めない。
-constexpr float kChargingMoveSpeed = 8.6f;
+/// @brief コインが空にある間や射撃中の移動速度。少し落とすが位置調整は止めない。
+constexpr float kAimingMoveSpeed = 8.6f;
 /// @brief 地上での加速・減速。短く反応し、入力を離すとすぐ止まる。
 constexpr float kGroundAcceleration = 72.0f;
 constexpr float kGroundDeceleration = 96.0f;
@@ -84,16 +84,30 @@ void Player::ResetForBattle()
     dodgeCooldownTimer_ = 0.0f;
     hurtInvulnerableTimer_ = 0.0f;
 
-    CancelCoinThrow();
-    isReflectShotVisible_ = false;
-    didReflectHit_ = false;
-    wasLastHitJust_ = false;
-    reflectDrawTimer_ = 0.0f;
+    ClearCoins();
+    availableCoinCount_ = 3;
+    coinRechargeTimer_ = 0.0f;
+    coinThrowCooldownTimer_ = 0.0f;
+    shootCooldownTimer_ = 0.0f;
+    muzzleFlashTimer_ = 0.0f;
+    hitStopTimer_ = 0.0f;
     justFeedbackTimer_ = 0.0f;
+    for (Tracer& tracer : tracers_) {
+        tracer.timer = 0.0f;
+    }
+    for (Particle& particle : particles_) {
+        particle.timer = 0.0f;
+    }
+    for (DamageNumber& number : damageNumbers_) {
+        number.timer = 0.0f;
+    }
     comboCount_ = 0;
     maxComboCount_ = 0;
     justCount_ = 0;
     comboTimer_ = 0.0f;
+    stylePoints_ = 0.0f;
+    maxStylePoints_ = 0.0f;
+    styleDecayTimer_ = 0.0f;
 
     ClearUpperAnimation();
     PlayAnimation(PlayerAnimation::Idle, true, AnimationLayer::Lower);
@@ -106,10 +120,11 @@ bool Player::TakeDamage(float damage)
     }
     hitPoints_ = std::max(0.0f, hitPoints_ - damage);
     hurtInvulnerableTimer_ = kHurtInvulnerableSeconds;
-    // 被弾でコイン保持を中断し、スローモーションが残らないようにする。
-    CancelCoinThrow();
+    // 被弾でコンボとスタイルを落とす。空中のコインはそのまま使える。
     comboCount_ = 0;
     comboTimer_ = 0.0f;
+    stylePoints_ *= 0.5f;
+    styleDecayTimer_ = 0.0f;
     return true;
 }
 
@@ -136,8 +151,6 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
         dodgeDirection_ = isMoving ? NormalizeXZ(desiredMove, cameraForward) : cameraForward;
         dodgeTimer_ = kDodgeDurationSeconds;
         dodgeCooldownTimer_ = kDodgeCooldownSeconds;
-        // 回避でコイン保持をキャンセルし、スローモーションを解除する。
-        CancelCoinThrow();
         PlayAnimation(PlayerAnimation::Dodge, false, AnimationLayer::Full);
     }
 
@@ -146,7 +159,7 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
     } else {
         const VECTOR targetVelocity = IsDead()
             ? VGet(0.0f, 0.0f, 0.0f)
-            : VScale(desiredMove, IsThrowCharging() ? kChargingMoveSpeed : kMoveSpeed);
+            : VScale(desiredMove, (HasCoinInAir() || input.isShootHeld) ? kAimingMoveSpeed : kMoveSpeed);
         const float acceleration = isOnGround_
             ? (isMoving ? kGroundAcceleration : kGroundDeceleration)
             : (isMoving ? kAirAcceleration : kAirDeceleration);
@@ -164,8 +177,9 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
         horizontalVelocity_.z = 0.0f;
     }
 
+    const bool isAiming = HasCoinInAir() || input.isShootHeld;
     const VECTOR facingDirection =
-        IsDodging() ? dodgeDirection_ : (IsThrowCharging() ? cameraForward : desiredMove);
+        IsDodging() ? dodgeDirection_ : (isAiming ? cameraForward : desiredMove);
     if (std::abs(facingDirection.x) > 0.0001f || std::abs(facingDirection.z) > 0.0001f) {
         targetYaw_ = std::atan2(facingDirection.x, facingDirection.z);
         float difference = targetYaw_ - currentYaw_;
@@ -175,9 +189,9 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
         while (difference < -DX_PI_F) {
             difference += DX_PI_F * 2.0f;
         }
-        // コイン保持中は照準に追従させるため、旋回を速くする。
+        // 照準中はカメラ方向へ追従させるため、旋回を速くする。
         const float maxStep =
-            kYawTurnSpeed * (IsThrowCharging() ? 2.0f : 1.0f) * deltaTime;
+            kYawTurnSpeed * (isAiming ? 2.0f : 1.0f) * deltaTime;
         currentYaw_ = std::abs(difference) <= maxStep
                           ? targetYaw_
                           : currentYaw_ + (difference > 0.0f ? maxStep : -maxStep);
