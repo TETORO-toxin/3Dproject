@@ -159,21 +159,21 @@
   "audio": {
     "bgm": {
       "title": {
-        "path": "",
+        "path": "assets/Audio/Glacial brilliance.wav",
         "volume": 1.0
       },
       "battle": {
-        "path": "",
+        "path": "assets/Audio/銃火器・拳銃13.mp3",
         "volume": 1.0
       }
     },
     "effects": {
       "shoot": {
-        "path": "",
+        "path": "C:\\Users\\korok\\Downloads\\銃火器・拳銃13.mp3",
         "volume": 1.0
       },
       "coinThrow": {
-        "path": "",
+        "path": "assets/Audio/freesound_community-coin-flip-88793.mp3",
         "volume": 1.0
       },
       "coinHit": {
@@ -245,15 +245,15 @@
         "volume": 1.0
       },
       "titleIntroShoot": {
-        "path": "",
+        "path": "assets/Audio/銃火器・拳銃10.mp3",
         "volume": 1.0
       },
       "titleIntroReflect": {
-        "path": "",
+        "path": "assets/Audio/freesound_community-coin-flip-88793.mp3",
         "volume": 1.0
       },
       "titleLogoLand": {
-        "path": "",
+        "path": "assets/Audio/銃火器・拳銃13.mp3",
         "volume": 1.0
       },
       "menuMove": {
@@ -1028,7 +1028,7 @@
     }
   },
   "title": {
-    "logoPath": "assets/ui/title_logo.png",
+    "logoPath": "assets/THROALL`IN ロゴ.png",
     "logoOffsetX": 0.0,
     "logoOffsetY": 0.0,
     "logoScale": 1.0,
