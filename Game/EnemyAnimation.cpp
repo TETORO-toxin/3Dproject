@@ -1,0 +1,99 @@
+﻿/// @file EnemyAnimation.cpp
+/// @brief 敵アニメーションの読み込みと再生。
+
+#include "Enemy.h"
+
+#include <cmath>
+
+#include "../Sys/AssetManager.h"
+
+namespace {
+
+/// @brief アニメーション種別ごとの候補ファイルとモーション名。
+struct AnimationSource {
+    EnemyAnimation animation;
+    const char* primaryPath;
+    const char* fallbackPath;
+    const char* variantPath;
+    float playbackSpeed;
+};
+
+constexpr AnimationSource kAnimationSources[] = {
+    {EnemyAnimation::Idle, "assets/models/NX_idle.mv1",
+     "assets/models/mirai_Idle.mv1", "assets/models/NX_Idle.mv1", 1.0f},
+    // 移動アニメーションの総時間がフレーム単位で返るモデルに合わせ、
+    // 再生速度を大きくして見た目の歩調をそろえている。
+    {EnemyAnimation::Move, "assets/models/NX_move2.mv1",
+     "assets/models/mirai_move.mv1", "assets/models/NX_move.mv1", 30.0f},
+    {EnemyAnimation::Attack, "assets/models/NX_attack.mv1",
+     "assets/models/mirai_attack.mv1", "assets/models/NX_Attack.mv1", 1.0f},
+};
+
+} // namespace
+
+void Enemy::LoadAnimations(AssetManager& assetManager)
+{
+    for (const AnimationSource& source : kAnimationSources) {
+        AnimationClip& clip = animationClips_[static_cast<size_t>(source.animation)];
+        clip.modelHandle = assetManager.LoadFirstAvailableModel(
+            {source.primaryPath, source.fallbackPath, source.variantPath});
+        clip.playbackSpeed = source.playbackSpeed;
+        // 各MV1のモーションは1つだけなので、アタッチ時は番号0を使う。
+        // キャッシュ共有ハンドルの変換は変更せず、直接描画時にだけ設定する。
+    }
+}
+
+void Enemy::PlayAnimation(EnemyAnimation animation, bool isLooping)
+{
+    if (animation == currentAnimation_ && attachedAnimationIndex_ != -1) {
+        isAnimationLooping_ = isLooping;
+        return;
+    }
+
+    if (attachedAnimationIndex_ != -1 && modelHandle_ != -1) {
+        MV1DetachAnim(modelHandle_, attachedAnimationIndex_);
+        attachedAnimationIndex_ = -1;
+    }
+    directAnimationModelHandle_ = -1;
+    currentAnimation_ = animation;
+    animationTime_ = 0.0f;
+    isAnimationLooping_ = isLooping;
+    attachedAnimationTotalTime_ = 0.0f;
+
+    const AnimationClip& clip = animationClips_[static_cast<size_t>(animation)];
+    if (clip.modelHandle == -1 || modelHandle_ == -1) {
+        return;
+    }
+
+    attachedAnimationIndex_ =
+        MV1AttachAnim(modelHandle_, 0, clip.modelHandle, TRUE);
+    if (attachedAnimationIndex_ == -1) {
+        // アタッチできないモデルでも動きが見えるよう、直接描画へ切り替える。
+        directAnimationModelHandle_ = clip.modelHandle;
+        return;
+    }
+    attachedAnimationTotalTime_ =
+        MV1GetAttachAnimTotalTime(modelHandle_, attachedAnimationIndex_);
+    MV1SetAttachAnimTime(modelHandle_, attachedAnimationIndex_, 0.0f);
+    MV1SetAttachAnimBlendRate(modelHandle_, attachedAnimationIndex_, 1.0f);
+}
+
+void Enemy::UpdateAnimation(float deltaTime)
+{
+    const AnimationClip& clip = animationClips_[static_cast<size_t>(currentAnimation_)];
+    animationTime_ += deltaTime * clip.playbackSpeed;
+
+    float totalTime = attachedAnimationTotalTime_;
+    if (totalTime <= 0.0f && directAnimationModelHandle_ != -1) {
+        totalTime = MV1GetAnimTotalTime(directAnimationModelHandle_, 0);
+    }
+    if (totalTime > 0.0f) {
+        animationTime_ = isAnimationLooping_
+                             ? std::fmod(animationTime_, totalTime)
+                             : std::min(animationTime_, totalTime);
+    }
+
+    if (attachedAnimationIndex_ != -1 && modelHandle_ != -1) {
+        MV1SetAttachAnimTime(modelHandle_, attachedAnimationIndex_, animationTime_);
+    }
+}

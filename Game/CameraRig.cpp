@@ -1,428 +1,368 @@
+﻿/// @file CameraRig.cpp
+/// @brief カメラの追従、肩越し照準、地面回避の実装。
+
 #include "CameraRig.h"
-#include "../Sys/Input.h"
+
+#include <algorithm>
 #include <cmath>
 
-static float Dot(const VECTOR& a, const VECTOR& b) { return a.x*b.x + a.y*b.y + a.z*b.z; }
-static VECTOR Normalize(const VECTOR& v) {
-    float len = sqrtf(v.x*v.x + v.y*v.y + v.z*v.z);
-    if (len < 0.000001f) return VGet(0,0,1);
-    return VGet(v.x/len, v.y/len, v.z/len);
-}
+#include "../Sys/Input.h"
 
-CameraRig::CameraRig()
-{
-    lastForwardXZ_ = VGet(0.0f, 0.0f, 1.0f);
-}
+namespace {
 
-void CameraRig::SetTarget(float x, float y, float z)
-{
-    target_.x = x; target_.y = y; target_.z = z;
-}
+constexpr float kSpringStiffness = 55.0f;
+constexpr float kSpringDamping = 15.0f; // 臨界減衰 2*sqrt(55) ≒ 14.8 に近い値。
+constexpr float kControllerYawSpeed = 2.2f;
+constexpr float kControllerPitchSpeed = 1.7f;
+constexpr float kMouseSensitivity = 0.0022f;
+constexpr float kOrbitRadius = 11.5f;
+// アリーナは平坦な地面（y=0）を前提とする。
+constexpr float kMinimumHeightAboveGround = 1.0f;
+constexpr float kMinimumHeightAbovePlayer = 1.8f;
+} // namespace
 
 void CameraRig::ResetForBattle()
 {
-    // Face +Z, where the enemies are placed. The orbit offset sits behind
-    // the view direction, so yaw = pi puts the camera at -Z.
-    yaw_ = 3.14159265f;
+    // 敵のいる+Z方向を向く。オービットの中心はプレイヤーの後方に置かれるため、
+    // yaw=πでカメラは-Z側に来る。
+    yaw_ = DX_PI_F;
     pitch_ = 0.22f;
-    camPos_ = VGet(0.0f, 4.1f, -11.0f);
-    camVel_ = VGet(0.0f, 0.0f, 0.0f);
-    target_ = VGet(0.0f, 1.6f, 0.0f);
+    position_ = VGet(0.0f, 4.1f, -11.0f);
+    velocity_ = VGet(0.0f, 0.0f, 0.0f);
+    targetPosition_ = VGet(0.0f, 1.6f, 0.0f);
     lastForwardXZ_ = VGet(0.0f, 0.0f, 1.0f);
-    prevMouseX_ = -1;
-    prevMouseY_ = -1;
-    frozenAbove_ = false;
-    wasLockedOn_ = false;
-    fov_ = 0.96f;
+    hasMouseCenter_ = false;
+    isFrozenAbovePlayer_ = false;
+    wasTrackingTarget_ = false;
+    fieldOfView_ = 0.96f;
 }
 
-void CameraRig::SetGroundPlane(const VECTOR& point, const VECTOR& normal)
-{
-    groundPoint_ = point;
-    groundNormal_ = Normalize(normal);
-}
-
-void CameraRig::Update()
+void CameraRig::Update(const VECTOR& playerPosition,
+                       const VECTOR& targetPosition,
+                       bool isTrackingTarget,
+                       bool isShoulderAim,
+                       const InputState& input,
+                       float deltaTime)
 {
     SetCameraNearFar(0.1f, 1200.0f);
-    SetCameraPositionAndTarget_UpVecY(camPos_, target_);
-    VECTOR f = VSub(target_, camPos_);
-    f.y = 0.0f;
-    float len = sqrtf(f.x*f.x + f.z*f.z);
-    if (len > 0.0001f) {
-        lastForwardXZ_ = VGet(f.x / len, 0.0f, f.z / len);
-    }
-}
 
-void CameraRig::Update(const VECTOR& playerPos, const VECTOR& targetPos, bool lockedOn)
-{
-    // legacy: assume 60fps
-    Update(playerPos, targetPos, lockedOn, 1.0f/60.0f);
-}
+    VECTOR desiredPosition;
 
-void CameraRig::Update(const VECTOR& playerPos, const VECTOR& targetPos, bool lockedOn, float dt, bool shoulderAim)
-{
-    // ���̍X�V�֐��͖��t���[���Ăяo�����A�J�����̈ʒu�E�������v�Z���܂��B
-    // playerPos: �v���C���[�̃��[���h���W
-    // targetPos: ���b�N�I���ΏۂȂǂ̃^�[�Q�b�g���W
-    // lockedOn: ���b�N�I�������ǂ����̃t���O
-
-    SetCameraNearFar(0.1f, 1200.0f);
-
-    VECTOR desired;
-
-    // Poll inputs
-    PadState pad = PollPad(0);
-    InputState in = PollInput(0);
-
-    // �R���g���[�����ڑ������Ă��邩���肷���iPollInput �Ɠ����q���[���X�e�B�b�N�j
-    bool controllerPresent = (pad.pad != 0) || (pad.xi.ThumbLX != 0) || (pad.xi.ThumbLY != 0) || (pad.xi.ThumbRX != 0) || (pad.xi.ThumbRY != 0) || (pad.xi.LeftTrigger != 0) || (pad.xi.RightTrigger != 0);
-
-    if (lockedOn) {
-        // Specific shoulder-over follow mode for target tracking (coin lock, enemy lock):
-        // keep the camera just behind the player's shoulder, offset to the side closest to the target,
-        // while the actual look-at point stays on the tracked target.
-        VECTOR playerToTarget = VSub(targetPos, playerPos);
-        float dist = VSize(playerToTarget);
-        if (dist > 0.0001f) playerToTarget = VScale(playerToTarget, 1.0f / dist);
-        else playerToTarget = VGet(0.0f, 0.0f, 1.0f);
+    if (isTrackingTarget) {
+        // 追跡中は対象方向を基準に肩越し位置を決める。
+        VECTOR playerToTarget = VSub(targetPosition, playerPosition);
+        const float distance = VSize(playerToTarget);
+        playerToTarget = distance > 0.0001f
+                             ? VScale(playerToTarget, 1.0f / distance)
+                             : VGet(0.0f, 0.0f, 1.0f);
 
         VECTOR forwardXZ = VGet(playerToTarget.x, 0.0f, playerToTarget.z);
-        float forwardLen = VSize(forwardXZ);
-        if (forwardLen > 0.0001f) forwardXZ = VScale(forwardXZ, 1.0f / forwardLen);
-        else forwardXZ = VGet(0.0f, 0.0f, 1.0f);
+        const float forwardLength = VSize(forwardXZ);
+        forwardXZ = forwardLength > 0.0001f
+                        ? VScale(forwardXZ, 1.0f / forwardLength)
+                        : VGet(0.0f, 0.0f, 1.0f);
 
         VECTOR rightXZ = VGet(forwardXZ.z, 0.0f, -forwardXZ.x);
-        float rightLen = VSize(rightXZ);
-        if (rightLen > 0.0001f) rightXZ = VScale(rightXZ, 1.0f / rightLen);
-        else rightXZ = VGet(1.0f, 0.0f, 0.0f);
+        const float rightLength = VSize(rightXZ);
+        rightXZ = rightLength > 0.0001f ? VScale(rightXZ, 1.0f / rightLength)
+                                        : VGet(1.0f, 0.0f, 0.0f);
 
-        if (shoulderAim) {
-            // Coin aiming: a fixed right-shoulder view. The camera sits
-            // close and well to the player's right, so the player model
-            // stays at the left edge while the coin and its reflect
-            // candidate sit near the crosshair instead of behind the model.
-            VECTOR camOffset = VAdd(VScale(forwardXZ, -4.6f),
+        if (isShoulderAim) {
+            // コイン保持中は固定の右肩越し。プレイヤーを画面左へ寄せ、
+            // コインと反射候補がモデルに隠れないようにする。
+            const VECTOR cameraOffset = VAdd(VScale(forwardXZ, -4.6f),
                                     VAdd(VScale(rightXZ, 1.9f), VGet(0.0f, 1.85f, 0.0f)));
-            desired = VAdd(playerPos, camOffset);
-            target_ = targetPos;
-            if (target_.y < playerPos.y + 1.35f) target_.y = playerPos.y + 1.35f;
+            desiredPosition = VAdd(playerPosition, cameraOffset);
+            targetPosition_ = targetPosition;
+            targetPosition_.y =
+                std::max(targetPosition_.y, playerPosition.y + 1.35f);
         } else {
-            // Choose the shoulder closest to the target side.
-            VECTOR playerToTargetXZ = VGet(targetPos.x - playerPos.x, 0.0f, targetPos.z - playerPos.z);
-            float sideBias = Dot(playerToTargetXZ, rightXZ);
-            VECTOR shoulderDir = VScale(rightXZ, sideBias >= 0.0f ? 1.0f : -1.0f);
+            // 対象に近い側の肩を選ぶ。
+            const VECTOR playerToTargetXZ = VGet(targetPosition.x - playerPosition.x, 0.0f, targetPosition.z - playerPosition.z);
+            const float sideBias = VDot(playerToTargetXZ, rightXZ);
+            const VECTOR shoulderDirection = VScale(rightXZ, sideBias >= 0.0f ? 1.0f : -1.0f);
 
-            // Behind the shoulder, close enough that both the player and the
-            // tracked target stay in frame.
-            VECTOR camOffset = VAdd(VScale(forwardXZ, -7.0f),
-                                    VAdd(VScale(shoulderDir, 1.2f), VGet(0.0f, 2.4f, 0.0f)));
-            desired = VAdd(playerPos, camOffset);
-            // Look between player and target instead of only at the target.
-            VECTOR look = VAdd(playerPos, VScale(VSub(targetPos, playerPos), 0.65f));
-            if (look.y < playerPos.y + 1.4f) look.y = playerPos.y + 1.4f;
-            target_ = look;
+            // プレイヤーと対象が同時に入る距離に置く。
+            const VECTOR cameraOffset = VAdd(VScale(forwardXZ, -7.0f),
+                                    VAdd(VScale(shoulderDirection, 1.2f), VGet(0.0f, 2.4f, 0.0f)));
+            desiredPosition = VAdd(playerPosition, cameraOffset);
+            // 対象だけではなく、プレイヤーとの中間を見る。
+            VECTOR lookPosition = VAdd(playerPosition, VScale(VSub(targetPosition, playerPosition), 0.65f));
+            lookPosition.y = std::max(lookPosition.y, playerPosition.y + 1.4f);
+            targetPosition_ = lookPosition;
         }
-        frozenAbove_ = false;
-        // Keep orbit yaw/pitch in sync with this view direction so that
-        // returning to the free camera does not snap.
-        yaw_ = atan2f(-forwardXZ.x, -forwardXZ.z);
-        pitch_ = shoulderAim ? 0.12f : 0.22f;
+        isFrozenAbovePlayer_ = false;
+        // 自由視点へ戻った瞬間に視点が跳ばないよう、オービット状態を同期する。
+        yaw_ = std::atan2(-forwardXZ.x, -forwardXZ.z);
+        pitch_ = isShoulderAim ? 0.12f : 0.22f;
     } else {
-        // �ʏ펞: �I�[�r�b�g�������}�E�X/�X�e�B�b�N���͂ɂ������]���s��
-        // frozenAbove_ �� true �̂Ƃ��́A�v���C���[�̐^���ɌŒ肳���Ă����̂ŉ��]�������X�L�b�v
-        if (wasLockedOn_) {
-            // First free-camera frame after tracking: adopt the current
-            // view direction as the orbit state.
-            VECTOR view = VSub(target_, camPos_);
-            VECTOR viewXZ = VGet(view.x, 0.0f, view.z);
-            float lenXZ = VSize(viewXZ);
-            if (lenXZ > 0.001f) {
-                viewXZ = VScale(viewXZ, 1.0f / lenXZ);
-                yaw_ = atan2f(-viewXZ.x, -viewXZ.z);
+        if (wasTrackingTarget_) {
+            // 追跡解除直後は現在の視線方向をオービット状態として引き継ぐ。
+            const VECTOR viewDirection = VSub(targetPosition_, position_);
+            VECTOR viewXZ = VGet(viewDirection.x, 0.0f, viewDirection.z);
+            const float horizontalLength = VSize(viewXZ);
+            if (horizontalLength > 0.001f) {
+                viewXZ = VScale(viewXZ, 1.0f / horizontalLength);
+                yaw_ = std::atan2(-viewXZ.x, -viewXZ.z);
             }
-            float dist = VSize(view);
-            if (dist > 0.001f) {
-                float s = (camPos_.y - target_.y) / dist;
-                if (s > 1.0f) s = 1.0f;
-                if (s < -1.0f) s = -1.0f;
-                pitch_ = asinf(s);
+            const float distance = VSize(viewDirection);
+            if (distance > 0.001f) {
+                const float sine = std::clamp(
+                    (position_.y - targetPosition_.y) / distance, -1.0f, 1.0f);
+                pitch_ = std::asin(sine);
             }
-            frozenAbove_ = false;
+            isFrozenAbovePlayer_ = false;
         }
-        if (frozenAbove_) {
-            // �X�v�����O���Œ����ԂƑ����Ȃ��悤�Aplayer �ɑ΂��錻�݂� camPos ���ێ�����
-            desired = camPos_;
+        if (isFrozenAbovePlayer_) {
+            // 真上固定中は回転入力を受け付けず、現在の位置を維持する。
+            desiredPosition = position_;
         } else {
-            // �I�[�r�b�g����: �R���g���[���E�X�e�B�b�N�܂��̓}�E�X�ړ����� yaw/pitch ���X�V
-            // �R���g���[��: �E�X�e�B�b�N�� (RX, RY)�B�}�E�X: ���ʒ��S�����̕΍����p��������
-            if (controllerPresent) {
-                // right stick gives -1..1 per axis; integrate over dt
-                yaw_ += pad.RX * controllerYawSpeed_ * dt;
-                pitch_ += -pad.RY * controllerPitchSpeed_ * dt; // invert Y
+            if (input.isCameraStickActive) {
+                yaw_ += input.cameraStickX * kControllerYawSpeed * deltaTime;
+                pitch_ += -input.cameraStickY * kControllerPitchSpeed * deltaTime;
             } else {
-                int screenW = 1280;
-                int screenH = 720;
-                GetDrawScreenSize(&screenW, &screenH);
+                int screenWidth = 1280;
+                int screenHeight = 720;
+                GetDrawScreenSize(&screenWidth, &screenHeight);
 
-                int mx = 0, my = 0;
-                GetMousePoint(&mx, &my);
+                int mouseX = 0;
+                int mouseY = 0;
+                GetMousePoint(&mouseX, &mouseY);
 
-                int centerX = screenW / 2;
-                int centerY = screenH / 2;
+                const int centerX = screenWidth / 2;
+                const int centerY = screenHeight / 2;
 
-                if (prevMouseX_ == -1 && prevMouseY_ == -1) {
+                if (!hasMouseCenter_) {
                     SetMousePoint(centerX, centerY);
-                    prevMouseX_ = centerX;
-                    prevMouseY_ = centerY;
-                    mx = centerX; my = centerY;
+                    hasMouseCenter_ = true;
+                    mouseX = centerX;
+                    mouseY = centerY;
                 }
 
-                int dx = mx - centerX;
-                int dy = my - centerY;
+                const int mouseDeltaX = mouseX - centerX;
+                const int mouseDeltaY = mouseY - centerY;
 
-                // Match the right-stick convention above: moving the mouse
-                // right turns the view right, and moving it up looks up.
-                // The orbit offset is behind the player, so both signs are
-                // the opposite of the old inverted implementation.
-                yaw_ += dx * mouseSensitivity_;
-                pitch_ += dy * mouseSensitivity_;
+                // 右へ動かすと右を向き、上へ動かすと上を向く。
+                // 画面中央へ戻すことで、端に張り付いて回転が止まるのを防ぐ。
+                yaw_ += static_cast<float>(mouseDeltaX) * kMouseSensitivity;
+                pitch_ += static_cast<float>(mouseDeltaY) * kMouseSensitivity;
 
                 SetMousePoint(centerX, centerY);
-                prevMouseX_ = centerX; prevMouseY_ = centerY;
             }
 
-            const float maxPitch = 1.15f;
-            const float minPitch = -0.85f;
-            if (pitch_ > maxPitch) pitch_ = maxPitch;
-            if (pitch_ < minPitch) pitch_ = minPitch;
+            pitch_ = std::clamp(pitch_, -0.85f, 1.15f);
 
-            float cp = cosf(pitch_);
-            float sp = sinf(pitch_);
-            float cy = cosf(yaw_);
-            float sy = sinf(yaw_);
+            const float cosPitch = std::cos(pitch_);
+            const float sinPitch = std::sin(pitch_);
+            const float cosYaw = std::cos(yaw_);
+            const float sinYaw = std::sin(yaw_);
 
-            VECTOR offset = VGet(orbitRadius_ * cp * sy,
-                                 orbitRadius_ * sp,
-                                 orbitRadius_ * cp * cy);
+            const VECTOR offset = VGet(kOrbitRadius * cosPitch * sinYaw,
+                                 kOrbitRadius * sinPitch,
+                                 kOrbitRadius * cosPitch * cosYaw);
 
-            desired = VAdd(playerPos, VGet(offset.x, offset.y + 1.6f, offset.z));
-            target_ = VAdd(playerPos, VGet(0.0f, 1.6f, 0.0f));
+            desiredPosition = VAdd(playerPosition, VGet(offset.x, offset.y + 1.6f, offset.z));
+            targetPosition_ = VAdd(playerPosition, VGet(0.0f, 1.6f, 0.0f));
         }
     }
 
+    // 目標位置が地面に近すぎる場合は、距離を保ったまま持ち上げる。
     {
-        VECTOR pToPlane = VSub(playerPos, groundPoint_);
-        float playerSigned = Dot(pToPlane, groundNormal_);
-        VECTOR dToPlane = VSub(desired, groundPoint_);
-        float desiredSigned = Dot(dToPlane, groundNormal_);
-        const float minAbovePlayer = 1.8f;
+        const float playerHeight = playerPosition.y;
+        const float desiredHeight = desiredPosition.y;
 
-        if (desiredSigned < playerSigned + minAbovePlayer) {
-            VECTOR curDir = VSub(camPos_, playerPos);
-            VECTOR wantDir = VSub(desired, playerPos);
-            float curDist = VSize(curDir);
-            float wantDist = VSize(wantDir);
-            if (wantDist < curDist && curDist > 0.0001f && wantDist > 0.0001f) {
-                VECTOR wantDirN = VScale(wantDir, 1.0f / wantDist);
-                desired = VAdd(playerPos, VScale(wantDirN, curDist));
-                float newDesiredSigned = Dot(VSub(desired, groundPoint_), groundNormal_);
-                if (newDesiredSigned < playerSigned + minAbovePlayer) {
-                    float push = (playerSigned + minAbovePlayer) - newDesiredSigned;
-                    desired.x += groundNormal_.x * push;
-                    desired.y += groundNormal_.y * push;
-                    desired.z += groundNormal_.z * push;
+        if (desiredHeight < playerHeight + kMinimumHeightAbovePlayer) {
+            const VECTOR currentDirection = VSub(position_, playerPosition);
+            const VECTOR desiredDirection = VSub(desiredPosition, playerPosition);
+            const float currentDistance = VSize(currentDirection);
+            const float desiredDistance = VSize(desiredDirection);
+            if (desiredDistance < currentDistance && currentDistance > 0.0001f && desiredDistance > 0.0001f) {
+                const VECTOR desiredDirectionNormalized = VScale(desiredDirection, 1.0f / desiredDistance);
+                desiredPosition = VAdd(playerPosition, VScale(desiredDirectionNormalized, currentDistance));
+                const float adjustedDesiredHeight = desiredPosition.y;
+                if (adjustedDesiredHeight < playerHeight + kMinimumHeightAbovePlayer) {
+                    const float push = (playerHeight + kMinimumHeightAbovePlayer) - adjustedDesiredHeight;
+                    desiredPosition.y += push;
                 }
             }
         }
     }
 
-    // Aim mode responds faster so the shoulder framing is in place before
-    // the coin reaches its apex; free camera keeps the softer spring.
-    const float stiffness = shoulderAim ? 150.0f : springStiffness_;
-    const float damping = shoulderAim ? 25.0f : springDamping_;
-    VECTOR displacement = VSub(camPos_, desired);
-    VECTOR springF = VScale(displacement, -stiffness);
-    VECTOR dampingF = VScale(camVel_, -damping);
-    VECTOR acc = VAdd(springF, dampingF);
+    // 照準中はコインが頂点へ達する前に構図を決めるため、ばねを硬くする。
+    const float stiffness = isShoulderAim ? 150.0f : kSpringStiffness;
+    const float damping = isShoulderAim ? 25.0f : kSpringDamping;
+    const VECTOR displacement = VSub(position_, desiredPosition);
+    const VECTOR springForce = VScale(displacement, -stiffness);
+    const VECTOR dampingForce = VScale(velocity_, -damping);
+    const VECTOR acceleration = VAdd(springForce, dampingForce);
 
-    camVel_ = VAdd(camVel_, VScale(acc, dt));
-    camPos_ = VAdd(camPos_, VScale(camVel_, dt));
+    velocity_ = VAdd(velocity_, VScale(acceleration, deltaTime));
+    position_ = VAdd(position_, VScale(velocity_, deltaTime));
 
-    const float minAboveGround = 1.0f;
-    VECTOR camToPlane = VSub(camPos_, groundPoint_);
-    float signedDist = Dot(camToPlane, groundNormal_);
-    if (signedDist < minAboveGround) {
-        float desiredDist = minAboveGround;
-        float diff = desiredDist - signedDist;
-        float lerp = 1.0f - powf(0.001f, dt);
-        camPos_.x += groundNormal_.x * diff * lerp;
-        camPos_.y += groundNormal_.y * diff * lerp;
-        camPos_.z += groundNormal_.z * diff * lerp;
+    // ばねで地面へめり込んだ場合は押し戻し、真上付近では固定する。
 
-        VECTOR playerToPlane = VSub(playerPos, groundPoint_);
-        float playerDist = Dot(playerToPlane, groundNormal_);
-        VECTOR playerOnPlane = VSub(playerPos, VScale(groundNormal_, playerDist));
+    const float cameraHeight = position_.y;
+    if (cameraHeight < kMinimumHeightAboveGround) {
+        const float desiredHeightAboveGround = kMinimumHeightAboveGround;
+        const float heightDifference = desiredHeightAboveGround - cameraHeight;
+        const float blendRate = 1.0f - std::pow(0.001f, deltaTime);
+        position_.y += heightDifference * blendRate;
 
-        float camSignedNow = Dot(VSub(camPos_, groundPoint_), groundNormal_);
-        if (camSignedNow < minAboveGround) {
-            float pushUp = minAboveGround - camSignedNow;
-            camPos_ = VAdd(camPos_, VScale(groundNormal_, pushUp));
-            camSignedNow = minAboveGround;
-            float velN = Dot(camVel_, groundNormal_);
-            if (velN < 0.0f) {
-                camVel_ = VSub(camVel_, VScale(groundNormal_, velN * 0.6f));
+        const float playerHeightAboveGround = playerPosition.y;
+        const VECTOR playerOnPlane = VGet(playerPosition.x, 0.0f, playerPosition.z);
+
+        float currentCameraHeight = position_.y;
+        if (currentCameraHeight < kMinimumHeightAboveGround) {
+            const float pushUp = kMinimumHeightAboveGround - currentCameraHeight;
+            position_ = VAdd(position_, VGet(0.0f, pushUp, 0.0f));
+            currentCameraHeight = kMinimumHeightAboveGround;
+            float normalVelocity = velocity_.y;
+            if (normalVelocity < 0.0f) {
+                velocity_ = VSub(velocity_, VGet(0.0f, normalVelocity * 0.6f, 0.0f));
             }
         }
 
-        VECTOR camOnPlane = VSub(camPos_, VScale(groundNormal_, camSignedNow));
-        VECTOR planeDir = VSub(playerOnPlane, camOnPlane);
-        float planeDist = sqrtf(planeDir.x*planeDir.x + planeDir.y*planeDir.y + planeDir.z*planeDir.z);
+        VECTOR cameraOnPlane = VGet(position_.x, 0.0f, position_.z);
+        VECTOR planeDirection = VSub(playerOnPlane, cameraOnPlane);
+        const float planeDistance = VSize(planeDirection);
 
-        if (planeDist > 0.001f) {
-            VECTOR planeDirN = VScale(planeDir, 1.0f / planeDist);
-            const float maxSlideSpeed = 1.6f;
-            float desiredSpeed = planeDist * 0.5f;
-            if (desiredSpeed < 0.02f) desiredSpeed = 0.02f;
-            if (desiredSpeed > maxSlideSpeed) desiredSpeed = maxSlideSpeed;
+        if (planeDistance > 0.001f) {
+            const VECTOR planeDirectionNormalized = VScale(planeDirection, 1.0f / planeDistance);
+            const float kMaxSlideSpeed = 1.6f;
+            const float desiredSpeed =
+                std::clamp(planeDistance * 0.5f, 0.02f, kMaxSlideSpeed);
 
-            VECTOR desiredVelPlane = VScale(planeDirN, desiredSpeed);
-            float velAlongNormal = Dot(camVel_, groundNormal_);
-            VECTOR camVelPlane = VSub(camVel_, VScale(groundNormal_, velAlongNormal));
+            const VECTOR desiredPlaneVelocity = VScale(planeDirectionNormalized, desiredSpeed);
+            float velocityAlongNormal = velocity_.y;
+            VECTOR planeVelocity = VSub(velocity_, VGet(0.0f, velocityAlongNormal, 0.0f));
 
-            const float rampAlpha = 0.12f;
-            camVelPlane.x = camVelPlane.x * (1.0f - rampAlpha) + desiredVelPlane.x * rampAlpha;
-            camVelPlane.y = camVelPlane.y * (1.0f - rampAlpha) + desiredVelPlane.y * rampAlpha;
-            camVelPlane.z = camVelPlane.z * (1.0f - rampAlpha) + desiredVelPlane.z * rampAlpha;
+            const float kVelocityBlendRate = 0.12f;
+            planeVelocity.x = planeVelocity.x * (1.0f - kVelocityBlendRate) + desiredPlaneVelocity.x * kVelocityBlendRate;
+            planeVelocity.y = planeVelocity.y * (1.0f - kVelocityBlendRate) + desiredPlaneVelocity.y * kVelocityBlendRate;
+            planeVelocity.z = planeVelocity.z * (1.0f - kVelocityBlendRate) + desiredPlaneVelocity.z * kVelocityBlendRate;
 
-            float spd = sqrtf(camVelPlane.x*camVelPlane.x + camVelPlane.y*camVelPlane.y + camVelPlane.z*camVelPlane.z);
-            if (spd > maxSlideSpeed) camVelPlane = VScale(camVelPlane, maxSlideSpeed / spd);
+            const float planeSpeed = VSize(planeVelocity);
+            if (planeSpeed > kMaxSlideSpeed) {
+                planeVelocity = VScale(planeVelocity, kMaxSlideSpeed / planeSpeed);
+            }
 
-            camVel_ = VAdd(VScale(groundNormal_, velAlongNormal), camVelPlane);
-            camPos_ = VAdd(camPos_, VScale(camVelPlane, dt));
+            velocity_ = VAdd(VGet(0.0f, velocityAlongNormal, 0.0f), planeVelocity);
+            position_ = VAdd(position_, VScale(planeVelocity, deltaTime));
 
-            camSignedNow = Dot(VSub(camPos_, groundPoint_), groundNormal_);
-            if (camSignedNow < minAboveGround) {
-                camPos_ = VAdd(camPos_, VScale(groundNormal_, (minAboveGround - camSignedNow)));
-                float vn = Dot(camVel_, groundNormal_);
-                if (vn < 0.0f) camVel_ = VSub(camVel_, VScale(groundNormal_, vn * 0.5f));
+            currentCameraHeight = position_.y;
+            if (currentCameraHeight < kMinimumHeightAboveGround) {
+                position_ = VAdd(position_, VGet(0.0f, kMinimumHeightAboveGround - currentCameraHeight, 0.0f));
+                const float normalVelocityAfterSlide = velocity_.y;
+                if (normalVelocityAfterSlide < 0.0f) {
+                    velocity_ = VSub(
+                        velocity_, VGet(0.0f, normalVelocityAfterSlide * 0.5f, 0.0f));
+                }
             }
         } else {
-            float velAlongNormal = Dot(camVel_, groundNormal_);
-            VECTOR camVelPlane = VSub(camVel_, VScale(groundNormal_, velAlongNormal));
-            camVelPlane = VScale(camVelPlane, 0.2f);
-            camVel_ = VAdd(VScale(groundNormal_, velAlongNormal), camVelPlane);
-            camPos_.x = playerOnPlane.x;
-            camPos_.z = playerOnPlane.z;
+            float velocityAlongNormal = velocity_.y;
+            VECTOR planeVelocity = VSub(velocity_, VGet(0.0f, velocityAlongNormal, 0.0f));
+            planeVelocity = VScale(planeVelocity, 0.2f);
+            velocity_ = VAdd(VGet(0.0f, velocityAlongNormal, 0.0f), planeVelocity);
+            position_.x = playerOnPlane.x;
+            position_.z = playerOnPlane.z;
         }
 
-        camVel_.x *= 0.6f;
-        camVel_.y *= 0.25f;
-        camVel_.z *= 0.6f;
+        velocity_.x *= 0.6f;
+        velocity_.y *= 0.25f;
+        velocity_.z *= 0.6f;
 
-        camSignedNow = Dot(VSub(camPos_, groundPoint_), groundNormal_);
-        camOnPlane = VSub(camPos_, VScale(groundNormal_, camSignedNow));
-        VECTOR diffPlane = VSub(camOnPlane, playerOnPlane);
-        float diffPlaneDist = sqrtf(diffPlane.x*diffPlane.x + diffPlane.y*diffPlane.y + diffPlane.z*diffPlane.z);
+        currentCameraHeight = position_.y;
+        cameraOnPlane = VGet(position_.x, 0.0f, position_.z);
+        VECTOR planeDifference = VSub(cameraOnPlane, playerOnPlane);
+        const float planeDifferenceDistance = VSize(planeDifference);
 
-        const float snapThreshold = 0.3f;
-        const float minAbovePlayer = 1.8f;
+        const float kSnapThreshold = 0.3f;
 
-        if (diffPlaneDist < snapThreshold) {
-            float targetSigned = playerDist + minAbovePlayer;
-            camPos_ = VAdd(playerOnPlane, VScale(groundNormal_, targetSigned));
+        if (planeDifferenceDistance < kSnapThreshold) {
+            const float targetHeight = playerHeightAboveGround + kMinimumHeightAbovePlayer;
+            position_ = VAdd(playerOnPlane, VGet(0.0f, targetHeight, 0.0f));
 
-            VECTOR camToPlane3 = VSub(camPos_, groundPoint_);
-            float finalSigned = Dot(camToPlane3, groundNormal_);
-            if (finalSigned < minAboveGround) {
-                camPos_ = VAdd(camPos_, VScale(groundNormal_, minAboveGround - finalSigned));
+            const float finalCameraHeight = position_.y;
+            if (finalCameraHeight < kMinimumHeightAboveGround) {
+                position_ = VAdd(position_, VGet(0.0f, kMinimumHeightAboveGround - finalCameraHeight, 0.0f));
             }
 
-            camVel_.x *= 0.05f;
-            camVel_.y *= 0.01f;
-            camVel_.z *= 0.05f;
+            velocity_.x *= 0.05f;
+            velocity_.y *= 0.01f;
+            velocity_.z *= 0.05f;
 
-            target_ = playerPos;
-            frozenAbove_ = true;
+            targetPosition_ = playerPosition;
+            isFrozenAbovePlayer_ = true;
         } else {
-            camVel_.x *= 0.8f;
-            camVel_.y *= 0.5f;
-            camVel_.z *= 0.8f;
+            velocity_.x *= 0.8f;
+            velocity_.y *= 0.5f;
+            velocity_.z *= 0.8f;
 
-            target_ = VAdd(playerPos, VGet(0.0f, 2.0f, 0.0f));
-            frozenAbove_ = false;
+            targetPosition_ = VAdd(playerPosition, VGet(0.0f, 2.0f, 0.0f));
+            isFrozenAbovePlayer_ = false;
         }
     }
 
-    VECTOR playerToCam = VSub(camPos_, playerPos);
-    float pn = Dot(playerToCam, groundNormal_);
-    VECTOR tangent = VSub(playerToCam, VScale(groundNormal_, pn));
-    float distXZ = sqrtf(tangent.x*tangent.x + tangent.z*tangent.z + tangent.y*tangent.y);
-    const float closeThreshold = 0.7f;
-    const float minAbovePlayer = 1.8f;
-    VECTOR pToPlane = VSub(playerPos, groundPoint_);
-    float playerSigned = Dot(pToPlane, groundNormal_);
-    if (distXZ < closeThreshold) {
-        if (signedDist < (playerSigned + minAbovePlayer)) {
-            float targetSigned = playerSigned + minAbovePlayer;
-            float push = targetSigned - signedDist;
-            float pushLerp = 1.0f - powf(0.001f, dt);
-            camPos_.x += groundNormal_.x * push * pushLerp;
-            camPos_.y += groundNormal_.y * push * pushLerp;
-            camPos_.z += groundNormal_.z * push * pushLerp;
-            camVel_.y *= 0.2f;
+    const VECTOR playerToCamera = VSub(position_, playerPosition);
+    const float heightAbovePlayer = playerToCamera.y;
+    const VECTOR horizontalOffset = VSub(playerToCamera, VGet(0.0f, heightAbovePlayer, 0.0f));
+    const float horizontalDistance = VSize(horizontalOffset);
+    const float kCloseThreshold = 0.7f;
 
-            float nudge = (closeThreshold - distXZ) * 0.5f;
-            if (distXZ > 0.0001f) {
-                camPos_.x += (tangent.x / distXZ) * -nudge;
-                camPos_.y += (tangent.y / distXZ) * -nudge;
-                camPos_.z += (tangent.z / distXZ) * -nudge;
+    const float playerHeight = playerPosition.y;
+    if (horizontalDistance < kCloseThreshold) {
+        if (cameraHeight < (playerHeight + kMinimumHeightAbovePlayer)) {
+            const float targetHeight = playerHeight + kMinimumHeightAbovePlayer;
+            const float push = targetHeight - cameraHeight;
+            const float pushBlendRate = 1.0f - std::pow(0.001f, deltaTime);
+            position_.y += push * pushBlendRate;
+            velocity_.y *= 0.2f;
+
+            const float nudge = (kCloseThreshold - horizontalDistance) * 0.5f;
+            if (horizontalDistance > 0.0001f) {
+                position_.x += (horizontalOffset.x / horizontalDistance) * -nudge;
+                position_.y += (horizontalOffset.y / horizontalDistance) * -nudge;
+                position_.z += (horizontalOffset.z / horizontalDistance) * -nudge;
             } else {
-                camPos_.x += 0.01f; camPos_.y += 0.01f; camPos_.z += 0.01f;
+                position_ = VAdd(position_, VGet(0.01f, 0.01f, 0.01f));
             }
-            target_ = VAdd(playerPos, VGet(0.0f, 2.2f, 0.0f));
+            targetPosition_ = VAdd(playerPosition, VGet(0.0f, 2.2f, 0.0f));
         }
     }
 
-    if (frozenAbove_) {
-        if (VSize(camVel_) < 0.01f) {
-            camVel_.x = camVel_.y = camVel_.z = 0.0f;
+    if (isFrozenAbovePlayer_) {
+        if (VSize(velocity_) < 0.01f) {
+            velocity_.x = velocity_.y = velocity_.z = 0.0f;
         } else {
-            camVel_.x *= 0.05f;
-            camVel_.y *= 0.02f;
-            camVel_.z *= 0.05f;
+            velocity_.x *= 0.05f;
+            velocity_.y *= 0.02f;
+            velocity_.z *= 0.05f;
         }
     }
 
-    wasLockedOn_ = lockedOn;
-    const float targetFov = shoulderAim ? 0.84f : 0.96f;
-    const float fovAlpha = 1.0f - powf(0.001f, dt);
-    fov_ += (targetFov - fov_) * fovAlpha;
-    SetupCamera_Perspective(fov_);
-    SetCameraPositionAndTarget_UpVecY(camPos_, target_);
+    wasTrackingTarget_ = isTrackingTarget;
+    const float targetFieldOfView = isShoulderAim ? 0.84f : 0.96f;
+    const float fieldOfViewBlendRate = 1.0f - std::pow(0.001f, deltaTime);
+    fieldOfView_ += (targetFieldOfView - fieldOfView_) * fieldOfViewBlendRate;
+    SetupCamera_Perspective(fieldOfView_);
+    SetCameraPositionAndTarget_UpVecY(position_, targetPosition_);
 
-    VECTOR f = VSub(target_, camPos_);
-    f.y = 0.0f;
-    float len = sqrtf(f.x*f.x + f.z*f.z);
-    if (len > 0.0001f) {
-        lastForwardXZ_ = VGet(f.x / len, 0.0f, f.z / len);
+    VECTOR forward = VSub(targetPosition_, position_);
+    forward.y = 0.0f;
+    const float forwardLength = std::sqrt(forward.x * forward.x + forward.z * forward.z);
+    if (forwardLength > 0.0001f) {
+        lastForwardXZ_ = VGet(forward.x / forwardLength, 0.0f, forward.z / forwardLength);
     }
 }
 
-// Return camera forward vector projected to XZ plane and normalized.
 VECTOR CameraRig::GetForwardXZ() const
 {
-    VECTOR f = VSub(target_, camPos_);
-    f.y = 0.0f;
-    float len = sqrtf(f.x*f.x + f.z*f.z);
-    if (len < 0.0001f) {
+    VECTOR forward = VSub(targetPosition_, position_);
+    forward.y = 0.0f;
+    const float length = std::sqrt(forward.x * forward.x + forward.z * forward.z);
+    if (length < 0.0001f) {
+        // 真上視点など前方を決められない場合は、直前の向きを維持する。
         return lastForwardXZ_;
     }
-
-    VECTOR forward = VGet(f.x / len, 0.0f, f.z / len);
-    return forward;
+    return VGet(forward.x / length, 0.0f, forward.z / length);
 }
-
-// getters
-VECTOR CameraRig::GetCameraPosition() const { return camPos_; }
-VECTOR CameraRig::GetForward() const { return VSub(target_, camPos_); }

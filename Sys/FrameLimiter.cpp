@@ -1,70 +1,42 @@
-// FrameLimiter.cpp
-// ŠT—v:
-//  - ŒÅ’èƒtƒŒ[ƒ€ƒŒ[ƒg(FPS)‚Åƒ‹[ƒv‚ğ§Œä‚·‚éÀ‘•ƒtƒ@ƒCƒ‹
-//  - ‚¸“xƒ^ƒCƒ}[(QueryPerformanceCounter)‚ğ—p‚¢‚ÄASleep‚É‚æ‚é‘e‚¢‘Ò‚¿ŠÔ
-//    ‚ÆƒXƒsƒ“‘Ò‚¿‚É‚æ‚é”÷’²®‚ğ‘g‚İ‡‚í‚¹‚ÄˆÀ’è‚µ‚½ƒtƒŒ[ƒ€ƒŒ[ƒg‚ğÀŒ»‚µ‚Ü‚·B
-//  - ‚Ç‚ÌƒfƒBƒXƒvƒŒƒC‚â‰ğ‘œ“x‚Å“®ì‚µ‚Ä‚¢‚Ä‚àACPUŠÔ‚ÉˆË‘¶‚¹‚¸‚É“¯‚¶FPS‚ğ–Úw‚µ‚Ü‚·B
-//
-// Ú×:
-//  - FrameStart() ‚ğƒtƒŒ[ƒ€æ“ª‚ÅŒÄ‚ÑAFrameEndWait() ‚ğƒtƒŒ[ƒ€––”ö‚ÅŒÄ‚Ô‚±‚Æ‚Å
-//    ŸƒtƒŒ[ƒ€‚Ü‚Å‚Ì‘Ò‹@‚ğs‚¢‚Ü‚·B
-//  - Sleep ‚Í¸“x‚ª‘e‚¢‚½‚ßAc‚èŠÔ‚ª\•ª‚É‚ ‚é‚Æ‚«‚É‚Ì‚İg‚¢AÅŒã‚Í’ZŠÔ‚Ì
-//    ƒXƒsƒ“‘Ò‚¿‚Å³Šm‚Èƒ^ƒCƒ~ƒ“ƒO‡‚í‚¹‚ğs‚¢‚Ü‚·B
+ï»¿/// @file FrameLimiter.cpp
+/// @brief ãƒ•ãƒ¬ãƒ¼ãƒ å¾…æ©Ÿã®å®Ÿè£…ã€‚
 
 #include "FrameLimiter.h"
-#include <assert.h>
 
-FrameLimiter::FrameLimiter(int fps)
-    : fps_(fps)
+#include <algorithm>
+
+FrameLimiter::FrameLimiter(int targetFramesPerSecond)
 {
-    assert(fps_ > 0);
-    QueryPerformanceFrequency(&freq_);
-    targetTicks_ = freq_.QuadPart / fps_;
-    frameStart_.QuadPart = 0;
+    LARGE_INTEGER frequency{};
+    QueryPerformanceFrequency(&frequency);
+    frequency_ = frequency.QuadPart;
+    const int framesPerSecond = std::max(targetFramesPerSecond, 1);
+    targetFrameTicks_ = frequency_ / framesPerSecond;
 }
 
-FrameLimiter::~FrameLimiter()
+void FrameLimiter::BeginFrame()
 {
-}
-
-void FrameLimiter::FrameStart()
-{
-    QueryPerformanceCounter(&frameStart_);
-}
-
-void FrameLimiter::FrameEndWait()
-{
-    LARGE_INTEGER now;
+    LARGE_INTEGER now{};
     QueryPerformanceCounter(&now);
-    LONGLONG elapsed = now.QuadPart - frameStart_.QuadPart;
-    LONGLONG remain = targetTicks_ - elapsed;
-    if (remain <= 0) {
-        // Šù‚ÉƒtƒŒ[ƒ€ŠÔ‚ğ’´‰ß‚µ‚Ä‚¢‚éê‡‚Í‘Ò‚½‚È‚¢
+    frameStartCount_ = now.QuadPart;
+}
+
+void FrameLimiter::WaitForNextFrame()
+{
+    LARGE_INTEGER now{};
+    QueryPerformanceCounter(&now);
+    const long long remainingTicks = targetFrameTicks_ - (now.QuadPart - frameStartCount_);
+    if (remainingTicks <= 0) {
         return;
     }
 
-    // c‚èŠÔ‚ğƒ~ƒŠ•b‚É•ÏŠ·
-    double remainMs = (double)remain * 1000.0 / (double)freq_.QuadPart;
-
-    // c‚è‚ª\•ª‚É‚ ‚éê‡‚Í Sleep ‚Å‘å‚Ü‚©‚È‘Ò‚¿‚ğs‚¤i¸“xŒüã‚Ì‚½‚ß1msˆø‚­j
-    if (remainMs > 2.0) {
-        DWORD ms = (DWORD)(remainMs) - 1;
-        if (ms > 0) Sleep(ms);
+    // æ®‹ã‚ŠãŒååˆ†ã‚ã‚‹é–“ã¯ Sleep ã§CPUã‚’ä¼‘ã¾ã›ã€æœ€å¾Œã ã‘ã‚¹ãƒ”ãƒ³ã§ç²¾åº¦ã‚’å‡ºã™ã€‚
+    const double remainingMilliseconds =
+        static_cast<double>(remainingTicks) * 1000.0 / static_cast<double>(frequency_);
+    if (remainingMilliseconds > 2.0) {
+        Sleep(static_cast<DWORD>(remainingMilliseconds) - 1);
     }
-
-    // ƒXƒsƒ“‘Ò‚¿‚Å¸–§‡‚í‚¹
-    while (true) {
+    do {
         QueryPerformanceCounter(&now);
-        elapsed = now.QuadPart - frameStart_.QuadPart;
-        if (elapsed >= targetTicks_) break;
-        // ‚±‚±‚Å‚ ‚¦‚Ä’ZŠÔ‚Ìƒqƒ“ƒg‚ğ—^‚¦‚éi0msƒXƒŠ[ƒvj
-        Sleep(0);
-    }
-}
-
-void FrameLimiter::SetFPS(int fps)
-{
-    if (fps <= 0) return;
-    fps_ = fps;
-    targetTicks_ = freq_.QuadPart / fps_;
+    } while (now.QuadPart - frameStartCount_ < targetFrameTicks_);
 }

@@ -1,106 +1,120 @@
+﻿/// @file Enemy.h
+/// @brief 敵1体の状態・追跡AI・被弾処理を表す。
+
 #pragma once
-#include "DxLib.h"
-#include <unordered_map>
-#include <string>
+
+#include <array>
+#include <memory>
 #include <vector>
 
+#include "DxLib.h"
+
+class AssetManager;
 class NavMesh;
 
-class Enemy
-{
+/// @brief 敵のアニメーション種別。文字列キーではなく列挙型で扱う。
+enum class EnemyAnimation {
+    Idle,
+    Move,
+    Attack,
+    Count,
+};
+
+/// @brief 敵1体。
+/// @details モデル本体は複製ハンドルを所有し、アニメーションモデルは
+///          AssetManager のキャッシュを借りる。NavMesh も借用であり、
+///          所有者（SceneManager）より長生きしてはならない。
+class Enemy {
 public:
-    Enemy(const VECTOR& pos);
+    /// @param assetManager モデルキャッシュの所有者。
+    /// @param position 初期位置。
+    Enemy(AssetManager& assetManager, const VECTOR& position);
     ~Enemy();
 
-    // Simple AI / movement target
-    void Update(float dt);
-    void Update(float dt, const std::vector<Enemy*>& neighbors, const VECTOR& playerPos);
+    Enemy(const Enemy&) = delete;
+    Enemy& operator=(const Enemy&) = delete;
+
+    /// @brief 追跡・攻撃・空中状態を更新する。
+    /// @param deltaTime 世界時間でスケール済みの経過秒。
+    /// @param neighbors 敵同士の分離に使う全敵（自分を含む）。
+    /// @param playerPosition プレイヤーの現在位置。
+    void Update(float deltaTime,
+                const std::vector<std::unique_ptr<Enemy>>& neighbors,
+                const VECTOR& playerPosition);
+
+    /// @brief モデルを描画する。読み込み失敗時はワイヤーフレームで代替する。
     void Draw() const;
 
-    VECTOR GetPosition() const;
+    VECTOR GetPosition() const { return position_; }
+    float GetHitPoints() const { return hitPoints_; }
+    float GetMaxHitPoints() const { return maxHitPoints_; }
+    float GetWeakGauge() const { return weakGauge_; }
+    bool IsDead() const { return isDead_; }
+    bool IsWeak() const { return isWeak_; }
+    bool IsAirborne() const { return isAirborne_; }
+    /// @brief 攻撃の予備動作中か。頭上の警告表示に使う。
+    bool IsAttacking() const { return attackWindupTimer_ > 0.0f; }
 
-    // Nudge position by delta (used by scene manager separation pass)
-    void NudgePosition(const VECTOR& delta);
+    /// @brief 攻撃の命中判定タイミングが来ていればtrueを返し、状態を消費する。
+    bool ConsumeAttackHit();
 
-    // Combat-related
-    float GetWeakGauge() const { return weakGauge; }
-    bool  IsWeak() const { return isWeak; }
-    bool  IsAirborne() const { return airborne; }
-    float GetHP() const { return hp_; }
-    float GetMaxHP() const { return maxHp_; }
-    bool  IsDead() const { return dead_; }
-    bool  IsAttacking() const { return attackWindupTimer_ > 0.0f; }
-    bool  ConsumeAttackHit();
-
-    // Returns true when this hit kills the enemy.
+    /// @brief コイン反射の命中を適用する。
+    /// @param damage 与えるダメージ。
+    /// @param weakGain WEAKゲージの増加量。
+    /// @return この命中で倒れた場合はtrue。
     bool ApplyReflectHit(float damage, float weakGain);
-    void ApplyHitWEAK(float weakGain);
-    void Launch();
-    void FinishAssault();
-    // Animation
-    void LoadAnimations();
-    void PlayAnimation(const std::string& name, bool loop = false);
-    void UpdateAnimation(float dt);
-    void SetAnimationSpeed(const std::string& name, float speed) { animPlaybackSpeed_[name] = speed; }
 
-    // Simple AI / movement target
-    void SetTarget(const VECTOR& t) { targetPos_ = t; }
-    void SetNavMesh(const NavMesh* nav) { navMesh_ = nav; }
-    void RequestPathTo(const VECTOR& goal);
+    /// @brief 空中の敵への追撃を終え、地上へ戻す。
+    void FinishAirborneAssault();
 
-    // Line-of-sight check using NavMesh occupancy (samples along segment)
-    bool HasLineOfSight(const VECTOR& a, const VECTOR& b) const;
+    /// @brief 追跡目標を設定する。
+    void SetTargetPosition(const VECTOR& targetPosition) { targetPosition_ = targetPosition; }
+
+    /// @brief 経路探索に使うNavMeshを借用する。
+    void SetNavMesh(const NavMesh* navMesh) { navMesh_ = navMesh; }
 
 private:
-    int modelHandle_ = -1;
-    VECTOR pos_;
+    /// @brief アニメーション1本分の読み込み結果。
+    struct AnimationClip {
+        int modelHandle = -1; ///< AssetManager所有。解放しない。
+        float playbackSpeed = 1.0f;
+    };
 
-    // Animation / model attachments
-    std::unordered_map<std::string,int> animModelHandles_;
-    // optional: map animation name -> animation index inside anim model
-    std::unordered_map<std::string,int> animModelAnimIndex_;
-    std::unordered_map<std::string,bool> attachAttempted_;
-    // per-animation playback speed multiplier (1.0 = normal)
-    std::unordered_map<std::string,float> animPlaybackSpeed_;
-    int attachedAnimAttachIndex_ = -1;
-    // When attachment is not possible, draw the anim model directly as a fallback.
-    // Stores the anim model handle to draw instead of relying on attach API.
-    int animDirectModelHandle_ = -1;
-    float attachedAnimTotalTime_ = 0.0f;
-    std::string currentAnim_;
-    float animTime_ = 0.0f;
-    bool animLoop_ = true;
+    void LoadAnimations(AssetManager& assetManager);
+    void PlayAnimation(EnemyAnimation animation, bool isLooping);
+    void UpdateAnimation(float deltaTime);
+    void RequestPathTo(const VECTOR& goal);
+    bool HasLineOfSight(const VECTOR& from, const VECTOR& to) const;
+    void AddWeakGauge(float weakGain);
+    void Launch();
 
-    // orientation and movement
+    int modelHandle_ = -1; ///< 複製ハンドル。本オブジェクトが所有する。
+    VECTOR position_{};
     float yaw_ = 0.0f;
-    float moveSpeed_ = 3.5f;
-    float turnSpeed_ = 8.0f;
-    VECTOR targetPos_;
-    // NavMesh path following
-    const NavMesh* navMesh_ = nullptr;
-    std::vector<VECTOR> path_;
-    int currentPathIndex_ = 0;
-    float pathRecalcTimer_ = 0.0f;
 
-    float hp_ = 100.0f;
-    float maxHp_ = 100.0f;
-    bool dead_ = false;
+    std::array<AnimationClip, static_cast<size_t>(EnemyAnimation::Count)> animationClips_{};
+    EnemyAnimation currentAnimation_ = EnemyAnimation::Idle;
+    int attachedAnimationIndex_ = -1;
+    int directAnimationModelHandle_ = -1; ///< アタッチ失敗時の代替描画用（借用）。
+    float attachedAnimationTotalTime_ = 0.0f;
+    float animationTime_ = 0.0f;
+    bool isAnimationLooping_ = true;
+
+    const NavMesh* navMesh_ = nullptr;
+    VECTOR targetPosition_{};
+    std::vector<VECTOR> path_;
+    size_t currentPathIndex_ = 0;
+    float pathRecalculationTimer_ = 0.0f;
+
+    float hitPoints_ = 100.0f;
+    float maxHitPoints_ = 100.0f;
+    bool isDead_ = false;
     float attackCooldownTimer_ = 1.2f;
     float attackWindupTimer_ = 0.0f;
-    bool attackHitPending_ = false;
+    bool isAttackHitPending_ = false;
 
-    // WEAK / airborne
-    float weakGauge = 0.0f; // 0..100
-    bool  isWeak = false;
-    bool  airborne = false;
-
-    // simple vertical velocity for lift during launch
-    float velY = 0.0f;
-
-    // chase pause / spacing behaviour
-    float chasePauseTimer_ = 0.0f;
-    float chasePauseDuration_ = 1.2f;
-    float playerStopDistance_ = 2.2f;
-    float enemySeparationRadius_ = 1.5f;
-    float enemySeparationStrength_ = 2.8f;
+    float weakGauge_ = 0.0f; ///< 0〜100。満タンでWEAK状態になる。
+    bool isWeak_ = false;
+    bool isAirborne_ = false;
+    float verticalVelocity_ = 0.0f;
 };

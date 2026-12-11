@@ -1,362 +1,372 @@
+﻿/// @file Enemy.cpp
+/// @brief 敵の追跡・攻撃・被弾・描画の実装。
+
 #include "Enemy.h"
-#include "Log.h"
-#include "../Sys/Assets.h"
-#include <cmath>
+
 #include <algorithm>
-#include <string>
-#include <iostream>
-#include <cstdio>
-#ifdef _WIN32
-#include <windows.h>
-#endif
+#include <cmath>
+
+#include "../Sys/AssetManager.h"
 #include "NavMesh.h"
-#include <vector>
 
+namespace {
 
-static float NormalizeAngle(float a)
+constexpr float kModelScale = 0.04f;
+constexpr float kMoveSpeed = 3.5f;
+constexpr float kTurnSpeed = 8.0f;
+constexpr float kPlayerStopDistance = 2.2f;
+constexpr float kSeparationRadius = 1.5f;
+constexpr float kSeparationStrength = 2.8f;
+constexpr float kAttackRange = 2.45f;
+constexpr float kAttackWindupSeconds = 0.45f;
+constexpr float kAttackCooldownSeconds = 1.6f;
+constexpr float kPathRecalculationInterval = 0.2f;
+constexpr float kLaunchVelocity = 12.0f;
+constexpr float kGravity = 9.8f;
+constexpr float kArenaHalfSize = 48.0f;
+
+/// @brief 角度を -π〜π へ正規化する。
+float NormalizeAngle(float angle)
 {
-    while (a > 3.14159265f) a -= 6.2831853f;
-    while (a < -3.14159265f) a += 6.2831853f;
-    return a;
+    while (angle > DX_PI_F) {
+        angle -= DX_PI_F * 2.0f;
+    }
+    while (angle < -DX_PI_F) {
+        angle += DX_PI_F * 2.0f;
+    }
+    return angle;
 }
 
-static float ApproachAngle(float current, float target, float maxDelta)
+/// @brief 現在角度から目標角度へ、最大変化量の範囲で近づける。
+float ApproachAngle(float current, float target, float maxDelta)
 {
-    float diff = NormalizeAngle(target - current);
-    if (diff > maxDelta) diff = maxDelta;
-    if (diff < -maxDelta) diff = -maxDelta;
-    return NormalizeAngle(current + diff);
+    const float difference = std::clamp(NormalizeAngle(target - current), -maxDelta, maxDelta);
+    return NormalizeAngle(current + difference);
 }
 
-// DXLib functions used: MV1LoadModel, MV1SetPosition, MV1SetRotationXYZ, MV1DrawModel,
-// MV1DeleteModel, MV1AttachAnim, MV1GetAttachAnimTotalTime, MV1SetAttachAnimTime,
-// MV1DetachAnim
+} // namespace
 
-Enemy::Enemy(const VECTOR& pos)
-    : pos_(pos)
+Enemy::Enemy(AssetManager& assetManager, const VECTOR& position)
+    : position_(position), targetPosition_(position)
 {
-    // try to load base model: prefer NX, fall back to mirai
-    LogMsg("Enemy: constructor start");
-    // Use AssetsMgr to obtain a duplicated instance of the shared base model.
-    AssetsMgr& am = GetAssetsMgr();
-    modelHandle_ = am.CreateEnemyModelInstance();
-    if (modelHandle_ >= 0) {
-        LogMsg(std::string("Enemy: created duplicated base model (handle=") + std::to_string(modelHandle_) + ")");
-    } else {
-        LogMsg("Enemy: failed to create duplicated base model from shared assets");
+    const int baseModel = assetManager.LoadFirstAvailableModel(
+        {"assets/models/NX.mv1", "assets/models/mirai.mv1"});
+    modelHandle_ = assetManager.CreateModelInstance(baseModel);
+    if (modelHandle_ != -1) {
+        MV1SetScale(modelHandle_, VGet(kModelScale, kModelScale, kModelScale));
     }
-    // scale down base model for visual size
-    if (modelHandle_ >= 0) {
-        MV1SetScale(modelHandle_, VGet(0.04f, 0.04f, 0.04f));
+    LoadAnimations(assetManager);
+    if (modelHandle_ != -1) {
+        PlayAnimation(EnemyAnimation::Idle, true);
     }
-    // load animations
-    LoadAnimations();
-    // default playback speed: make move animation slightly faster
-    SetAnimationSpeed("move", 30.0f);
-    attachedAnimAttachIndex_ = -1;
-    currentAnim_ = "idle";
-    animTime_ = 0.0f;
-    animLoop_ = true;
-    yaw_ = 0.0f;
-    moveSpeed_ = 3.5f;
-    targetPos_ = pos_;
-    // start idle if model loaded
-    if (modelHandle_ >= 0) PlayAnimation("idle", true);
-}
-
-void Enemy::RequestPathTo(const VECTOR& goal)
-{
-    if (!navMesh_) return;
-    // If the goal cell is not walkable, find the nearest walkable cell and request
-    // a path to that cell instead. This prevents freezing pursuit when the target
-    // (player) stands on an impassable node ? enemy will approach as close as
-    // possible rather than stop chasing entirely.
-    int gx, gz;
-    VECTOR adjustedGoal = goal;
-    if (navMesh_->WorldToCell(goal, gx, gz)) {
-        if (!navMesh_->IsWalkable(gx, gz)) {
-            const int maxRadius = 10; // search up to this many cells away
-            bool found = false;
-            for (int r = 1; r <= maxRadius && !found; ++r) {
-                for (int dx = -r; dx <= r && !found; ++dx) {
-                    for (int dz = -r; dz <= r && !found; ++dz) {
-                        // only consider cells on current ring (chebyshev distance)
-                        if ((std::max)(std::abs(dx), std::abs(dz)) != r) continue;
-                        int cx = gx + dx;
-                        int cz = gz + dz;
-                        if (navMesh_->IsWalkable(cx, cz)) {
-                            adjustedGoal = navMesh_->CellToWorld(cx, cz);
-                            found = true;
-                        }
-                    }
-                }
-            }
-            // if none found within radius, adjustedGoal remains original and FindPath
-            // will likely return empty; that's acceptable fallback.
-        }
-    }
-
-    path_ = navMesh_->FindPath(pos_, adjustedGoal);
-    currentPathIndex_ = 0;
-}
-
-bool Enemy::HasLineOfSight(const VECTOR& a, const VECTOR& b) const
-{
-    // If no NavMesh available, assume visible
-    if (!navMesh_) return true;
-
-    // sample along segment a->b and ensure sampled cells are walkable
-    const int samples = 8;
-    for (int i = 1; i < samples; ++i) {
-        float t = (float)i / (float)samples;
-        VECTOR p = VGet(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t);
-        int cx, cz;
-        if (!navMesh_->WorldToCell(p, cx, cz)) return false;
-        if (!navMesh_->IsWalkable(cx, cz)) return false;
-    }
-    return true;
 }
 
 Enemy::~Enemy()
 {
-    // delete loaded models if owned
-    // modelHandle_ is a duplicated instance created via AssetsMgr::CreateEnemyModelInstance
-    if (modelHandle_ >= 0) MV1DeleteModel(modelHandle_);
-    // animModelHandles_ store shared cached handles from AssetsMgr; do NOT delete them here.
+    // アニメーションモデルはAssetManager所有のため、ここでは解放しない。
+    if (modelHandle_ != -1) {
+        MV1DeleteModel(modelHandle_);
+    }
 }
 
-void Enemy::Update(float dt)
+void Enemy::RequestPathTo(const VECTOR& goal)
 {
-    Update(dt, {}, targetPos_);
-}
+    if (navMesh_ == nullptr) {
+        return;
+    }
 
-void Enemy::Update(float dt, const std::vector<Enemy*>& neighbors, const VECTOR& playerPos)
-{
-    if (dead_) return;
-
-    if (attackCooldownTimer_ > 0.0f) attackCooldownTimer_ = (std::max)(0.0f, attackCooldownTimer_ - dt);
-
-    // Airborne vertical physics. Landing without a follow-up resets WEAK.
-    if (airborne) {
-        velY -= 9.8f * dt;
-        pos_.y += velY * dt;
-        if (pos_.y <= 0.0f) {
-            pos_.y = 0.0f;
-            airborne = false;
-            velY = 0.0f;
-            isWeak = false;
-            weakGauge = 0.0f;
+    // 目標セルが通行不可でも追跡を止めないよう、近くの通行可能セルへ寄せる。
+    VECTOR adjustedGoal = goal;
+    int goalCellX = 0;
+    int goalCellZ = 0;
+    if (navMesh_->WorldToCell(goal, goalCellX, goalCellZ) &&
+        !navMesh_->IsWalkable(goalCellX, goalCellZ)) {
+        constexpr int kMaxSearchRadius = 10;
+        bool found = false;
+        for (int radius = 1; radius <= kMaxSearchRadius && !found; ++radius) {
+            for (int offsetX = -radius; offsetX <= radius && !found; ++offsetX) {
+                for (int offsetZ = -radius; offsetZ <= radius && !found; ++offsetZ) {
+                    if (std::max(std::abs(offsetX), std::abs(offsetZ)) != radius) {
+                        continue;
+                    }
+                    const int cellX = goalCellX + offsetX;
+                    const int cellZ = goalCellZ + offsetZ;
+                    if (navMesh_->IsWalkable(cellX, cellZ)) {
+                        adjustedGoal = navMesh_->CellToWorld(cellX, cellZ);
+                        found = true;
+                    }
+                }
+            }
         }
     }
 
-    if (attachedAnimAttachIndex_ == -1 && modelHandle_ >= 0 && !currentAnim_.empty()) {
-        PlayAnimation(currentAnim_, animLoop_);
+    path_ = navMesh_->FindPath(position_, adjustedGoal);
+    currentPathIndex_ = 0;
+}
+
+bool Enemy::HasLineOfSight(const VECTOR& from, const VECTOR& to) const
+{
+    if (navMesh_ == nullptr) {
+        return true;
+    }
+    // 線分上を等間隔にサンプリングし、通行不可セルを横切っていないか見る。
+    constexpr int kSampleCount = 8;
+    for (int i = 1; i < kSampleCount; ++i) {
+        const float ratio = static_cast<float>(i) / static_cast<float>(kSampleCount);
+        const VECTOR sample = VGet(from.x + (to.x - from.x) * ratio,
+                                   from.y + (to.y - from.y) * ratio,
+                                   from.z + (to.z - from.z) * ratio);
+        int cellX = 0;
+        int cellZ = 0;
+        if (!navMesh_->WorldToCell(sample, cellX, cellZ) ||
+            !navMesh_->IsWalkable(cellX, cellZ)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void Enemy::Update(float deltaTime,
+                   const std::vector<std::unique_ptr<Enemy>>& neighbors,
+                   const VECTOR& playerPosition)
+{
+    if (isDead_) {
+        return;
+    }
+    attackCooldownTimer_ = std::max(0.0f, attackCooldownTimer_ - deltaTime);
+
+    // 打ち上げ中は重力で落下し、着地したらWEAK状態を解除する。
+    if (isAirborne_) {
+        verticalVelocity_ -= kGravity * deltaTime;
+        position_.y += verticalVelocity_ * deltaTime;
+        if (position_.y <= 0.0f) {
+            position_.y = 0.0f;
+            isAirborne_ = false;
+            verticalVelocity_ = 0.0f;
+            isWeak_ = false;
+            weakGauge_ = 0.0f;
+        }
     }
 
-    VECTOR toPlayer = VSub(playerPos, pos_);
-    const float playerDistXZ = sqrtf(toPlayer.x * toPlayer.x + toPlayer.z * toPlayer.z);
-    auto facePlayer = [&]() {
-        if (playerDistXZ <= 0.001f) return;
-        float targetYaw = atan2f(toPlayer.x, toPlayer.z) + 3.14159265f;
-        yaw_ = ApproachAngle(yaw_, targetYaw, turnSpeed_ * dt);
+    if (attachedAnimationIndex_ == -1 && modelHandle_ != -1) {
+        PlayAnimation(currentAnimation_, isAnimationLooping_);
+    }
+
+    const VECTOR toPlayer = VSub(playerPosition, position_);
+    const float playerDistance = std::sqrt(toPlayer.x * toPlayer.x + toPlayer.z * toPlayer.z);
+    const auto facePlayer = [this, &toPlayer, playerDistance, deltaTime]() {
+        if (playerDistance <= 0.001f) {
+            return;
+        }
+        // モデルの正面が進行方向と180度ずれているためπを足す。
+        const float targetYaw = std::atan2(toPlayer.x, toPlayer.z) + DX_PI_F;
+        yaw_ = ApproachAngle(yaw_, targetYaw, kTurnSpeed * deltaTime);
     };
 
-    // Attack: clear wind-up, then one pending hit for SceneMgr to resolve.
+    // 攻撃は予備動作（警告表示）を挟み、終了時に命中判定を1回だけ発生させる。
     if (attackWindupTimer_ > 0.0f) {
-        attackWindupTimer_ -= dt;
+        attackWindupTimer_ -= deltaTime;
         facePlayer();
         if (attackWindupTimer_ <= 0.0f) {
             attackWindupTimer_ = 0.0f;
-            attackHitPending_ = true;
-            attackCooldownTimer_ = 1.6f;
-            if (currentAnim_ != "idle") PlayAnimation("idle", true);
+            isAttackHitPending_ = true;
+            attackCooldownTimer_ = kAttackCooldownSeconds;
+            if (currentAnimation_ != EnemyAnimation::Idle) {
+                PlayAnimation(EnemyAnimation::Idle, true);
+            }
         }
-        UpdateAnimation(dt);
+        UpdateAnimation(deltaTime);
         return;
     }
-    if (!airborne && playerDistXZ <= 2.45f && attackCooldownTimer_ <= 0.0f) {
-        attackWindupTimer_ = 0.45f;
+    if (!isAirborne_ && playerDistance <= kAttackRange && attackCooldownTimer_ <= 0.0f) {
+        attackWindupTimer_ = kAttackWindupSeconds;
         facePlayer();
-        PlayAnimation("attack", false);
-        UpdateAnimation(dt);
+        PlayAnimation(EnemyAnimation::Attack, false);
+        UpdateAnimation(deltaTime);
         return;
     }
 
-    pathRecalcTimer_ -= dt;
-    if (navMesh_ && pathRecalcTimer_ <= 0.0f && !airborne) {
-        pathRecalcTimer_ = 0.2f;
-        RequestPathTo(targetPos_);
+    pathRecalculationTimer_ -= deltaTime;
+    if (navMesh_ != nullptr && pathRecalculationTimer_ <= 0.0f && !isAirborne_) {
+        pathRecalculationTimer_ = kPathRecalculationInterval;
+        RequestPathTo(targetPosition_);
     }
 
-    // Follow the NavMesh path; only cut directly to the player with line of sight.
-    VECTOR moveTarget = targetPos_;
-    if (!path_.empty() && currentPathIndex_ < (int)path_.size()) {
-        while (currentPathIndex_ < (int)path_.size()) {
-            VECTOR wp = path_[currentPathIndex_];
-            float dx = wp.x - pos_.x;
-            float dz = wp.z - pos_.z;
-            if (dx * dx + dz * dz > 0.36f) break;
+    // 経路を辿りつつ、見通せる範囲では先のウェイポイントへ近道する。
+    VECTOR moveTarget = targetPosition_;
+    if (!path_.empty() && currentPathIndex_ < path_.size()) {
+        while (currentPathIndex_ < path_.size()) {
+            const VECTOR waypoint = path_[currentPathIndex_];
+            const float offsetX = waypoint.x - position_.x;
+            const float offsetZ = waypoint.z - position_.z;
+            if (offsetX * offsetX + offsetZ * offsetZ > 0.36f) {
+                break;
+            }
             ++currentPathIndex_;
         }
-        if (currentPathIndex_ < (int)path_.size()) {
-            int bestIndex = currentPathIndex_;
-            const int lastIndex = (int)path_.size() - 1;
-            for (int i = currentPathIndex_; i <= lastIndex && i <= currentPathIndex_ + 4; ++i) {
-                if (HasLineOfSight(pos_, path_[i])) bestIndex = i;
+        if (currentPathIndex_ < path_.size()) {
+            size_t bestIndex = currentPathIndex_;
+            const size_t lastCheckedIndex =
+                std::min(path_.size() - 1, currentPathIndex_ + 4);
+            for (size_t i = currentPathIndex_; i <= lastCheckedIndex; ++i) {
+                if (HasLineOfSight(position_, path_[i])) {
+                    bestIndex = i;
+                }
             }
             currentPathIndex_ = bestIndex;
             moveTarget = path_[bestIndex];
         }
-    } else if (navMesh_ && !HasLineOfSight(pos_, targetPos_)) {
-        moveTarget = pos_; // no path and no sight: do not walk through blocked cells
+    } else if (navMesh_ != nullptr && !HasLineOfSight(position_, targetPosition_)) {
+        moveTarget = position_; // 経路も見通しも無ければ壁を抜けて歩かない。
     }
-    if (HasLineOfSight(pos_, playerPos)) moveTarget = playerPos;
+    if (HasLineOfSight(position_, playerPosition)) {
+        moveTarget = playerPosition;
+    }
 
     VECTOR desiredMove = VGet(0.0f, 0.0f, 0.0f);
-    if (!airborne && playerDistXZ > playerStopDistance_) {
-        VECTOR toTarget = VSub(moveTarget, pos_);
-        float len = sqrtf(toTarget.x * toTarget.x + toTarget.z * toTarget.z);
-        if (len > 0.001f) desiredMove = VGet(toTarget.x / len, 0.0f, toTarget.z / len);
-    }
-
-    for (Enemy* other : neighbors) {
-        if (!other || other == this || other->IsDead()) continue;
-        VECTOR diff = VSub(pos_, other->GetPosition());
-        float distXZ = sqrtf(diff.x * diff.x + diff.z * diff.z);
-        if (distXZ > 0.0001f && distXZ < enemySeparationRadius_) {
-            float push = enemySeparationRadius_ - distXZ;
-            desiredMove.x += (diff.x / distXZ) * push * enemySeparationStrength_;
-            desiredMove.z += (diff.z / distXZ) * push * enemySeparationStrength_;
+    if (!isAirborne_ && playerDistance > kPlayerStopDistance) {
+        const VECTOR toTarget = VSub(moveTarget, position_);
+        const float length = std::sqrt(toTarget.x * toTarget.x + toTarget.z * toTarget.z);
+        if (length > 0.001f) {
+            desiredMove = VGet(toTarget.x / length, 0.0f, toTarget.z / length);
         }
     }
 
-    float moveLen = sqrtf(desiredMove.x * desiredMove.x + desiredMove.z * desiredMove.z);
-    if (moveLen > 0.0001f && !airborne) {
-        VECTOR dir = VGet(desiredMove.x / moveLen, 0.0f, desiredMove.z / moveLen);
-        pos_.x += dir.x * moveSpeed_ * dt;
-        pos_.z += dir.z * moveSpeed_ * dt;
-        pos_.x = (std::max)(-48.0f, (std::min)(48.0f, pos_.x));
-        pos_.z = (std::max)(-48.0f, (std::min)(48.0f, pos_.z));
-        facePlayer();
-        if (currentAnim_ != "move") PlayAnimation("move", true);
-    } else if (!airborne && currentAnim_ != "idle") {
-        PlayAnimation("idle", true);
+    // 敵同士が重ならないよう、近い相手から離れる力を加える。
+    for (const std::unique_ptr<Enemy>& other : neighbors) {
+        if (!other || other.get() == this || other->IsDead()) {
+            continue;
+        }
+        const VECTOR difference = VSub(position_, other->GetPosition());
+        const float distanceSquared = difference.x * difference.x + difference.z * difference.z;
+        if (distanceSquared <= 0.0001f ||
+            distanceSquared >= kSeparationRadius * kSeparationRadius) {
+            continue;
+        }
+        const float distance = std::sqrt(distanceSquared);
+        const float push = (kSeparationRadius - distance) * kSeparationStrength / distance;
+        desiredMove.x += difference.x * push;
+        desiredMove.z += difference.z * push;
     }
 
-    UpdateAnimation(dt);
+    const float moveLength =
+        std::sqrt(desiredMove.x * desiredMove.x + desiredMove.z * desiredMove.z);
+    if (moveLength > 0.0001f && !isAirborne_) {
+        position_.x += desiredMove.x / moveLength * kMoveSpeed * deltaTime;
+        position_.z += desiredMove.z / moveLength * kMoveSpeed * deltaTime;
+        position_.x = std::clamp(position_.x, -kArenaHalfSize, kArenaHalfSize);
+        position_.z = std::clamp(position_.z, -kArenaHalfSize, kArenaHalfSize);
+        facePlayer();
+        if (currentAnimation_ != EnemyAnimation::Move) {
+            PlayAnimation(EnemyAnimation::Move, true);
+        }
+    } else if (!isAirborne_ && currentAnimation_ != EnemyAnimation::Idle) {
+        PlayAnimation(EnemyAnimation::Idle, true);
+    }
+
+    UpdateAnimation(deltaTime);
 }
 
 void Enemy::Draw() const
 {
-    // If attach failed for current animation, we may draw the anim model directly as a fallback.
-    if (animDirectModelHandle_ >= 0) {
-        MV1SetPosition(animDirectModelHandle_, pos_);
-        VECTOR rot = VGet(0.0f, yaw_, 0.0f);
-        MV1SetRotationXYZ(animDirectModelHandle_, rot);
-        MV1DrawModel(animDirectModelHandle_);
+    if (directAnimationModelHandle_ != -1) {
+        MV1SetScale(directAnimationModelHandle_,
+                    VGet(kModelScale, kModelScale, kModelScale));
+        MV1SetPosition(directAnimationModelHandle_, position_);
+        MV1SetRotationXYZ(directAnimationModelHandle_, VGet(0.0f, yaw_, 0.0f));
+        MV1DrawModel(directAnimationModelHandle_);
+        return;
+    }
+    if (modelHandle_ != -1) {
+        MV1SetPosition(modelHandle_, position_);
+        MV1SetRotationXYZ(modelHandle_, VGet(0.0f, yaw_, 0.0f));
+        MV1DrawModel(modelHandle_);
         return;
     }
 
-    if (modelHandle_ >= 0) {
-        // set position and rotation then draw
-        MV1SetPosition(modelHandle_, pos_);
-        VECTOR rot = VGet(0.0f, yaw_, 0.0f);
-        MV1SetRotationXYZ(modelHandle_, rot);
-        MV1DrawModel(modelHandle_);
-    } else {
-        // fallback: draw box
-        const float halfX = 0.5f;
-        const float halfZ = 0.5f;
-        const float height = 2.0f;
-
-        VECTOR base = pos_; // base center
-        VECTOR corners[8]{};
-        // bottom face
-        corners[0] = VAdd(base, VGet(-halfX, 0.0f, -halfZ));
-        corners[1] = VAdd(base, VGet( halfX, 0.0f, -halfZ));
-        corners[2] = VAdd(base, VGet( halfX, 0.0f,  halfZ));
-        corners[3] = VAdd(base, VGet(-halfX, 0.0f,  halfZ));
-        // top face
-        corners[4] = VAdd(base, VGet(-halfX, height, -halfZ));
-        corners[5] = VAdd(base, VGet( halfX, height, -halfZ));
-        corners[6] = VAdd(base, VGet( halfX, height,  halfZ));
-        corners[7] = VAdd(base, VGet(-halfX, height,  halfZ));
-
-        unsigned int colEdge = isWeak ? GetColor(200,200,255) : GetColor(255,100,100);
-
-        auto drawEdge3D = [&](int a, int b){
-            DrawLine3D(corners[a], corners[b], colEdge);
-        };
-
-        // bottom
-        drawEdge3D(0,1); drawEdge3D(1,2); drawEdge3D(2,3); drawEdge3D(3,0);
-        // top
-        drawEdge3D(4,5); drawEdge3D(5,6); drawEdge3D(6,7); drawEdge3D(7,4);
-        // verticals
-        drawEdge3D(0,4); drawEdge3D(1,5); drawEdge3D(2,6); drawEdge3D(3,7);
+    // モデルが無い環境でも敵の位置が分かるよう、箱のワイヤーフレームで代替する。
+    constexpr float kHalfWidth = 0.5f;
+    constexpr float kHeight = 2.0f;
+    const unsigned int color = isWeak_ ? GetColor(200, 200, 255) : GetColor(255, 100, 100);
+    VECTOR corners[8];
+    corners[0] = VAdd(position_, VGet(-kHalfWidth, 0.0f, -kHalfWidth));
+    corners[1] = VAdd(position_, VGet(kHalfWidth, 0.0f, -kHalfWidth));
+    corners[2] = VAdd(position_, VGet(kHalfWidth, 0.0f, kHalfWidth));
+    corners[3] = VAdd(position_, VGet(-kHalfWidth, 0.0f, kHalfWidth));
+    corners[4] = VAdd(position_, VGet(-kHalfWidth, kHeight, -kHalfWidth));
+    corners[5] = VAdd(position_, VGet(kHalfWidth, kHeight, -kHalfWidth));
+    corners[6] = VAdd(position_, VGet(kHalfWidth, kHeight, kHalfWidth));
+    corners[7] = VAdd(position_, VGet(-kHalfWidth, kHeight, kHalfWidth));
+    constexpr int kEdges[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0},
+                                   {4, 5}, {5, 6}, {6, 7}, {7, 4},
+                                   {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+    for (const auto& edge : kEdges) {
+        DrawLine3D(corners[edge[0]], corners[edge[1]], color);
     }
-}
-
-VECTOR Enemy::GetPosition() const { return pos_; }
-
-void Enemy::NudgePosition(const VECTOR& delta)
-{
-    pos_.x += delta.x;
-    pos_.y += delta.y;
-    pos_.z += delta.z;
 }
 
 bool Enemy::ConsumeAttackHit()
 {
-    const bool pending = attackHitPending_;
-    attackHitPending_ = false;
-    return pending && !dead_;
+    const bool wasPending = isAttackHitPending_;
+    isAttackHitPending_ = false;
+    return wasPending && !isDead_;
 }
 
 bool Enemy::ApplyReflectHit(float damage, float weakGain)
 {
-    if (dead_ || damage <= 0.0f) return dead_;
-    hp_ = (std::max)(0.0f, hp_ - damage);
-    if (hp_ <= 0.0f) {
-        dead_ = true;
-        airborne = false;
-        isWeak = false;
+    if (isDead_ || damage <= 0.0f) {
+        return isDead_;
+    }
+    hitPoints_ = std::max(0.0f, hitPoints_ - damage);
+    if (hitPoints_ <= 0.0f) {
+        isDead_ = true;
+        isAirborne_ = false;
+        isWeak_ = false;
         attackWindupTimer_ = 0.0f;
-        attackHitPending_ = false;
-        pos_.y = 0.0f;
-        velY = 0.0f;
+        isAttackHitPending_ = false;
+        position_.y = 0.0f;
+        verticalVelocity_ = 0.0f;
         return true;
     }
-    ApplyHitWEAK(weakGain);
-    if (isWeak) Launch();
+    AddWeakGauge(weakGain);
+    if (isWeak_) {
+        Launch();
+    }
     return false;
 }
 
-void Enemy::ApplyHitWEAK(float weakGain)
+void Enemy::AddWeakGauge(float weakGain)
 {
-    if (dead_ || isWeak) return;
-    weakGauge = (std::min)(100.0f, weakGauge + weakGain);
-    if (weakGauge >= 100.0f) isWeak = true;
+    if (isDead_ || isWeak_) {
+        return;
+    }
+    weakGauge_ = std::min(100.0f, weakGauge_ + weakGain);
+    if (weakGauge_ >= 100.0f) {
+        isWeak_ = true;
+    }
 }
 
 void Enemy::Launch()
 {
-    if (!dead_ && isWeak && !airborne) {
-        airborne = true;
-        velY = 12.0f;
-        attackWindupTimer_ = 0.0f;
-        attackHitPending_ = false;
+    if (isDead_ || !isWeak_ || isAirborne_) {
+        return;
     }
+    isAirborne_ = true;
+    verticalVelocity_ = kLaunchVelocity;
+    attackWindupTimer_ = 0.0f;
+    isAttackHitPending_ = false;
 }
 
-void Enemy::FinishAssault()
+void Enemy::FinishAirborneAssault()
 {
-    if (airborne) {
-        airborne = false;
-        isWeak = false;
-        weakGauge = 0.0f;
-        pos_.y = 0.0f;
-        velY = 0.0f;
-        attackCooldownTimer_ = (std::max)(attackCooldownTimer_, 0.8f);
+    if (!isAirborne_) {
+        return;
     }
+    isAirborne_ = false;
+    isWeak_ = false;
+    weakGauge_ = 0.0f;
+    position_.y = 0.0f;
+    verticalVelocity_ = 0.0f;
+    // 着地直後に即攻撃されないよう、短い猶予を置く。
+    attackCooldownTimer_ = std::max(attackCooldownTimer_, 0.8f);
 }

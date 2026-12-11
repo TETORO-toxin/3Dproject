@@ -1,41 +1,26 @@
-// FrameLimiter.h
-// ŠT—v:
-//  - ŒÅ’èƒtƒŒ[ƒ€ƒŒ[ƒg(FPS)‚Åƒ‹[ƒv‚ğ§Œä‚·‚éƒ†[ƒeƒBƒŠƒeƒBƒNƒ‰ƒX
-//  - ‚¸“xƒ^ƒCƒ}[(QueryPerformanceCounter)‚ğ—p‚¢‚ÄASleep‚É‚æ‚é‘e‚¢‘Ò‚¿ŠÔ
-//    ‚ÆƒXƒsƒ“‘Ò‚¿‚É‚æ‚é”÷’²®‚ğ‘g‚İ‡‚í‚¹‚ÄˆÀ’è‚µ‚½ƒtƒŒ[ƒ€ƒŒ[ƒg‚ğÀŒ»‚µ‚Ü‚·B
-//  - ‚Ç‚ÌƒfƒBƒXƒvƒŒƒC‚â‰ğ‘œ“x‚Å“®ì‚µ‚Ä‚¢‚Ä‚àACPUŠÔ‚ÉˆË‘¶‚¹‚¸‚É“¯‚¶FPS‚ğ–Úw‚µ‚Ü‚·B
-//
-// g‚¢•û:
-//  FrameLimiter limiter(60); // 60FPSŒÅ’è
-//  while(...) {
-//    limiter.FrameStart();   // ƒtƒŒ[ƒ€æ“ª‚ÅŒÄ‚Ô
-//    // XV/•`‰æˆ—
-//    limiter.FrameEndWait(); // ƒtƒŒ[ƒ€––”ö‚ÅŒÄ‚ÔiŸƒtƒŒ[ƒ€ŠJn‚Ü‚Å‘Ò‹@j
-//  }
+ï»¿/// @file FrameLimiter.h
+/// @brief ç›®æ¨™ãƒ•ãƒ¬ãƒ¼ãƒ ãƒ¬ãƒ¼ãƒˆã«åˆã‚ã›ã¦ãƒ¡ã‚¤ãƒ³ãƒ«ãƒ¼ãƒ—ã‚’å¾…æ©Ÿã•ã›ã‚‹ã€‚
 
 #pragma once
 
 #include <Windows.h>
 
+/// @brief é«˜ç²¾åº¦ã‚¿ã‚¤ãƒãƒ¼ã§ãƒ•ãƒ¬ãƒ¼ãƒ æ™‚é–“ã‚’ãã‚ãˆã‚‹ã€‚
+/// @details Sleep ã®ç²—ã•ã‚’æœ€å¾Œã®çŸ­ã„ã‚¹ãƒ”ãƒ³å¾…æ©Ÿã§è£œã„ã€è¡¨ç¤ºç’°å¢ƒã«ä¾ã‚‰ãš
+///          ä¸€å®šã®æ›´æ–°é–“éš”ã‚’ä¿ã¤ã€‚
 class FrameLimiter {
 public:
-    // fps: –Ú•WƒtƒŒ[ƒ€ƒŒ[ƒgi—á: 60j
-    explicit FrameLimiter(int fps = 60);
-    ~FrameLimiter();
+    /// @param targetFramesPerSecond ç›®æ¨™ãƒ•ãƒ¬ãƒ¼ãƒ ãƒ¬ãƒ¼ãƒˆã€‚
+    explicit FrameLimiter(int targetFramesPerSecond = 60);
 
-    // ƒtƒŒ[ƒ€‚ÌŠJn‚ÉŒÄ‚Ô
-    void FrameStart();
+    /// @brief ãƒ•ãƒ¬ãƒ¼ãƒ é–‹å§‹æ™‚åˆ»ã‚’è¨˜éŒ²ã™ã‚‹ã€‚
+    void BeginFrame();
 
-    // ƒtƒŒ[ƒ€‚ÌI—¹‚ÉŒÄ‚ñ‚ÅAŸƒtƒŒ[ƒ€ŠJn‚Ü‚Å‘Ò‹@‚·‚é
-    void FrameEndWait();
-
-    // Œ»İİ’è‚³‚ê‚Ä‚¢‚éFPS‚ğæ“¾/•ÏX
-    int GetFPS() const { return fps_; }
-    void SetFPS(int fps);
+    /// @brief æ¬¡ãƒ•ãƒ¬ãƒ¼ãƒ ã®é–‹å§‹æ™‚åˆ»ã¾ã§å¾…æ©Ÿã™ã‚‹ã€‚
+    void WaitForNextFrame();
 
 private:
-    int fps_;                   // –Ú•WFPS
-    LARGE_INTEGER freq_;        // ƒpƒtƒH[ƒ}ƒ“ƒXƒJƒEƒ“ƒ^‚Ìü”g”
-    LARGE_INTEGER frameStart_;  // ƒtƒŒ[ƒ€ŠJn‚ÌQÆ
-    LONGLONG targetTicks_;      // 1ƒtƒŒ[ƒ€‚Ì–Ú•WƒeƒBƒbƒN”
+    long long frequency_ = 0;
+    long long frameStartCount_ = 0;
+    long long targetFrameTicks_ = 0;
 };
