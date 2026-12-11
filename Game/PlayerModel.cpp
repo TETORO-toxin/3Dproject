@@ -20,9 +20,9 @@ struct AnimationSource {
 constexpr AnimationSource kAnimationSources[] = {
     // 待機と移動はそのままだと速く見えるため、再生時間を伸ばして落ち着かせる。
     {PlayerAnimation::Idle, "assets/models/mirai_Idle.mv1", 2.0f},
-    {PlayerAnimation::Move, "assets/models/mirai_move2.mv1", 2.5f},
-    {PlayerAnimation::Jump, "assets/models/mirai_jump.mv1", 1.0f},
-    {PlayerAnimation::Dodge, "assets/models/mirai_dodge.mv1", 1.0f},
+    {PlayerAnimation::Move, "assets/models/mirai_move2.mv1", 2.0f},
+    {PlayerAnimation::Jump, "assets/models/mirai_jump.mv1", 0.65f},
+    {PlayerAnimation::Dodge, "assets/models/mirai_dodge.mv1", 0.45f},
     {PlayerAnimation::Aim, "assets/models/mirai_Aim.mv1", 1.0f},
 };
 

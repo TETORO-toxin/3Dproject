@@ -10,15 +10,23 @@
 
 namespace {
 
-constexpr float kSpringStiffness = 55.0f;
-constexpr float kSpringDamping = 15.0f; // 臨界減衰 2*sqrt(55) ≒ 14.8 に近い値。
-constexpr float kControllerYawSpeed = 2.2f;
-constexpr float kControllerPitchSpeed = 1.7f;
-constexpr float kMouseSensitivity = 0.0022f;
-constexpr float kOrbitRadius = 11.5f;
+// 臨界減衰付近に置き、遅れと行き過ぎの両方を抑える。
+constexpr float kSpringStiffness = 110.0f;
+constexpr float kSpringDamping = 21.0f;
+constexpr float kLockOnSpringStiffness = 140.0f;
+constexpr float kLockOnSpringDamping = 24.0f;
+constexpr float kAimSpringStiffness = 180.0f;
+constexpr float kAimSpringDamping = 27.0f;
+constexpr float kControllerYawSpeed = 3.0f;
+constexpr float kControllerPitchSpeed = 2.3f;
+constexpr float kMouseSensitivity = 0.0028f;
+constexpr float kOrbitRadius = 14.5f;
+constexpr float kNormalFieldOfView = 1.08f;
+constexpr float kLockOnFieldOfView = 1.04f;
+constexpr float kAimFieldOfView = 1.00f;
 // アリーナは平坦な地面（y=0）を前提とする。
 constexpr float kMinimumHeightAboveGround = 1.0f;
-constexpr float kMinimumHeightAbovePlayer = 1.8f;
+constexpr float kMinimumHeightAbovePlayer = 2.2f;
 } // namespace
 
 void CameraRig::ResetForBattle()
@@ -26,15 +34,15 @@ void CameraRig::ResetForBattle()
     // 敵のいる+Z方向を向く。オービットの中心はプレイヤーの後方に置かれるため、
     // yaw=πでカメラは-Z側に来る。
     yaw_ = DX_PI_F;
-    pitch_ = 0.22f;
-    position_ = VGet(0.0f, 4.1f, -11.0f);
+    pitch_ = 0.18f;
+    position_ = VGet(0.0f, 4.6f, -14.0f);
     velocity_ = VGet(0.0f, 0.0f, 0.0f);
     targetPosition_ = VGet(0.0f, 1.6f, 0.0f);
     lastForwardXZ_ = VGet(0.0f, 0.0f, 1.0f);
     hasMouseCenter_ = false;
     isFrozenAbovePlayer_ = false;
     wasTrackingTarget_ = false;
-    fieldOfView_ = 0.96f;
+    fieldOfView_ = kNormalFieldOfView;
 }
 
 void CameraRig::Update(const VECTOR& playerPosition,
@@ -70,31 +78,34 @@ void CameraRig::Update(const VECTOR& playerPosition,
         if (isShoulderAim) {
             // コイン保持中は固定の右肩越し。プレイヤーを画面左へ寄せ、
             // コインと反射候補がモデルに隠れないようにする。
-            const VECTOR cameraOffset = VAdd(VScale(forwardXZ, -4.6f),
-                                    VAdd(VScale(rightXZ, 1.9f), VGet(0.0f, 1.85f, 0.0f)));
+            const VECTOR cameraOffset = VAdd(VScale(forwardXZ, -7.2f),
+                                    VAdd(VScale(rightXZ, 2.4f), VGet(0.0f, 2.5f, 0.0f)));
             desiredPosition = VAdd(playerPosition, cameraOffset);
             targetPosition_ = targetPosition;
             targetPosition_.y =
-                std::max(targetPosition_.y, playerPosition.y + 1.35f);
+                std::max(targetPosition_.y, playerPosition.y + 1.45f);
         } else {
             // 対象に近い側の肩を選ぶ。
             const VECTOR playerToTargetXZ = VGet(targetPosition.x - playerPosition.x, 0.0f, targetPosition.z - playerPosition.z);
             const float sideBias = VDot(playerToTargetXZ, rightXZ);
             const VECTOR shoulderDirection = VScale(rightXZ, sideBias >= 0.0f ? 1.0f : -1.0f);
 
-            // プレイヤーと対象が同時に入る距離に置く。
-            const VECTOR cameraOffset = VAdd(VScale(forwardXZ, -7.0f),
-                                    VAdd(VScale(shoulderDirection, 1.2f), VGet(0.0f, 2.4f, 0.0f)));
+            // 対象が遠いほど引き、プレイヤーと対象が同時に入る距離に置く。
+            const float targetDistance = VSize(playerToTargetXZ);
+            const float backDistance =
+                std::clamp(9.0f + targetDistance * 0.18f, 9.5f, 13.0f);
+            const VECTOR cameraOffset = VAdd(VScale(forwardXZ, -backDistance),
+                                    VAdd(VScale(shoulderDirection, 1.7f), VGet(0.0f, 3.0f, 0.0f)));
             desiredPosition = VAdd(playerPosition, cameraOffset);
-            // 対象だけではなく、プレイヤーとの中間を見る。
-            VECTOR lookPosition = VAdd(playerPosition, VScale(VSub(targetPosition, playerPosition), 0.65f));
-            lookPosition.y = std::max(lookPosition.y, playerPosition.y + 1.4f);
+            // 対象だけではなく、プレイヤーとの中間寄りを見る。
+            VECTOR lookPosition = VAdd(playerPosition, VScale(VSub(targetPosition, playerPosition), 0.52f));
+            lookPosition.y = std::max(lookPosition.y, playerPosition.y + 1.5f);
             targetPosition_ = lookPosition;
         }
         isFrozenAbovePlayer_ = false;
         // 自由視点へ戻った瞬間に視点が跳ばないよう、オービット状態を同期する。
         yaw_ = std::atan2(-forwardXZ.x, -forwardXZ.z);
-        pitch_ = isShoulderAim ? 0.12f : 0.22f;
+        pitch_ = isShoulderAim ? 0.14f : 0.18f;
     } else {
         if (wasTrackingTarget_) {
             // 追跡解除直後は現在の視線方向をオービット状態として引き継ぐ。
@@ -150,7 +161,7 @@ void CameraRig::Update(const VECTOR& playerPosition,
                 SetMousePoint(centerX, centerY);
             }
 
-            pitch_ = std::clamp(pitch_, -0.85f, 1.15f);
+            pitch_ = std::clamp(pitch_, -0.55f, 0.95f);
 
             const float cosPitch = std::cos(pitch_);
             const float sinPitch = std::sin(pitch_);
@@ -161,8 +172,8 @@ void CameraRig::Update(const VECTOR& playerPosition,
                                  kOrbitRadius * sinPitch,
                                  kOrbitRadius * cosPitch * cosYaw);
 
-            desiredPosition = VAdd(playerPosition, VGet(offset.x, offset.y + 1.6f, offset.z));
-            targetPosition_ = VAdd(playerPosition, VGet(0.0f, 1.6f, 0.0f));
+            desiredPosition = VAdd(playerPosition, VGet(offset.x, offset.y + 1.7f, offset.z));
+            targetPosition_ = VAdd(playerPosition, VGet(0.0f, 1.7f, 0.0f));
         }
     }
 
@@ -189,8 +200,12 @@ void CameraRig::Update(const VECTOR& playerPosition,
     }
 
     // 照準中はコインが頂点へ達する前に構図を決めるため、ばねを硬くする。
-    const float stiffness = isShoulderAim ? 150.0f : kSpringStiffness;
-    const float damping = isShoulderAim ? 25.0f : kSpringDamping;
+    const float stiffness = isShoulderAim ? kAimSpringStiffness
+                            : isTrackingTarget ? kLockOnSpringStiffness
+                                               : kSpringStiffness;
+    const float damping = isShoulderAim ? kAimSpringDamping
+                          : isTrackingTarget ? kLockOnSpringDamping
+                                             : kSpringDamping;
     const VECTOR displacement = VSub(position_, desiredPosition);
     const VECTOR springForce = VScale(displacement, -stiffness);
     const VECTOR dampingForce = VScale(velocity_, -damping);
@@ -341,7 +356,9 @@ void CameraRig::Update(const VECTOR& playerPosition,
     }
 
     wasTrackingTarget_ = isTrackingTarget;
-    const float targetFieldOfView = isShoulderAim ? 0.84f : 0.96f;
+    const float targetFieldOfView = isShoulderAim ? kAimFieldOfView
+                                  : isTrackingTarget ? kLockOnFieldOfView
+                                                     : kNormalFieldOfView;
     const float fieldOfViewBlendRate = 1.0f - std::pow(0.001f, deltaTime);
     fieldOfView_ += (targetFieldOfView - fieldOfView_) * fieldOfViewBlendRate;
     SetupCamera_Perspective(fieldOfView_);

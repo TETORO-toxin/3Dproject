@@ -199,7 +199,12 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
         }
     }
 
-    player_->UpdateLogic(worldDeltaTime, input);
+    // 敵と世界は遅いまま、プレイヤーだけ相対的に速く動けるようにする。
+    const float playerTimescale = player_->IsThrowCharging()
+        ? std::max(timescaleManager_.GetCurrentTimescale(),
+                   GameParameters::kPlayerSlowMotionTimescale)
+        : timescaleManager_.GetCurrentTimescale();
+    player_->UpdateLogic(rawDeltaTime * playerTimescale, input);
     // コインは内部で専用倍率を一度だけ適用するため、実時間を渡す。
     player_->UpdateCoinThrow(rawDeltaTime, input, enemies_, lockOnTarget_);
 

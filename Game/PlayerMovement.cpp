@@ -11,17 +11,28 @@
 
 namespace {
 
-constexpr float kMoveSpeed = 7.5f;
-/// @brief コイン保持中の移動速度。世界時間が遅い分、名目上は速くして
-///        スローモーション中でも少しずつ位置調整できるようにする。
-constexpr float kChargingMoveSpeed = 9.0f;
-constexpr float kDodgeSpeed = 18.0f;
-constexpr float kDodgeDurationSeconds = 0.30f;
-constexpr float kDodgeCooldownSeconds = 0.80f;
+constexpr float kMoveSpeed = 9.6f;
+/// @brief コイン保持中の移動速度。照準中は少し落とすが、位置調整は止めない。
+constexpr float kChargingMoveSpeed = 8.6f;
+/// @brief 地上での加速・減速。短く反応し、入力を離すとすぐ止まる。
+constexpr float kGroundAcceleration = 72.0f;
+constexpr float kGroundDeceleration = 96.0f;
+/// @brief 空中での加速・減速。地上より弱く、跳んだ勢いを残す。
+constexpr float kAirAcceleration = 30.0f;
+constexpr float kAirDeceleration = 10.0f;
+constexpr float kDodgeSpeed = 24.0f;
+constexpr float kDodgeDurationSeconds = 0.24f;
+constexpr float kDodgeCooldownSeconds = 0.45f;
 constexpr float kHurtInvulnerableSeconds = 1.0f;
-constexpr float kJumpVelocity = 8.0f;
-constexpr float kGravity = -20.0f;
-constexpr float kYawTurnSpeed = 8.0f;
+constexpr float kJumpVelocity = 10.5f;
+/// @brief 上昇時と落下時で重力を変え、滞空感を抑えて着地を速くする。
+constexpr float kRisingGravity = -30.0f;
+constexpr float kFallingGravity = -42.0f;
+/// @brief ジャンプ入力を離したとき、上昇速度へ掛ける倍率。
+constexpr float kJumpCutMultiplier = 0.45f;
+constexpr float kCoyoteSeconds = 0.10f;
+constexpr float kJumpBufferSeconds = 0.12f;
+constexpr float kYawTurnSpeed = 14.0f;
 constexpr float kArenaHalfSize = 48.0f;
 
 /// @brief XZ平面で正規化する。長さが無い場合は代替方向を返す。
@@ -32,6 +43,20 @@ VECTOR NormalizeXZ(const VECTOR& vector, const VECTOR& fallback)
         return fallback;
     }
     return VGet(vector.x / length, 0.0f, vector.z / length);
+}
+
+/// @brief 水平速度を目標速度へ、加速度の上限内で近づける。
+VECTOR ApproachHorizontalVelocity(const VECTOR& current,
+                                  const VECTOR& target,
+                                  float maxDelta)
+{
+    const VECTOR difference = VSub(target, current);
+    const float distance = std::sqrt(difference.x * difference.x +
+                                     difference.z * difference.z);
+    if (distance <= maxDelta || distance < 0.000001f) {
+        return target;
+    }
+    return VAdd(current, VScale(difference, maxDelta / distance));
 }
 
 } // namespace
@@ -47,8 +72,11 @@ VECTOR Player::GetCameraForwardXZ() const
 void Player::ResetForBattle()
 {
     position_ = VGet(0.0f, 0.0f, 0.0f);
+    horizontalVelocity_ = VGet(0.0f, 0.0f, 0.0f);
     verticalVelocity_ = 0.0f;
     isOnGround_ = true;
+    coyoteTimer_ = 0.0f;
+    jumpBufferTimer_ = 0.0f;
     currentYaw_ = 0.0f;
     targetYaw_ = 0.0f;
     hitPoints_ = maxHitPoints_;
@@ -113,16 +141,28 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
         PlayAnimation(PlayerAnimation::Dodge, false, AnimationLayer::Full);
     }
 
-    VECTOR velocity = VGet(0.0f, 0.0f, 0.0f);
     if (IsDodging()) {
-        velocity = VScale(dodgeDirection_, kDodgeSpeed);
-    } else if (!IsDead()) {
-        velocity = VScale(desiredMove, IsThrowCharging() ? kChargingMoveSpeed : kMoveSpeed);
+        horizontalVelocity_ = VScale(dodgeDirection_, kDodgeSpeed);
+    } else {
+        const VECTOR targetVelocity = IsDead()
+            ? VGet(0.0f, 0.0f, 0.0f)
+            : VScale(desiredMove, IsThrowCharging() ? kChargingMoveSpeed : kMoveSpeed);
+        const float acceleration = isOnGround_
+            ? (isMoving ? kGroundAcceleration : kGroundDeceleration)
+            : (isMoving ? kAirAcceleration : kAirDeceleration);
+        horizontalVelocity_ = ApproachHorizontalVelocity(
+            horizontalVelocity_, targetVelocity, acceleration * deltaTime);
     }
-    position_.x = std::clamp(position_.x + velocity.x * deltaTime,
+    position_.x = std::clamp(position_.x + horizontalVelocity_.x * deltaTime,
                              -kArenaHalfSize, kArenaHalfSize);
-    position_.z = std::clamp(position_.z + velocity.z * deltaTime,
+    position_.z = std::clamp(position_.z + horizontalVelocity_.z * deltaTime,
                              -kArenaHalfSize, kArenaHalfSize);
+    if (std::abs(position_.x) >= kArenaHalfSize) {
+        horizontalVelocity_.x = 0.0f;
+    }
+    if (std::abs(position_.z) >= kArenaHalfSize) {
+        horizontalVelocity_.z = 0.0f;
+    }
 
     const VECTOR facingDirection =
         IsDodging() ? dodgeDirection_ : (IsThrowCharging() ? cameraForward : desiredMove);
@@ -137,7 +177,7 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
         }
         // コイン保持中は照準に追従させるため、旋回を速くする。
         const float maxStep =
-            kYawTurnSpeed * (IsThrowCharging() ? 2.5f : 1.0f) * deltaTime;
+            kYawTurnSpeed * (IsThrowCharging() ? 2.0f : 1.0f) * deltaTime;
         currentYaw_ = std::abs(difference) <= maxStep
                           ? targetYaw_
                           : currentYaw_ + (difference > 0.0f ? maxStep : -maxStep);
@@ -152,14 +192,30 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
         }
     }
 
-    if (input.isJumpPressed && isOnGround_ && !IsDead() && !IsDodging()) {
+    // 着地直前・離陸直後の入力を取りこぼさないよう、短い猶予を持たせる。
+    coyoteTimer_ = isOnGround_ ? kCoyoteSeconds
+                                : std::max(0.0f, coyoteTimer_ - deltaTime);
+    jumpBufferTimer_ = input.isJumpPressed
+                           ? kJumpBufferSeconds
+                           : std::max(0.0f, jumpBufferTimer_ - deltaTime);
+    if (jumpBufferTimer_ > 0.0f && coyoteTimer_ > 0.0f && !IsDead() &&
+        !IsDodging()) {
         verticalVelocity_ = kJumpVelocity;
         isOnGround_ = false;
+        coyoteTimer_ = 0.0f;
+        jumpBufferTimer_ = 0.0f;
         PlayAnimation(PlayerAnimation::Jump, false, AnimationLayer::Full);
+    }
+    if (!input.isJumpHeld && verticalVelocity_ > 0.0f) {
+        // ボタンを離したら上昇速度に上限を掛け、小ジャンプを使い分ける。
+        verticalVelocity_ = std::min(verticalVelocity_,
+                                     kJumpVelocity * kJumpCutMultiplier);
     }
 
     if (!isOnGround_) {
-        verticalVelocity_ += kGravity * deltaTime;
+        const float gravity = verticalVelocity_ > 0.0f ? kRisingGravity
+                                                       : kFallingGravity;
+        verticalVelocity_ += gravity * deltaTime;
         position_.y += verticalVelocity_ * deltaTime;
         if (position_.y <= 0.0f) {
             position_.y = 0.0f;

@@ -55,7 +55,7 @@ public:
     void ResetForBattle();
 
     /// @brief 移動・ジャンプ・回避を更新する。
-    /// @param deltaTime 世界時間でスケール済みの経過秒。
+    /// @param deltaTime プレイヤー側の時間倍率を適用した経過秒。
     /// @param input このフレームの入力状態。
     void UpdateLogic(float deltaTime, const InputState& input);
 
@@ -147,8 +147,11 @@ private:
     CameraRig* camera_ = nullptr; ///< 借用。所有者はSceneManager。
 
     VECTOR position_ = VGet(0.0f, 0.0f, 0.0f);
+    VECTOR horizontalVelocity_ = VGet(0.0f, 0.0f, 0.0f);
     float verticalVelocity_ = 0.0f;
     bool isOnGround_ = true;
+    float coyoteTimer_ = 0.0f;
+    float jumpBufferTimer_ = 0.0f;
     float currentYaw_ = 0.0f;
     float targetYaw_ = 0.0f;
 
