@@ -103,6 +103,9 @@ void SceneMgr::ResetBattle()
     enemies_.push_back(new Enemy(VGet(2.0f, 0.0f, 26.0f)));
     for (auto e : enemies_) e->SetNavMesh(&navMesh_);
     timescaleManager_.SetTimescaleImmediate(1.0f);
+    lockTarget_ = nullptr;
+    prevLockButton_ = false;
+    if (camera_) camera_->ResetForBattle();
     defeatedCount_ = 0;
     battleTime_ = 0.0f;
     resultClear_ = false;
@@ -121,13 +124,30 @@ void SceneMgr::DrawBattleHud() const
     if (player_->GetCombo() > 1) {
         DrawFormatString(10, 56, GetColor(255,220,90), "%d COMBO", player_->GetCombo());
     }
-    if (player_->IsJustWindow()) {
-        DrawFormatString(560, 70, GetColor(0,255,255), "JUST WINDOW - RELEASE!");
-    } else if (player_->GetJustFeedbackTimer() > 0.0f) {
-        DrawFormatString(600, 70, GetColor(0,255,255), "JUST!");
+    int screenW = 1280, screenH = 720;
+    GetDrawScreenSize(&screenW, &screenH);
+    const int cx = screenW / 2;
+    const int cy = screenH / 2;
+    // Crosshair: cyan in the just window, yellow when a reflect target is
+    // lined up, faint otherwise.
+    const unsigned int cross = player_->IsJustWindow() ? GetColor(0,255,255)
+                               : (player_->HasReflectCandidate() ? GetColor(255,220,90)
+                                                                 : GetColor(200,210,220));
+    DrawLine(cx - 14, cy, cx - 4, cy, cross);
+    DrawLine(cx + 4, cy, cx + 14, cy, cross);
+    DrawLine(cx, cy - 14, cx, cy - 4, cross);
+    DrawLine(cx, cy + 4, cx, cy + 14, cross);
+    DrawCircle(cx, cy, 3, cross, FALSE);
+    if (lockTarget_ != nullptr) {
+        DrawFormatString(cx - 34, cy + 64, GetColor(255,160,90), "LOCK ON");
     }
-    DrawFormatString(10, 680, GetColor(190,200,210),
-                     "WASD:Move  Mouse:Camera  Hold/Release LMB:Coin  X:Dodge  Space:Jump  Q/PadY:Lock");
+    if (player_->IsJustWindow()) {
+        DrawFormatString(cx - 110, cy - 64, GetColor(0,255,255), "JUST WINDOW - RELEASE!");
+    } else if (player_->GetJustFeedbackTimer() > 0.0f) {
+        DrawFormatString(cx - 26, cy - 64, GetColor(0,255,255), "JUST!");
+    }
+    DrawFormatString(10, screenH - 28, GetColor(190,200,210),
+                     "WASD:Move  Mouse:Camera  Hold/Release LMB:Coin  RMB/Q/PadY:Lock  X:Dodge  Space:Jump");
 }
 
 void SceneMgr::DrawResult() const
@@ -158,7 +178,9 @@ void SceneMgr::Update()
 {
     InputState in = PollInput();
     PadState pad = PollPad();
-    const bool lockButton = IsButtonDown(pad, PAD_INPUT_4) || CheckHitKey(KEY_INPUT_Q);
+    const bool lockButton = IsButtonDown(pad, PAD_INPUT_4) || CheckHitKey(KEY_INPUT_Q) || in.mouseRight;
+    const bool lockPressed = lockButton && !prevLockButton_;
+    prevLockButton_ = lockButton;
     const bool enterDown = CheckHitKey(KEY_INPUT_RETURN) != 0;
     const bool enterPressed = enterDown && !prevEnterDown_;
     prevEnterDown_ = enterDown;
@@ -198,12 +220,18 @@ void SceneMgr::Update()
 
     // Battle (Base). Mission is retained as a legacy enum value only.
     battleTime_ += dt;
+    if (lockTarget_ != nullptr) {
+        VECTOR toLock = VSub(lockTarget_->GetPosition(), player_->GetPosition());
+        toLock.y = 0.0f;
+        if (lockTarget_->IsDead() || VSize(toLock) > 32.0f) lockTarget_ = nullptr;
+    }
     player_->UpdateLogic(effectiveDt, in);
-    player_->UpdateCoinThrow(dt, in, enemies_); // raw dt: coin scales itself once
+    player_->UpdateCoinThrow(dt, in, enemies_, lockTarget_); // raw dt: coin scales itself once
 
     auto pruneDeadEnemies = [&]() {
         for (auto it = enemies_.begin(); it != enemies_.end();) {
             if ((*it)->IsDead()) {
+                if (lockTarget_ == *it) lockTarget_ = nullptr;
                 delete *it;
                 it = enemies_.erase(it);
                 ++defeatedCount_;
@@ -248,12 +276,15 @@ void SceneMgr::Update()
         const float score = angle * 2.0f + dist * 0.05f;
         if (score < bestScore) { bestScore = score; best = e; }
     }
-    const bool locked = best != nullptr && lockButton;
+    if (lockPressed) {
+        lockTarget_ = (lockTarget_ != nullptr) ? nullptr : best;
+    }
+    const bool locked = lockTarget_ != nullptr;
 
     if (player_->IsThrowCharging() || player_->HasCoinInAir()) {
         camera_->Update(ppos, player_->GetCoinPosition(), true, dt);
     } else if (locked) {
-        camera_->Update(ppos, best->GetPosition(), true, dt);
+        camera_->Update(ppos, VAdd(lockTarget_->GetPosition(), VGet(0.0f, 1.2f, 0.0f)), true, dt);
     } else {
         camera_->Update(ppos, VGet(0,0,0), false, dt);
     }
@@ -298,7 +329,7 @@ void SceneMgr::Update()
     for (const auto& ed : edepths) {
         if (!ed.uiVisible) continue;
         DrawCircle((int)ed.screenX, (int)ed.screenY, 18, GetColor(0,255,255), FALSE, 2);
-        DrawEnemyUI(*ed.e, locked && ed.e == best);
+        DrawEnemyUI(*ed.e, locked && ed.e == lockTarget_);
         if (ed.e->IsAttacking()) {
             DrawFormatString((int)ed.screenX - 10, (int)ed.screenY - 78, GetColor(255,80,80), "!");
         }

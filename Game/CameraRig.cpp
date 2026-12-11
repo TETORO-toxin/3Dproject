@@ -19,6 +19,22 @@ void CameraRig::SetTarget(float x, float y, float z)
     target_.x = x; target_.y = y; target_.z = z;
 }
 
+void CameraRig::ResetForBattle()
+{
+    // Face +Z, where the enemies are placed. The orbit offset sits behind
+    // the view direction, so yaw = pi puts the camera at -Z.
+    yaw_ = 3.14159265f;
+    pitch_ = 0.22f;
+    camPos_ = VGet(0.0f, 4.1f, -11.0f);
+    camVel_ = VGet(0.0f, 0.0f, 0.0f);
+    target_ = VGet(0.0f, 1.6f, 0.0f);
+    lastForwardXZ_ = VGet(0.0f, 0.0f, 1.0f);
+    prevMouseX_ = -1;
+    prevMouseY_ = -1;
+    frozenAbove_ = false;
+    wasLockedOn_ = false;
+}
+
 void CameraRig::SetGroundPlane(const VECTOR& point, const VECTOR& normal)
 {
     groundPoint_ = point;
@@ -85,14 +101,42 @@ void CameraRig::Update(const VECTOR& playerPos, const VECTOR& targetPos, bool lo
         float sideBias = Dot(playerToTargetXZ, rightXZ);
         VECTOR shoulderDir = VScale(rightXZ, sideBias >= 0.0f ? 1.0f : -1.0f);
 
-        // Aim the camera from behind the player's shoulder so the coin is visible at the edge of frame.
-        VECTOR camOffset = VAdd(VScale(playerToTarget, -8.0f), VAdd(VScale(shoulderDir, 1.5f), VGet(0.0f, 2.8f, 0.0f)));
+        // Behind the shoulder, close enough that both the player and the
+        // tracked target stay in frame.
+        VECTOR camOffset = VAdd(VScale(forwardXZ, -7.0f),
+                                VAdd(VScale(shoulderDir, 1.2f), VGet(0.0f, 2.4f, 0.0f)));
         desired = VAdd(playerPos, camOffset);
-        target_ = targetPos;
+        // Look between player and target instead of only at the target.
+        VECTOR look = VAdd(playerPos, VScale(VSub(targetPos, playerPos), 0.65f));
+        if (look.y < playerPos.y + 1.4f) look.y = playerPos.y + 1.4f;
+        target_ = look;
         frozenAbove_ = false;
+        // Keep orbit yaw/pitch in sync with this view direction so that
+        // returning to the free camera does not snap.
+        yaw_ = atan2f(-forwardXZ.x, -forwardXZ.z);
+        pitch_ = 0.22f;
     } else {
         // �ʏ펞: �I�[�r�b�g�������}�E�X/�X�e�B�b�N���͂ɂ������]���s��
         // frozenAbove_ �� true �̂Ƃ��́A�v���C���[�̐^���ɌŒ肳���Ă����̂ŉ��]�������X�L�b�v
+        if (wasLockedOn_) {
+            // First free-camera frame after tracking: adopt the current
+            // view direction as the orbit state.
+            VECTOR view = VSub(target_, camPos_);
+            VECTOR viewXZ = VGet(view.x, 0.0f, view.z);
+            float lenXZ = VSize(viewXZ);
+            if (lenXZ > 0.001f) {
+                viewXZ = VScale(viewXZ, 1.0f / lenXZ);
+                yaw_ = atan2f(-viewXZ.x, -viewXZ.z);
+            }
+            float dist = VSize(view);
+            if (dist > 0.001f) {
+                float s = (camPos_.y - target_.y) / dist;
+                if (s > 1.0f) s = 1.0f;
+                if (s < -1.0f) s = -1.0f;
+                pitch_ = asinf(s);
+            }
+            frozenAbove_ = false;
+        }
         if (frozenAbove_) {
             // �X�v�����O���Œ����ԂƑ����Ȃ��悤�Aplayer �ɑ΂��錻�݂� camPos ���ێ�����
             desired = camPos_;
@@ -135,8 +179,8 @@ void CameraRig::Update(const VECTOR& playerPos, const VECTOR& targetPos, bool lo
                 prevMouseX_ = centerX; prevMouseY_ = centerY;
             }
 
-            const float maxPitch = 1.4f;
-            const float minPitch = -1.2f;
+            const float maxPitch = 1.15f;
+            const float minPitch = -0.85f;
             if (pitch_ > maxPitch) pitch_ = maxPitch;
             if (pitch_ < minPitch) pitch_ = minPitch;
 
@@ -149,8 +193,8 @@ void CameraRig::Update(const VECTOR& playerPos, const VECTOR& targetPos, bool lo
                                  orbitRadius_ * sp,
                                  orbitRadius_ * cp * cy);
 
-            desired = VAdd(playerPos, VGet(offset.x, offset.y + 3.0f, offset.z));
-            target_ = VAdd(playerPos, VGet(0.0f, 3.0f, 0.0f));
+            desired = VAdd(playerPos, VGet(offset.x, offset.y + 1.6f, offset.z));
+            target_ = VAdd(playerPos, VGet(0.0f, 1.6f, 0.0f));
         }
     }
 
@@ -333,6 +377,7 @@ void CameraRig::Update(const VECTOR& playerPos, const VECTOR& targetPos, bool lo
         }
     }
 
+    wasLockedOn_ = lockedOn;
     SetCameraPositionAndTarget_UpVecY(camPos_, target_);
 
     VECTOR f = VSub(target_, camPos_);

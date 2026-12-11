@@ -27,6 +27,42 @@ static VECTOR NormalizeXZ(const VECTOR& v, const VECTOR& fallback)
     return VGet(v.x / len, 0.0f, v.z / len);
 }
 
+// Pick the enemy the coin will reflect to. The same selection drives the
+// guide line while holding and the actual hit on release, so what the
+// player sees is what happens. Enemies must be in front of the camera;
+// the lock-on target (preferred) wins whenever it is in range and not
+// directly behind the coin.
+static Enemy* SelectReflectCandidate(const VECTOR& coinPos, const VECTOR& camForward,
+                                     const std::vector<Enemy*>& enemies, Enemy* preferred,
+                                     VECTOR* outChestPos)
+{
+    Enemy* best = nullptr;
+    float bestScore = 1e9f;
+    const float range = Game::Params::COIN_HIT_RANGE;
+    for (Enemy* e : enemies) {
+        if (!e || e->IsDead()) continue;
+        VECTOR chest = VAdd(e->GetPosition(), VGet(0.0f, 1.0f, 0.0f));
+        VECTOR diff = VSub(chest, coinPos);
+        const float dist = VSize(diff);
+        if (dist > range) continue;
+        VECTOR diffXZ = VGet(diff.x, 0.0f, diff.z);
+        const float lenXZ = VSize(diffXZ);
+        float dot = 1.0f;
+        if (lenXZ > 0.001f) dot = (diffXZ.x * camForward.x + diffXZ.z * camForward.z) / lenXZ;
+        const bool isPreferred = (e == preferred);
+        // Reject side/behind targets unless this is the locked enemy.
+        if (dot < (isPreferred ? -0.35f : 0.42f)) continue;
+        float score = (1.0f - dot) * 2.2f + (dist / range) * 0.8f;
+        if (isPreferred) score -= 10.0f;
+        if (score < bestScore) {
+            bestScore = score;
+            best = e;
+            if (outChestPos) *outChestPos = chest;
+        }
+    }
+    return best;
+}
+
 bool Player::IsJustWindow() const
 {
     return state_ == PlayerState::STATE_THROW_CHARGING && coinAlive_ &&
@@ -52,6 +88,7 @@ void Player::ResetForBattle()
     reflectHit_ = false;
     reflectDrawTimer_ = 0.0f;
     reflectHitEnemy_ = nullptr;
+    reflectCandidate_ = nullptr;
     lastHitJust_ = false;
     justExecuted_ = false;
     justFeedbackTimer_ = 0.0f;
@@ -83,6 +120,7 @@ bool Player::TakeDamage(float amount)
     // Being hit interrupts the throw so the slow-motion state cannot stick.
     state_ = PlayerState::STATE_NORMAL;
     coinAlive_ = false;
+    reflectCandidate_ = nullptr;
     attackKeyHeld_ = false;
     currentTimeScale_ = 1.0f;
     comboCount_ = 0;
@@ -92,7 +130,7 @@ bool Player::TakeDamage(float amount)
 
 // dt is RAW (unscaled) seconds. The coin applies COIN_TIMESCALE exactly once;
 // the rest of the world receives world-scaled dt from SceneMgr.
-void Player::UpdateCoinThrow(float dt, const InputState& in, const std::vector<Enemy*>& enemies)
+void Player::UpdateCoinThrow(float dt, const InputState& in, const std::vector<Enemy*>& enemies, Enemy* preferredTarget)
 {
     if (reflectDrawTimer_ > 0.0f) {
         reflectDrawTimer_ -= dt;
@@ -107,8 +145,8 @@ void Player::UpdateCoinThrow(float dt, const InputState& in, const std::vector<E
         if (comboTimer_ <= 0.0f) comboCount_ = 0;
     }
 
-    const bool attackKeyDown = in.attackLightDown || in.attackHeavyDown;
-    const bool attackKeyPressed = in.attackLightPressed || in.attackHeavyPressed;
+    const bool attackKeyDown = in.attackLightDown;
+    const bool attackKeyPressed = in.attackLightPressed;
 
     if (state_ == PlayerState::STATE_NORMAL)
     {
@@ -123,6 +161,9 @@ void Player::UpdateCoinThrow(float dt, const InputState& in, const std::vector<E
             justExecuted_ = false;
 
             VECTOR forward = GetPlayerForward(this, camera_);
+            targetYaw_ = atan2f(forward.x, forward.z);
+            currentYaw_ = targetYaw_;
+            reflectCandidate_ = nullptr;
             VECTOR muzzlePos = VAdd(GetPosition(), VGet(0.0f, 1.5f, 0.0f));
             muzzlePos = VAdd(muzzlePos, VScale(forward, 1.5f));
 
@@ -147,11 +188,14 @@ void Player::UpdateCoinThrow(float dt, const InputState& in, const std::vector<E
     coinVel_.y -= Game::Params::COIN_GRAVITY * coinDt;
     coinPos_ = VAdd(coinPos_, VScale(coinVel_, coinDt));
     coinFocusTarget_ = coinPos_;
+    reflectCandidate_ = SelectReflectCandidate(coinPos_, GetPlayerForward(this, camera_),
+                                               enemies, preferredTarget, &reflectCandidatePos_);
 
     if (coinPos_.y <= 0.0f)
     {
         coinPos_.y = 0.0f;
         coinAlive_ = false;
+        reflectCandidate_ = nullptr;
         state_ = PlayerState::STATE_NORMAL;
         currentTimeScale_ = 1.0f;
         reflectShotDrawn_ = false;
@@ -163,20 +207,9 @@ void Player::UpdateCoinThrow(float dt, const InputState& in, const std::vector<E
     if (!attackKeyDown)
     {
         const bool just = IsJustWindow();
-        Enemy* bestEnemy = nullptr;
-        float bestDistSq = Game::Params::COIN_HIT_RANGE * Game::Params::COIN_HIT_RANGE;
-
-        for (Enemy* e : enemies)
-        {
-            if (!e || e->IsDead()) continue;
-            VECTOR diff = VSub(e->GetPosition(), coinPos_);
-            float distSq = diff.x * diff.x + diff.y * diff.y + diff.z * diff.z;
-            if (distSq < bestDistSq)
-            {
-                bestDistSq = distSq;
-                bestEnemy = e;
-            }
-        }
+        // Same candidate the guide line was showing this frame.
+        Enemy* bestEnemy = (reflectCandidate_ && !reflectCandidate_->IsDead())
+                               ? reflectCandidate_ : nullptr;
 
         reflectHitEnemy_ = nullptr;
         lastHitJust_ = false;
@@ -191,7 +224,7 @@ void Player::UpdateCoinThrow(float dt, const InputState& in, const std::vector<E
                                         : Game::Params::WEAK_PER_COIN;
 
             reflectHit_ = true;
-            reflectTarget_ = VAdd(bestEnemy->GetPosition(), VGet(0.0f, 1.0f, 0.0f));
+            reflectTarget_ = reflectCandidatePos_;
             const bool killed = bestEnemy->ApplyReflectHit(damage, weakGain);
             if (!killed && wasAirborne) bestEnemy->FinishAssault();
 
@@ -210,16 +243,17 @@ void Player::UpdateCoinThrow(float dt, const InputState& in, const std::vector<E
         else
         {
             reflectHit_ = false;
-            reflectTarget_ = VAdd(coinPos_, VGet(
-                (GetRand(200) - 100) * 0.05f,
-                1.0f + (GetRand(100) * 0.02f),
-                (GetRand(200) - 100) * 0.05f));
+            // Miss: the shot continues along the camera forward, so the
+            // result reads as "aimed there, hit nothing" instead of random.
+            VECTOR fwd = GetPlayerForward(this, camera_);
+            reflectTarget_ = VAdd(coinPos_, VAdd(VScale(fwd, 6.0f), VGet(0.0f, 0.5f, 0.0f)));
             comboCount_ = 0;
             comboTimer_ = 0.0f;
         }
 
         reflectShotDrawn_ = true;
         reflectDrawTimer_ = 0.8f;
+        reflectCandidate_ = nullptr;
         coinAlive_ = false;
         state_ = PlayerState::STATE_NORMAL;
         currentTimeScale_ = 1.0f;
@@ -251,6 +285,7 @@ void Player::UpdateLogic(float dt, const InputState& in)
         // Dodging cancels a held coin throw instead of leaving slow-motion stuck on.
         state_ = PlayerState::STATE_NORMAL;
         coinAlive_ = false;
+        reflectCandidate_ = nullptr;
         attackKeyHeld_ = false;
         currentTimeScale_ = 1.0f;
         PlayAnimation("dodge", false, AnimLayer::Full);
@@ -260,21 +295,25 @@ void Player::UpdateLogic(float dt, const InputState& in)
     if (IsDodging()) {
         velocity = VScale(dodgeDirection_, 18.0f);
     } else if (!IsDead()) {
-        velocity = VScale(desired, 12.0f); // 0.2/frame at 60fps, now dt-based
+        // dt is world-scaled: while charging it runs at slow-motion rate,
+        // so a larger nominal speed still means a slow, deliberate step.
+        const float moveSpeed = IsThrowCharging() ? 9.0f : 7.5f;
+        velocity = VScale(desired, moveSpeed);
     }
     x_ += velocity.x * dt;
     z_ += velocity.z * dt;
     x_ = clamp(x_, -48.0f, 48.0f);
     z_ = clamp(z_, -48.0f, 48.0f);
 
-    VECTOR face = IsDodging() ? dodgeDirection_ : desired;
+    VECTOR face = IsDodging() ? dodgeDirection_
+                  : (IsThrowCharging() ? camForward : desired);
     if (fabsf(face.x) > 0.0001f || fabsf(face.z) > 0.0001f) {
         float desiredYaw = atan2f(face.x, face.z);
         targetYaw_ = desiredYaw;
         float diff = desiredYaw - currentYaw_;
         while (diff > DX_PI_F) diff -= DX_PI_F * 2.0f;
         while (diff < -DX_PI_F) diff += DX_PI_F * 2.0f;
-        float maxStep = yawTurnSpeed_ * dt;
+        float maxStep = yawTurnSpeed_ * (IsThrowCharging() ? 2.5f : 1.0f) * dt;
         if (fabsf(diff) <= maxStep) currentYaw_ = desiredYaw;
         else currentYaw_ += (diff > 0.0f ? 1.0f : -1.0f) * maxStep;
     }
@@ -305,13 +344,20 @@ void Player::UpdateLogic(float dt, const InputState& in)
         }
     }
 
-    prevAttackBtnDown_ = in.attackLightDown || in.attackHeavyDown;
+    prevAttackBtnDown_ = in.attackLightDown;
     UpdateAnimation(dt);
 }
 
 void Player::DrawCoinThrowEffect() const
 {
     if (!coinAlive_) return;
+    if (reflectCandidate_ != nullptr) {
+        // Guide line to the enemy the release will hit right now.
+        const unsigned int guide = IsJustWindow() ? GetColor(0, 255, 255)
+                                                  : GetColor(255, 220, 90);
+        DrawLine3D(coinPos_, reflectCandidatePos_, guide);
+        DrawSphere3D(reflectCandidatePos_, 0.32f, 12, guide, guide, FALSE);
+    }
     if (IsJustWindow()) {
         // Clear just-window feedback: larger, bright cyan/white coin.
         DrawSphere3D(coinPos_, 0.38f, 16, GetColor(180, 255, 255), GetColor(0, 220, 255), TRUE);

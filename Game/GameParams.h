@@ -18,10 +18,10 @@ namespace Params {
     constexpr float TIMESCALE_NORMAL = 1.0f;         // Normal speed
     constexpr float TIMESCALE_SLOW = 0.25f;          // World slow-mo while holding the coin throw
     constexpr float COIN_TIMESCALE = 0.60f;          // Coin uses raw dt * this (never world dt * this)
-    constexpr float COIN_FORWARD_SPEED = 6.5f;
-    constexpr float COIN_UP_SPEED = 7.5f;
+    constexpr float COIN_FORWARD_SPEED = 4.6f;   // slower forward travel: apex stays readable
+    constexpr float COIN_UP_SPEED = 8.0f;        // apex in about 0.61s of real time
     constexpr float COIN_GRAVITY = 22.0f;
-    constexpr float COIN_HIT_RANGE = 6.5f;
+    constexpr float COIN_HIT_RANGE = 7.0f;
     constexpr float SLOW_TRANSITION_SPEED = 5.0f;    // frames to transition into slow
 
     // ========== Just Timing ==========

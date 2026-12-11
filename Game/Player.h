@@ -66,7 +66,8 @@ public:
     bool HasCoinInAir() const { return coinAlive_; }
     VECTOR GetCoinPosition() const { return coinPos_; }
     void SetCoinFocusTarget(const VECTOR& coinPos);
-    void UpdateCoinThrow(float dt, const InputState& in, const std::vector<Enemy*>& enemies);
+    void UpdateCoinThrow(float dt, const InputState& in, const std::vector<Enemy*>& enemies, Enemy* preferredTarget = nullptr);
+    bool HasReflectCandidate() const { return reflectCandidate_ != nullptr; }
     void DrawCoinThrowEffect() const;
     void DrawReflectTrajectory() const;
 
@@ -221,6 +222,8 @@ private:
     float reflectDrawTimer_ = 0.0f;
     VECTOR coinFocusTarget_ = VGet(0.0f, 0.0f, 0.0f);
     Enemy* reflectHitEnemy_ = nullptr;
+    Enemy* reflectCandidate_ = nullptr;
+    VECTOR reflectCandidatePos_ = VGet(0.0f, 0.0f, 0.0f);
     bool lastHitJust_ = false;
     float justFeedbackTimer_ = 0.0f;
     int comboCount_ = 0;
