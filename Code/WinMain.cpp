@@ -6,6 +6,7 @@
 #include <cstring>
 
 #include "../App/GameApplication.h"
+#include "../App/ModelPreviewRenderer.h"
 #include "DxLib.h"
 
 namespace {
@@ -34,9 +35,15 @@ void ConfigureFullscreenDisplay()
 
 /// @brief DxLibを初期化する。
 /// @return 成功した場合はtrue。
-bool InitializeDxLib()
+bool InitializeDxLib(bool isModelPreview = false)
 {
-    ConfigureFullscreenDisplay();
+    if (isModelPreview) {
+        // プレビュー画像生成は小さなウィンドウで短時間だけ起動する。
+        SetGraphMode(512, 512, 32);
+        ChangeWindowMode(TRUE);
+    } else {
+        ConfigureFullscreenDisplay();
+    }
     // EffekseerとピクセルシェーダーのためDirect3D 11を使う。
     SetUseDirect3DVersion(DX_DIRECT3D_11);
     if (DxLib_Init() == -1) {
@@ -52,8 +59,16 @@ bool InitializeDxLib()
 /// @brief アプリケーションのエントリーポイント。
 int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR commandLine, int)
 {
-    if (!InitializeDxLib()) {
+    ModelPreviewRequest previewRequest;
+    const bool isModelPreview =
+        ParseModelPreviewRequest(commandLine, previewRequest);
+    if (!InitializeDxLib(isModelPreview)) {
         return -1;
+    }
+    if (isModelPreview) {
+        const int result = RenderModelPreview(previewRequest);
+        DxLib_End();
+        return result;
     }
     {
         // 外部ツールからのプレビュー起動だけ、開発用モードへ入る。

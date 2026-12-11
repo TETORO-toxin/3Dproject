@@ -21,6 +21,9 @@
     <ClCompile Include="App\GameApplication.cpp">
       <Filter>App</Filter>
     </ClCompile>
+    <ClCompile Include="App\ModelPreviewRenderer.cpp">
+      <Filter>App</Filter>
+    </ClCompile>
     <ClCompile Include="App\SceneManager.cpp">
       <Filter>App</Filter>
     </ClCompile>
@@ -90,6 +93,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="App\GameApplication.h">
+      <Filter>App</Filter>
+    </ClInclude>
+    <ClInclude Include="App\ModelPreviewRenderer.h">
       <Filter>App</Filter>
     </ClInclude>
     <ClInclude Include="App\SceneManager.h">
