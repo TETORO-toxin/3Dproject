@@ -10,6 +10,7 @@
 #include "DxLib.h"
 
 class AssetManager;
+class AudioManager;
 class CameraRig;
 class Enemy;
 struct InputState;
@@ -81,6 +82,9 @@ public:
 
     /// @brief 移動方向の基準になるカメラを借用する。
     void SetCamera(CameraRig* camera) { camera_ = camera; }
+
+    /// @brief 効果音の再生先を借用する。所有者はSceneManager。
+    void SetAudioManager(AudioManager* audioManager) { audioManager_ = audioManager; }
 
     VECTOR GetPosition() const { return position_; }
     float GetCurrentYaw() const { return currentYaw_; }
@@ -225,6 +229,7 @@ private:
     VECTOR GetCameraForwardXZ() const;
 
     CameraRig* camera_ = nullptr; ///< 借用。所有者はSceneManager。
+    AudioManager* audioManager_ = nullptr; ///< 借用。所有者はSceneManager。
 
     VECTOR position_ = VGet(0.0f, 0.0f, 0.0f);
     VECTOR horizontalVelocity_ = VGet(0.0f, 0.0f, 0.0f);

@@ -69,6 +69,9 @@
     <ClCompile Include="Sys\AssetManager.cpp">
       <Filter>Sys</Filter>
     </ClCompile>
+    <ClCompile Include="Sys\AudioManager.cpp">
+      <Filter>Sys</Filter>
+    </ClCompile>
     <ClCompile Include="Sys\FrameLimiter.cpp">
       <Filter>Sys</Filter>
     </ClCompile>
@@ -111,6 +114,9 @@
       <Filter>Game</Filter>
     </ClInclude>
     <ClInclude Include="Sys\AssetManager.h">
+      <Filter>Sys</Filter>
+    </ClInclude>
+    <ClInclude Include="Sys\AudioManager.h">
       <Filter>Sys</Filter>
     </ClInclude>
     <ClInclude Include="Sys\DebugLog.h">

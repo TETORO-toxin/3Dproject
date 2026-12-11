@@ -1,0 +1,901 @@
+﻿/// @file AudioManager.cpp
+/// @brief PCM合成によるBGM・効果音の生成と再生。
+
+#include "AudioManager.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <vector>
+
+#include "DxLib.h"
+
+namespace {
+
+constexpr int kSampleRate = 44100;
+constexpr int kChannelCount = 2;
+constexpr float kPi = 3.14159265358979323846f;
+/// @brief BGMのテンポ。ハードベースらしい速さにする。
+constexpr float kMusicTempoBpm = 152.0f;
+constexpr int kMusicBarCount = 8;
+constexpr int kBeatsPerBar = 4;
+
+/// @brief ステレオPCMバッファ。左右交互に格納する。
+using PcmBuffer = std::vector<float>;
+
+/// @brief 決定的な疑似乱数。ノイズ合成にだけ使う。
+float RandomNoise(std::uint32_t& state)
+{
+    state = state * 1664525u + 1013904223u;
+    return static_cast<float>((state >> 9) & 0x7FFFFFu) / 4194303.5f - 1.0f;
+}
+
+/// @brief 指定秒数分の無音バッファを作る。
+PcmBuffer MakeBuffer(float durationSeconds)
+{
+    const size_t frameCount =
+        static_cast<size_t>(std::max(0.01f, durationSeconds) * kSampleRate);
+    return PcmBuffer(frameCount * kChannelCount, 0.0f);
+}
+
+/// @brief 1サンプルを左右へ加算する。範囲外は捨てる。
+void AddSample(PcmBuffer& buffer, size_t frame, float left, float right)
+{
+    const size_t index = frame * kChannelCount;
+    if (index + 1 >= buffer.size()) {
+        return;
+    }
+    buffer[index] += left;
+    buffer[index + 1] += right;
+}
+
+/// @brief パンに応じた左右ゲインを求める。panは-1.0（左）〜1.0（右）。
+void PanGains(float pan, float& leftGain, float& rightGain)
+{
+    const float clampedPan = std::clamp(pan, -1.0f, 1.0f);
+    const float angle = (clampedPan + 1.0f) * kPi * 0.25f;
+    leftGain = std::cos(angle);
+    rightGain = std::sin(angle);
+}
+
+/// @brief 音の立ち上がりと減衰を表す包絡線。
+/// @param rate 音全体に対する経過割合（0.0〜1.0）。
+/// @param attackRate 立ち上がりに使う割合。
+/// @param decayPower 減衰の鋭さ。大きいほど早く消える。
+float Envelope(float rate, float attackRate, float decayPower)
+{
+    if (rate < 0.0f || rate > 1.0f) {
+        return 0.0f;
+    }
+    const float attack = attackRate > 0.0f
+                             ? std::clamp(rate / attackRate, 0.0f, 1.0f)
+                             : 1.0f;
+    const float decay = std::pow(1.0f - rate, decayPower);
+    return attack * decay;
+}
+
+/// @brief 波形の種類。
+enum class Waveform {
+    Sine,
+    Triangle,
+    SoftSquare,
+    SoftSaw,
+};
+
+/// @brief 位相（周期単位）から波形値を求める。高調波は控えめにする。
+float WaveValue(Waveform waveform, float phase)
+{
+    const float cycle = phase - std::floor(phase);
+    const float sine = std::sin(cycle * kPi * 2.0f);
+    switch (waveform) {
+    case Waveform::Sine:
+        return sine;
+    case Waveform::Triangle:
+        return 2.0f * std::abs(2.0f * cycle - 1.0f) - 1.0f;
+    case Waveform::SoftSquare:
+        // tanhで角を丸め、耳に刺さる高域を抑える。
+        return std::tanh(2.2f * sine) * 0.82f;
+    case Waveform::SoftSaw: {
+        const float saw = 2.0f * cycle - 1.0f;
+        return std::tanh(1.5f * saw + 0.35f * sine) * 0.78f;
+    }
+    }
+    return sine;
+}
+
+/// @brief 単音をバッファへ加算する。周波数は開始から終了へ滑らかに移る。
+void AddTone(PcmBuffer& buffer, float startSeconds, float durationSeconds,
+             float startFrequency, float endFrequency, float volume,
+             Waveform waveform, float pan = 0.0f, float attackRate = 0.01f,
+             float decayPower = 1.6f)
+{
+    const size_t startFrame =
+        static_cast<size_t>(std::max(0.0f, startSeconds) * kSampleRate);
+    const size_t frameCount =
+        static_cast<size_t>(std::max(0.005f, durationSeconds) * kSampleRate);
+    float leftGain = 0.0f;
+    float rightGain = 0.0f;
+    PanGains(pan, leftGain, rightGain);
+
+    float phase = 0.0f;
+    for (size_t i = 0; i < frameCount; ++i) {
+        const float rate = static_cast<float>(i) / static_cast<float>(frameCount);
+        // 周波数は対数的に移し、音程の変化を自然にする。
+        const float frequency =
+            startFrequency *
+            std::pow(std::max(0.01f, endFrequency / startFrequency), rate);
+        phase += frequency / kSampleRate;
+        const float value = WaveValue(waveform, phase) * volume *
+                            Envelope(rate, attackRate, decayPower);
+        AddSample(buffer, startFrame + i, value * leftGain, value * rightGain);
+    }
+}
+
+/// @brief フィルターを通したノイズを加算する。
+/// @param lowPassRate 1サンプルあたりの追従率。小さいほどこもる。
+/// @param highPassAmount 低域を取り除く強さ（0.0〜1.0）。
+void AddNoise(PcmBuffer& buffer, float startSeconds, float durationSeconds,
+              float volume, float lowPassRate, float highPassAmount,
+              float pan, std::uint32_t& noiseState, float decayPower = 2.0f)
+{
+    const size_t startFrame =
+        static_cast<size_t>(std::max(0.0f, startSeconds) * kSampleRate);
+    const size_t frameCount =
+        static_cast<size_t>(std::max(0.005f, durationSeconds) * kSampleRate);
+    float leftGain = 0.0f;
+    float rightGain = 0.0f;
+    PanGains(pan, leftGain, rightGain);
+
+    float lowPassed = 0.0f;
+    float slowAverage = 0.0f;
+    for (size_t i = 0; i < frameCount; ++i) {
+        const float rate = static_cast<float>(i) / static_cast<float>(frameCount);
+        const float raw = RandomNoise(noiseState);
+        lowPassed += (raw - lowPassed) * std::clamp(lowPassRate, 0.001f, 1.0f);
+        slowAverage += (lowPassed - slowAverage) * 0.012f;
+        const float filtered =
+            lowPassed - slowAverage * std::clamp(highPassAmount, 0.0f, 1.0f);
+        const float value = filtered * volume * Envelope(rate, 0.004f, decayPower);
+        AddSample(buffer, startFrame + i, value * leftGain, value * rightGain);
+    }
+}
+
+/// @brief キックドラム。音程が急落する低音と、短いクリックで作る。
+void AddKick(PcmBuffer& buffer, float startSeconds, float volume,
+             std::uint32_t& noiseState)
+{
+    AddTone(buffer, startSeconds, 0.24f, 150.0f, 43.0f, volume,
+            Waveform::Sine, 0.0f, 0.002f, 2.4f);
+    AddTone(buffer, startSeconds, 0.10f, 92.0f, 46.0f, volume * 0.45f,
+            Waveform::Triangle, 0.0f, 0.002f, 2.0f);
+    AddNoise(buffer, startSeconds, 0.018f, volume * 0.16f, 0.45f, 0.7f, 0.0f,
+             noiseState, 3.0f);
+}
+
+/// @brief ドンクベース。歪ませた低音に、短いピッチの跳ねを付ける。
+void AddDonkBass(PcmBuffer& buffer, float startSeconds, float durationSeconds,
+                 float frequency, float volume, bool isThin)
+{
+    const size_t startFrame =
+        static_cast<size_t>(std::max(0.0f, startSeconds) * kSampleRate);
+    const size_t frameCount =
+        static_cast<size_t>(durationSeconds * kSampleRate);
+    float phase = 0.0f;
+    float lowPassed = 0.0f;
+    for (size_t i = 0; i < frameCount; ++i) {
+        const float rate = static_cast<float>(i) / static_cast<float>(frameCount);
+        // 頭だけ音程を高くし、ドンク特有の跳ねる質感にする。
+        const float pitchRate = 1.0f + 0.55f * std::exp(-rate * 14.0f);
+        phase += frequency * pitchRate / kSampleRate;
+        const float fundamental = std::sin(phase * kPi * 2.0f);
+        const float harmonic = std::sin(phase * kPi * 4.0f) * 0.38f;
+        const float fifth = std::sin(phase * kPi * 6.0f) * 0.16f;
+        float value = std::tanh(1.9f * (fundamental + harmonic + fifth));
+        // タイトル側は低域だけを残し、薄く聞こえるようにする。
+        lowPassed += (value - lowPassed) * (isThin ? 0.045f : 0.32f);
+        value = isThin ? lowPassed : value * 0.72f + lowPassed * 0.28f;
+        value *= volume * Envelope(rate, 0.006f, 1.15f);
+        AddSample(buffer, startFrame + i, value * 0.72f, value * 0.72f);
+    }
+}
+
+/// @brief 金属的な響き。非整数倍の高調波を重ねる。
+void AddMetallic(PcmBuffer& buffer, float startSeconds, float durationSeconds,
+                 float baseFrequency, float volume, float pan)
+{
+    constexpr std::array<float, 5> kRatios = {1.0f, 2.76f, 5.40f, 8.93f, 13.34f};
+    constexpr std::array<float, 5> kGains = {1.0f, 0.55f, 0.32f, 0.16f, 0.07f};
+    for (size_t i = 0; i < kRatios.size(); ++i) {
+        const float frequency = baseFrequency * kRatios[i];
+        if (frequency > 12000.0f) {
+            continue;
+        }
+        AddTone(buffer, startSeconds, durationSeconds * (1.0f - 0.12f * i),
+                frequency, frequency * 0.995f, volume * kGains[i],
+                Waveform::Sine, pan, 0.002f, 2.2f + 0.5f * static_cast<float>(i));
+    }
+}
+
+/// @brief バッファ全体へ1次ローパスを掛ける。
+void ApplyLowPass(PcmBuffer& buffer, float rate)
+{
+    float leftState = 0.0f;
+    float rightState = 0.0f;
+    for (size_t i = 0; i + 1 < buffer.size(); i += kChannelCount) {
+        leftState += (buffer[i] - leftState) * rate;
+        rightState += (buffer[i + 1] - rightState) * rate;
+        buffer[i] = leftState;
+        buffer[i + 1] = rightState;
+    }
+}
+
+/// @brief 最大振幅を指定値へそろえる。クリッピングを防ぐ最終段。
+void NormalizePeak(PcmBuffer& buffer, float targetPeak)
+{
+    float peak = 0.0f;
+    for (float sample : buffer) {
+        peak = std::max(peak, std::abs(sample));
+    }
+    if (peak <= 0.000001f) {
+        return;
+    }
+    const float gain = targetPeak / peak;
+    for (float& sample : buffer) {
+        sample = std::clamp(sample * gain, -0.98f, 0.98f);
+    }
+}
+
+/// @brief ループ境界のクリックを防ぐため、末尾へ短いフェードを掛ける。
+void ApplyLoopEdgeFade(PcmBuffer& buffer, float fadeSeconds)
+{
+    const size_t frameCount = buffer.size() / kChannelCount;
+    const size_t fadeFrames = std::min(
+        frameCount / 2, static_cast<size_t>(fadeSeconds * kSampleRate));
+    for (size_t i = 0; i < fadeFrames; ++i) {
+        const float rate =
+            static_cast<float>(i) / static_cast<float>(std::max<size_t>(1, fadeFrames));
+        const float gain = 0.5f + 0.5f * std::cos(rate * kPi);
+        const size_t frame = frameCount - fadeFrames + i;
+        buffer[frame * kChannelCount] *= gain;
+        buffer[frame * kChannelCount + 1] *= gain;
+    }
+}
+
+/// @brief MIDIノート番号を周波数へ変換する。
+float NoteFrequency(int midiNote)
+{
+    return 440.0f * std::pow(2.0f, (static_cast<float>(midiNote) - 69.0f) / 12.0f);
+}
+
+/// @brief ハードベース風BGMを合成する。
+/// @param isThin タイトル用の薄い編成にするか。
+PcmBuffer SynthesizeMusic(bool isThin)
+{
+    const float beatSeconds = 60.0f / kMusicTempoBpm;
+    const float barSeconds = beatSeconds * kBeatsPerBar;
+    const float totalSeconds = barSeconds * kMusicBarCount;
+    PcmBuffer buffer = MakeBuffer(totalSeconds);
+    std::uint32_t noiseState = isThin ? 0x1234ABCDu : 0x89ABCDEFu;
+
+    // Dマイナー中心の進行。ルートは小節ごとに移る。
+    constexpr std::array<int, kMusicBarCount> kRootNotes = {
+        38, 38, 34, 36, 38, 38, 41, 33,
+    };
+    // 短いシンセフレーズ。-1は休符で、2小節で一区切りになる。
+    constexpr std::array<int, 32> kPhraseNotes = {
+        74, -1, 77, -1, 81, -1, 77, 74,
+        72, -1, 74, -1, 69, -1, -1, -1,
+        70, -1, 74, -1, 77, -1, 74, 70,
+        69, -1, 72, -1, 76, -1, 74, -1,
+    };
+
+    for (int bar = 0; bar < kMusicBarCount; ++bar) {
+        const float barStart = barSeconds * static_cast<float>(bar);
+        const float rootFrequency = NoteFrequency(kRootNotes[bar]);
+
+        for (int beat = 0; beat < kBeatsPerBar; ++beat) {
+            const float beatStart = barStart + beatSeconds * static_cast<float>(beat);
+            // 四つ打ちのキックが推進力の中心になる。
+            AddKick(buffer, beatStart, isThin ? 0.34f : 0.86f, noiseState);
+            // スネア風ノイズは2・4拍目。タイトルでは省いて薄くする。
+            if (!isThin && (beat == 1 || beat == 3)) {
+                AddNoise(buffer, beatStart, 0.16f, 0.34f, 0.55f, 0.55f, 0.0f,
+                         noiseState, 2.6f);
+                AddTone(buffer, beatStart, 0.09f, 196.0f, 150.0f, 0.12f,
+                        Waveform::Triangle, 0.0f, 0.003f, 2.4f);
+            }
+            // ドンクベースはキックの裏拍で跳ねさせる。
+            const float offBeatStart = beatStart + beatSeconds * 0.5f;
+            const int bassNote = kRootNotes[bar] + (beat == 3 ? 12 : 0);
+            AddDonkBass(buffer, offBeatStart, beatSeconds * 0.46f,
+                        NoteFrequency(bassNote), isThin ? 0.30f : 0.62f, isThin);
+            // ハイハットは16分で刻み、裏拍を強くする。
+            for (int sixteenth = 0; sixteenth < 4; ++sixteenth) {
+                const float hatStart =
+                    beatStart + beatSeconds * 0.25f * static_cast<float>(sixteenth);
+                const bool isOffBeat = sixteenth == 2;
+                const float hatVolume =
+                    (isThin ? 0.035f : 0.11f) * (isOffBeat ? 1.5f : 0.7f);
+                AddNoise(buffer, hatStart, isOffBeat ? 0.09f : 0.045f, hatVolume,
+                         0.85f, 0.92f, sixteenth % 2 == 0 ? -0.18f : 0.18f,
+                         noiseState, 3.2f);
+            }
+        }
+
+        // 小節の頭に低いパッドを置き、進行の色を伝える。
+        const float padVolume = isThin ? 0.055f : 0.035f;
+        AddTone(buffer, barStart, barSeconds * 0.98f, rootFrequency * 2.0f,
+                rootFrequency * 2.0f, padVolume, Waveform::Triangle, -0.25f,
+                0.12f, 0.35f);
+        AddTone(buffer, barStart, barSeconds * 0.98f, rootFrequency * 3.0f,
+                rootFrequency * 3.0f, padVolume * 0.7f, Waveform::Sine, 0.25f,
+                0.12f, 0.35f);
+
+        // シンセフレーズは8分音符単位で、左右へ少し振る。
+        for (int eighth = 0; eighth < 8; ++eighth) {
+            const int phraseIndex = (bar % 4) * 8 + eighth;
+            const int note = kPhraseNotes[static_cast<size_t>(phraseIndex)];
+            if (note < 0) {
+                continue;
+            }
+            const float noteStart =
+                barStart + beatSeconds * 0.5f * static_cast<float>(eighth);
+            const float frequency = NoteFrequency(note);
+            const float pan = eighth % 2 == 0 ? -0.22f : 0.22f;
+            const float volume = isThin ? 0.075f : 0.13f;
+            AddTone(buffer, noteStart, beatSeconds * 0.44f, frequency, frequency,
+                    volume, Waveform::SoftSquare, pan, 0.008f, 1.8f);
+            AddTone(buffer, noteStart, beatSeconds * 0.44f, frequency * 2.0f,
+                    frequency * 2.0f, volume * 0.28f, Waveform::Sine, -pan,
+                    0.008f, 2.2f);
+        }
+    }
+
+    if (isThin) {
+        // タイトル側は全体をこもらせ、戦闘開始で開ける対比を作る。
+        ApplyLowPass(buffer, 0.16f);
+    }
+    ApplyLoopEdgeFade(buffer, 0.012f);
+    NormalizePeak(buffer, isThin ? 0.52f : 0.74f);
+    return buffer;
+}
+
+/// @brief 効果音1種類分の合成結果と再生設定。
+struct SynthesizedEffect {
+    PcmBuffer pcm;
+    float targetPeak = 0.5f;
+    float baseVolume = 0.5f;
+    int voiceCount = 2;
+    float minimumIntervalSeconds = 0.0f;
+};
+
+/// @brief 効果音を種類ごとに合成する。
+SynthesizedEffect SynthesizeEffect(SoundEffect effect)
+{
+    SynthesizedEffect result;
+    std::uint32_t noiseState =
+        0x9E3779B9u + static_cast<std::uint32_t>(effect) * 2654435761u;
+
+    switch (effect) {
+    case SoundEffect::Shoot: {
+        result.pcm = MakeBuffer(0.16f);
+        AddNoise(result.pcm, 0.0f, 0.11f, 0.85f, 0.72f, 0.35f, 0.0f, noiseState,
+                 3.4f);
+        AddTone(result.pcm, 0.0f, 0.10f, 210.0f, 58.0f, 0.55f,
+                Waveform::Triangle, 0.0f, 0.002f, 2.8f);
+        AddNoise(result.pcm, 0.012f, 0.05f, 0.28f, 0.9f, 0.85f, 0.12f,
+                 noiseState, 3.0f);
+        result.targetPeak = 0.52f;
+        result.baseVolume = 0.62f;
+        result.voiceCount = 4;
+        result.minimumIntervalSeconds = 0.045f;
+        break;
+    }
+    case SoundEffect::CoinThrow: {
+        result.pcm = MakeBuffer(0.34f);
+        AddNoise(result.pcm, 0.0f, 0.22f, 0.20f, 0.38f, 0.75f, -0.15f,
+                 noiseState, 1.6f);
+        AddMetallic(result.pcm, 0.015f, 0.30f, 2637.0f, 0.16f, 0.1f);
+        AddTone(result.pcm, 0.0f, 0.20f, 1320.0f, 2093.0f, 0.08f,
+                Waveform::Sine, 0.0f, 0.03f, 1.8f);
+        result.targetPeak = 0.42f;
+        result.baseVolume = 0.72f;
+        result.voiceCount = 3;
+        result.minimumIntervalSeconds = 0.08f;
+        break;
+    }
+    case SoundEffect::CoinHit: {
+        result.pcm = MakeBuffer(0.42f);
+        AddMetallic(result.pcm, 0.0f, 0.40f, 3136.0f, 0.34f, 0.0f);
+        AddNoise(result.pcm, 0.0f, 0.025f, 0.22f, 0.8f, 0.8f, 0.0f, noiseState,
+                 3.0f);
+        result.targetPeak = 0.55f;
+        result.baseVolume = 0.78f;
+        result.voiceCount = 3;
+        result.minimumIntervalSeconds = 0.05f;
+        break;
+    }
+    case SoundEffect::Reflect: {
+        result.pcm = MakeBuffer(0.30f);
+        AddTone(result.pcm, 0.0f, 0.24f, 1568.0f, 3136.0f, 0.20f,
+                Waveform::SoftSquare, 0.0f, 0.004f, 1.9f);
+        AddNoise(result.pcm, 0.0f, 0.18f, 0.24f, 0.65f, 0.7f, 0.0f, noiseState,
+                 2.2f);
+        AddMetallic(result.pcm, 0.01f, 0.24f, 2349.0f, 0.14f, 0.0f);
+        result.targetPeak = 0.50f;
+        result.baseVolume = 0.76f;
+        result.voiceCount = 3;
+        result.minimumIntervalSeconds = 0.05f;
+        break;
+    }
+    case SoundEffect::JustReflect: {
+        result.pcm = MakeBuffer(0.62f);
+        AddMetallic(result.pcm, 0.0f, 0.58f, 3520.0f, 0.34f, 0.0f);
+        AddTone(result.pcm, 0.0f, 0.34f, 1047.0f, 2093.0f, 0.20f,
+                Waveform::SoftSquare, -0.12f, 0.003f, 1.7f);
+        AddTone(result.pcm, 0.055f, 0.36f, 1568.0f, 3136.0f, 0.16f,
+                Waveform::SoftSquare, 0.12f, 0.003f, 1.7f);
+        AddKick(result.pcm, 0.0f, 0.42f, noiseState);
+        result.targetPeak = 0.66f;
+        result.baseVolume = 0.86f;
+        result.voiceCount = 2;
+        result.minimumIntervalSeconds = 0.08f;
+        break;
+    }
+    case SoundEffect::EnemyHit: {
+        result.pcm = MakeBuffer(0.14f);
+        AddNoise(result.pcm, 0.0f, 0.09f, 0.55f, 0.42f, 0.25f, 0.0f, noiseState,
+                 2.8f);
+        AddTone(result.pcm, 0.0f, 0.11f, 320.0f, 120.0f, 0.42f,
+                Waveform::Triangle, 0.0f, 0.002f, 2.4f);
+        result.targetPeak = 0.48f;
+        result.baseVolume = 0.66f;
+        result.voiceCount = 4;
+        result.minimumIntervalSeconds = 0.035f;
+        break;
+    }
+    case SoundEffect::EnemyKill: {
+        result.pcm = MakeBuffer(0.52f);
+        AddNoise(result.pcm, 0.0f, 0.34f, 0.62f, 0.34f, 0.15f, 0.0f, noiseState,
+                 2.0f);
+        AddTone(result.pcm, 0.0f, 0.42f, 392.0f, 49.0f, 0.52f,
+                Waveform::SoftSaw, 0.0f, 0.003f, 1.8f);
+        AddMetallic(result.pcm, 0.03f, 0.36f, 1568.0f, 0.12f, 0.0f);
+        result.targetPeak = 0.62f;
+        result.baseVolume = 0.80f;
+        result.voiceCount = 3;
+        result.minimumIntervalSeconds = 0.06f;
+        break;
+    }
+    case SoundEffect::PlayerHurt: {
+        result.pcm = MakeBuffer(0.34f);
+        AddTone(result.pcm, 0.0f, 0.28f, 220.0f, 82.0f, 0.58f,
+                Waveform::SoftSaw, 0.0f, 0.003f, 1.9f);
+        AddNoise(result.pcm, 0.0f, 0.20f, 0.34f, 0.30f, 0.1f, 0.0f, noiseState,
+                 2.2f);
+        result.targetPeak = 0.60f;
+        result.baseVolume = 0.84f;
+        result.voiceCount = 2;
+        result.minimumIntervalSeconds = 0.12f;
+        break;
+    }
+    case SoundEffect::Dodge: {
+        result.pcm = MakeBuffer(0.28f);
+        AddNoise(result.pcm, 0.0f, 0.24f, 0.42f, 0.30f, 0.82f, 0.0f, noiseState,
+                 1.5f);
+        AddTone(result.pcm, 0.0f, 0.20f, 520.0f, 1040.0f, 0.06f,
+                Waveform::Sine, 0.0f, 0.05f, 1.8f);
+        result.targetPeak = 0.40f;
+        result.baseVolume = 0.68f;
+        result.voiceCount = 2;
+        result.minimumIntervalSeconds = 0.12f;
+        break;
+    }
+    case SoundEffect::Jump: {
+        result.pcm = MakeBuffer(0.22f);
+        AddTone(result.pcm, 0.0f, 0.18f, 330.0f, 660.0f, 0.20f,
+                Waveform::Triangle, 0.0f, 0.01f, 1.8f);
+        AddNoise(result.pcm, 0.0f, 0.12f, 0.12f, 0.35f, 0.7f, 0.0f, noiseState,
+                 2.0f);
+        result.targetPeak = 0.36f;
+        result.baseVolume = 0.62f;
+        result.voiceCount = 2;
+        result.minimumIntervalSeconds = 0.10f;
+        break;
+    }
+    case SoundEffect::Land: {
+        result.pcm = MakeBuffer(0.18f);
+        AddTone(result.pcm, 0.0f, 0.14f, 128.0f, 52.0f, 0.50f,
+                Waveform::Sine, 0.0f, 0.002f, 2.6f);
+        AddNoise(result.pcm, 0.0f, 0.09f, 0.28f, 0.24f, 0.2f, 0.0f, noiseState,
+                 2.8f);
+        result.targetPeak = 0.44f;
+        result.baseVolume = 0.66f;
+        result.voiceCount = 2;
+        result.minimumIntervalSeconds = 0.10f;
+        break;
+    }
+    case SoundEffect::LockOn: {
+        result.pcm = MakeBuffer(0.24f);
+        AddTone(result.pcm, 0.0f, 0.09f, 1175.0f, 1175.0f, 0.18f,
+                Waveform::SoftSquare, 0.0f, 0.004f, 1.6f);
+        AddTone(result.pcm, 0.075f, 0.14f, 1760.0f, 1760.0f, 0.20f,
+                Waveform::SoftSquare, 0.0f, 0.004f, 1.6f);
+        result.targetPeak = 0.42f;
+        result.baseVolume = 0.70f;
+        result.voiceCount = 2;
+        result.minimumIntervalSeconds = 0.08f;
+        break;
+    }
+    case SoundEffect::WaveStart: {
+        result.pcm = MakeBuffer(0.95f);
+        AddKick(result.pcm, 0.0f, 0.72f, noiseState);
+        AddKick(result.pcm, 0.395f, 0.72f, noiseState);
+        AddDonkBass(result.pcm, 0.197f, 0.18f, NoteFrequency(38), 0.52f, false);
+        AddTone(result.pcm, 0.0f, 0.80f, 587.0f, 1175.0f, 0.14f,
+                Waveform::SoftSquare, 0.0f, 0.01f, 1.4f);
+        AddNoise(result.pcm, 0.0f, 0.55f, 0.16f, 0.5f, 0.8f, 0.0f, noiseState,
+                 1.6f);
+        result.targetPeak = 0.66f;
+        result.baseVolume = 0.84f;
+        result.voiceCount = 1;
+        result.minimumIntervalSeconds = 0.4f;
+        break;
+    }
+    case SoundEffect::MissionClear: {
+        result.pcm = MakeBuffer(1.45f);
+        constexpr std::array<int, 5> kNotes = {62, 66, 69, 74, 78};
+        for (size_t i = 0; i < kNotes.size(); ++i) {
+            const float start = 0.13f * static_cast<float>(i);
+            AddTone(result.pcm, start, 0.72f, NoteFrequency(kNotes[i]),
+                    NoteFrequency(kNotes[i]), 0.20f, Waveform::SoftSquare,
+                    i % 2 == 0 ? -0.18f : 0.18f, 0.006f, 1.5f);
+            AddKick(result.pcm, start, 0.34f, noiseState);
+        }
+        AddMetallic(result.pcm, 0.52f, 0.80f, 2349.0f, 0.16f, 0.0f);
+        result.targetPeak = 0.62f;
+        result.baseVolume = 0.86f;
+        result.voiceCount = 1;
+        result.minimumIntervalSeconds = 0.5f;
+        break;
+    }
+    case SoundEffect::GameOver: {
+        result.pcm = MakeBuffer(1.55f);
+        constexpr std::array<int, 4> kNotes = {57, 53, 50, 38};
+        for (size_t i = 0; i < kNotes.size(); ++i) {
+            const float start = 0.24f * static_cast<float>(i);
+            AddTone(result.pcm, start, 0.62f, NoteFrequency(kNotes[i]),
+                    NoteFrequency(kNotes[i]) * 0.94f, 0.24f,
+                    Waveform::SoftSaw, 0.0f, 0.01f, 1.5f);
+        }
+        AddNoise(result.pcm, 0.0f, 1.1f, 0.14f, 0.12f, 0.05f, 0.0f, noiseState,
+                 1.2f);
+        result.targetPeak = 0.58f;
+        result.baseVolume = 0.84f;
+        result.voiceCount = 1;
+        result.minimumIntervalSeconds = 0.5f;
+        break;
+    }
+    case SoundEffect::UiConfirm: {
+        result.pcm = MakeBuffer(0.22f);
+        AddTone(result.pcm, 0.0f, 0.08f, 880.0f, 880.0f, 0.18f,
+                Waveform::SoftSquare, 0.0f, 0.004f, 1.6f);
+        AddTone(result.pcm, 0.065f, 0.14f, 1319.0f, 1319.0f, 0.20f,
+                Waveform::SoftSquare, 0.0f, 0.004f, 1.6f);
+        result.targetPeak = 0.42f;
+        result.baseVolume = 0.72f;
+        result.voiceCount = 2;
+        result.minimumIntervalSeconds = 0.08f;
+        break;
+    }
+    case SoundEffect::EnemyShoot: {
+        result.pcm = MakeBuffer(0.24f);
+        AddTone(result.pcm, 0.0f, 0.20f, 1175.0f, 392.0f, 0.30f,
+                Waveform::SoftSaw, 0.0f, 0.003f, 2.0f);
+        AddNoise(result.pcm, 0.0f, 0.12f, 0.30f, 0.55f, 0.55f, 0.0f, noiseState,
+                 2.8f);
+        result.targetPeak = 0.48f;
+        result.baseVolume = 0.66f;
+        result.voiceCount = 3;
+        result.minimumIntervalSeconds = 0.07f;
+        break;
+    }
+    case SoundEffect::ProjectilePass: {
+        result.pcm = MakeBuffer(0.30f);
+        AddNoise(result.pcm, 0.0f, 0.26f, 0.48f, 0.42f, 0.88f, 0.0f, noiseState,
+                 1.1f);
+        AddTone(result.pcm, 0.0f, 0.26f, 2093.0f, 784.0f, 0.10f,
+                Waveform::Sine, 0.0f, 0.08f, 1.3f);
+        result.targetPeak = 0.42f;
+        result.baseVolume = 0.70f;
+        result.voiceCount = 3;
+        result.minimumIntervalSeconds = 0.14f;
+        break;
+    }
+    case SoundEffect::StyleRankUp: {
+        result.pcm = MakeBuffer(0.48f);
+        constexpr std::array<int, 3> kNotes = {74, 78, 81};
+        for (size_t i = 0; i < kNotes.size(); ++i) {
+            AddTone(result.pcm, 0.07f * static_cast<float>(i), 0.34f,
+                    NoteFrequency(kNotes[i]), NoteFrequency(kNotes[i]), 0.17f,
+                    Waveform::SoftSquare, i == 1 ? 0.16f : -0.16f, 0.004f, 1.6f);
+        }
+        AddMetallic(result.pcm, 0.14f, 0.32f, 2637.0f, 0.12f, 0.0f);
+        result.targetPeak = 0.52f;
+        result.baseVolume = 0.78f;
+        result.voiceCount = 2;
+        result.minimumIntervalSeconds = 0.18f;
+        break;
+    }
+    case SoundEffect::Count:
+        result.pcm = MakeBuffer(0.01f);
+        break;
+    }
+
+    NormalizePeak(result.pcm, result.targetPeak);
+    return result;
+}
+
+/// @brief リトルエンディアンの16ビット値を書き込む。
+void AppendUInt16(std::vector<std::uint8_t>& bytes, std::uint16_t value)
+{
+    bytes.push_back(static_cast<std::uint8_t>(value & 0xFFu));
+    bytes.push_back(static_cast<std::uint8_t>((value >> 8) & 0xFFu));
+}
+
+/// @brief リトルエンディアンの32ビット値を書き込む。
+void AppendUInt32(std::vector<std::uint8_t>& bytes, std::uint32_t value)
+{
+    bytes.push_back(static_cast<std::uint8_t>(value & 0xFFu));
+    bytes.push_back(static_cast<std::uint8_t>((value >> 8) & 0xFFu));
+    bytes.push_back(static_cast<std::uint8_t>((value >> 16) & 0xFFu));
+    bytes.push_back(static_cast<std::uint8_t>((value >> 24) & 0xFFu));
+}
+
+/// @brief 4文字のチャンク識別子を書き込む。
+void AppendFourCc(std::vector<std::uint8_t>& bytes, const char* text)
+{
+    for (int i = 0; i < 4; ++i) {
+        bytes.push_back(static_cast<std::uint8_t>(text[i]));
+    }
+}
+
+/// @brief PCMを16ビットWAVイメージへ変換する。
+std::vector<std::uint8_t> EncodeWav(const PcmBuffer& pcm)
+{
+    const std::uint32_t dataSize =
+        static_cast<std::uint32_t>(pcm.size() * sizeof(std::int16_t));
+    std::vector<std::uint8_t> bytes;
+    bytes.reserve(44u + dataSize);
+
+    AppendFourCc(bytes, "RIFF");
+    AppendUInt32(bytes, 36u + dataSize);
+    AppendFourCc(bytes, "WAVE");
+    AppendFourCc(bytes, "fmt ");
+    AppendUInt32(bytes, 16u);
+    AppendUInt16(bytes, 1u); // PCM形式。
+    AppendUInt16(bytes, static_cast<std::uint16_t>(kChannelCount));
+    AppendUInt32(bytes, static_cast<std::uint32_t>(kSampleRate));
+    AppendUInt32(bytes, static_cast<std::uint32_t>(
+                            kSampleRate * kChannelCount * sizeof(std::int16_t)));
+    AppendUInt16(bytes, static_cast<std::uint16_t>(
+                            kChannelCount * sizeof(std::int16_t)));
+    AppendUInt16(bytes, 16u);
+    AppendFourCc(bytes, "data");
+    AppendUInt32(bytes, dataSize);
+
+    for (float sample : pcm) {
+        const float clamped = std::clamp(sample, -0.98f, 0.98f);
+        const auto quantized = static_cast<std::int16_t>(
+            std::lround(clamped * 32767.0f));
+        AppendUInt16(bytes, static_cast<std::uint16_t>(quantized));
+    }
+    return bytes;
+}
+
+/// @brief PCMをメモリ上のWAVとしてDxLibへ読み込ませる。
+/// @return サウンドハンドル。失敗した場合は-1。
+int LoadPcmAsSound(const PcmBuffer& pcm)
+{
+    const std::vector<std::uint8_t> wav = EncodeWav(pcm);
+    if (wav.empty() || wav.size() > 0x7FFFFFFFu) {
+        return -1;
+    }
+    return LoadSoundMemByMemImage(wav.data(), static_cast<int>(wav.size()));
+}
+
+/// @brief 0.0〜1.0の音量をDxLibの0〜255へ変換する。
+int ToDxLibVolume(float volume)
+{
+    return static_cast<int>(std::lround(
+        std::clamp(volume, 0.0f, 1.0f) * 255.0f));
+}
+
+/// @brief 現在値から目標値へ、速度上限の範囲で近づける。
+float Approach(float current, float target, float maxDelta)
+{
+    if (current < target) {
+        return std::min(target, current + maxDelta);
+    }
+    return std::max(target, current - maxDelta);
+}
+
+} // namespace
+
+AudioManager::~AudioManager()
+{
+    ReleaseAll();
+}
+
+void AudioManager::Initialize()
+{
+    if (isInitialized_) {
+        return;
+    }
+    isInitialized_ = true;
+    LoadMusic();
+    LoadEffects();
+    ApplyMusicVolumes();
+}
+
+void AudioManager::LoadMusic()
+{
+    titleMusicHandle_ = LoadPcmAsSound(SynthesizeMusic(true));
+    battleMusicHandle_ = LoadPcmAsSound(SynthesizeMusic(false));
+
+    // 両方を同時にループさせ、音量だけで切り替えて拍をずらさない。
+    if (titleMusicHandle_ != -1) {
+        ChangeVolumeSoundMem(0, titleMusicHandle_);
+        PlaySoundMem(titleMusicHandle_, DX_PLAYTYPE_LOOP, TRUE);
+    }
+    if (battleMusicHandle_ != -1) {
+        ChangeVolumeSoundMem(0, battleMusicHandle_);
+        PlaySoundMem(battleMusicHandle_, DX_PLAYTYPE_LOOP, TRUE);
+    }
+}
+
+void AudioManager::LoadEffects()
+{
+    for (size_t i = 0; i < effectPools_.size(); ++i) {
+        const SynthesizedEffect synthesized =
+            SynthesizeEffect(static_cast<SoundEffect>(i));
+        EffectVoicePool& pool = effectPools_[i];
+        pool.baseVolume = synthesized.baseVolume;
+        pool.minimumIntervalSeconds = synthesized.minimumIntervalSeconds;
+        pool.voiceCount = std::clamp(synthesized.voiceCount, 1,
+                                     EffectVoicePool::kMaxVoices);
+
+        const int originalHandle = LoadPcmAsSound(synthesized.pcm);
+        pool.handles[0] = originalHandle;
+        if (originalHandle == -1) {
+            pool.voiceCount = 0;
+            continue;
+        }
+        // 複製ハンドルを用意し、同じ音を少しだけ重ねられるようにする。
+        for (int voice = 1; voice < pool.voiceCount; ++voice) {
+            pool.handles[static_cast<size_t>(voice)] =
+                DuplicateSoundMem(originalHandle, 1);
+        }
+    }
+}
+
+void AudioManager::Update(float deltaTime, MusicMode mode, float slowMotionRate)
+{
+    if (!isInitialized_) {
+        Initialize();
+    }
+    const float clampedDeltaTime = std::clamp(deltaTime, 0.0f, 0.1f);
+    elapsedSeconds_ += clampedDeltaTime;
+
+    float titleTarget = 0.0f;
+    float battleTarget = 0.0f;
+    switch (mode) {
+    case MusicMode::Title:
+        titleTarget = 0.46f;
+        break;
+    case MusicMode::Battle: {
+        // スローモーション中は音量を落とし、世界が遠のいた感じにする。
+        const float slowRate = std::clamp(slowMotionRate, 0.0f, 1.0f);
+        battleTarget = 0.82f * (1.0f - 0.58f * slowRate);
+        break;
+    }
+    case MusicMode::Result:
+        // リザルトでは両方を弱めて止め、ジングルを聞かせる。
+        titleTarget = 0.0f;
+        battleTarget = 0.0f;
+        break;
+    }
+
+    // 約1秒で切り替わる速さでフェードする。
+    const float maxDelta = clampedDeltaTime * 1.15f;
+    titleMusicVolume_ = Approach(titleMusicVolume_, titleTarget, maxDelta);
+    battleMusicVolume_ = Approach(battleMusicVolume_, battleTarget, maxDelta);
+    ApplyMusicVolumes();
+}
+
+void AudioManager::ApplyMusicVolumes()
+{
+    const float master = isMuted_ ? 0.0f : masterVolume_;
+    if (titleMusicHandle_ != -1) {
+        ChangeVolumeSoundMem(ToDxLibVolume(titleMusicVolume_ * master),
+                             titleMusicHandle_);
+    }
+    if (battleMusicHandle_ != -1) {
+        ChangeVolumeSoundMem(ToDxLibVolume(battleMusicVolume_ * master),
+                             battleMusicHandle_);
+    }
+}
+
+void AudioManager::Play(SoundEffect effect, float volumeScale)
+{
+    if (!isInitialized_) {
+        Initialize();
+    }
+    if (isMuted_ || effect == SoundEffect::Count) {
+        return;
+    }
+    EffectVoicePool& pool = effectPools_[static_cast<size_t>(effect)];
+    if (pool.voiceCount <= 0) {
+        return;
+    }
+    if (elapsedSeconds_ - pool.lastPlayedSeconds <
+        pool.minimumIntervalSeconds) {
+        return;
+    }
+
+    // 空いているボイスを優先し、全て使用中なら最も古い順に上書きする。
+    int selectedVoice = -1;
+    for (int offset = 0; offset < pool.voiceCount; ++offset) {
+        const int voice = (pool.nextVoiceIndex + offset) % pool.voiceCount;
+        const int handle = pool.handles[static_cast<size_t>(voice)];
+        if (handle != -1 && CheckSoundMem(handle) == 0) {
+            selectedVoice = voice;
+            break;
+        }
+    }
+    if (selectedVoice < 0) {
+        selectedVoice = pool.nextVoiceIndex % pool.voiceCount;
+    }
+    pool.nextVoiceIndex = (selectedVoice + 1) % pool.voiceCount;
+
+    const int handle = pool.handles[static_cast<size_t>(selectedVoice)];
+    if (handle == -1) {
+        return;
+    }
+    const float volume = pool.baseVolume * masterVolume_ *
+                         std::clamp(volumeScale, 0.0f, 1.0f);
+    ChangeVolumeSoundMem(ToDxLibVolume(volume), handle);
+    PlaySoundMem(handle, DX_PLAYTYPE_BACK, TRUE);
+    pool.lastPlayedSeconds = elapsedSeconds_;
+}
+
+void AudioManager::SetMasterVolume(float volume)
+{
+    masterVolume_ = std::clamp(volume, 0.0f, 1.0f);
+    ApplyMusicVolumes();
+}
+
+void AudioManager::ReleaseAll()
+{
+    if (titleMusicHandle_ != -1) {
+        StopSoundMem(titleMusicHandle_);
+        DeleteSoundMem(titleMusicHandle_);
+        titleMusicHandle_ = -1;
+    }
+    if (battleMusicHandle_ != -1) {
+        StopSoundMem(battleMusicHandle_);
+        DeleteSoundMem(battleMusicHandle_);
+        battleMusicHandle_ = -1;
+    }
+    for (EffectVoicePool& pool : effectPools_) {
+        for (int& handle : pool.handles) {
+            if (handle != -1) {
+                StopSoundMem(handle);
+                DeleteSoundMem(handle);
+                handle = -1;
+            }
+        }
+        pool.voiceCount = 0;
+    }
+}

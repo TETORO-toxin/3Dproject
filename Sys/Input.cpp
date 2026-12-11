@@ -89,6 +89,7 @@ InputState InputPoller::Poll()
     const bool isLockOnHeld = (padButtons & PAD_INPUT_4) != 0 ||
                               CheckHitKey(KEY_INPUT_Q) != 0;
     const bool isConfirmHeld = CheckHitKey(KEY_INPUT_RETURN) != 0;
+    const bool isMuteHeld = CheckHitKey(KEY_INPUT_M) != 0;
 
     // 左クリック／右トリガーが射撃、右クリック／C／Xボタンがコイン投げ。
     constexpr int kTriggerThreshold = 30;
@@ -103,12 +104,14 @@ InputState InputPoller::Poll()
     state.isDodgePressed = WasPressed(isDodgeHeld, wasDodgeHeld_, hasPreviousState_);
     state.isLockOnPressed = WasPressed(isLockOnHeld, wasLockOnHeld_, hasPreviousState_);
     state.isConfirmPressed = WasPressed(isConfirmHeld, wasConfirmHeld_, hasPreviousState_);
+    state.isMutePressed = WasPressed(isMuteHeld, wasMuteHeld_, hasPreviousState_);
 
     wasCoinThrowHeld_ = isCoinThrowHeld;
     wasJumpHeld_ = isJumpHeld;
     wasDodgeHeld_ = isDodgeHeld;
     wasLockOnHeld_ = isLockOnHeld;
     wasConfirmHeld_ = isConfirmHeld;
+    wasMuteHeld_ = isMuteHeld;
     hasPreviousState_ = true;
 
     return state;
@@ -121,5 +124,6 @@ void InputPoller::Reset()
     wasDodgeHeld_ = false;
     wasLockOnHeld_ = false;
     wasConfirmHeld_ = false;
+    wasMuteHeld_ = false;
     hasPreviousState_ = false;
 }

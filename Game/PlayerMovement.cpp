@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "../Sys/AudioManager.h"
 #include "../Sys/Input.h"
 #include "Arena.h"
 #include "CameraRig.h"
@@ -120,6 +121,9 @@ bool Player::TakeDamage(float damage)
     }
     hitPoints_ = std::max(0.0f, hitPoints_ - damage);
     hurtInvulnerableTimer_ = kHurtInvulnerableSeconds;
+    if (audioManager_ != nullptr) {
+        audioManager_->Play(SoundEffect::PlayerHurt);
+    }
     // 被弾でコンボとスタイルを落とす。空中のコインはそのまま使える。
     comboCount_ = 0;
     comboTimer_ = 0.0f;
@@ -151,6 +155,9 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
         dodgeDirection_ = isMoving ? NormalizeXZ(desiredMove, cameraForward) : cameraForward;
         dodgeTimer_ = kDodgeDurationSeconds;
         dodgeCooldownTimer_ = kDodgeCooldownSeconds;
+        if (audioManager_ != nullptr) {
+            audioManager_->Play(SoundEffect::Dodge);
+        }
         PlayAnimation(PlayerAnimation::Dodge, false, AnimationLayer::Full);
     }
 
@@ -219,6 +226,9 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
         isOnGround_ = false;
         coyoteTimer_ = 0.0f;
         jumpBufferTimer_ = 0.0f;
+        if (audioManager_ != nullptr) {
+            audioManager_->Play(SoundEffect::Jump);
+        }
         PlayAnimation(PlayerAnimation::Jump, false, AnimationLayer::Full);
     }
     if (!input.isJumpHeld && verticalVelocity_ > 0.0f) {
@@ -233,6 +243,10 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
         verticalVelocity_ += gravity * deltaTime;
         position_.y += verticalVelocity_ * deltaTime;
         if (position_.y <= 0.0f) {
+            // 落下速度が十分なときだけ着地音を出し、小さな段差では鳴らさない。
+            if (audioManager_ != nullptr && verticalVelocity_ < -3.0f) {
+                audioManager_->Play(SoundEffect::Land);
+            }
             position_.y = 0.0f;
             verticalVelocity_ = 0.0f;
             isOnGround_ = true;
