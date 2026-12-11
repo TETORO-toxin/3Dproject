@@ -1,0 +1,176 @@
+﻿/// @file PlayerMovement.cpp
+/// @brief プレイヤーの移動・ジャンプ・回避と被弾処理。
+
+#include "Player.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "../Sys/Input.h"
+#include "CameraRig.h"
+
+namespace {
+
+constexpr float kMoveSpeed = 7.5f;
+/// @brief コイン保持中の移動速度。世界時間が遅い分、名目上は速くして
+///        スローモーション中でも少しずつ位置調整できるようにする。
+constexpr float kChargingMoveSpeed = 9.0f;
+constexpr float kDodgeSpeed = 18.0f;
+constexpr float kDodgeDurationSeconds = 0.30f;
+constexpr float kDodgeCooldownSeconds = 0.80f;
+constexpr float kHurtInvulnerableSeconds = 1.0f;
+constexpr float kJumpVelocity = 8.0f;
+constexpr float kGravity = -20.0f;
+constexpr float kYawTurnSpeed = 8.0f;
+constexpr float kArenaHalfSize = 48.0f;
+
+/// @brief XZ平面で正規化する。長さが無い場合は代替方向を返す。
+VECTOR NormalizeXZ(const VECTOR& vector, const VECTOR& fallback)
+{
+    const float length = std::sqrt(vector.x * vector.x + vector.z * vector.z);
+    if (length < 0.000001f) {
+        return fallback;
+    }
+    return VGet(vector.x / length, 0.0f, vector.z / length);
+}
+
+} // namespace
+
+VECTOR Player::GetCameraForwardXZ() const
+{
+    if (camera_ != nullptr) {
+        return NormalizeXZ(camera_->GetForwardXZ(), VGet(0.0f, 0.0f, 1.0f));
+    }
+    return VGet(std::sin(currentYaw_), 0.0f, std::cos(currentYaw_));
+}
+
+void Player::ResetForBattle()
+{
+    position_ = VGet(0.0f, 0.0f, 0.0f);
+    verticalVelocity_ = 0.0f;
+    isOnGround_ = true;
+    currentYaw_ = 0.0f;
+    targetYaw_ = 0.0f;
+    hitPoints_ = maxHitPoints_;
+    dodgeTimer_ = 0.0f;
+    dodgeCooldownTimer_ = 0.0f;
+    hurtInvulnerableTimer_ = 0.0f;
+
+    CancelCoinThrow();
+    isReflectShotVisible_ = false;
+    didReflectHit_ = false;
+    wasLastHitJust_ = false;
+    reflectDrawTimer_ = 0.0f;
+    justFeedbackTimer_ = 0.0f;
+    comboCount_ = 0;
+    maxComboCount_ = 0;
+    justCount_ = 0;
+    comboTimer_ = 0.0f;
+
+    ClearUpperAnimation();
+    PlayAnimation(PlayerAnimation::Idle, true, AnimationLayer::Lower);
+}
+
+bool Player::TakeDamage(float damage)
+{
+    if (damage <= 0.0f || IsDead() || IsInvulnerable()) {
+        return false;
+    }
+    hitPoints_ = std::max(0.0f, hitPoints_ - damage);
+    hurtInvulnerableTimer_ = kHurtInvulnerableSeconds;
+    // 被弾でコイン保持を中断し、スローモーションが残らないようにする。
+    CancelCoinThrow();
+    comboCount_ = 0;
+    comboTimer_ = 0.0f;
+    return true;
+}
+
+void Player::UpdateLogic(float deltaTime, const InputState& input)
+{
+    dodgeTimer_ = std::max(0.0f, dodgeTimer_ - deltaTime);
+    dodgeCooldownTimer_ = std::max(0.0f, dodgeCooldownTimer_ - deltaTime);
+    hurtInvulnerableTimer_ = std::max(0.0f, hurtInvulnerableTimer_ - deltaTime);
+
+    const VECTOR cameraForward = GetCameraForwardXZ();
+    const VECTOR cameraRight = VGet(cameraForward.z, 0.0f, -cameraForward.x);
+    // 入力規約では前進が moveY の負方向（Wキー／スティック上）である。
+    VECTOR desiredMove = VAdd(VScale(cameraRight, input.moveX),
+                              VScale(cameraForward, -input.moveY));
+    const float desiredLength =
+        std::sqrt(desiredMove.x * desiredMove.x + desiredMove.z * desiredMove.z);
+    if (desiredLength > 1.0f) {
+        desiredMove = VScale(desiredMove, 1.0f / desiredLength);
+    }
+    const bool isMoving = desiredLength > 0.0001f;
+
+    if (input.isDodgePressed && !IsDead() && dodgeCooldownTimer_ <= 0.0f &&
+        dodgeTimer_ <= 0.0f) {
+        dodgeDirection_ = isMoving ? NormalizeXZ(desiredMove, cameraForward) : cameraForward;
+        dodgeTimer_ = kDodgeDurationSeconds;
+        dodgeCooldownTimer_ = kDodgeCooldownSeconds;
+        // 回避でコイン保持をキャンセルし、スローモーションを解除する。
+        CancelCoinThrow();
+        PlayAnimation(PlayerAnimation::Dodge, false, AnimationLayer::Full);
+    }
+
+    VECTOR velocity = VGet(0.0f, 0.0f, 0.0f);
+    if (IsDodging()) {
+        velocity = VScale(dodgeDirection_, kDodgeSpeed);
+    } else if (!IsDead()) {
+        velocity = VScale(desiredMove, IsThrowCharging() ? kChargingMoveSpeed : kMoveSpeed);
+    }
+    position_.x = std::clamp(position_.x + velocity.x * deltaTime,
+                             -kArenaHalfSize, kArenaHalfSize);
+    position_.z = std::clamp(position_.z + velocity.z * deltaTime,
+                             -kArenaHalfSize, kArenaHalfSize);
+
+    const VECTOR facingDirection =
+        IsDodging() ? dodgeDirection_ : (IsThrowCharging() ? cameraForward : desiredMove);
+    if (std::abs(facingDirection.x) > 0.0001f || std::abs(facingDirection.z) > 0.0001f) {
+        targetYaw_ = std::atan2(facingDirection.x, facingDirection.z);
+        float difference = targetYaw_ - currentYaw_;
+        while (difference > DX_PI_F) {
+            difference -= DX_PI_F * 2.0f;
+        }
+        while (difference < -DX_PI_F) {
+            difference += DX_PI_F * 2.0f;
+        }
+        // コイン保持中は照準に追従させるため、旋回を速くする。
+        const float maxStep =
+            kYawTurnSpeed * (IsThrowCharging() ? 2.5f : 1.0f) * deltaTime;
+        currentYaw_ = std::abs(difference) <= maxStep
+                          ? targetYaw_
+                          : currentYaw_ + (difference > 0.0f ? maxStep : -maxStep);
+    }
+
+    if (isOnGround_ && !IsDodging() &&
+        lowerAnimation_.currentAnimation != PlayerAnimation::Jump) {
+        if (isMoving && lowerAnimation_.currentAnimation != PlayerAnimation::Move) {
+            PlayAnimation(PlayerAnimation::Move, true, AnimationLayer::Lower);
+        } else if (!isMoving && lowerAnimation_.currentAnimation != PlayerAnimation::Idle) {
+            PlayAnimation(PlayerAnimation::Idle, true, AnimationLayer::Lower);
+        }
+    }
+
+    if (input.isJumpPressed && isOnGround_ && !IsDead() && !IsDodging()) {
+        verticalVelocity_ = kJumpVelocity;
+        isOnGround_ = false;
+        PlayAnimation(PlayerAnimation::Jump, false, AnimationLayer::Full);
+    }
+
+    if (!isOnGround_) {
+        verticalVelocity_ += kGravity * deltaTime;
+        position_.y += verticalVelocity_ * deltaTime;
+        if (position_.y <= 0.0f) {
+            position_.y = 0.0f;
+            verticalVelocity_ = 0.0f;
+            isOnGround_ = true;
+            if (!IsDodging()) {
+                PlayAnimation(isMoving ? PlayerAnimation::Move : PlayerAnimation::Idle,
+                              true, AnimationLayer::Lower);
+            }
+        }
+    }
+
+    UpdateAnimation(deltaTime);
+}

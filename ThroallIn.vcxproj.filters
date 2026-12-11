@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="App">
+      <UniqueIdentifier>{C3731EB9-2790-5726-9DE2-CC9EEF0618E3}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Code">
+      <UniqueIdentifier>{BD5D4AFD-4B80-5893-A855-E2E1B28D0CF2}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Game">
+      <UniqueIdentifier>{95BF661A-6EE5-5B84-A75B-337E84EFF93B}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Sys">
+      <UniqueIdentifier>{9566DDD2-A293-5414-8468-A4998A31D7AB}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="docs">
+      <UniqueIdentifier>{C6B12256-AD17-5810-B089-35BD817E5FA6}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="App\GameApplication.cpp">
+      <Filter>App</Filter>
+    </ClCompile>
+    <ClCompile Include="App\SceneManager.cpp">
+      <Filter>App</Filter>
+    </ClCompile>
+    <ClCompile Include="App\TitleScene.cpp">
+      <Filter>App</Filter>
+    </ClCompile>
+    <ClCompile Include="Code\WinMain.cpp">
+      <Filter>Code</Filter>
+    </ClCompile>
+    <ClCompile Include="Game\CameraRig.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Game\Enemy.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Game\EnemyAnimation.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Game\EnemyHud.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Game\NavMesh.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Game\PlayerAnimation.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Game\PlayerCombat.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Game\PlayerDraw.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Game\PlayerModel.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Game\PlayerMovement.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Game\TimescaleManager.cpp">
+      <Filter>Game</Filter>
+    </ClCompile>
+    <ClCompile Include="Sys\AssetManager.cpp">
+      <Filter>Sys</Filter>
+    </ClCompile>
+    <ClCompile Include="Sys\FrameLimiter.cpp">
+      <Filter>Sys</Filter>
+    </ClCompile>
+    <ClCompile Include="Sys\Input.cpp">
+      <Filter>Sys</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="App\GameApplication.h">
+      <Filter>App</Filter>
+    </ClInclude>
+    <ClInclude Include="App\SceneManager.h">
+      <Filter>App</Filter>
+    </ClInclude>
+    <ClInclude Include="App\TitleScene.h">
+      <Filter>App</Filter>
+    </ClInclude>
+    <ClInclude Include="Game\CameraRig.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Game\Enemy.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Game\EnemyHud.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Game\GameParameters.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Game\NavMesh.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Game\Player.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Game\TimescaleManager.h">
+      <Filter>Game</Filter>
+    </ClInclude>
+    <ClInclude Include="Sys\AssetManager.h">
+      <Filter>Sys</Filter>
+    </ClInclude>
+    <ClInclude Include="Sys\DebugLog.h">
+      <Filter>Sys</Filter>
+    </ClInclude>
+    <ClInclude Include="Sys\FrameLimiter.h">
+      <Filter>Sys</Filter>
+    </ClInclude>
+    <ClInclude Include="Sys\Input.h">
+      <Filter>Sys</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="README.md" />
+    <None Include="docs\CODING_STYLE.md">
+      <Filter>docs</Filter>
+    </None>
+  </ItemGroup>
+</Project>

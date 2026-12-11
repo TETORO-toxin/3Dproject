@@ -1,238 +1,184 @@
+﻿/// @file Player.h
+/// @brief プレイヤーの移動・コイン反射攻撃・アニメーションを表す。
+
 #pragma once
-#include "DxLib.h"
+
 #include <array>
-#include <unordered_map>
-#include <string>
-#include <functional>
+#include <memory>
 #include <vector>
-#include "../Sys/Input.h"
-#include "WeaponTypes.h"
-#include "CameraRig.h"
 
-class Enemy;
+#include "DxLib.h"
 
-enum class PlayerState
-{
-    STATE_NORMAL,
-    STATE_THROW_CHARGING
-};
-
-static const char* const kRightHandFrameCandidates[] = {
-    "mixamorig:LeftHand",
-    "LeftHand",
-    "Hand_L",
-    "L_Hand",
-    "l_hand",
-    "hand_l",
-    "hand.L",
-    "WeaponAttach_L",
-    "Left",
-    nullptr
-};
-
-static const char* const kUpperBodyFrameCandidates[] = {
-    "mixamorig:Spine",
-    "Spine",
-    "Chest",
-    "Torso",
-    "UpperBody",
-    "Spine1",
-    "Spine2",
-    nullptr
-};
-
-class AssetsMgr;
-class ProjectileManager;
-struct AuxUnit;
+class AssetManager;
 class CameraRig;
+class Enemy;
+struct InputState;
 
-class Player
-{
+/// @brief プレイヤーのアニメーション種別。
+enum class PlayerAnimation {
+    Idle,
+    Move,
+    Jump,
+    Dodge,
+    Aim,
+    Count,
+};
+
+/// @brief アニメーションを適用する体の部位。
+enum class AnimationLayer {
+    Lower, ///< 下半身（移動・待機）。
+    Upper, ///< 上半身（コインを構える動作）。
+    Full,  ///< 全身。上半身レイヤーを解除してから再生する。
+};
+
+/// @brief プレイヤーの行動状態。
+enum class PlayerState {
+    Normal,
+    ThrowCharging, ///< コインを投げ、スローモーション中に反射を待っている。
+};
+
+/// @brief プレイヤー1体。
+/// @details 基本攻撃はコインを投げて跳弾させる方式であり、近接攻撃は持たない。
+///          ベースモデルとアニメーションモデルは AssetManager のキャッシュを
+///          借りるため、本クラスでは解放しない。カメラと反射候補の敵も
+///          借用ポインタであり、所有者より長生きしない前提で使う。
+class Player {
 public:
-    enum class Mode { Melee, Ranged };
-    enum class AnimLayer { Full = 0, Lower = 1, Upper = 2 };
-
-    Player(AssetsMgr* assets = nullptr);
+    /// @param assetManager モデルキャッシュの所有者。
+    explicit Player(AssetManager& assetManager);
     ~Player();
-    void Update();
-    void UpdateLogic(float dt, const InputState& in);
-    void Draw();
 
-    VECTOR GetPosition() const;
-    void SetCamera(CameraRig* cam);
+    Player(const Player&) = delete;
+    Player& operator=(const Player&) = delete;
 
-    PlayerState GetState() const { return state_; }
-    bool IsThrowCharging() const { return state_ == PlayerState::STATE_THROW_CHARGING; }
-    bool HasCoinInAir() const { return coinAlive_; }
-    VECTOR GetCoinPosition() const { return coinPos_; }
-    void SetCoinFocusTarget(const VECTOR& coinPos);
-    void UpdateCoinThrow(float dt, const InputState& in, const std::vector<Enemy*>& enemies, Enemy* preferredTarget = nullptr);
-    bool HasReflectCandidate() const { return reflectCandidate_ != nullptr; }
-    VECTOR GetReflectCandidatePosition() const { return reflectCandidatePos_; }
-    void DrawCoinThrowEffect() const;
+    /// @brief 戦闘開始時の状態へ戻す。モデルとアニメーションは再利用する。
+    void ResetForBattle();
+
+    /// @brief 移動・ジャンプ・回避を更新する。
+    /// @param deltaTime 世界時間でスケール済みの経過秒。
+    /// @param input このフレームの入力状態。
+    void UpdateLogic(float deltaTime, const InputState& input);
+
+    /// @brief コイン投げと反射判定を更新する。
+    /// @details コインは世界側のスローモーションとは別倍率で動くため、
+    ///          ここには実時間の経過秒を渡し、内部で一度だけ倍率を適用する。
+    /// @param rawDeltaTime 実時間の経過秒。
+    /// @param input このフレームの入力状態。
+    /// @param enemies 反射候補になる敵一覧。
+    /// @param preferredTarget ロックオン中の敵。候補として優先する。
+    void UpdateCoinThrow(float rawDeltaTime,
+                         const InputState& input,
+                         const std::vector<std::unique_ptr<Enemy>>& enemies,
+                         Enemy* preferredTarget);
+
+    /// @brief ダメージを受ける。無敵中や死亡時は無効。
+    /// @return 実際にダメージを受けた場合はtrue。
+    bool TakeDamage(float damage);
+
+    /// @brief プレイヤーモデルを描画する。カメラが近すぎる場合はフェードする。
+    void Draw() const;
+
+    /// @brief 飛行中のコインと反射ガイドを描画する。
+    void DrawCoinThrow() const;
+
+    /// @brief 反射直後の弾道を短時間描画する。
     void DrawReflectTrajectory() const;
 
-    void OnIncomingAttack();
-    bool IsInvulnerable() const;
-    bool TakeDamage(float amount);
-    void ResetForBattle();
-    bool IsDead() const { return hp <= 0.0f; }
-    float GetMaxHP() const { return maxHp; }
-    bool IsJustWindow() const;
-    bool WasLastHitJust() const { return lastHitJust_; }
-    float GetJustFeedbackTimer() const { return justFeedbackTimer_; }
-    int GetCombo() const { return comboCount_; }
-    int GetMaxCombo() const { return maxComboCount_; }
-    int GetJustCount() const { return justCount_; }
-    bool IsDodging() const { return dodgeTimer_ > 0.0f; }
+    /// @brief 移動方向の基準になるカメラを借用する。
+    void SetCamera(CameraRig* camera) { camera_ = camera; }
 
-    void UpdateAux(float dt, ProjectileManager& pm);
-    void FireAuxLeft(ProjectileManager& pm);
-    void FireAuxRight(ProjectileManager& pm);
-
-    void SetAwakened(bool v);
-    void Heal(float amount);
-    float GetHP() const { return hp; }
-
-    void SetTimeScale(float scale) { currentTimeScale_ = scale; }
-    float GetTimeScale() const { return currentTimeScale_; }
-
-    void PlayAnimation(const std::string& name, bool loop = false, AnimLayer layer = AnimLayer::Full);
-    void UpdateAnimation(float dt);
-
-    void AddAnimEvent(const std::string& animName, float timeSec, std::function<void()> cb);
-    void ClearAnimEvents(const std::string& animName);
-
-    Game::WeaponType GetEquippedWeapon() const;
-    bool TryEquipWeapon(Game::WeaponType newWeapon, Game::WeaponType* oldOut);
-    Game::WeaponType EquipWeapon(Game::WeaponType newWeapon);
-
+    VECTOR GetPosition() const { return position_; }
     float GetCurrentYaw() const { return currentYaw_; }
+    float GetHitPoints() const { return hitPoints_; }
+    float GetMaxHitPoints() const { return maxHitPoints_; }
+    bool IsDead() const { return hitPoints_ <= 0.0f; }
+    bool IsDodging() const { return dodgeTimer_ > 0.0f; }
+    bool IsInvulnerable() const { return IsDodging() || hurtInvulnerableTimer_ > 0.0f; }
+    bool IsThrowCharging() const { return state_ == PlayerState::ThrowCharging; }
+
+    /// @brief コインが頂点付近にあり、ジャスト入力を受け付けるか。
+    bool IsJustWindow() const;
+
+    VECTOR GetCoinPosition() const { return coinPosition_; }
+    bool HasReflectCandidate() const { return reflectCandidate_ != nullptr; }
+    VECTOR GetReflectCandidatePosition() const { return reflectCandidatePosition_; }
+    bool IsJustFeedbackActive() const { return justFeedbackTimer_ > 0.0f; }
+    int GetComboCount() const { return comboCount_; }
+    int GetMaxComboCount() const { return maxComboCount_; }
+    int GetJustCount() const { return justCount_; }
 
 private:
-    int baseModelHandle_ = -1;
-    int modelHandle_ = -1;
-    std::unordered_map<std::string,int> animModelHandles_;
-    std::unordered_map<std::string,int> animModelAnimIndex_;
+    /// @brief アニメーション1本分の読み込み結果。
+    struct AnimationClip {
+        int modelHandle = -1; ///< AssetManager所有。解放しない。
+        float durationSeconds = 1.0f; ///< 見た目の再生速度に合わせた長さ。
+    };
 
-    float x_ = 0.0f, y_ = 0.0f, z_ = 0.0f;
-    float visualScale_ = 0.04f;
+    /// @brief 下半身／上半身レイヤーごとの再生状態。
+    /// @details 切り替え時は直前のアニメーションを残し、ブレンド率で混ぜる。
+    struct AnimationLayerState {
+        PlayerAnimation currentAnimation = PlayerAnimation::Idle;
+        PlayerAnimation previousAnimation = PlayerAnimation::Idle;
+        bool hasCurrentAnimation = false;
+        bool hasPreviousAnimation = false;
+        int currentAttachIndex = -1;
+        int previousAttachIndex = -1;
+        float currentTotalTime = 0.0f;
+        float previousTotalTime = 0.0f;
+        float currentTimeSeconds = 0.0f;
+        float previousTimeSeconds = 0.0f;
+        bool isCurrentLooping = true;
+        bool isPreviousLooping = true;
+        float blendRate = 1.0f;
+    };
 
-    float hp = 100.0f;
-    float maxHp = 100.0f;
+    void LoadModelAndAnimations(AssetManager& assetManager);
+    void PlayAnimation(PlayerAnimation animation, bool isLooping, AnimationLayer layer);
+    void AttachAnimation(AnimationLayerState& layerState,
+                         PlayerAnimation animation,
+                         bool isLooping,
+                         bool isUpperLayer);
+    void ClearUpperAnimation();
+    void UpdateAnimation(float deltaTime);
+    void UpdateAnimationLayer(AnimationLayerState& layerState, float deltaTime, bool isUpperLayer);
+    void CancelCoinThrow();
+    VECTOR GetCameraForwardXZ() const;
 
-    Mode mode_ = Mode::Melee;
-    unsigned int lastModeSwitchTimeMs_ = 0;
+    CameraRig* camera_ = nullptr; ///< 借用。所有者はSceneManager。
 
-    unsigned int lastAttackTimeMs_ = 0;
-    float baseAttackCooldownMs_ = 300.0f;
-    float attackCooldownMs_ = 300.0f;
-
-    unsigned int lastDodgeTimeMs_ = 0;
-    unsigned int dodgeCooldownMs_ = 800;
-    unsigned int dodgeDurationMs_ = 300;
-
-    unsigned int lastIncomingTimeMs_ = 0;
-    unsigned int baseJustWindowMs_ = 200;
-    unsigned int justWindowMs_ = 200;
-
-    bool justExecuted_ = false;
-
-    AuxUnit* auxLeft = nullptr;
-    AuxUnit* auxRight = nullptr;
-
-    float auxGauge = 100.0f;
-    float baseAuxGaugeRegenRate = 5.0f;
-    float auxGaugeRegenRate = 5.0f;
-    bool awakened = false;
-
-    std::unordered_map<std::string, float> animDurations_;
-    std::string currentAnim_;
-    float animTime_ = 0.0f;
-    bool animLoop_ = true;
-
-    struct AnimEvent { float time = 0.0f; bool fired = false; std::function<void()> cb; };
-    std::unordered_map<std::string, std::vector<AnimEvent>> animEvents_;
-    float prevAnimTime_ = 0.0f;
-
-    CameraRig* camera_ = nullptr;
-
+    VECTOR position_ = VGet(0.0f, 0.0f, 0.0f);
+    float verticalVelocity_ = 0.0f;
+    bool isOnGround_ = true;
     float currentYaw_ = 0.0f;
     float targetYaw_ = 0.0f;
-    float yawTurnSpeed_ = 8.0f;
 
-    int attachedAnimAttachIndex_ = -1;
-    int prevAttachedAnimAttachIndex_ = -1;
-    float attachedAnimTotalTime_ = 0.0f;
-    float prevAttachedAnimTotalTime_ = 0.0f;
-
-    std::string prevAnimName_;
-    float prevAnimTimeSeconds_ = 0.0f;
-    bool prevAnimLoop_ = true;
-
-    float animBlendRate_ = 1.0f;
-    float animBlendSpeed_ = 0.12f;
-
-    std::string upperAnim_;
-    float upperAnimTime_ = 0.0f;
-    bool upperAnimLoop_ = true;
-
-    int upperAttachedAnimAttachIndex_ = -1;
-    int prevUpperAttachedAnimAttachIndex_ = -1;
-    float upperAttachedAnimTotalTime_ = 0.0f;
-    float prevUpperAttachedAnimTotalTime_ = 0.0f;
-
-    std::string prevUpperAnim_;
-    float prevUpperAnimTimeSeconds_ = 0.0f;
-    bool prevUpperAnimLoop_ = true;
-
-    float upperAnimBlendRate_ = 1.0f;
-    bool ownsBaseModel_ = false;
-
-    float velY_ = 0.0f;
-    bool onGround_ = true;
-    float gravity_ = -20.0f;
-    float jumpVelocity_ = 8.0f;
-    unsigned int lastJumpTimeMs_ = 0;
-
-    bool prevAttackBtnDown_ = false;
-
-    Game::WeaponType equippedWeapon_ = Game::WeaponType::None;
-    AssetsMgr* assets_ = nullptr;
-
-    int rightHandFrameIndex_ = -1;
-    std::string rightHandFrameName_;
-
-    int upperBodyFrameIndex_ = -1;
-    std::string upperBodyFrameName_;
-
-    int equippedWeaponModelHandle_ = -1;
-    bool equippedWeaponModelOwned_ = false;
-
-    PlayerState state_ = PlayerState::STATE_NORMAL;
-    bool coinAlive_ = false;
-    VECTOR coinPos_ = VGet(0.0f, 0.0f, 0.0f);
-    VECTOR coinVel_ = VGet(0.0f, 0.0f, 0.0f);
-    float chargeTime_ = 0.0f;
-    float slowMotionScale_ = 0.2f;
-    float currentTimeScale_ = 1.0f;
-    bool attackKeyHeld_ = false;
-    bool reflectShotDrawn_ = false;
-    bool reflectHit_ = false;
-    VECTOR reflectTarget_ = VGet(0.0f, 0.0f, 0.0f);
-    float reflectDrawTimer_ = 0.0f;
-    VECTOR coinFocusTarget_ = VGet(0.0f, 0.0f, 0.0f);
-    Enemy* reflectHitEnemy_ = nullptr;
-    Enemy* reflectCandidate_ = nullptr;
-    VECTOR reflectCandidatePos_ = VGet(0.0f, 0.0f, 0.0f);
-    bool lastHitJust_ = false;
-    float justFeedbackTimer_ = 0.0f;
-    int comboCount_ = 0;
-    int maxComboCount_ = 0;
-    int justCount_ = 0;
-    float comboTimer_ = 0.0f;
+    float hitPoints_ = 100.0f;
+    float maxHitPoints_ = 100.0f;
     float dodgeTimer_ = 0.0f;
     float dodgeCooldownTimer_ = 0.0f;
     float hurtInvulnerableTimer_ = 0.0f;
     VECTOR dodgeDirection_ = VGet(0.0f, 0.0f, 1.0f);
+
+    int baseModelHandle_ = -1; ///< AssetManager所有。解放しない。
+    std::array<AnimationClip, static_cast<size_t>(PlayerAnimation::Count)> animationClips_{};
+    AnimationLayerState lowerAnimation_;
+    AnimationLayerState upperAnimation_;
+
+    PlayerState state_ = PlayerState::Normal;
+    bool isCoinAlive_ = false;
+    VECTOR coinPosition_ = VGet(0.0f, 0.0f, 0.0f);
+    VECTOR coinVelocity_ = VGet(0.0f, 0.0f, 0.0f);
+    Enemy* reflectCandidate_ = nullptr; ///< 借用。毎フレーム選び直す。
+    VECTOR reflectCandidatePosition_ = VGet(0.0f, 0.0f, 0.0f);
+    VECTOR reflectTargetPosition_ = VGet(0.0f, 0.0f, 0.0f);
+    bool isReflectShotVisible_ = false;
+    bool didReflectHit_ = false;
+    bool wasLastHitJust_ = false;
+    float reflectDrawTimer_ = 0.0f;
+    float justFeedbackTimer_ = 0.0f;
+
+    int comboCount_ = 0;
+    int maxComboCount_ = 0;
+    int justCount_ = 0;
+    float comboTimer_ = 0.0f;
 };

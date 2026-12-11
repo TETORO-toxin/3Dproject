@@ -1,35 +1,39 @@
+﻿/// @file TimescaleManager.cpp
+/// @brief 時間倍率の遷移処理。
+
 #include "TimescaleManager.h"
-#include "GameParams.h"
 
-namespace Game {
+#include <algorithm>
 
-TimescaleManager::TimescaleManager()
-    : currentTimescale_(1.0f), targetTimescale_(1.0f), transitionSpeed_(Params::SLOW_TRANSITION_SPEED)
+#include "GameParameters.h"
+
+namespace {
+
+/// @brief 倍率が極端な値にならないよう安全な範囲へ収める。
+float ClampTimescale(float timescale)
 {
+    return std::clamp(timescale, 0.05f, 2.0f);
 }
 
-void TimescaleManager::SetTargetTimescale(float target)
+} // namespace
+
+void TimescaleManager::SetTargetTimescale(float targetTimescale)
 {
-    targetTimescale_ = target;
-    if (targetTimescale_ < 0.05f) targetTimescale_ = 0.05f;
-    if (targetTimescale_ > 2.0f) targetTimescale_ = 2.0f;
+    targetTimescale_ = ClampTimescale(targetTimescale);
 }
 
-void TimescaleManager::Update(float dt)
+void TimescaleManager::SetTimescaleImmediately(float timescale)
 {
+    targetTimescale_ = ClampTimescale(timescale);
+    currentTimescale_ = targetTimescale_;
+}
+
+void TimescaleManager::Update(float deltaTime)
+{
+    const float maxStep = GameParameters::kSlowMotionTransitionSpeed * deltaTime;
     if (currentTimescale_ < targetTimescale_) {
-        currentTimescale_ += transitionSpeed_ * dt;
-        if (currentTimescale_ > targetTimescale_) currentTimescale_ = targetTimescale_;
+        currentTimescale_ = std::min(currentTimescale_ + maxStep, targetTimescale_);
     } else if (currentTimescale_ > targetTimescale_) {
-        currentTimescale_ -= transitionSpeed_ * dt;
-        if (currentTimescale_ < targetTimescale_) currentTimescale_ = targetTimescale_;
+        currentTimescale_ = std::max(currentTimescale_ - maxStep, targetTimescale_);
     }
 }
-
-void TimescaleManager::SetTimescaleImmediate(float scale)
-{
-    SetTargetTimescale(scale);
-    currentTimescale_ = scale;
-}
-
-} // namespace Game

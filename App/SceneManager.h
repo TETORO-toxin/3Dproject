@@ -1,0 +1,74 @@
+﻿/// @file SceneManager.h
+/// @brief タイトル・戦闘・リザルトの遷移と戦闘全体の進行を管理する。
+
+#pragma once
+
+#include <memory>
+#include <vector>
+
+#include "../Game/NavMesh.h"
+#include "../Game/TimescaleManager.h"
+#include "../Sys/AssetManager.h"
+#include "../Sys/Input.h"
+
+class CameraRig;
+class Enemy;
+class Player;
+class TitleScene;
+
+/// @brief ゲーム全体のシーン管理と所有権の中心。
+/// @details アセット、プレイヤー、カメラ、敵、タイトル画面を所有する。
+///          メンバの宣言順により、敵・プレイヤーがアセットより先に破棄され、
+///          借用しているモデルハンドルが解放済みになることはない。
+///          入力はここで1フレームに1回だけポーリングし、全消費者へ渡す。
+class SceneManager {
+public:
+    SceneManager();
+    ~SceneManager();
+
+    SceneManager(const SceneManager&) = delete;
+    SceneManager& operator=(const SceneManager&) = delete;
+
+    /// @brief 各オブジェクトを生成し、タイトル画面から開始できる状態にする。
+    void Initialize();
+
+    /// @brief 1フレーム分の更新と描画を行う。
+    void Update();
+
+private:
+    /// @brief 現在のシーン。
+    enum class Scene {
+        Title,
+        Battle,
+        Result,
+    };
+
+    void ResetBattle();
+    void UpdateTitle(const InputState& input, float deltaTime);
+    void UpdateResult(const InputState& input);
+    void UpdateBattle(const InputState& input, float rawDeltaTime);
+    void PruneDefeatedEnemies();
+    Enemy* FindLockOnCandidate() const;
+    void DrawGroundGrid() const;
+    void DrawBattleHud() const;
+    void DrawResult() const;
+
+    // 所有順序が破棄順序を決めるため、アセットを先に宣言する。
+    AssetManager assetManager_;
+    NavMesh navMesh_;
+    InputPoller inputPoller_;
+    TimescaleManager timescaleManager_;
+    std::unique_ptr<TitleScene> titleScene_;
+    std::unique_ptr<CameraRig> camera_;
+    std::unique_ptr<Player> player_;
+    std::vector<std::unique_ptr<Enemy>> enemies_;
+
+    Scene currentScene_ = Scene::Title;
+    Enemy* lockOnTarget_ = nullptr; ///< 借用。敵の削除時に必ず解除する。
+    unsigned int previousTimeMilliseconds_ = 0;
+    bool isInitialized_ = false;
+    bool isBattleReady_ = false;
+    bool isResultClear_ = false;
+    int defeatedCount_ = 0;
+    float battleTimeSeconds_ = 0.0f;
+};

@@ -1,89 +1,92 @@
+ï»¿/// @file TitleScene.cpp
+/// @brief ã‚¿ã‚¤ãƒˆãƒ«ç”»é¢ã®æ‰‹ç¶šãç”ŸæˆèƒŒæ™¯ã¨æ¼”å‡ºã®å®Ÿè£…ã€‚
+
 #include "TitleScene.h"
-#include "../Game/Player.h"
-#include "../Game/CameraRig.h"
-#include "../Sys/Input.h"
-#include "DxLib.h"
-#include <Windows.h>
-#include <vector>
+
+#include <algorithm>
 #include <cmath>
-#include <cstdlib>
 
-// =========================
-//  2D/3D ‰‰o—pƒ†[ƒeƒBƒŠƒeƒB
-// =========================
-static int irand(int a, int b) { return a + (rand() % (b - a + 1)); }
-static float frand() { return (float)rand() / (float)RAND_MAX; }
+#include "../Sys/Input.h"
 
-static void AddTri(std::vector<VERTEX3D>& v,
-    const VECTOR& p0, const VECTOR& p1, const VECTOR& p2,
-    const VECTOR& n, const COLOR_U8& dif)
+namespace {
+
+/// @brief ä¸‰è§’å½¢1æšåˆ†ã®é ‚ç‚¹ã‚’ã‚¸ã‚ªãƒ¡ãƒˆãƒªã¸è¿½åŠ ã™ã‚‹ã€‚
+void AddTriangle(std::vector<VERTEX3D>& geometry,
+                 const VECTOR& position0,
+                 const VECTOR& position1,
+                 const VECTOR& position2,
+                 const VECTOR& normal,
+                 const COLOR_U8& diffuseColor)
 {
-    VERTEX3D a{};
-    a.pos = p0;
-    a.norm = n;
-    a.dif = dif;
-    a.spc = GetColorU8(0, 0, 0, 0);
-    a.u = a.v = a.su = a.sv = 0.0f;
+    VERTEX3D vertex{};
+    vertex.norm = normal;
+    vertex.dif = diffuseColor;
+    vertex.spc = GetColorU8(0, 0, 0, 0);
+    vertex.u = vertex.v = vertex.su = vertex.sv = 0.0f;
 
-    VERTEX3D b = a; b.pos = p1;
-    VERTEX3D c = a; c.pos = p2;
-
-    v.push_back(a); v.push_back(b); v.push_back(c);
+    vertex.pos = position0;
+    geometry.push_back(vertex);
+    vertex.pos = position1;
+    geometry.push_back(vertex);
+    vertex.pos = position2;
+    geometry.push_back(vertex);
 }
 
-// “à‘•Œü‚¯F–Ê‚ª“à‘¤‚ÉŒü‚­” i˜L‰º“à•”‚ªŒ©‚¦‚éj
-static void AddBoxInside(std::vector<VERTEX3D>& v, VECTOR mn, VECTOR mx, COLOR_U8 dif)
+/// @brief å†…å´ã‹ã‚‰è¦‹ãˆã‚‹ç®±ï¼ˆé€šè·¯ã®å£ãƒ»åºŠãƒ»å¤©äº•ï¼‰ã‚’è¿½åŠ ã™ã‚‹ã€‚
+void AddBoxInside(std::vector<VERTEX3D>& geometry,
+                  const VECTOR& minimum,
+                  const VECTOR& maximum,
+                  const COLOR_U8& diffuseColor)
 {
-    VECTOR p000 = VGet(mn.x, mn.y, mn.z);
-    VECTOR p001 = VGet(mn.x, mn.y, mx.z);
-    VECTOR p010 = VGet(mn.x, mx.y, mn.z);
-    VECTOR p011 = VGet(mn.x, mx.y, mx.z);
-    VECTOR p100 = VGet(mx.x, mn.y, mn.z);
-    VECTOR p101 = VGet(mx.x, mn.y, mx.z);
-    VECTOR p110 = VGet(mx.x, mx.y, mn.z);
-    VECTOR p111 = VGet(mx.x, mx.y, mx.z);
+    const VECTOR p000 = VGet(minimum.x, minimum.y, minimum.z);
+    const VECTOR p001 = VGet(minimum.x, minimum.y, maximum.z);
+    const VECTOR p010 = VGet(minimum.x, maximum.y, minimum.z);
+    const VECTOR p011 = VGet(minimum.x, maximum.y, maximum.z);
+    const VECTOR p100 = VGet(maximum.x, minimum.y, minimum.z);
+    const VECTOR p101 = VGet(maximum.x, minimum.y, maximum.z);
+    const VECTOR p110 = VGet(maximum.x, maximum.y, minimum.z);
+    const VECTOR p111 = VGet(maximum.x, maximum.y, maximum.z);
 
-    // inward faces
-    AddTri(v, p100, p111, p110, VGet(-1, 0, 0), dif);
-    AddTri(v, p100, p101, p111, VGet(-1, 0, 0), dif);
-
-    AddTri(v, p000, p010, p011, VGet(1, 0, 0), dif);
-    AddTri(v, p000, p011, p001, VGet(1, 0, 0), dif);
-
-    AddTri(v, p010, p110, p111, VGet(0, -1, 0), dif);
-    AddTri(v, p010, p111, p011, VGet(0, -1, 0), dif);
-
-    AddTri(v, p000, p001, p101, VGet(0, 1, 0), dif);
-    AddTri(v, p000, p101, p100, VGet(0, 1, 0), dif);
-
-    AddTri(v, p001, p011, p111, VGet(0, 0, -1), dif);
-    AddTri(v, p001, p111, p101, VGet(0, 0, -1), dif);
-
-    AddTri(v, p000, p100, p110, VGet(0, 0, 1), dif);
-    AddTri(v, p000, p110, p010, VGet(0, 0, 1), dif);
+    AddTriangle(geometry, p100, p111, p110, VGet(-1.0f, 0.0f, 0.0f), diffuseColor);
+    AddTriangle(geometry, p100, p101, p111, VGet(-1.0f, 0.0f, 0.0f), diffuseColor);
+    AddTriangle(geometry, p000, p010, p011, VGet(1.0f, 0.0f, 0.0f), diffuseColor);
+    AddTriangle(geometry, p000, p011, p001, VGet(1.0f, 0.0f, 0.0f), diffuseColor);
+    AddTriangle(geometry, p010, p110, p111, VGet(0.0f, -1.0f, 0.0f), diffuseColor);
+    AddTriangle(geometry, p010, p111, p011, VGet(0.0f, -1.0f, 0.0f), diffuseColor);
+    AddTriangle(geometry, p000, p001, p101, VGet(0.0f, 1.0f, 0.0f), diffuseColor);
+    AddTriangle(geometry, p000, p101, p100, VGet(0.0f, 1.0f, 0.0f), diffuseColor);
+    AddTriangle(geometry, p001, p011, p111, VGet(0.0f, 0.0f, -1.0f), diffuseColor);
+    AddTriangle(geometry, p001, p111, p101, VGet(0.0f, 0.0f, -1.0f), diffuseColor);
+    AddTriangle(geometry, p000, p100, p110, VGet(0.0f, 0.0f, 1.0f), diffuseColor);
+    AddTriangle(geometry, p000, p110, p010, VGet(0.0f, 0.0f, 1.0f), diffuseColor);
 }
 
+} // namespace
 
-void TitleScene::Init(Player* player, CameraRig* camera, AssetsMgr* assets)
+TitleScene::~TitleScene()
 {
-    (void)player; (void)camera; (void)assets; // g‚í‚È‚¢‚Ì‚ÅŒx—}§
+    if (sceneGraphHandle_ != -1) {
+        DeleteGraph(sceneGraphHandle_);
+    }
+    if (titleFontHandle_ != -1) {
+        DeleteFontToHandle(titleFontHandle_);
+    }
+    if (subFontHandle_ != -1) {
+        DeleteFontToHandle(subFontHandle_);
+    }
+}
 
-    // Use current monitor resolution so title render target matches actual screen
-    int W = GetSystemMetrics(SM_CXSCREEN);
-    int H = GetSystemMetrics(SM_CYSCREEN);
-    // store for use in Draw (scanline/noise)
-    mWidth = W;
-    mHeight = H;
+void TitleScene::Initialize()
+{
 
-    mTime = 0.0f;
-    mStartRequested = false;
-
-    srand(12345);
-
-    mSceneGraph = MakeScreen(W, H, TRUE);
-
-    mFontTitle = CreateFontToHandle("Meiryo UI", 56, 6, DX_FONTTYPE_ANTIALIASING_8X8);
-    mFontSub = CreateFontToHandle("Meiryo UI", 24, 4, DX_FONTTYPE_ANTIALIASING_8X8);
+    // æç”»å…ˆã®å¤§ãã•ã‚’å®Ÿéš›ã®ç”»é¢ã«åˆã‚ã›ã‚‹ã€‚
+    GetDrawScreenSize(&screenWidth_, &screenHeight_);
+    Reset();
+    sceneGraphHandle_ = MakeScreen(screenWidth_, screenHeight_, TRUE);
+    titleFontHandle_ =
+        CreateFontToHandle("Meiryo UI", 56, 6, DX_FONTTYPE_ANTIALIASING_8X8);
+    subFontHandle_ =
+        CreateFontToHandle("Meiryo UI", 24, 4, DX_FONTTYPE_ANTIALIASING_8X8);
 
     SetUseZBuffer3D(TRUE);
     SetWriteZBuffer3D(TRUE);
@@ -94,164 +97,170 @@ void TitleScene::Init(Player* player, CameraRig* camera, AssetsMgr* assets)
     SetFogColor(8, 12, 14);
     SetFogStartEnd(500.0f, 2200.0f);
 }
-void TitleScene::Finalize()
+void TitleScene::Reset()
 {
-    if (mSceneGraph != -1) { DeleteGraph(mSceneGraph); mSceneGraph = -1; }
-    if (mFontTitle != -1) { DeleteFontToHandle(mFontTitle); mFontTitle = -1; }
-    if (mFontSub != -1) { DeleteFontToHandle(mFontSub); mFontSub = -1; }
+    elapsedSeconds_ = 0.0f;
+    isStartRequested_ = false;
 }
 
-bool TitleScene::Update()
+bool TitleScene::Update(float deltaTime, const InputState& input)
 {
-    // delta‚ğæ‚ê‚é‚È‚ç’uŠ·BŒÅ’è‚ÅOK
-    mTime += 1.0f / 60.0f;
-
-    // Enter‚ÅŠJniƒV[ƒ“‘JˆÚ‚ÍŠO‘¤‚Åj
-    if (CheckHitKey(KEY_INPUT_RETURN))
-    {
-        mStartRequested = true;
+    elapsedSeconds_ += deltaTime;
+    if (input.isConfirmPressed) {
+        isStartRequested_ = true;
     }
-    // return whether start was requested so the scene manager can transition
-    return mStartRequested;
+    return isStartRequested_;
 }
 
 void TitleScene::Draw()
 {
-    const int W = mWidth, H = mHeight;
+    const int screenWidth = screenWidth_;
+    const int screenHeight = screenHeight_;
 
-    // ---- ƒJƒƒ‰F©“®‘Oi + ”÷—h‚ê ----
-    float speed = 70.0f;
-    float z = -180.0f + mTime * speed;
+    const float cameraSpeed = 70.0f;
+    const float cameraZ = -180.0f + elapsedSeconds_ * cameraSpeed;
 
-    float sway = sinf(mTime * 1.7f) * 6.0f;
-    float bob = sinf(mTime * 2.1f) * 3.0f;
-    float yaw = sinf(mTime * 0.7f) * 0.10f;
-    float pitch = sinf(mTime * 0.9f) * 0.05f;
+    const float cameraSway = std::sin(elapsedSeconds_ * 1.7f) * 6.0f;
+    const float cameraBob = std::sin(elapsedSeconds_ * 2.1f) * 3.0f;
+    const float cameraYaw = std::sin(elapsedSeconds_ * 0.7f) * 0.10f;
+    const float cameraPitch = std::sin(elapsedSeconds_ * 0.9f) * 0.05f;
 
-    VECTOR camPos = VGet(sway, 120.0f + bob, z);
-    VECTOR forward = VGet(sinf(yaw) * cosf(pitch), -sinf(pitch), cosf(yaw) * cosf(pitch));
-    VECTOR camTarget = VAdd(camPos, forward);
+    const VECTOR cameraPosition = VGet(cameraSway, 120.0f + cameraBob, cameraZ);
+    const VECTOR cameraForward =
+        VGet(std::sin(cameraYaw) * std::cos(cameraPitch), -std::sin(cameraPitch),
+             std::cos(cameraYaw) * std::cos(cameraPitch));
+    const VECTOR cameraTarget = VAdd(cameraPosition, cameraForward);
 
-    // ---- “dŒ¹ƒtƒŠƒbƒJiu’fj----
-    float flick = 1.0f;
-    if (fmod(mTime, 9.0f) > 8.70f) flick = 0.25f;
-    if (fmod(mTime, 13.0f) > 12.88f) flick = 0.10f;
+    float flickerRate = 1.0f;
+    if (std::fmod(elapsedSeconds_, 9.0f) > 8.70f) {
+        flickerRate = 0.25f;
+    }
+    if (std::fmod(elapsedSeconds_, 13.0f) > 12.88f) {
+        flickerRate = 0.10f;
+    }
 
-    auto scaleCol = [&](COLOR_U8 c)->COLOR_U8 {
-        int r = (int)(c.r * flick);
-        int g = (int)(c.g * flick);
-        int b = (int)(c.b * flick);
-        if (r < 0) r = 0; if (g < 0) g = 0; if (b < 0) b = 0;
-        return GetColorU8(r, g, b, c.a);
-        };
+    const auto scaleColor = [flickerRate](const COLOR_U8& color) {
+        return GetColorU8(static_cast<int>(color.r * flickerRate),
+                          static_cast<int>(color.g * flickerRate),
+                          static_cast<int>(color.b * flickerRate), color.a);
+    };
 
-    COLOR_U8 metal = scaleCol(GetColorU8(120, 130, 140, 255));
-    COLOR_U8 dark = scaleCol(GetColorU8(65, 72, 80, 255));
-    COLOR_U8 panel = scaleCol(GetColorU8(92, 102, 112, 255));
-    COLOR_U8 led = scaleCol(GetColorU8(40, 220, 255, 255));
-    COLOR_U8 warnOn = scaleCol(GetColorU8(255, 60, 40, 255));
-    COLOR_U8 warnOf = scaleCol(GetColorU8(70, 15, 12, 255));
+    const COLOR_U8 metalColor = scaleColor(GetColorU8(120, 130, 140, 255));
+    const COLOR_U8 darkColor = scaleColor(GetColorU8(65, 72, 80, 255));
+    const COLOR_U8 panelColor = scaleColor(GetColorU8(92, 102, 112, 255));
+    const COLOR_U8 ledColor = scaleColor(GetColorU8(40, 220, 255, 255));
+    const COLOR_U8 warningOnColor = scaleColor(GetColorU8(255, 60, 40, 255));
+    const COLOR_U8 warningOffColor = scaleColor(GetColorU8(70, 15, 12, 255));
 
-    // =====================
-    //  ‚Ü‚¸3D+UI‚ğ mSceneGraph ‚É•`‚­
-    // =====================
-    SetDrawScreen(mSceneGraph);
+    // ã¾ãšå°‚ç”¨ã®æç”»å…ˆã¸3DèƒŒæ™¯ã¨æ–‡å­—ã‚’æãã€‚
+    SetDrawScreen(sceneGraphHandle_);
     ClearDrawScreen();
-    DrawBox(0, 0, W, H, GetColor(0, 0, 0), TRUE);
+    DrawBox(0, 0, screenWidth, screenHeight, GetColor(0, 0, 0), TRUE);
 
-    SetCameraPositionAndTarget_UpVecY(camPos, camTarget);
+    SetCameraPositionAndTarget_UpVecY(cameraPosition, cameraTarget);
 
-    // ---- ˜L‰ºƒƒbƒVƒ…¶¬iƒJƒƒ‰ü‚è‚¾‚¯j----
-    mGeo.clear();
+    geometry_.clear();
+    geometry_.reserve(4096);
+    const auto addBox = [this](const VECTOR& minimum, const VECTOR& maximum,
+                               const COLOR_U8& color) {
+        AddBoxInside(geometry_, minimum, maximum, color);
+    };
 
-    float halfW = 220.0f;
-    float floorY = 0.0f;
-    float ceilY = 260.0f;
+    constexpr float kHalfWidth = 220.0f;
+    constexpr float kFloorHeight = 0.0f;
+    constexpr float kCeilingHeight = 260.0f;
+    constexpr float kSegmentLength = 240.0f;
 
-    float zStart = z - 200.0f;
-    float zEnd = z + 3200.0f;
-    int i0 = (int)floor(zStart / 240.0f);
-    int i1 = (int)ceil(zEnd / 240.0f);
+    const float segmentStartZ = cameraZ - 200.0f;
+    const float segmentEndZ = cameraZ + 3200.0f;
+    const int firstSegment =
+        static_cast<int>(std::floor(segmentStartZ / kSegmentLength));
+    const int lastSegment =
+        static_cast<int>(std::ceil(segmentEndZ / kSegmentLength));
 
-    for (int i = i0; i <= i1; i++)
-    {
-        float z0 = (float)i * 240.0f;
-        float z1 = z0 + 240.0f;
+    // é€šè·¯ã‚’ä¸€å®šé•·ã®åŒºé–“ã«åˆ†ã‘ã€ã‚«ãƒ¡ãƒ©å‰æ–¹ã¸ç¹°ã‚Šè¿”ã—é…ç½®ã™ã‚‹ã€‚
+    for (int i = firstSegment; i <= lastSegment; ++i) {
+        const float segmentNearZ = static_cast<float>(i) * kSegmentLength;
+        const float segmentFarZ = segmentNearZ + kSegmentLength;
 
-        // °/“Vˆä
-        AddBoxInside(mGeo, VGet(-halfW, floorY - 22, z0), VGet(halfW, floorY, z1), dark);
-        AddBoxInside(mGeo, VGet(-halfW, ceilY, z0), VGet(halfW, ceilY + 22, z1), dark);
+        addBox(VGet(-kHalfWidth, kFloorHeight - 22, segmentNearZ),
+               VGet(kHalfWidth, kFloorHeight, segmentFarZ), darkColor);
+        addBox(VGet(-kHalfWidth, kCeilingHeight, segmentNearZ),
+               VGet(kHalfWidth, kCeilingHeight + 22, segmentFarZ), darkColor);
 
-        // ¶‰E•Ç
-        AddBoxInside(mGeo, VGet(-halfW - 22, floorY, z0), VGet(-halfW, ceilY, z1), metal);
-        AddBoxInside(mGeo, VGet(halfW, floorY, z0), VGet(halfW + 22, ceilY, z1), metal);
+        addBox(VGet(-kHalfWidth - 22, kFloorHeight, segmentNearZ),
+               VGet(-kHalfWidth, kCeilingHeight, segmentFarZ), metalColor);
+        addBox(VGet(kHalfWidth, kFloorHeight, segmentNearZ),
+               VGet(kHalfWidth + 22, kCeilingHeight, segmentFarZ), metalColor);
 
-        // ƒpƒlƒ‹
-        AddBoxInside(mGeo, VGet(-halfW - 18, 40, z0 + 30), VGet(-halfW - 2, 140, z0 + 150), panel);
-        AddBoxInside(mGeo, VGet(halfW + 2, 60, z0 + 60), VGet(halfW + 18, 160, z0 + 190), panel);
+        addBox(VGet(-kHalfWidth - 18, 40, segmentNearZ + 30),
+               VGet(-kHalfWidth - 2, 140, segmentNearZ + 150), panelColor);
+        addBox(VGet(kHalfWidth + 2, 60, segmentNearZ + 60),
+               VGet(kHalfWidth + 18, 160, segmentNearZ + 190), panelColor);
 
-        // —Ài2ƒ^ƒCƒ‹‚É1‰ñj
-        if ((i & 1) == 0)
-        {
-            AddBoxInside(mGeo, VGet(-halfW, ceilY - 16, z0), VGet(halfW, ceilY + 6, z0 + 20), metal);
-            AddBoxInside(mGeo, VGet(-halfW - 6, floorY, z0), VGet(-halfW + 14, ceilY, z0 + 20), metal);
-            AddBoxInside(mGeo, VGet(halfW - 14, floorY, z0), VGet(halfW + 6, ceilY, z0 + 20), metal);
+        if ((i & 1) == 0) {
+            addBox(VGet(-kHalfWidth, kCeilingHeight - 16, segmentNearZ),
+                   VGet(kHalfWidth, kCeilingHeight + 6, segmentNearZ + 20), metalColor);
+            addBox(VGet(-kHalfWidth - 6, kFloorHeight, segmentNearZ),
+                   VGet(-kHalfWidth + 14, kCeilingHeight, segmentNearZ + 20), metalColor);
+            addBox(VGet(kHalfWidth - 14, kFloorHeight, segmentNearZ),
+                   VGet(kHalfWidth + 6, kCeilingHeight, segmentNearZ + 20), metalColor);
         }
 
-        // LEDƒ‰ƒCƒ“i“Vˆä¶‰Ej
-        AddBoxInside(mGeo, VGet(-halfW + 30, ceilY - 9, z0), VGet(-halfW + 40, ceilY - 7, z1), led);
-        AddBoxInside(mGeo, VGet(halfW - 40, ceilY - 9, z0), VGet(halfW - 30, ceilY - 7, z1), led);
+        addBox(VGet(-kHalfWidth + 30, kCeilingHeight - 9, segmentNearZ),
+               VGet(-kHalfWidth + 40, kCeilingHeight - 7, segmentFarZ), ledColor);
+        addBox(VGet(kHalfWidth - 40, kCeilingHeight - 9, segmentNearZ),
+               VGet(kHalfWidth - 30, kCeilingHeight - 7, segmentFarZ), ledColor);
 
-        // ƒP[ƒuƒ‹ƒ‰ƒbƒNi”zŠÇ•—j
-        AddBoxInside(mGeo, VGet(-halfW + 10, 200, z0), VGet(-halfW + 22, 210, z1), metal);
-        AddBoxInside(mGeo, VGet(-halfW + 24, 200, z0), VGet(-halfW + 36, 210, z1), metal);
+        addBox(VGet(-kHalfWidth + 10, 200, segmentNearZ),
+               VGet(-kHalfWidth + 22, 210, segmentFarZ), metalColor);
+        addBox(VGet(-kHalfWidth + 24, 200, segmentNearZ),
+               VGet(-kHalfWidth + 36, 210, segmentFarZ), metalColor);
 
-        // Œx“”i“_–ÅFƒZƒOƒƒ“ƒg‚²‚Æ‚ÉˆÊ‘ŠƒYƒŒj
-        float phase = fmod(mTime + i * 0.17f, 1.4f);
-        bool blink = phase < 0.14f;
-        COLOR_U8 wcol = blink ? warnOn : warnOf;
-        AddBoxInside(mGeo, VGet(-halfW + 55, 230, z0 + 10), VGet(-halfW + 75, 250, z0 + 30), wcol);
+        const float blinkPhase =
+            std::fmod(elapsedSeconds_ + static_cast<float>(i) * 0.17f, 1.4f);
+        const COLOR_U8 warningColor =
+            blinkPhase < 0.14f ? warningOnColor : warningOffColor;
+        addBox(VGet(-kHalfWidth + 55, 230, segmentNearZ + 10),
+               VGet(-kHalfWidth + 75, 250, segmentNearZ + 30), warningColor);
     }
 
-    if (!mGeo.empty())
-    {
-        DrawPolygon3D(mGeo.data(), (int)mGeo.size() / 3, DX_NONE_GRAPH, FALSE);
+    if (!geometry_.empty()) {
+        DrawPolygon3D(geometry_.data(), static_cast<int>(geometry_.size() / 3),
+                      DX_NONE_GRAPH, FALSE);
     }
 
-    // UIimSceneGraphã‚É•`‚­j
-    DrawStringToHandle(60, 70, "THROALL`IN", GetColor(200, 240, 255), mFontTitle);
+    DrawStringToHandle(60, 70, "THROALL`IN", GetColor(200, 240, 255), titleFontHandle_);
 
-    int blinkA = (int)(120 + 120 * (0.5f + 0.5f * sinf(mTime * 3.0f)));
-    SetDrawBlendMode(DX_BLENDMODE_ALPHA, blinkA);
-    DrawStringToHandle(60, 140, "PRESS ENTER", GetColor(220, 230, 240), mFontSub);
+    const int blinkAlpha = static_cast<int>(
+        120.0f + 120.0f * (0.5f + 0.5f * std::sin(elapsedSeconds_ * 3.0f)));
+    SetDrawBlendMode(DX_BLENDMODE_ALPHA, blinkAlpha);
+    DrawStringToHandle(60, 140, "PRESS ENTER", GetColor(220, 230, 240), subFontHandle_);
     SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
 
-    // =====================
-    //  back ‚É“\‚Á‚Ä Scanline/Noise ‚ğd‚Ë‚é
-    // =====================
+    // è£ç”»é¢ã¸è»¢é€ã—ã€ãã®ä¸Šã¸æ¼”å‡ºã‚’é‡ã­ã‚‹ã€‚
     SetDrawScreen(DX_SCREEN_BACK);
-    DrawGraph(0, 0, mSceneGraph, FALSE);
+    DrawGraph(0, 0, sceneGraphHandle_, FALSE);
 
-    // Scanline
-    for (int y2 = 0; y2 < H; y2 += 3)
-    {
-        int a2 = (y2 % 6 == 0) ? 22 : 10;
-        SetDrawBlendMode(DX_BLENDMODE_ALPHA, a2);
-        DrawLine(0, y2, W, y2, GetColor(0, 0, 0));
+    // èµ°æŸ»ç·šã‚’é‡ã­ã¦ãƒ¢ãƒ‹ã‚¿ãƒ¼è¶Šã—ã®è³ªæ„Ÿã‚’å‡ºã™ã€‚
+    for (int scanlineY = 0; scanlineY < screenHeight; scanlineY += 3) {
+        const int scanlineAlpha = (scanlineY % 6 == 0) ? 22 : 10;
+        SetDrawBlendMode(DX_BLENDMODE_ALPHA, scanlineAlpha);
+        DrawLine(0, scanlineY, screenWidth, scanlineY, GetColor(0, 0, 0));
     }
     SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
 
-    // Noise
-    int dots = 900;
+    // ãƒã‚¤ã‚ºã‚’é‡ã­ã‚‹ã€‚
+    constexpr int kNoiseDotCount = 900;
     SetDrawBlendMode(DX_BLENDMODE_ALPHA, 28);
-    for (int i = 0; i < dots; i++)
-    {
-        int x = irand(0, W - 1);
-        int y2 = irand(0, H - 1);
-        int c = 140 + (int)(frand() * 115);
-        DrawPixel(x, y2, GetColor(c, c, c));
+    std::uniform_int_distribution<int> xDistribution(0, screenWidth - 1);
+    std::uniform_int_distribution<int> yDistribution(0, screenHeight - 1);
+    std::uniform_int_distribution<int> brightnessDistribution(140, 254);
+    for (int i = 0; i < kNoiseDotCount; ++i) {
+        const int x = xDistribution(randomEngine_);
+        const int y = yDistribution(randomEngine_);
+        const int brightness = brightnessDistribution(randomEngine_);
+        DrawPixel(x, y, GetColor(brightness, brightness, brightness));
     }
     SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
-
-    // ¦ScreenFlip() ‚ÍuƒƒCƒ“ƒ‹[ƒv‘¤‚Å1‰ñvŒÄ‚Ô‘z’è
 }
