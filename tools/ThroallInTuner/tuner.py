@@ -12,6 +12,7 @@ import math
 import os
 import shutil
 import re
+import struct
 import subprocess
 import threading
 import urllib.request
@@ -19,6 +20,7 @@ import sys
 import time
 import tkinter as tk
 import wave
+import zlib
 from datetime import datetime
 from pathlib import Path
 from tkinter import colorchooser, filedialog, messagebox, ttk
@@ -384,6 +386,17 @@ class TunerApp:
         self.model_preview_failed = set()
         self.model_preview_images = {}
         self.model_preview_log_keys = set()
+        self.model_mesh_cache_dir = (
+            Path(__file__).resolve().parent / "cache" / "model_meshes")
+        self.model_mesh_in_progress = set()
+        self.model_mesh_failed = set()
+        self.model_meshes = {}
+        # 実モデル生成は明示操作でのみ許可する。起動直後やScene描画では
+        # ゲーム実行ファイルを自動実行しない。
+        self.model_generation_enabled = set()
+        self.model_generation_lock = threading.Lock()
+        self.pose_mesh_timer = None
+        self.pose_mesh_last_request = 0.0
         self.inspector_preview_kind = None
         self.inspector_preview_animation = ""
         self.inspector_preview_time = 0.0
@@ -2055,14 +2068,16 @@ class TunerApp:
         path = info["path"]
         if not path:
             return "モデル未設定のため仮形状で表示します。"
-        if path.lower().endswith(".fbx"):
-            return "FBXは未変換です。MV1へ変換すると実モデル表示になります。"
         if not self.resolve_path(path).exists():
             return f"モデルが見つかりません: {path}"
+        if path.lower().endswith(".fbx"):
+            return ("FBXを直接読み、静止メッシュとしてSceneへ表示します。"
+                    "アニメーション表示にはMV1への変換が必要です。")
         if self.find_game_executable(prompt=False) is None:
             return ("ゲーム実行ファイルがありません。Visual Studioで一度"
                     "ビルドすると実モデル表示になります。")
-        return "実モデルプレビューを表示します。"
+        return ("キャッシュがあれば実モデルを表示します。無い場合は仮形状です。"
+                "Inspectorの「実モデルを生成」を押すと裏で生成します。")
 
     def _log_model_preview_once(self, key, message, level="warning"):
         if key not in self.model_preview_log_keys:
@@ -2095,9 +2110,24 @@ class TunerApp:
         digest = hashlib.sha256(key_source.encode("utf-8")).hexdigest()[:24]
         return self.model_preview_cache_dir / f"{kind}_{digest}.png"
 
+    def _generation_allowed(self, kind):
+        return kind in self.model_generation_enabled
+
+    def _hidden_subprocess_kwargs(self):
+        """生成用プロセスでコンソールやウィンドウを出さない指定。"""
+        kwargs = {}
+        if os.name == "nt":
+            startupinfo = subprocess.STARTUPINFO()
+            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            startupinfo.wShowWindow = 0  # SW_HIDE
+            kwargs["startupinfo"] = startupinfo
+            kwargs["creationflags"] = getattr(
+                subprocess, "CREATE_NO_WINDOW", 0)
+        return kwargs
+
     def ensure_model_preview(self, kind, yaw_degrees, pitch_degrees,
                              animation_key="", animation_time=0.0):
-        """キャッシュ画像があれば返し、無ければ生成を開始してNoneを返す。"""
+        """キャッシュ画像があれば返す。生成は明示操作を許可済みの場合のみ。"""
         info = self._model_preview_info(kind)
         path = info["path"]
         if not path or path.lower().endswith(".fbx"):
@@ -2120,6 +2150,12 @@ class TunerApp:
         cache_key = str(cache_path)
         if cache_key in self.model_preview_failed:
             return None
+        if not self._generation_allowed(kind):
+            self._log_model_preview_once(
+                f"generation-not-requested:{kind}",
+                "実モデルは未生成のため仮形状で表示します。"
+                "Inspectorの「実モデルを生成」を押してください。", "info")
+            return None
         executable = self.find_game_executable(prompt=False)
         if executable is None:
             self._log_model_preview_once(
@@ -2135,6 +2171,7 @@ class TunerApp:
             if animation_path and \
             self.resolve_path(animation_path).exists() else "-"
         self.model_preview_in_progress.add(cache_key)
+        self.log("実モデルプレビューを裏で生成しています…", "info")
         thread = threading.Thread(
             target=self._generate_model_preview,
             args=(executable, model_file, cache_path, yaw_degrees,
@@ -2149,6 +2186,25 @@ class TunerApp:
                                 animation_argument, animation_time,
                                 yaw_offset):
         cache_key = str(cache_path)
+        # 生成プロセスは同時に1つだけ走らせる。
+        with self.model_generation_lock:
+            success = self._run_model_preview_generation(
+                executable, model_file, cache_path, yaw_degrees,
+                pitch_degrees, animation_argument, animation_time,
+                yaw_offset)
+        self.model_preview_in_progress.discard(cache_key)
+        if not success:
+            self.model_preview_failed.add(cache_key)
+        try:
+            self.root.after(0, self._on_model_preview_generated,
+                            cache_path, success)
+        except tk.TclError:
+            pass
+
+    def _run_model_preview_generation(self, executable, model_file,
+                                      cache_path, yaw_degrees,
+                                      pitch_degrees, animation_argument,
+                                      animation_time, yaw_offset):
         try:
             cache_path.parent.mkdir(parents=True, exist_ok=True)
             command = [str(executable), "--render-model-preview",
@@ -2159,19 +2215,11 @@ class TunerApp:
             result = subprocess.run(
                 command, cwd=str(self.repository_root),
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                timeout=30)
-            success = result.returncode == 0 and cache_path.exists() and \
+                timeout=30, **self._hidden_subprocess_kwargs())
+            return result.returncode == 0 and cache_path.exists() and \
                 cache_path.stat().st_size > 0
         except (OSError, subprocess.SubprocessError):
-            success = False
-        self.model_preview_in_progress.discard(cache_key)
-        if not success:
-            self.model_preview_failed.add(cache_key)
-        try:
-            self.root.after(0, self._on_model_preview_generated,
-                            cache_path, success)
-        except tk.TclError:
-            pass
+            return False
 
     def _on_model_preview_generated(self, cache_path, success):
         if success:
@@ -2217,6 +2265,10 @@ class TunerApp:
     def _scene_model_billboard(self, primitives, kind, base, body_height,
                                basis, width, height, pick):
         """実モデル画像をビルボードとして深度順描画へ積む。成功時True。"""
+        # メッシュ生成中は画像も並行生成せず、仮形状で待つ。
+        if any(key.startswith(str(self.model_mesh_cache_dir / kind))
+               for key in self.model_mesh_in_progress):
+            return False
         yaw_bucket = round(math.degrees(self.scene_orbit_yaw) / 45.0) * 45
         pitch_degrees = math.degrees(self.scene_orbit_pitch)
         pitch_bucket = min((10, 35, 60),
@@ -2248,6 +2300,445 @@ class TunerApp:
             pick))
         return True
 
+    # ------------------------------------------------------------------
+    # 実モデルメッシュ表示
+    # ------------------------------------------------------------------
+    def _model_mesh_cache_path(self, kind, animation_key="",
+                               animation_time=0.0):
+        info = self._model_preview_info(kind)
+        model_path = self.resolve_path(info["path"])
+        animation = info["animations"].get(animation_key, {})
+        animation_path = animation.get("path", "") if animation_key else ""
+        animation_file = self.resolve_path(animation_path) \
+            if animation_path else None
+
+        def stamp(path):
+            try:
+                stat = path.stat()
+                return f"{stat.st_mtime_ns}:{stat.st_size}"
+            except OSError:
+                return "missing"
+
+        key_source = "|".join([
+            kind, str(model_path), stamp(model_path),
+            str(animation_file) if animation_file else "",
+            stamp(animation_file) if animation_file else "",
+            f"{animation_time:.2f}",
+        ])
+        digest = hashlib.sha256(key_source.encode("utf-8")).hexdigest()[:24]
+        return self.model_mesh_cache_dir / f"{kind}_{digest}.json"
+
+    def ensure_model_mesh(self, kind, animation_key="",
+                          animation_time=0.0):
+        """メッシュがあれば返し、無ければ生成を開始してNoneを返す。"""
+        info = self._model_preview_info(kind)
+        path = info["path"]
+        if not path:
+            return None
+        model_file = self.resolve_path(path)
+        if not model_file.exists():
+            self._log_model_preview_once(
+                f"missing:{kind}:{path}",
+                f"モデルが見つからないため仮形状で表示します: {path}")
+            return None
+        if path.lower().endswith(".fbx"):
+            # FBXは静止メッシュだけエディタで直接読む。
+            try:
+                stat = model_file.stat()
+                cache_key = f"fbx:{model_file}:{stat.st_mtime_ns}:" \
+                            f"{stat.st_size}"
+            except OSError:
+                return None
+            if cache_key in self.model_meshes:
+                return self.model_meshes[cache_key]
+            if cache_key in self.model_mesh_failed:
+                return None
+            mesh = self._parse_fbx_mesh(model_file)
+            if mesh is None:
+                self.model_mesh_failed.add(cache_key)
+                self._log_model_preview_once(
+                    f"fbx-parse:{kind}:{path}",
+                    "FBXを直接読めなかったため仮形状で表示します。"
+                    "MV1へ変換してください。")
+                return None
+            self.model_meshes[cache_key] = mesh
+            self.log(f"FBXを静止メッシュとして読み込みました: {path}", "ok")
+            return mesh
+        cache_path = self._model_mesh_cache_path(
+            kind, animation_key, animation_time)
+        if cache_path.exists() and cache_path.stat().st_size > 0:
+            return self._load_model_mesh_file(cache_path)
+        cache_key = str(cache_path)
+        if cache_key in self.model_mesh_failed:
+            return None
+        if not self._generation_allowed(kind):
+            self._log_model_preview_once(
+                f"generation-not-requested:{kind}",
+                "実モデルは未生成のため仮形状で表示します。"
+                "Inspectorの「実モデルを生成」を押してください。", "info")
+            return None
+        # 同じモデルの生成を並行させない（ポーズ変更時の連続生成対策）。
+        if any(key.startswith(str(self.model_mesh_cache_dir / kind))
+               for key in self.model_mesh_in_progress):
+            return None
+        executable = self.find_game_executable(prompt=False)
+        if executable is None:
+            self._log_model_preview_once(
+                "no-executable",
+                "実モデル表示にはゲーム実行ファイルが必要です。"
+                "Visual Studioで一度ビルドしてください。")
+            return None
+        animation = info["animations"].get(animation_key, {})
+        animation_path = animation.get("path", "") if animation_key else ""
+        animation_argument = str(self.resolve_path(animation_path)) \
+            if animation_path and \
+            self.resolve_path(animation_path).exists() else "-"
+        self.model_mesh_in_progress.add(cache_key)
+        self.log("実モデルメッシュを裏で生成しています…", "info")
+        thread = threading.Thread(
+            target=self._generate_model_mesh,
+            args=(executable, model_file, cache_path, animation_argument,
+                  animation_time),
+            daemon=True)
+        thread.start()
+        return None
+
+    def _generate_model_mesh(self, executable, model_file, cache_path,
+                             animation_argument, animation_time):
+        cache_key = str(cache_path)
+        with self.model_generation_lock:
+            success = self._run_model_mesh_generation(
+                executable, model_file, cache_path, animation_argument,
+                animation_time)
+        self.model_mesh_in_progress.discard(cache_key)
+        if not success:
+            self.model_mesh_failed.add(cache_key)
+        try:
+            self.root.after(0, self._on_model_mesh_generated, success)
+        except tk.TclError:
+            pass
+
+    def _run_model_mesh_generation(self, executable, model_file,
+                                   cache_path, animation_argument,
+                                   animation_time):
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            command = [str(executable), "--export-model-mesh",
+                       str(model_file), str(cache_path),
+                       animation_argument, f"{animation_time:.3f}"]
+            result = subprocess.run(
+                command, cwd=str(self.repository_root),
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                timeout=60, **self._hidden_subprocess_kwargs())
+            return result.returncode == 0 and cache_path.exists() and \
+                cache_path.stat().st_size > 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+
+    def _on_model_mesh_generated(self, success):
+        if success:
+            self.log("実モデルメッシュを生成しました。", "ok")
+        else:
+            self.log("実モデルメッシュの生成に失敗したため、"
+                     "プレビュー画像か仮形状で表示します。", "warning")
+        self.draw_preview()
+
+    @staticmethod
+    def _normalize_mesh(vertices, triangles):
+        """頂点と三角形を検証し、上限まで間引いて辞書へまとめる。"""
+        if not vertices or not triangles:
+            return None
+        clean_vertices = []
+        for vertex in vertices:
+            if len(vertex) < 3:
+                return None
+            clean_vertices.append(
+                (float(vertex[0]), float(vertex[1]), float(vertex[2])))
+        max_triangles = 6000
+        stride = max(1, math.ceil(len(triangles) / max_triangles))
+        clean_triangles = []
+        for triangle in triangles[::stride]:
+            if len(triangle) < 3:
+                continue
+            indices = tuple(int(triangle[i]) for i in range(3))
+            if any(index < 0 or index >= len(clean_vertices)
+                   for index in indices):
+                continue
+            if len(triangle) >= 6:
+                color = tuple(
+                    max(0, min(255, int(triangle[3 + i])))
+                    for i in range(3))
+            else:
+                color = (190, 198, 210)
+            clean_triangles.append(indices + color)
+        if not clean_triangles:
+            return None
+        minimum = tuple(min(v[i] for v in clean_vertices) for i in range(3))
+        maximum = tuple(max(v[i] for v in clean_vertices) for i in range(3))
+        return {"vertices": clean_vertices, "triangles": clean_triangles,
+                "minimum": minimum, "maximum": maximum}
+
+    def _load_model_mesh_file(self, cache_path):
+        cache_key = str(cache_path)
+        if cache_key in self.model_meshes:
+            return self.model_meshes[cache_key]
+        try:
+            data = json.loads(cache_path.read_text(encoding="utf-8"))
+            mesh = self._normalize_mesh(data["vertices"], data["triangles"])
+        except (OSError, ValueError, KeyError, TypeError):
+            mesh = None
+        if mesh is None:
+            self.model_mesh_failed.add(cache_key)
+            return None
+        self.model_meshes[cache_key] = mesh
+        return mesh
+
+    def _scene_model_mesh(self, primitives, kind, base, body_height,
+                          basis, width, height, pick):
+        """実モデルメッシュを3Dポリゴンとして積む。成功時True。"""
+        animation_key = ""
+        animation_time = 0.0
+        if self.inspector_preview_kind == kind and \
+                self.inspector_preview_animation:
+            animation_key = self.inspector_preview_animation
+            animation_time = round(self.inspector_preview_time * 10) / 10.0
+        mesh = self.ensure_model_mesh(kind, animation_key, animation_time)
+        if mesh is None:
+            return False
+        minimum = mesh["minimum"]
+        maximum = mesh["maximum"]
+        model_height = maximum[1] - minimum[1]
+        if model_height <= 0.0001:
+            return False
+        scale = body_height / model_height
+        center_x = (minimum[0] + maximum[0]) / 2
+        center_z = (minimum[2] + maximum[2]) / 2
+        yaw = math.radians(self._model_preview_info(kind)["yawOffset"])
+        cos_yaw, sin_yaw = math.cos(yaw), math.sin(yaw)
+        world_points = []
+        projected_points = []
+        for x, y, z in mesh["vertices"]:
+            local_x = (x - center_x) * scale
+            local_z = (z - center_z) * scale
+            point = (base[0] + local_x * cos_yaw + local_z * sin_yaw,
+                     base[1] + (y - minimum[1]) * scale,
+                     base[2] - local_x * sin_yaw + local_z * cos_yaw)
+            world_points.append(point)
+            projected_points.append(
+                self._project_3d(point, basis, width, height))
+        bottom = self._project_3d(base, basis, width, height)
+        top = self._project_3d(
+            (base[0], base[1] + body_height, base[2]), basis, width, height)
+        if bottom is None or top is None:
+            return False
+        # 画面上の大きさに応じて描く三角形数を抑える。
+        pixel_height = max(18.0, bottom[1] - top[1])
+        target = int(max(400, min(6000, pixel_height * 10)))
+        triangles = mesh["triangles"]
+        stride = max(1, math.ceil(len(triangles) / target))
+        light = (-0.35, 0.82, -0.45)
+        drawn = 0
+        for triangle in triangles[::stride]:
+            projected = [projected_points[triangle[i]] for i in range(3)]
+            if any(item is None for item in projected):
+                continue
+            points = [world_points[triangle[i]] for i in range(3)]
+            a = tuple(points[1][i] - points[0][i] for i in range(3))
+            b = tuple(points[2][i] - points[0][i] for i in range(3))
+            normal = (a[1] * b[2] - a[2] * b[1],
+                      a[2] * b[0] - a[0] * b[2],
+                      a[0] * b[1] - a[1] * b[0])
+            length = math.sqrt(sum(v * v for v in normal))
+            if length <= 0.000001:
+                continue
+            diffuse = abs(sum(normal[i] / length * light[i]
+                              for i in range(3)))
+            fill = self._shade_rgb(triangle[3:6], 0.42 + 0.62 * diffuse)
+            coords = []
+            for item in projected:
+                coords.extend((item[0], item[1]))
+            depth = sum(item[2] for item in projected) / 3
+            primitives.append((depth, "poly", coords, fill, "", 1, ""))
+            drawn += 1
+        if drawn == 0:
+            return False
+        half_width = pixel_height * 0.35
+        center_screen_x = (bottom[0] + top[0]) / 2
+        self.scene_pick_items.append((
+            (bottom[2] + top[2]) / 2,
+            [center_screen_x - half_width, top[1],
+             center_screen_x + half_width, top[1],
+             center_screen_x + half_width, bottom[1],
+             center_screen_x - half_width, bottom[1]],
+            pick))
+        return True
+
+    # ------------------------------------------------------------------
+    # FBXの直接読み込み（静止メッシュのみ）
+    # ------------------------------------------------------------------
+    @classmethod
+    def _parse_fbx_mesh(cls, path):
+        try:
+            if path.stat().st_size > 64 * 1024 * 1024:
+                return None
+            data = path.read_bytes()
+        except OSError:
+            return None
+        geometries = []
+        if data.startswith(b"Kaydara FBX Binary"):
+            geometries = cls._parse_fbx_binary(data)
+        else:
+            geometries = cls._parse_fbx_ascii(data)
+        if not geometries:
+            return None
+        vertices = []
+        triangles = []
+        palette = ((190, 198, 210), (210, 180, 160), (165, 200, 190),
+                   (190, 175, 215), (215, 205, 165))
+        for geometry_index, (points, indices) in enumerate(geometries):
+            offset = len(vertices)
+            vertices.extend(points)
+            color = palette[geometry_index % len(palette)]
+            polygon = []
+            for raw_index in indices:
+                if raw_index < 0:
+                    polygon.append(offset + (~raw_index))
+                    for i in range(1, len(polygon) - 1):
+                        triangles.append(
+                            (polygon[0], polygon[i], polygon[i + 1]) + color)
+                    polygon = []
+                else:
+                    polygon.append(offset + raw_index)
+        if not vertices or not triangles:
+            return None
+        # Z軸が明らかに高さ方向の場合はYアップへ起こす。
+        extents = [max(v[i] for v in vertices) - min(v[i] for v in vertices)
+                   for i in range(3)]
+        if extents[2] > extents[1] * 2 and extents[2] > extents[0] * 2:
+            vertices = [(x, z, -y) for x, y, z in vertices]
+        return cls._normalize_mesh(vertices, triangles)
+
+    @classmethod
+    def _parse_fbx_ascii(cls, data):
+        try:
+            text = data.decode("utf-8", errors="ignore")
+        except ValueError:
+            return []
+        vertex_blocks = re.findall(
+            r"Vertices:\s*\*\d+\s*\{\s*a:\s*([-\d.eE+,\s]+)\}", text)
+        index_blocks = re.findall(
+            r"PolygonVertexIndex:\s*\*\d+\s*\{\s*a:\s*([-\d,\s]+)\}", text)
+        geometries = []
+        for vertex_text, index_text in zip(vertex_blocks, index_blocks):
+            try:
+                values = [float(v) for v in vertex_text.replace(
+                    "\n", " ").split(",") if v.strip()]
+                indices = [int(v) for v in index_text.replace(
+                    "\n", " ").split(",") if v.strip()]
+            except ValueError:
+                continue
+            points = [(values[i], values[i + 1], values[i + 2])
+                      for i in range(0, len(values) - 2, 3)]
+            if points and indices:
+                geometries.append((points, indices))
+        return geometries
+
+    @classmethod
+    def _parse_fbx_binary(cls, data):
+        if len(data) < 27:
+            return []
+        version = struct.unpack_from("<I", data, 23)[0]
+        wide = version >= 7500
+        geometries = []
+
+        def read_property(offset):
+            type_code = chr(data[offset])
+            offset += 1
+            formats = {"Y": ("<h", 2), "C": ("<?", 1), "I": ("<i", 4),
+                       "F": ("<f", 4), "D": ("<d", 8), "L": ("<q", 8)}
+            if type_code in formats:
+                fmt, size = formats[type_code]
+                return struct.unpack_from(fmt, data, offset)[0], offset + size
+            if type_code in "fdilb":
+                length, encoding, compressed_length = struct.unpack_from(
+                    "<III", data, offset)
+                offset += 12
+                raw = data[offset:offset + compressed_length]
+                if encoding == 1:
+                    raw = zlib.decompress(raw)
+                element = {"f": ("f", 4), "d": ("d", 8), "i": ("i", 4),
+                           "l": ("q", 8), "b": ("b", 1)}[type_code]
+                values = list(struct.unpack(
+                    f"<{length}{element[0]}",
+                    raw[:length * element[1]]))
+                return values, offset + compressed_length
+            if type_code in "SR":
+                length = struct.unpack_from("<I", data, offset)[0]
+                offset += 4
+                return data[offset:offset + length], offset + length
+            raise ValueError(f"unknown FBX property {type_code}")
+
+        def read_node(offset, depth):
+            if depth > 32:
+                raise ValueError("FBX node too deep")
+            if wide:
+                end_offset, property_count, _list_length = \
+                    struct.unpack_from("<QQQ", data, offset)
+                offset += 24
+                null_size = 25
+            else:
+                end_offset, property_count, _list_length = \
+                    struct.unpack_from("<III", data, offset)
+                offset += 12
+                null_size = 13
+            name_length = data[offset]
+            offset += 1
+            if end_offset == 0:
+                return None, offset
+            name = data[offset:offset + name_length].decode(
+                "utf-8", errors="ignore")
+            offset += name_length
+            properties = []
+            for _ in range(property_count):
+                value, offset = read_property(offset)
+                properties.append(value)
+            children = []
+            while offset < end_offset - null_size:
+                child, offset = read_node(offset, depth + 1)
+                if child is None:
+                    break
+                children.append(child)
+            return (name, properties, children), end_offset
+
+        def collect(node):
+            name, _properties, children = node
+            if name == "Geometry":
+                points = None
+                indices = None
+                for child_name, child_properties, _ in children:
+                    if child_name == "Vertices" and child_properties:
+                        values = child_properties[0]
+                        points = [(values[i], values[i + 1], values[i + 2])
+                                  for i in range(0, len(values) - 2, 3)]
+                    elif child_name == "PolygonVertexIndex" and \
+                            child_properties:
+                        indices = [int(v) for v in child_properties[0]]
+                if points and indices:
+                    geometries.append((points, indices))
+            for child in children:
+                collect(child)
+
+        try:
+            offset = 27
+            while offset < len(data) - 13:
+                node, offset = read_node(offset, 0)
+                if node is None:
+                    break
+                collect(node)
+        except (IndexError, struct.error, ValueError, zlib.error):
+            return geometries
+        return geometries
+
     def _model_preview_section(self, parent, kind):
         body = self._section(parent, "実モデルプレビュー")
         self.inspector_preview_kind = kind
@@ -2277,6 +2768,7 @@ class TunerApp:
                 "" if value == "（なし）" else value
             self.inspector_preview_time = 0.0
             self._update_inspector_model_preview()
+            self._schedule_pose_mesh_update()
 
         combo.bind("<<ComboboxSelected>>", on_animation_selected)
         play_button = ttk.Button(
@@ -2298,7 +2790,7 @@ class TunerApp:
             variable=self.inspector_preview_time_var,
             command=self._on_inspector_preview_time)
         slider.pack(fill=tk.X)
-        ttk.Button(body, text="プレビュー再生成",
+        ttk.Button(body, text="実モデルを生成（プレビュー再生成）",
                    command=self._regenerate_inspector_preview).pack(
                        anchor=tk.W, pady=2)
         self._update_inspector_model_preview()
@@ -2313,13 +2805,35 @@ class TunerApp:
     def _on_inspector_preview_time(self, value):
         self.inspector_preview_time = float(value)
         self._update_inspector_model_preview()
+        self._schedule_pose_mesh_update()
+
+    def _schedule_pose_mesh_update(self):
+        """ポーズ付きメッシュの再生成を間引き、Sceneへ反映する。"""
+        if self.pose_mesh_timer is not None:
+            self.root.after_cancel(self.pose_mesh_timer)
+            self.pose_mesh_timer = None
+        elapsed = time.monotonic() - self.pose_mesh_last_request
+        delay = 0 if elapsed >= 0.4 else int((0.4 - elapsed) * 1000)
+        self.pose_mesh_timer = self.root.after(
+            max(delay, 60), self._apply_pose_mesh_update)
+
+    def _apply_pose_mesh_update(self):
+        self.pose_mesh_timer = None
+        self.pose_mesh_last_request = time.monotonic()
+        self.draw_preview()
 
     def _regenerate_inspector_preview(self):
         kind = self.inspector_preview_kind
         if kind is None:
             return
+        # 明示操作なので、ここで初めて生成を許可する。
+        self.model_generation_enabled.update(("player", "enemy", "gun"))
+        self.log("実モデルを裏で生成します。ウィンドウは表示されません。",
+                 "info")
         # 失敗記録を消して再試行できるようにする。
         self.model_preview_failed.clear()
+        self.model_mesh_failed.clear()
+        self.model_preview_log_keys = {key for key in self.model_preview_log_keys if not key.startswith("generation-not-requested")}
         self.model_preview_log_keys.discard("no-executable")
         self._update_inspector_model_preview()
         self.draw_preview()
@@ -2930,9 +3444,12 @@ class TunerApp:
 
         player = self._player_scene_position()
         player_ratio = self.config["player"]["scale"] / 0.04
-        if not self._scene_model_billboard(
+        if not self._scene_model_mesh(
                 primitives, "player", player, 1.8 * player_ratio,
-                basis, width, height, ("player",)):
+                basis, width, height, ("player",)) and \
+                not self._scene_model_billboard(
+                    primitives, "player", player, 1.8 * player_ratio,
+                    basis, width, height, ("player",)):
             self._add_capsule_3d(primitives, player, 0.42 * player_ratio,
                                  1.8 * player_ratio, (40, 225, 255),
                                  basis, width, height, ("player",))
@@ -2947,9 +3464,12 @@ class TunerApp:
         for type_key, label, color, body_height in enemy_specs:
             position = self._enemy_scene_position(type_key)
             ratio = self.config["enemy"]["types"][type_key]["scale"] / 0.04
-            if not self._scene_model_billboard(
+            if not self._scene_model_mesh(
                     primitives, "enemy", position, body_height * ratio,
-                    basis, width, height, ("enemy", type_key)):
+                    basis, width, height, ("enemy", type_key)) and \
+                    not self._scene_model_billboard(
+                        primitives, "enemy", position, body_height * ratio,
+                        basis, width, height, ("enemy", type_key)):
                 self._add_capsule_3d(primitives, position, 0.45 * ratio,
                                      body_height * ratio, color,
                                      basis, width, height,
@@ -2962,9 +3482,12 @@ class TunerApp:
         gun = self._scene_pick_position(("gun",))
         gun_scale = self.config["gun"]["scale"]
         gun_base = (gun[0], gun[1] - 0.45 * gun_scale, gun[2])
-        if not self._scene_model_billboard(
+        if not self._scene_model_mesh(
                 primitives, "gun", gun_base, 0.9 * gun_scale,
-                basis, width, height, ("gun",)):
+                basis, width, height, ("gun",)) and \
+                not self._scene_model_billboard(
+                    primitives, "gun", gun_base, 0.9 * gun_scale,
+                    basis, width, height, ("gun",)):
             self._add_box_3d(primitives, gun,
                              (0.16 * gun_scale, 0.22 * gun_scale,
                               0.85 * gun_scale),

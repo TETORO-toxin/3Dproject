@@ -27,3 +27,23 @@ bool ParseModelPreviewRequest(const char* commandLine,
 /// @param request 生成条件。
 /// @return 成功した場合は0、失敗した場合は0以外。
 int RenderModelPreview(const ModelPreviewRequest& request);
+
+/// @brief モデルメッシュ書き出しの引数。
+struct ModelMeshExportRequest {
+    std::string modelPath;
+    std::string outputPath;
+    std::string animationPath;
+    float animationTimeSeconds = 0.0f;
+};
+
+/// @brief コマンドラインからモデルメッシュ書き出しの引数を読み取る。
+/// @param commandLine WinMainへ渡されたコマンドライン。
+/// @param request 読み取った引数の格納先。
+/// @return 書き出しモードの引数が揃っている場合はtrue。
+bool ParseModelMeshExportRequest(const char* commandLine,
+                                 ModelMeshExportRequest& request);
+
+/// @brief モデルの三角形リストをJSONへ書き出す。DxLib初期化後に呼ぶ。
+/// @param request 書き出し条件。アニメーション指定時はそのポーズになる。
+/// @return 成功した場合は0、失敗した場合は0以外。
+int ExportModelMesh(const ModelMeshExportRequest& request);
