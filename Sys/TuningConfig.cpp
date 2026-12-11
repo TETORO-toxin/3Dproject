@@ -921,6 +921,19 @@ std::filesystem::path TuningConfig::FindConfigPath() const
         candidates.push_back(currentDirectory / relativePath);
     }
 
+    // リポジトリ直下（ソリューションがある場所）の設定を最優先する。
+    // 実行ファイル隣に古いコピーが残っていると、エディタで保存した
+    // config/tuning.json ではなくそちらを読んでしまい、銃位置などの
+    // 変更が反映されないため。
+    for (const std::filesystem::path& candidate : candidates) {
+        const std::filesystem::path root =
+            candidate.parent_path().parent_path();
+        if (IsRegularFile(candidate) &&
+            (IsRegularFile(root / "Game.sln") ||
+             IsRegularFile(root / "ThroallIn.vcxproj"))) {
+            return candidate;
+        }
+    }
     for (const std::filesystem::path& candidate : candidates) {
         if (IsRegularFile(candidate)) {
             return candidate;

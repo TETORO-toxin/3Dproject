@@ -855,10 +855,14 @@ void Player::DrawCombatEffects() const
     up = RotateAroundAxis(up, forward,
                           degreesToRadians(gunTuning.rotationDegrees.z));
     const VECTOR muzzle = GetMuzzlePosition();
+    // 基準位置（右0.38m、前0.38m、高さ1.44m）はエディタのScene表示と
+    // マズル位置の基準と揃える。設定オフセットはここへ加算する。
     VECTOR gunOrigin = VAdd(position_, VGet(0.0f, 1.44f, 0.0f));
-    gunOrigin = VAdd(gunOrigin, VScale(baseRight, gunTuning.offset.x));
+    gunOrigin = VAdd(
+        gunOrigin, VScale(baseRight, 0.38f + gunTuning.offset.x));
     gunOrigin.y += gunTuning.offset.y;
-    gunOrigin = VAdd(gunOrigin, VScale(baseForward, gunTuning.offset.z));
+    gunOrigin = VAdd(
+        gunOrigin, VScale(baseForward, 0.38f + gunTuning.offset.z));
     const auto gunPoint = [&gunOrigin, &forward, &right, &up](
                               float forwardDistance, float height,
                               float sideDistance) {

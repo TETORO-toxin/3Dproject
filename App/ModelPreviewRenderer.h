@@ -23,6 +23,13 @@ struct ModelPreviewRequest {
 bool ParseModelPreviewRequest(const char* commandLine,
                               ModelPreviewRequest& request);
 
+/// @brief 生成結果を出力ファイル隣の .log へ書く（エディタ表示用）。
+/// @param outputPath 生成先ファイルのパス。
+/// @param resultCode 終了コード。
+/// @param detail 理由の説明。
+void WriteGenerationLog(const std::string& outputPath, int resultCode,
+                        const std::string& detail);
+
 /// @brief モデルを描画してPNGへ保存する。DxLib初期化後に呼ぶ。
 /// @param request 生成条件。
 /// @return 成功した場合は0、失敗した場合は0以外。
