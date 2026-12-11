@@ -7,7 +7,9 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <exception>
 #include <filesystem>
+#include <fstream>
 
 #include "../Game/Arena.h"
 #include "../Game/CameraRig.h"
@@ -110,9 +112,10 @@ SceneManager::~SceneManager() = default;
 int SceneManager::WaveCount() const
 {
     if (gameMode_ == GameMode::Rush) {
-        return tuningConfig_.GetValues().title.rushWaveCount;
+        return std::clamp(tuningConfig_.GetValues().title.rushWaveCount, 1, 20);
     }
-    return static_cast<int>(tuningConfig_.GetValues().waves.size());
+    return std::clamp(
+        static_cast<int>(tuningConfig_.GetValues().waves.size()), 0, 20);
 }
 
 void SceneManager::WaveComposition(int wave, int& meleeCount,
@@ -136,8 +139,11 @@ void SceneManager::WaveComposition(int wave, int& meleeCount,
         meleeCount += 2 + wave;
         shooterCount += (wave >= 2 ? 1 : 0) + (wave >= 4 ? 1 : 0);
         heavyCount += wave >= 4 ? 1 : 0;
-        const float enemyScale =
-            tuningConfig_.GetValues().title.rushEnemyScale;
+        float enemyScale = tuningConfig_.GetValues().title.rushEnemyScale;
+        if (!std::isfinite(enemyScale)) {
+            enemyScale = 1.0f;
+        }
+        enemyScale = std::clamp(enemyScale, 0.0f, 3.0f);
         meleeCount = static_cast<int>(std::lround(meleeCount * enemyScale));
         shooterCount =
             static_cast<int>(std::lround(shooterCount * enemyScale));
@@ -214,7 +220,10 @@ void SceneManager::Initialize(bool isTuningPreview)
 void SceneManager::SpawnWave(int wave, bool playStartSound)
 {
     lockOnTarget_ = nullptr;
+    DebugLog::Write("Battle: SpawnWave開始 wave=%d 旧敵=%d\n", wave,
+                    static_cast<int>(enemies_.size()));
     enemies_.clear();
+    DebugLog::Write("Battle: 旧敵を解放\n");
     enemyProjectiles_.clear();
     currentWave_ = wave;
     waveBannerTimer_ = kWaveBannerSeconds;
@@ -274,6 +283,9 @@ void SceneManager::SpawnWave(int wave, bool playStartSound)
             tuningConfig_);
         enemy->SetNavMesh(&navMesh_);
         enemies_.push_back(std::move(enemy));
+        DebugLog::Write("Battle: 敵を生成 %d/%d\n",
+                        static_cast<int>(enemies_.size()),
+                        static_cast<int>(composition.size()));
     }
 }
 
@@ -282,8 +294,10 @@ void SceneManager::ResetBattle()
     DebugLog::Write("Battle: ResetBattle開始 mode=%s\n",
                     gameMode_ == GameMode::Rush ? "RUSH" : "NORMAL");
     player_->ResetForBattle();
+    DebugLog::Write("Battle: プレイヤーをリセット\n");
     timescaleManager_.SetTimescaleImmediately(1.0f);
     camera_->ResetForBattle();
+    DebugLog::Write("Battle: カメラをリセット\n");
     defeatedCount_ = 0;
     battleTimeSeconds_ = 0.0f;
     isResultClear_ = false;
@@ -373,12 +387,34 @@ void SceneManager::UpdateTitle(const InputState& input, float deltaTime)
         }
     }
     const TitleAction action = titleScene_->Update(deltaTime, input);
-    if (action == TitleAction::StartLoading && !isLoading_) {
-        gameMode_ = titleScene_->GetSelectedMode();
-        BeginLoading();
-    }
-    if (isLoading_) {
-        UpdateLoading(deltaTime);
+    try {
+        if (action == TitleAction::StartLoading && !isLoading_) {
+            gameMode_ = titleScene_->GetSelectedMode();
+            BeginLoading();
+        }
+        if (isLoading_) {
+            UpdateLoading(deltaTime);
+        }
+    } catch (const std::exception& exception) {
+        // ロード準備の例外で終了させず、戦闘準備へ直接進める。
+        DebugLog::Write("Loading: 例外を捕捉して戦闘準備へ %s\n",
+                        exception.what());
+        isLoading_ = false;
+        if (!isBattlePrepared_) {
+            ResetBattle();
+            isBattlePrepared_ = true;
+        }
+        titleScene_->BeginBattleTransition();
+        isBattleTransition_ = true;
+    } catch (...) {
+        DebugLog::Write("Loading: 不明な例外を捕捉して戦闘準備へ\n");
+        isLoading_ = false;
+        if (!isBattlePrepared_) {
+            ResetBattle();
+            isBattlePrepared_ = true;
+        }
+        titleScene_->BeginBattleTransition();
+        isBattleTransition_ = true;
     }
 
     // アリーナとモデルを3D背景として描き、その上へロゴとメニューを重ねる。
@@ -427,7 +463,9 @@ void SceneManager::BeginLoading()
     isLoading_ = true;
     DebugLog::Write("Loading: モード決定 mode=%s\n",
                     gameMode_ == GameMode::Rush ? "RUSH" : "NORMAL");
+    DebugLog::Write("Loading: 開始SEを再生\n");
     audioManager_.Play(SoundEffect::LoadingStart);
+    DebugLog::Write("Loading: 開始SEを再生済み\n");
     isBattleTransition_ = false;
     loadingSeconds_ = 0.0f;
     loadingStallSeconds_ = 0.0f;
@@ -449,8 +487,13 @@ void SceneManager::BeginLoading()
         }
         AsyncLoadItem item;
         item.path = path;
-        const std::string fileName =
-            std::filesystem::path(path).filename().string();
+        // 設定パスはUTF-8や外部フォルダの文字列であり得る。
+        // std::filesystem::pathへの変換は、変換できない文字列で例外を
+        // 投げて未捕捉のまま終了する場合があるため、ここでは使わない。
+        const size_t separator = path.find_last_of("/\\");
+        const std::string fileName = separator == std::string::npos
+                                         ? path
+                                         : path.substr(separator + 1);
         item.label = fileName.empty() ? label
                                       : std::string(label) + " : " + fileName;
         asyncLoadItems_.push_back(item);
@@ -512,19 +555,37 @@ void SceneManager::UpdateLoading(float deltaTime)
                         loadingStepIndex_ + 1,
                         static_cast<int>(asyncLoadItems_.size()),
                         item.label.c_str(), item.path.c_str());
-        if (isPrepareStep) {
-            if (!isBattlePrepared_) {
-                ResetBattle();
+        try {
+            if (isPrepareStep) {
+                if (!isBattlePrepared_) {
+                    ResetBattle();
+                    isBattlePrepared_ = true;
+                }
+            } else {
+                // 存在確認もfilesystem変換を通さない。開けない場合は
+                // 欠落として代替表示・合成音で継続する。
+                std::ifstream file(item.path, std::ios::binary);
+                item.isFailed = !file.good();
+                if (item.isFailed) {
+                    DebugLog::Write(
+                        "Loading: ファイルが無いため代替で継続 path=%s\n",
+                        item.path.c_str());
+                }
+            }
+        } catch (const std::exception& exception) {
+            // 異常な設定や確保失敗でも、ロードで終了させず戦闘へ進める。
+            item.isFailed = true;
+            if (isPrepareStep) {
                 isBattlePrepared_ = true;
             }
-        } else {
-            std::error_code error;
-            item.isFailed =
-                !std::filesystem::is_regular_file(item.path, error);
-            if (item.isFailed) {
-                DebugLog::Write("Loading: ファイルが無いため代替で継続 path=%s\n",
-                                item.path.c_str());
+            DebugLog::Write("Loading: 段階で例外を捕捉 %s\n",
+                            exception.what());
+        } catch (...) {
+            item.isFailed = true;
+            if (isPrepareStep) {
+                isBattlePrepared_ = true;
             }
+            DebugLog::Write("Loading: 段階で不明な例外を捕捉\n");
         }
         item.isDone = true;
         ++loadingStepIndex_;
@@ -541,8 +602,11 @@ void SceneManager::UpdateLoading(float deltaTime)
                                ? 1.0f
                                : static_cast<float>(doneCount) /
                                      static_cast<float>(totalCount);
-    const float minimumSeconds =
-        std::max(0.01f, tuningConfig_.GetValues().loading.minimumSeconds);
+    float minimumSeconds = tuningConfig_.GetValues().loading.minimumSeconds;
+    if (!std::isfinite(minimumSeconds)) {
+        minimumSeconds = 1.4f;
+    }
+    minimumSeconds = std::clamp(minimumSeconds, 0.01f, 30.0f);
     const float timeRate =
         std::clamp(loadingSeconds_ / minimumSeconds, 0.0f, 1.0f);
     const float progress = std::min(loadRate, timeRate);
@@ -667,6 +731,10 @@ Enemy* SceneManager::FindLockOnCandidate() const
 
 void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
 {
+    if (battleTimeSeconds_ <= 0.0f) {
+        DebugLog::Write("Battle: 戦闘更新の初フレーム enemies=%d\n",
+                        static_cast<int>(enemies_.size()));
+    }
     battleTimeSeconds_ += rawDeltaTime;
     // ラッシュモードは制限時間を超えたら時間切れで終了する。
     if (gameMode_ == GameMode::Rush &&

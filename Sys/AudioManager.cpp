@@ -934,9 +934,14 @@ void AudioManager::Play(SoundEffect effect, float volumeScale)
         return;
     }
     EffectVoicePool& pool = effectPools_[static_cast<size_t>(effect)];
+    pool.voiceCount =
+        std::clamp(pool.voiceCount, 0, EffectVoicePool::kMaxVoices);
     if (pool.voiceCount <= 0) {
         return;
     }
+    pool.nextVoiceIndex =
+        ((pool.nextVoiceIndex % pool.voiceCount) + pool.voiceCount) %
+        pool.voiceCount;
     if (elapsedSeconds_ - pool.lastPlayedSeconds <
         pool.minimumIntervalSeconds) {
         return;
