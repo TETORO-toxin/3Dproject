@@ -76,7 +76,7 @@ void EffectManager::Initialize(const TuningConfig& tuningConfig)
 
 #ifdef _WIN32
     // DirectX11で使う。失敗してもコード描画エフェクトで進行する。
-    if (Effekseer_Init(8000) == -1) {
+    if (Effkseer_Init(8000) == -1) {
         DebugLog::Write("EffectManager: Effekseer初期化に失敗\n");
         return;
     }
