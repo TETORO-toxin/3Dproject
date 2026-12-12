@@ -15,7 +15,8 @@ public:
 
     /// @brief メインループを実行する。Escapeキーまたはウィンドウ終了で戻る。
     /// @param isTuningPreview 外部ツール用のプレビューモードで起動するか。
-    void Run(bool isTuningPreview = false);
+    /// @param isAnimationPreview アニメーションプレビューで起動するか。
+    void Run(bool isTuningPreview = false, bool isAnimationPreview = false);
 
 private:
     SceneManager sceneManager_;

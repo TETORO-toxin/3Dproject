@@ -1098,5 +1098,87 @@
       "green": 255,
       "blue": 255
     }
+  },
+  "animator": {
+    "player": {
+      "moveInputThreshold": 0.01,
+      "dodgeEnabled": true,
+      "jumpEnabled": true,
+      "aimEnabled": true,
+      "attackEnabled": true,
+      "moveEnabled": true,
+      "states": {
+        "idle": {
+          "blendSeconds": 0.139,
+          "playbackSpeed": 1.0,
+          "loop": true
+        },
+        "move": {
+          "blendSeconds": 0.139,
+          "playbackSpeed": 1.0,
+          "loop": true
+        },
+        "jump": {
+          "blendSeconds": 0.139,
+          "playbackSpeed": 1.0,
+          "loop": false
+        },
+        "dodge": {
+          "blendSeconds": 0.139,
+          "playbackSpeed": 1.0,
+          "loop": false
+        },
+        "aim": {
+          "blendSeconds": 0.139,
+          "playbackSpeed": 1.0,
+          "loop": false
+        },
+        "attack": {
+          "blendSeconds": 0.139,
+          "playbackSpeed": 1.0,
+          "loop": false
+        }
+      }
+    },
+    "enemy": {
+      "moveInputThreshold": 0.01,
+      "dodgeEnabled": true,
+      "jumpEnabled": true,
+      "aimEnabled": true,
+      "attackEnabled": true,
+      "moveEnabled": true,
+      "states": {
+        "idle": {
+          "blendSeconds": 0.0,
+          "playbackSpeed": 1.0,
+          "loop": true
+        },
+        "move": {
+          "blendSeconds": 0.0,
+          "playbackSpeed": 1.0,
+          "loop": true
+        },
+        "jump": {
+          "blendSeconds": 0.0,
+          "playbackSpeed": 1.0,
+          "loop": false
+        },
+        "dodge": {
+          "blendSeconds": 0.0,
+          "playbackSpeed": 1.0,
+          "loop": false
+        },
+        "aim": {
+          "blendSeconds": 0.0,
+          "playbackSpeed": 1.0,
+          "loop": false
+        },
+        "attack": {
+          "blendSeconds": 0.0,
+          "playbackSpeed": 1.0,
+          "loop": false
+        }
+      }
+    }
   }
 }

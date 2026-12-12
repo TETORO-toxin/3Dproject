@@ -383,7 +383,7 @@ void Player::ThrowCoin()
         effectManager_->Play(EffectEvent::CoinThrow, slot->position,
                              currentYaw_);
     }
-    PlayAnimation(PlayerAnimation::Aim, false, AnimationLayer::Upper);
+    RequestAimAnimation();
 }
 
 void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
@@ -404,7 +404,7 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
 
     const VECTOR forward = GetCameraForwardXZ();
     targetYaw_ = std::atan2(forward.x, forward.z);
-    PlayAnimation(PlayerAnimation::Aim, false, AnimationLayer::Upper);
+    RequestAimAnimation();
 
     // 照準はカメラ中央。レイはカメラ位置から注視点方向へ飛ばす。
     const VECTOR origin = camera_->GetPosition();

@@ -168,13 +168,14 @@ int SceneManager::TotalEnemyCount() const
     return total;
 }
 
-void SceneManager::Initialize(bool isTuningPreview)
+void SceneManager::Initialize(bool isTuningPreview, bool isAnimationPreview)
 {
     if (isInitialized_) {
         return;
     }
     isInitialized_ = true;
     isTuningPreview_ = isTuningPreview;
+    isAnimationPreview_ = isAnimationPreview;
 
     SetUseLighting(FALSE);
 
@@ -210,7 +211,9 @@ void SceneManager::Initialize(bool isTuningPreview)
     titleScene_->Initialize();
 
     previousTimeMilliseconds_ = GetNowCount();
-    if (isTuningPreview_) {
+    if (isAnimationPreview_) {
+        ResetAnimationPreview();
+    } else if (isTuningPreview_) {
         ResetPreview();
     } else {
         ResetBattle();
@@ -331,13 +334,20 @@ void SceneManager::Update()
         isCoinSlowMotion ? GameParameters::kSlowMotionTimescale : 1.0f);
     timescaleManager_.Update(rawDeltaTime);
 
-    const MusicMode musicMode = isTuningPreview_                 ? MusicMode::Battle
+    const MusicMode musicMode = isTuningPreview_ || isAnimationPreview_
+                                    ? MusicMode::Battle
                                 : currentScene_ == Scene::Title    ? MusicMode::Title
                                 : currentScene_ == Scene::Battle ? MusicMode::Battle
                                                                   : MusicMode::Result;
     audioManager_.Update(rawDeltaTime, musicMode,
                          isCoinSlowMotion ? 1.0f : 0.0f);
 
+    if (isAnimationPreview_) {
+        shaderManager_.BeginFrame();
+        UpdateAnimationPreview(input, rawDeltaTime);
+        shaderManager_.EndFrame(battleTimeSeconds_);
+        return;
+    }
     if (isTuningPreview_) {
         shaderManager_.BeginFrame();
         UpdatePreview(input, rawDeltaTime);
@@ -1813,4 +1823,251 @@ void SceneManager::UpdatePreview(const InputState& input, float rawDeltaTime)
                            "FPS %.0f   F12: screenshot",
                            rawDeltaTime > 0.0001f ? 1.0f / rawDeltaTime
                                                   : 0.0f);
+}
+
+void SceneManager::ResetAnimationPreview()
+{
+    // モデル・アニメーションの差し替えを反映するため作り直す。
+    player_ = std::make_unique<Player>(assetManager_, tuningConfig_);
+    player_->SetCamera(camera_.get());
+    player_->SetAudioManager(&audioManager_);
+    player_->SetEffectManager(&effectManager_);
+    player_->ResetForBattle();
+    player_->SetPreviewPose(VGet(0.0f, 0.0f, 0.0f), 0.0f);
+
+    enemies_.clear();
+    enemyProjectiles_.clear();
+    lockOnTarget_ = nullptr;
+    auto enemy = std::make_unique<Enemy>(assetManager_, VGet(4.0f, 0.0f, 4.0f),
+                                         EnemyType::Melee, tuningConfig_);
+    enemy->SetNavMesh(&navMesh_);
+    enemies_.push_back(std::move(enemy));
+
+    previewCameraYaw_ = 0.6f;
+    previewCameraPitch_ = 0.35f;
+    previewCameraDistance_ = 11.0f;
+    isAnimationPreviewPaused_ = false;
+    animationPreviewSpeedScale_ = 1.0f;
+    battleTimeSeconds_ = 0.0f;
+    previousTimeMilliseconds_ = GetNowCount();
+}
+
+void SceneManager::UpdateAnimationPreview(const InputState& input,
+                                          float rawDeltaTime)
+{
+    const auto isKeyPressed = [this](int keyCode) {
+        const bool isDown = CheckHitKey(keyCode) != 0;
+        const bool wasDown = previewPreviousKeys_[static_cast<size_t>(keyCode)];
+        previewPreviousKeys_[static_cast<size_t>(keyCode)] = isDown;
+        return isDown && !wasDown;
+    };
+
+    if (isKeyPressed(KEY_INPUT_R)) {
+        // 設定・モデル・アニメーションを読み直す。アニメーターの数値だけなら
+        // 保存した時点で実行中へ反映されるため、Rは差し替え確認用。
+        tuningConfig_.Load();
+        Arena::SetTuningConfig(&tuningConfig_);
+        UiDraw::SetTuningConfig(&tuningConfig_);
+        ResetAnimationPreview();
+    }
+    if (isKeyPressed(KEY_INPUT_TAB)) {
+        isAnimationPreviewEnemyTarget_ = !isAnimationPreviewEnemyTarget_;
+    }
+    if (isKeyPressed(KEY_INPUT_P)) {
+        isAnimationPreviewPaused_ = !isAnimationPreviewPaused_;
+    }
+    const struct {
+        int keyCode;
+        float speedScale;
+    } speedKeys[] = {
+        {KEY_INPUT_1, 0.25f}, {KEY_INPUT_2, 0.5f},
+        {KEY_INPUT_3, 1.0f}, {KEY_INPUT_4, 2.0f},
+    };
+    for (const auto& speedKey : speedKeys) {
+        if (isKeyPressed(speedKey.keyCode)) {
+            animationPreviewSpeedScale_ = speedKey.speedScale;
+        }
+    }
+    // 一時停止中はNキーで1フレーム分だけ進める（コマ送り）。
+    float deltaTime = rawDeltaTime * animationPreviewSpeedScale_;
+    if (isAnimationPreviewPaused_) {
+        deltaTime = isKeyPressed(KEY_INPUT_N) ? (1.0f / 60.0f) : 0.0f;
+    }
+    battleTimeSeconds_ += deltaTime;
+
+    // カメラは右ドラッグで回転、ホイールでズーム、Q/Eでも回せる。
+    // 左クリックは射撃・攻撃に使うため回転には使わない。
+    int mouseX = 0;
+    int mouseY = 0;
+    GetMousePoint(&mouseX, &mouseY);
+    const bool isDragging = (GetMouseInput() & MOUSE_INPUT_RIGHT) != 0;
+    if (isDragging && previewWasMouseDragging_) {
+        previewCameraYaw_ -= (mouseX - previewPreviousMouseX_) * 0.005f;
+        previewCameraPitch_ = std::clamp(
+            previewCameraPitch_ + (mouseY - previewPreviousMouseY_) * 0.005f,
+            -0.2f, 1.2f);
+    }
+    previewWasMouseDragging_ = isDragging;
+    previewPreviousMouseX_ = mouseX;
+    previewPreviousMouseY_ = mouseY;
+    previewCameraDistance_ = std::clamp(
+        previewCameraDistance_ - GetMouseWheelRotVol() * 1.0f, 3.0f, 40.0f);
+    if (CheckHitKey(KEY_INPUT_Q) != 0) {
+        previewCameraYaw_ += rawDeltaTime * 1.5f;
+    }
+    if (CheckHitKey(KEY_INPUT_E) != 0) {
+        previewCameraYaw_ -= rawDeltaTime * 1.5f;
+    }
+
+    Enemy* previewEnemy = enemies_.empty() ? nullptr : enemies_.front().get();
+    const VECTOR targetPosition =
+        isAnimationPreviewEnemyTarget_ && previewEnemy != nullptr
+            ? previewEnemy->GetPosition()
+            : player_->GetPosition();
+    const VECTOR cameraTarget = VAdd(targetPosition, VGet(0.0f, 1.5f, 0.0f));
+    const float horizontalDistance =
+        previewCameraDistance_ * std::cos(previewCameraPitch_);
+    const VECTOR cameraPosition = VGet(
+        cameraTarget.x + horizontalDistance * std::sin(previewCameraYaw_),
+        cameraTarget.y + previewCameraDistance_ * std::sin(previewCameraPitch_),
+        cameraTarget.z - horizontalDistance * std::cos(previewCameraYaw_));
+    // 移動方向の基準をプレビューカメラに合わせる。
+    camera_->SetOrbitView(cameraPosition, cameraTarget);
+
+    if (deltaTime > 0.0f) {
+        if (isAnimationPreviewEnemyTarget_ && previewEnemy != nullptr) {
+            // 敵は移動入力と攻撃トリガーだけをアニメーターへ渡す。
+            const VECTOR cameraForward = camera_->GetForwardXZ();
+            const VECTOR cameraRight =
+                VGet(cameraForward.z, 0.0f, -cameraForward.x);
+            VECTOR desiredMove =
+                VAdd(VScale(cameraRight, input.moveX),
+                     VScale(cameraForward, -input.moveY));
+            const float moveLength = std::sqrt(desiredMove.x * desiredMove.x +
+                                               desiredMove.z * desiredMove.z);
+            if (moveLength > 1.0f) {
+                desiredMove = VScale(desiredMove, 1.0f / moveLength);
+            }
+            previewEnemy->SetTargetPosition(
+                VAdd(previewEnemy->GetPosition(), desiredMove));
+            AnimatorParameters parameters;
+            parameters.moveInput = std::min(1.0f, moveLength);
+            parameters.speed = parameters.moveInput * 4.7f;
+            parameters.isGrounded = true;
+            parameters.attackTrigger =
+                input.isMouseLeftPressed || isKeyPressed(KEY_INPUT_Z);
+            previewEnemy->UpdateAnimatorPreview(parameters, deltaTime);
+            player_->UpdatePreviewAnimation(deltaTime);
+        } else {
+            // プレイヤーは本編と同じ移動・戦闘を通すため、操作に対する
+            // アニメーション遷移をそのまま確認できる。射撃対象は置かない。
+            player_->UpdateLogic(deltaTime, input);
+            const std::vector<std::unique_ptr<Enemy>> noEnemies;
+            player_->UpdateCombat(deltaTime, input, noEnemies, nullptr);
+            if (previewEnemy != nullptr) {
+                previewEnemy->UpdatePreviewAnimation(-1, deltaTime);
+            }
+        }
+    }
+
+    const TuningValues& tuning = tuningConfig_.GetValues();
+    SetCameraNearFar(0.1f, 300.0f);
+    SetupCamera_Perspective(
+        tuning.camera.normalFieldOfViewDegrees * DX_PI_F / 180.0f);
+    SetCameraPositionAndTarget_UpVecY(cameraPosition, cameraTarget);
+
+    Arena::Draw(battleTimeSeconds_);
+    for (const std::unique_ptr<Enemy>& enemy : enemies_) {
+        enemy->Draw();
+    }
+    player_->Draw();
+    player_->DrawCoins();
+    player_->DrawCombatEffects();
+    effectManager_.Update();
+    effectManager_.Draw();
+
+    // 現在のステートとパラメータを表示する。
+    const UiDraw::Layout layout = UiDraw::GetLayout();
+    const float scale = layout.scale;
+    const int panelX = layout.Scale(16.0f);
+    const int panelY = layout.Scale(16.0f);
+    UiDraw::DrawSlantedPanel(panelX, panelY, layout.Scale(660.0f),
+                             layout.Scale(238.0f), layout.Scale(10.0f),
+                             UiDraw::ColorPanel(), 180,
+                             UiDraw::ColorCyanDim(), 200);
+    const int textX = panelX + layout.Scale(16.0f);
+    UiDraw::DrawTextFormat(
+        textX, panelY + layout.Scale(8.0f), UiDraw::ColorGold(),
+        UiDraw::FontRole::Heading, scale, 255, UiDraw::TextAlign::Left,
+        "ANIMATION PREVIEW  target: %s%s",
+        isAnimationPreviewEnemyTarget_ ? "ENEMY" : "PLAYER",
+        isAnimationPreviewPaused_ ? "  [PAUSED]" : "");
+    if (isAnimationPreviewEnemyTarget_ && previewEnemy != nullptr) {
+        const Enemy::AnimationPreviewInfo info =
+            previewEnemy->GetAnimationPreviewInfo();
+        UiDraw::DrawTextFormat(
+            textX, panelY + layout.Scale(42.0f), UiDraw::ColorText(),
+            UiDraw::FontRole::Caption, scale, 255, UiDraw::TextAlign::Left,
+            "state: %s -> %s  blend %.0f%%  state %.2fs",
+            info.previousStateName, info.stateName, info.blendRate * 100.0f,
+            info.stateTimeSeconds);
+        UiDraw::DrawTextFormat(
+            textX, panelY + layout.Scale(66.0f), UiDraw::ColorText(),
+            UiDraw::FontRole::Caption, scale, 255, UiDraw::TextAlign::Left,
+            "clip: %.2f / %.2fs  loop %s  attached %s",
+            info.clipTimeSeconds, info.clipDurationSeconds,
+            info.isLooping ? "ON" : "OFF",
+            info.hasAnimation ? "YES" : "NO (static pose)");
+        UiDraw::DrawTextFormat(
+            textX, panelY + layout.Scale(90.0f), UiDraw::ColorText(),
+            UiDraw::FontRole::Caption, scale, 255, UiDraw::TextAlign::Left,
+            "speed %.2f m/s  moveInput %.2f  grounded %s  attacking %s",
+            info.speed, info.moveInput, info.isGrounded ? "YES" : "NO",
+            info.isAttacking ? "YES" : "NO");
+    } else {
+        const Player::AnimationPreviewInfo info =
+            player_->GetAnimationPreviewInfo();
+        UiDraw::DrawTextFormat(
+            textX, panelY + layout.Scale(42.0f), UiDraw::ColorText(),
+            UiDraw::FontRole::Caption, scale, 255, UiDraw::TextAlign::Left,
+            "state: %s -> %s  blend %.0f%%  state %.2fs",
+            info.previousStateName, info.stateName, info.blendRate * 100.0f,
+            info.stateTimeSeconds);
+        UiDraw::DrawTextFormat(
+            textX, panelY + layout.Scale(66.0f), UiDraw::ColorText(),
+            UiDraw::FontRole::Caption, scale, 255, UiDraw::TextAlign::Left,
+            "clip: %.2f / %.2fs  loop %s  attached %s",
+            info.clipTimeSeconds, info.clipDurationSeconds,
+            info.isLooping ? "ON" : "OFF",
+            info.hasAnimation ? "YES" : "NO (static pose)");
+        UiDraw::DrawTextFormat(
+            textX, panelY + layout.Scale(90.0f), UiDraw::ColorText(),
+            UiDraw::FontRole::Caption, scale, 255, UiDraw::TextAlign::Left,
+            "speed %.2f m/s  moveInput %.2f  grounded %s  aiming %s",
+            info.speed, info.moveInput, info.isGrounded ? "YES" : "NO",
+            info.isAiming ? "YES" : "NO");
+    }
+    UiDraw::DrawTextFormat(
+        textX, panelY + layout.Scale(118.0f), UiDraw::ColorMuted(),
+        UiDraw::FontRole::Caption, scale, 255, UiDraw::TextAlign::Left,
+        "playback x%.2f   config: %s", animationPreviewSpeedScale_,
+        tuningConfig_.GetConfigPathString().empty()
+            ? "(defaults)"
+            : tuningConfig_.GetConfigPathString().c_str());
+    UiDraw::DrawText(
+        textX, panelY + layout.Scale(146.0f),
+        "WASD: move  Space: jump  X: dodge  Left click: shoot/aim",
+        UiDraw::ColorText(), UiDraw::FontRole::Caption, scale);
+    UiDraw::DrawText(
+        textX, panelY + layout.Scale(170.0f),
+        "Right click/C: coin  Tab: player/enemy  Enemy: click/Z attack",
+        UiDraw::ColorText(), UiDraw::FontRole::Caption, scale);
+    UiDraw::DrawText(
+        textX, panelY + layout.Scale(194.0f),
+        "Right drag/Q/E: camera  Wheel: zoom  P: pause  N: step",
+        UiDraw::ColorText(), UiDraw::FontRole::Caption, scale);
+    UiDraw::DrawText(
+        textX, panelY + layout.Scale(218.0f),
+        "1-4: speed x0.25/x0.5/x1/x2  R: reload  Esc: exit",
+        UiDraw::ColorText(), UiDraw::FontRole::Caption, scale);
 }

@@ -150,9 +150,12 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR commandLine, int)
         const bool isTuningPreview =
             commandLine != nullptr &&
             std::strstr(commandLine, "--tuning-preview") != nullptr;
+        const bool isAnimationPreview =
+            commandLine != nullptr &&
+            std::strstr(commandLine, "--animation-preview") != nullptr;
         // DxLibの終了処理より前に、モデル等のリソースを解放させる。
         GameApplication application;
-        application.Run(isTuningPreview);
+        application.Run(isTuningPreview, isAnimationPreview);
     }
     DxLib_End();
     return 0;

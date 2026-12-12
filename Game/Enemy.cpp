@@ -135,6 +135,10 @@ Enemy::~Enemy()
             MV1DetachAnim(modelHandle_, attachedAnimationIndex_);
             attachedAnimationIndex_ = -1;
         }
+        if (previousAttachedAnimationIndex_ != -1) {
+            MV1DetachAnim(modelHandle_, previousAttachedAnimationIndex_);
+            previousAttachedAnimationIndex_ = -1;
+        }
         MV1DeleteModel(modelHandle_);
         modelHandle_ = -1;
     }
@@ -248,10 +252,11 @@ void Enemy::Update(float deltaTime,
                 isAttackHitPending_ = true;
             }
             attackCooldownTimer_ = stats.attackCooldownSeconds;
-            if (currentAnimation_ != EnemyAnimation::Idle) {
-                PlayAnimation(EnemyAnimation::Idle, true);
-            }
         }
+        AnimatorParameters parameters;
+        parameters.isGrounded = !isAirborne_;
+        parameters.isAttacking = attackWindupTimer_ > 0.0f;
+        UpdateAnimator(deltaTime, parameters);
         UpdateAnimation(deltaTime);
         return;
     }
@@ -263,7 +268,11 @@ void Enemy::Update(float deltaTime,
     if (!isAirborne_ && isInAttackRange && attackCooldownTimer_ <= 0.0f) {
         attackWindupTimer_ = stats.attackWindupSeconds;
         facePlayer();
-        PlayAnimation(EnemyAnimation::Attack, false);
+        AnimatorParameters parameters;
+        parameters.isGrounded = !isAirborne_;
+        parameters.attackTrigger = true;
+        parameters.isAttacking = true;
+        UpdateAnimator(deltaTime, parameters);
         UpdateAnimation(deltaTime);
         return;
     }
@@ -354,17 +363,18 @@ void Enemy::Update(float deltaTime,
 
     const float moveLength =
         std::sqrt(desiredMove.x * desiredMove.x + desiredMove.z * desiredMove.z);
-    if (moveLength > 0.0001f && !isAirborne_) {
+    const bool isMoving = moveLength > 0.0001f && !isAirborne_;
+    if (isMoving) {
         position_.x += desiredMove.x / moveLength * stats.moveSpeed * deltaTime;
         position_.z += desiredMove.z / moveLength * stats.moveSpeed * deltaTime;
         Arena::ResolveCollision(position_, type_ == EnemyType::Heavy ? 0.85f : 0.55f);
         facePlayer();
-        if (currentAnimation_ != EnemyAnimation::Move) {
-            PlayAnimation(EnemyAnimation::Move, true);
-        }
-    } else if (!isAirborne_ && currentAnimation_ != EnemyAnimation::Idle) {
-        PlayAnimation(EnemyAnimation::Idle, true);
     }
+    AnimatorParameters parameters;
+    parameters.speed = isMoving ? stats.moveSpeed : 0.0f;
+    parameters.moveInput = isMoving ? 1.0f : 0.0f;
+    parameters.isGrounded = !isAirborne_;
+    UpdateAnimator(deltaTime, parameters);
 
     UpdateAnimation(deltaTime);
 }

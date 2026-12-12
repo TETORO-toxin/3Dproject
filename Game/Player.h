@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "Animator.h"
 #include "DxLib.h"
 #include "SpringBone.h"
 
@@ -103,6 +104,25 @@ public:
     /// @brief プレビュー用にアニメーションだけを進める。
     void UpdatePreviewAnimation(float deltaTime);
 
+    /// @brief アニメーションプレビュー表示用の状態。
+    struct AnimationPreviewInfo {
+        const char* stateName = "Idle";
+        const char* previousStateName = "Idle";
+        float stateTimeSeconds = 0.0f;
+        float clipTimeSeconds = 0.0f;
+        float clipDurationSeconds = 0.0f;
+        float blendRate = 1.0f;
+        float speed = 0.0f;
+        float moveInput = 0.0f;
+        bool isGrounded = true;
+        bool isAiming = false;
+        bool isLooping = true;
+        bool hasAnimation = false; ///< 現在ステートにアニメーションが付いているか。
+    };
+
+    /// @brief 現在のアニメーター状態をプレビュー表示用に返す。
+    AnimationPreviewInfo GetAnimationPreviewInfo() const;
+
     /// @brief プレビュー用に位置と向きを設定する。
     void SetPreviewPose(const VECTOR& position, float yawRadians)
     {
@@ -172,14 +192,26 @@ private:
         bool isCurrentLooping = true;
         bool isPreviousLooping = true;
         float blendRate = 1.0f;
+        float blendDurationSeconds = 0.139f; ///< 遷移ブレンド時間。
+        float playbackSpeed = 1.0f;          ///< 現在の再生速度倍率。
+        float previousPlaybackSpeed = 1.0f;  ///< 直前の再生速度倍率。
     };
 
     void LoadModelAndAnimations(AssetManager& assetManager);
-    void PlayAnimation(PlayerAnimation animation, bool isLooping, AnimationLayer layer);
+    void PlayAnimation(PlayerAnimation animation, bool isLooping,
+                       AnimationLayer layer, float blendSeconds = 0.139f,
+                       float playbackSpeed = 1.0f);
     void AttachAnimation(AnimationLayerState& layerState,
                          PlayerAnimation animation,
                          bool isLooping,
-                         bool isUpperLayer);
+                         bool isUpperLayer,
+                         float blendSeconds,
+                         float playbackSpeed);
+    /// @brief アニメーターを評価し、結果をレイヤーへ反映する。
+    void UpdateAnimator(float deltaTime,
+                        const AnimatorParameters& parameters);
+    /// @brief 射撃・コイン投げで上半身の構えを再生し直す。
+    void RequestAimAnimation();
     void ClearUpperAnimation();
     void UpdateAnimation(float deltaTime);
     void UpdateAnimationLayer(AnimationLayerState& layerState, float deltaTime, bool isUpperLayer);
@@ -281,6 +313,9 @@ private:
     std::array<AnimationClip, static_cast<size_t>(PlayerAnimation::Count)> animationClips_{};
     AnimationLayerState lowerAnimation_;
     AnimationLayerState upperAnimation_;
+    BehaviorTreeAnimator animator_; ///< ステート選択はツリー評価に任せる。
+    AnimatorParameters lastAnimatorParameters_{}; ///< プレビュー表示用。
+    AnimatorState previousAnimatorState_ = AnimatorState::Idle;
 
     std::array<Coin, 3> coins_{};
     int availableCoinCount_ = 3;

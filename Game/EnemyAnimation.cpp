@@ -3,6 +3,7 @@
 
 #include "Enemy.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "../Sys/AssetManager.h"
@@ -49,6 +50,24 @@ const AnimationTuning& AnimationTuningFor(const EnemyTuning& tuning,
     }
 }
 
+/// @brief アニメーターのステートを敵のアニメーション種別へ写す。
+EnemyAnimation ToEnemyAnimation(AnimatorState state)
+{
+    switch (state) {
+    case AnimatorState::Move:
+        return EnemyAnimation::Move;
+    case AnimatorState::Attack:
+    case AnimatorState::Aim:
+        return EnemyAnimation::Attack;
+    case AnimatorState::Idle:
+    case AnimatorState::Jump:
+    case AnimatorState::Dodge:
+    case AnimatorState::Count:
+    default:
+        return EnemyAnimation::Idle;
+    }
+}
+
 } // namespace
 
 void Enemy::LoadAnimations(AssetManager& assetManager)
@@ -90,22 +109,46 @@ void Enemy::LoadAnimations(AssetManager& assetManager)
     }
 }
 
-void Enemy::PlayAnimation(EnemyAnimation animation, bool isLooping)
+void Enemy::PlayAnimation(EnemyAnimation animation, bool isLooping,
+                          float blendSeconds, float playbackSpeedScale)
 {
-    if (animation == currentAnimation_ && attachedAnimationIndex_ != -1) {
+    const float previousSpeedScale = playbackSpeedScale_;
+    blendDurationSeconds_ = std::max(0.0f, blendSeconds);
+    playbackSpeedScale_ = playbackSpeedScale;
+    if (animation == currentAnimation_ && attachedAnimationIndex_ != -1 &&
+        blendRate_ >= 1.0f) {
         isAnimationLooping_ = isLooping;
         return;
     }
 
-    if (attachedAnimationIndex_ != -1 && modelHandle_ != -1) {
-        MV1DetachAnim(modelHandle_, attachedAnimationIndex_);
-        attachedAnimationIndex_ = -1;
+    // 直前のアニメーションはブレンド用に1つだけ残す。
+    if (previousAttachedAnimationIndex_ != -1 && modelHandle_ != -1) {
+        MV1DetachAnim(modelHandle_, previousAttachedAnimationIndex_);
     }
+    previousAttachedAnimationIndex_ = attachedAnimationIndex_;
+    previousAttachedAnimationTotalTime_ = attachedAnimationTotalTime_;
+    previousAnimationTime_ = animationTime_;
+    isPreviousAnimationLooping_ = isAnimationLooping_;
+    previousPlaybackSpeed_ =
+        animationClips_[static_cast<size_t>(currentAnimation_)]
+            .playbackSpeed *
+        previousSpeedScale;
+    attachedAnimationIndex_ = -1;
+
     directAnimationModelHandle_ = -1;
     currentAnimation_ = animation;
     animationTime_ = 0.0f;
     isAnimationLooping_ = isLooping;
     attachedAnimationTotalTime_ = 0.0f;
+    blendRate_ = previousAttachedAnimationIndex_ == -1 ||
+                         blendDurationSeconds_ <= 0.0f
+                     ? 1.0f
+                     : 0.0f;
+    if (blendRate_ >= 1.0f && previousAttachedAnimationIndex_ != -1 &&
+        modelHandle_ != -1) {
+        MV1DetachAnim(modelHandle_, previousAttachedAnimationIndex_);
+        previousAttachedAnimationIndex_ = -1;
+    }
 
     const AnimationClip& clip = animationClips_[static_cast<size_t>(animation)];
     if (clip.modelHandle == -1 || modelHandle_ == -1) {
@@ -133,7 +176,74 @@ void Enemy::PlayAnimation(EnemyAnimation animation, bool isLooping)
     attachedAnimationTotalTime_ =
         MV1GetAttachAnimTotalTime(modelHandle_, attachedAnimationIndex_);
     MV1SetAttachAnimTime(modelHandle_, attachedAnimationIndex_, 0.0f);
-    MV1SetAttachAnimBlendRate(modelHandle_, attachedAnimationIndex_, 1.0f);
+    MV1SetAttachAnimBlendRate(modelHandle_, attachedAnimationIndex_,
+                              blendRate_);
+}
+
+void Enemy::UpdateAnimator(float deltaTime,
+                           const AnimatorParameters& parameters)
+{
+    lastAnimatorParameters_ = parameters;
+    const AnimatorDecision decision = animator_.Update(
+        deltaTime, parameters, tuningConfig_->GetValues().animator.enemy);
+    previousAnimatorState_ = decision.previousState;
+    if (decision.isStateChanged) {
+        PlayAnimation(ToEnemyAnimation(decision.state), decision.isLooping,
+                      decision.blendSeconds, decision.playbackSpeed);
+    } else {
+        // 設定変更を実行中へ反映するため、再生設定だけ更新する。
+        blendDurationSeconds_ = decision.blendSeconds;
+        playbackSpeedScale_ = decision.playbackSpeed;
+        isAnimationLooping_ = decision.isLooping;
+    }
+}
+
+void Enemy::UpdateAnimatorPreview(const AnimatorParameters& parameters,
+                                  float deltaTime)
+{
+    // 移動入力の向きは呼び出し側が speed に速さ、moveInput に大きさを入れ、
+    // 向きは targetPosition_ へ入れて渡す（プレビュー専用の約束）。
+    if (parameters.moveInput > 0.0001f && deltaTime > 0.0f) {
+        const VECTOR direction = VSub(targetPosition_, position_);
+        const float length =
+            std::sqrt(direction.x * direction.x + direction.z * direction.z);
+        if (length > 0.0001f) {
+            position_.x += direction.x / length * parameters.speed *
+                           deltaTime;
+            position_.z += direction.z / length * parameters.speed *
+                           deltaTime;
+            // モデルの正面が進行方向と180度ずれているためπを足す。
+            yaw_ = std::atan2(direction.x, direction.z) + DX_PI_F;
+        }
+    }
+    if (parameters.attackTrigger) {
+        attackWindupTimer_ = 0.6f;
+    } else if (attackWindupTimer_ > 0.0f) {
+        attackWindupTimer_ =
+            std::max(0.0f, attackWindupTimer_ - deltaTime);
+    }
+    AnimatorParameters evaluated = parameters;
+    evaluated.isAttacking = attackWindupTimer_ > 0.0f;
+    UpdateAnimator(deltaTime, evaluated);
+    UpdateAnimation(deltaTime);
+}
+
+Enemy::AnimationPreviewInfo Enemy::GetAnimationPreviewInfo() const
+{
+    AnimationPreviewInfo info;
+    info.stateName = AnimatorStateName(animator_.GetState());
+    info.previousStateName = AnimatorStateName(previousAnimatorState_);
+    info.stateTimeSeconds = animator_.GetStateTimeSeconds();
+    info.clipTimeSeconds = animationTime_;
+    info.clipDurationSeconds = attachedAnimationTotalTime_;
+    info.blendRate = blendRate_;
+    info.speed = lastAnimatorParameters_.speed;
+    info.moveInput = lastAnimatorParameters_.moveInput;
+    info.isGrounded = lastAnimatorParameters_.isGrounded;
+    info.isAttacking = lastAnimatorParameters_.isAttacking;
+    info.isLooping = isAnimationLooping_;
+    info.hasAnimation = attachedAnimationIndex_ != -1;
+    return info;
 }
 
 void Enemy::UpdatePreviewAnimation(int animationIndex, float deltaTime)
@@ -142,6 +252,11 @@ void Enemy::UpdatePreviewAnimation(int animationIndex, float deltaTime)
         animationIndex < static_cast<int>(EnemyAnimation::Count)) {
         const EnemyAnimation animation =
             static_cast<EnemyAnimation>(animationIndex);
+        animator_.Reset(animation == EnemyAnimation::Move
+                            ? AnimatorState::Move
+                            : animation == EnemyAnimation::Attack
+                                  ? AnimatorState::Attack
+                                  : AnimatorState::Idle);
         PlayAnimation(animation, animation != EnemyAnimation::Attack);
     }
     UpdateAnimation(deltaTime);
@@ -150,7 +265,11 @@ void Enemy::UpdatePreviewAnimation(int animationIndex, float deltaTime)
 void Enemy::UpdateAnimation(float deltaTime)
 {
     const AnimationClip& clip = animationClips_[static_cast<size_t>(currentAnimation_)];
-    animationTime_ += deltaTime * clip.playbackSpeed;
+    animationTime_ += deltaTime * clip.playbackSpeed * playbackSpeedScale_;
+    blendRate_ = blendDurationSeconds_ <= 0.0f
+                     ? 1.0f
+                     : std::min(1.0f, blendRate_ + deltaTime /
+                                                       blendDurationSeconds_);
 
     float totalTime = attachedAnimationTotalTime_;
     if (totalTime <= 0.0f && directAnimationModelHandle_ != -1) {
@@ -164,6 +283,28 @@ void Enemy::UpdateAnimation(float deltaTime)
 
     if (attachedAnimationIndex_ != -1 && modelHandle_ != -1) {
         MV1SetAttachAnimTime(modelHandle_, attachedAnimationIndex_, animationTime_);
+        MV1SetAttachAnimBlendRate(modelHandle_, attachedAnimationIndex_,
+                                  blendRate_);
+    }
+    if (previousAttachedAnimationIndex_ != -1 && modelHandle_ != -1) {
+        previousAnimationTime_ += deltaTime * previousPlaybackSpeed_;
+        if (previousAttachedAnimationTotalTime_ > 0.0f) {
+            previousAnimationTime_ =
+                isPreviousAnimationLooping_
+                    ? std::fmod(previousAnimationTime_,
+                                previousAttachedAnimationTotalTime_)
+                    : std::min(previousAnimationTime_,
+                               previousAttachedAnimationTotalTime_);
+        }
+        MV1SetAttachAnimTime(modelHandle_, previousAttachedAnimationIndex_,
+                             previousAnimationTime_);
+        MV1SetAttachAnimBlendRate(modelHandle_,
+                                  previousAttachedAnimationIndex_,
+                                  1.0f - blendRate_);
+        if (blendRate_ >= 1.0f) {
+            MV1DetachAnim(modelHandle_, previousAttachedAnimationIndex_);
+            previousAttachedAnimationIndex_ = -1;
+        }
     }
     // アニメーション適用後に揺れものを重ねる。直接描画の共有ハンドルには
     // 触らない。設定が無ければ何もしない。

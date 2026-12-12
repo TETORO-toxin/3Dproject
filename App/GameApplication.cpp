@@ -5,9 +5,9 @@
 
 #include "DxLib.h"
 
-void GameApplication::Run(bool isTuningPreview)
+void GameApplication::Run(bool isTuningPreview, bool isAnimationPreview)
 {
-    sceneManager_.Initialize(isTuningPreview);
+    sceneManager_.Initialize(isTuningPreview, isAnimationPreview);
 
     while (ProcessMessage() == 0 && CheckHitKey(KEY_INPUT_ESCAPE) == 0) {
         frameLimiter_.BeginFrame();

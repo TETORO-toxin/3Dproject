@@ -240,6 +240,27 @@ def guess_animation_slot(filename, target="player"):
     return ""
 
 
+def _animator_state(blend, loop):
+    return {"blendSeconds": blend, "playbackSpeed": 1.0, "loop": loop}
+
+
+def _character_animator(blend):
+    """アニメーター1体分の既定値。ゲーム側の既定値と一致させる。"""
+    return {
+        "moveInputThreshold": 0.01,
+        "dodgeEnabled": True, "jumpEnabled": True, "aimEnabled": True,
+        "attackEnabled": True, "moveEnabled": True,
+        "states": {
+            "idle": _animator_state(blend, True),
+            "move": _animator_state(blend, True),
+            "jump": _animator_state(blend, False),
+            "dodge": _animator_state(blend, False),
+            "aim": _animator_state(blend, False),
+            "attack": _animator_state(blend, False),
+        },
+    }
+
+
 def default_config():
     """ゲームの既定挙動と一致する設定を返す。"""
     return {
@@ -404,6 +425,11 @@ def default_config():
             "enemyDamageScale": 1.0, "playerDamageScale": 1.0,
             "scorePerDefeat": 1000, "scorePerJust": 500,
             "scorePerCombo": 100, "showDebugHud": True, "showFps": False,
+        },
+        "animator": {
+            # 敵は従来ブレンド無しで切り替えていたため0にする。
+            "player": _character_animator(0.139),
+            "enemy": _character_animator(0.0),
         },
         "shader": {
             "enabled": False,
@@ -836,6 +862,9 @@ class TunerApp:
         ttk.Button(toolbar, text="Mixamoアニメーションを入れる",
                    command=self.choose_mixamo_animation).pack(
                        side=tk.LEFT, padx=2)
+        ttk.Button(toolbar, text="アニメーションプレビュー",
+                   command=self.launch_animation_preview).pack(
+                       side=tk.LEFT, padx=2)
         ttk.Label(toolbar, text="表示").pack(side=tk.LEFT, padx=(8, 2))
         display_mode = self.editor_settings.get("displayMode", "windowed")
         if display_mode not in ("windowed", "fullscreen"):
@@ -1034,6 +1063,7 @@ class TunerApp:
         scene = tree.insert("", tk.END, iid="scene", text="Scene", open=True)
         nodes = [
             ("player", "Player"), ("enemy", "Enemies"), ("gun", "Gun"),
+            ("animator", "Animator"),
             ("camera", "Camera"), ("coin", "Coin"), ("arena", "Arena"),
             ("lights", "Lights"), ("spawn", "SpawnPoints"),
             ("waves", "Waves"), ("audio", "Audio"), ("effects", "Effects"),
@@ -1101,6 +1131,7 @@ class TunerApp:
             "player": self._inspector_player,
             "enemy": self._inspector_enemy,
             "gun": self._inspector_gun,
+            "animator": self._inspector_animator,
             "camera": self._inspector_camera,
             "coin": self._inspector_coin,
             "arena": self._inspector_arena,
@@ -1605,6 +1636,65 @@ class TunerApp:
             self._number_row(body, "攻撃間隔（秒）",
                              (*base, "attackCooldownSeconds"), 0.05, 10, 0.05)
         self._spring_bones_section(parent, "enemy")
+
+    def _inspector_animator(self, parent):
+        body = self._section(parent, "Animator（ビヘイビアツリー）")
+        self._note(body, "ステート選択はセレクタ／シーケンス／条件ノードの"
+                         "ツリーで評価します。優先順位は上から順です。"
+                         "数値は保存すると実行中のゲームと"
+                         "アニメーションプレビューへ反映されます。")
+        tree_lines = (
+            "Selector（優先順位順）",
+            "  1. Sequence: 回避条件 -> Dodge",
+            "  2. Sequence: ジャンプ条件 -> Jump",
+            "  3. Sequence: 攻撃条件 -> Attack（敵）",
+            "  4. Sequence: 空中 -> 現在ステート保持",
+            "  5. Sequence: 接地＋移動入力 -> Move",
+            "  6. Sequence: 常時 -> Idle",
+            "並行: 照準条件 -> Aim（上半身レイヤー）",
+        )
+        for line in tree_lines:
+            ttk.Label(body, text=line).pack(anchor=tk.W)
+        ttk.Button(body, text="アニメーションプレビューを起動",
+                   command=self.launch_animation_preview).pack(
+                       anchor=tk.W, pady=4)
+        self._note(body, "プレビュー操作: WASD移動 / Spaceジャンプ / "
+                         "X回避 / 左クリック射撃・照準 / 右クリック・Cコイン / "
+                         "Tabでプレイヤー・敵切替 / P一時停止 / Nコマ送り / "
+                         "1〜4再生速度 / 右ドラッグ・Q/Eカメラ / "
+                         "ホイールズーム / R再読み込み / Esc終了")
+        state_labels = (
+            ("idle", "Idle（待機）"), ("move", "Move（移動）"),
+            ("jump", "Jump（ジャンプ）"), ("dodge", "Dodge（回避）"),
+            ("aim", "Aim（照準・上半身）"), ("attack", "Attack（攻撃）"),
+        )
+        condition_labels = (
+            ("dodgeEnabled", "回避条件を有効にする"),
+            ("jumpEnabled", "ジャンプ条件を有効にする"),
+            ("aimEnabled", "照準条件を有効にする"),
+            ("attackEnabled", "攻撃条件を有効にする"),
+            ("moveEnabled", "移動条件を有効にする"),
+        )
+        for target, target_label in (("player", "Player"),
+                                     ("enemy", "Enemy")):
+            section = self._section(parent, f"Animator: {target_label}")
+            base = ("animator", target)
+            self._number_row(section, "移動入力しきい値",
+                             (*base, "moveInputThreshold"), 0.0, 1.0, 0.01)
+            for key, label in condition_labels:
+                self._checkbox_row(section, label, (*base, key))
+            for state_key, state_label in state_labels:
+                ttk.Label(section, text=state_label).pack(
+                    anchor=tk.W, pady=(6, 0))
+                state_base = (*base, "states", state_key)
+                self._number_row(section, "  ブレンド時間（秒）",
+                                 (*state_base, "blendSeconds"),
+                                 0.0, 2.0, 0.01)
+                self._number_row(section, "  再生速度",
+                                 (*state_base, "playbackSpeed"),
+                                 0.01, 10.0, 0.05)
+                self._checkbox_row(section, "  ループ再生",
+                                   (*state_base, "loop"))
 
     def _inspector_gun(self, parent):
         self._model_preview_section(parent, "gun")
@@ -8071,6 +8161,7 @@ print('MIXAMO_OK ' + str(os.path.getsize(destination)), flush=True)
         "Sys/TuningConfig.cpp",
         "Game/PlayerDraw.cpp",
         "Game/PlayerCombat.cpp",
+        "Game/Animator.cpp",
     )
 
     def _game_executable_candidates(self):
@@ -8273,7 +8364,7 @@ print('MIXAMO_OK ' + str(os.path.getsize(destination)), flush=True)
         threading.Thread(target=force_kill_if_needed, daemon=True).start()
         # 終了確認とボタン復帰は _poll_game_process が行う。
 
-    def launch_game(self, preview=False):
+    def launch_game(self, preview=False, animation_preview=False):
         self._poll_game_process()
         if self._is_game_running():
             self.log("既に起動中です。停止してから起動してください。",
@@ -8316,14 +8407,18 @@ print('MIXAMO_OK ' + str(os.path.getsize(destination)), flush=True)
             self.log("古い実行ファイルのまま起動します。表示モードが"
                      "効かない場合は再ビルドしてください。", "warning")
         arguments = [str(executable)]
-        if preview:
+        if animation_preview:
+            arguments.append("--animation-preview")
+        elif preview:
             arguments.append("--tuning-preview")
         arguments.extend(self._display_arguments())
         self.log("起動コマンド: " + self._format_command(arguments))
         try:
             self.game_process = subprocess.Popen(
                 arguments, cwd=str(self.repository_root))
-            self.game_process_kind = "プレビュー" if preview else "ゲーム"
+            self.game_process_kind = (
+                "アニメーションプレビュー" if animation_preview else
+                "プレビュー" if preview else "ゲーム")
             self._update_play_button()
             self.log(self.game_process_kind +
                      f"を起動しました: {executable}", "ok")
@@ -8337,6 +8432,11 @@ print('MIXAMO_OK ' + str(os.path.getsize(destination)), flush=True)
 
     def launch_preview(self):
         self.launch_game(preview=True)
+
+    def launch_animation_preview(self):
+        # Play／ゲーム起動と同じ単一プロセス管理を通すため、
+        # 既に起動中なら多重起動せずConsoleへ知らせる。
+        self.launch_game(animation_preview=True)
 
     def open_folder(self, path):
         try:
