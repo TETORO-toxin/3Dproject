@@ -88,6 +88,17 @@ void Player::ResetForBattle()
     coinRechargeTimer_ = 0.0f;
     coinThrowCooldownTimer_ = 0.0f;
     shootCooldownTimer_ = 0.0f;
+    isAimHeld_ = false;
+    wasAimHeld_ = false;
+    aimBlend_ = 0.0f;
+    reticleSpreadDegrees_ =
+        tuningConfig_->GetValues().gun.hipSpreadDegrees;
+    reticleTarget_ = ReticleTarget::None;
+    magazineAmmo_ = GetMagazineCapacity();
+    reloadTimer_ = 0.0f;
+    reloadDurationSeconds_ = tuningConfig_->GetValues().gun.reloadSeconds;
+    shootActionTimer_ = 0.0f;
+    coinThrowActionTimer_ = 0.0f;
     muzzleFlashTimer_ = 0.0f;
     hitStopTimer_ = 0.0f;
     justFeedbackTimer_ = 0.0f;
@@ -150,7 +161,8 @@ void Player::PreviewPlayAnimation(int animationIndex)
     const PlayerAnimation animation =
         static_cast<PlayerAnimation>(animationIndex);
     const bool isLooping = animation == PlayerAnimation::Idle ||
-                           animation == PlayerAnimation::Move;
+                           animation == PlayerAnimation::Move ||
+                           animation == PlayerAnimation::Aim;
     // タイトル・調整プレビューでもアニメーターの表示と食い違わないよう合わせる。
     animator_.Reset(static_cast<AnimatorState>(animationIndex));
     PlayAnimation(animation, isLooping, AnimationLayer::Full);
@@ -179,11 +191,34 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
         desiredMove = VScale(desiredMove, 1.0f / desiredLength);
     }
     const bool isMoving = desiredLength > 0.0001f;
+    isAimHeld_ = input.isAimHeld && !IsDead() && !IsDodging();
+    if (isAimHeld_ && !wasAimHeld_) {
+        // 構えた直後はレティクルが開いた状態から収束していく。
+        reticleSpreadDegrees_ = std::max(
+            reticleSpreadDegrees_,
+            tuningConfig_->GetValues().gun.aimInitialSpreadDegrees);
+        if (audioManager_ != nullptr) {
+            audioManager_->Play(SoundEffect::Aim);
+        }
+        RequestAimAnimation();
+    }
+    wasAimHeld_ = isAimHeld_;
+    {
+        const float blendSeconds = std::max(
+            0.01f, tuningConfig_->GetValues().camera.aimBlendSeconds);
+        const float aimTarget = isAimHeld_ ? 1.0f : 0.0f;
+        const float maxStep = deltaTime / blendSeconds;
+        aimBlend_ = aimBlend_ < aimTarget
+                        ? std::min(aimTarget, aimBlend_ + maxStep)
+                        : std::max(aimTarget, aimBlend_ - maxStep);
+    }
     bool dodgeTrigger = false;
     bool jumpTrigger = false;
 
     if (input.isDodgePressed && !IsDead() && dodgeCooldownTimer_ <= 0.0f &&
         dodgeTimer_ <= 0.0f) {
+        // 回避でリロードをキャンセルできる。弾は戻らない。
+        CancelReload();
         dodgeDirection_ = isMoving ? NormalizeXZ(desiredMove, cameraForward) : cameraForward;
         dodgeTimer_ = tuning.dodgeDurationSeconds;
         dodgeCooldownTimer_ = kDodgeCooldownSeconds;
@@ -204,12 +239,18 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
     } else if (IsDodging()) {
         horizontalVelocity_ = VScale(dodgeDirection_, tuning.dodgeSpeed);
     } else {
-        const VECTOR targetVelocity = IsDead()
-            ? VGet(0.0f, 0.0f, 0.0f)
-            : VScale(desiredMove,
-                     (HasCoinInAir() || input.isShootHeld)
-                         ? tuning.aimingMoveSpeed
-                         : tuning.moveSpeed);
+        const float aimMoveSpeed =
+            tuning.moveSpeed *
+            tuningConfig_->GetValues().camera.aimMoveSpeedScale;
+        const float moveSpeed =
+            aimBlend_ > 0.05f
+                ? aimMoveSpeed
+                : (HasCoinInAir() || input.isShootHeld)
+                      ? tuning.aimingMoveSpeed
+                      : tuning.moveSpeed;
+        const VECTOR targetVelocity =
+            IsDead() ? VGet(0.0f, 0.0f, 0.0f)
+                     : VScale(desiredMove, moveSpeed);
         const float acceleration = isOnGround_
             ? (isMoving ? kGroundAcceleration : kGroundDeceleration)
             : (isMoving ? kAirAcceleration : kAirDeceleration);
@@ -241,7 +282,8 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
         }
     }
 
-    const bool isAiming = HasCoinInAir() || input.isShootHeld;
+    const bool isAiming =
+        isAimHeld_ || HasCoinInAir() || input.isShootHeld;
     const VECTOR facingDirection =
         IsDodging() ? dodgeDirection_ : (isAiming ? cameraForward : desiredMove);
     if (std::abs(facingDirection.x) > 0.0001f || std::abs(facingDirection.z) > 0.0001f) {
@@ -327,7 +369,8 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
     }
     parameters.moveInput = std::min(1.0f, desiredLength);
     parameters.isGrounded = isOnGround_;
-    parameters.isAiming = input.isShootHeld;
+    parameters.isAiming = isAimHeld_ || input.isShootHeld;
+    parameters.isReloading = IsReloading();
     parameters.dodgeTrigger = dodgeTrigger;
     parameters.isDodging = IsDodging();
     parameters.jumpTrigger = jumpTrigger;

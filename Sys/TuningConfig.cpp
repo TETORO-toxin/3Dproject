@@ -617,6 +617,10 @@ CharacterAnimatorTuning ReadCharacterAnimator(
     result.dodge = ReadAnimatorState(states, "dodge", fallback.dodge);
     result.aim = ReadAnimatorState(states, "aim", fallback.aim);
     result.attack = ReadAnimatorState(states, "attack", fallback.attack);
+    result.shoot = ReadAnimatorState(states, "shoot", fallback.shoot);
+    result.coinThrow =
+        ReadAnimatorState(states, "coinThrow", fallback.coinThrow);
+    result.reload = ReadAnimatorState(states, "reload", fallback.reload);
     return result;
 }
 
@@ -659,6 +663,12 @@ TuningValues ValuesFromJson(const JsonValue& root)
         ReadAnimation(playerAnimations, "dodge", values.player.dodge, 0.05f);
     values.player.aim =
         ReadAnimation(playerAnimations, "aim", values.player.aim, 0.05f);
+    values.player.shoot =
+        ReadAnimation(playerAnimations, "shoot", values.player.shoot, 0.05f);
+    values.player.coinThrow = ReadAnimation(
+        playerAnimations, "coinThrow", values.player.coinThrow, 0.05f);
+    values.player.reload =
+        ReadAnimation(playerAnimations, "reload", values.player.reload, 0.05f);
     values.player.springBones = ReadSpringBones(player);
 
     const JsonValue* enemy = FindChild(&root, "enemy");
@@ -693,6 +703,42 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.gun.scale = ReadNumber(gun, "scale", values.gun.scale, 0.0001f, 10.0f);
     values.gun.muzzleOffset =
         ReadVector(gun, "muzzleOffset", values.gun.muzzleOffset, 5.0f);
+    values.gun.attachToHand =
+        ReadBool(gun, "attachToHand", values.gun.attachToHand);
+    values.gun.handBoneName =
+        ReadString(gun, "handBoneName", values.gun.handBoneName);
+    values.gun.handOffset =
+        ReadVector(gun, "handOffset", values.gun.handOffset, 5.0f);
+    values.gun.handRotationDegrees = ReadVector(
+        gun, "handRotationDegrees", values.gun.handRotationDegrees, 360.0f);
+    values.gun.magazineCapacity = static_cast<int>(ReadNumber(
+        gun, "magazineCapacity",
+        static_cast<float>(values.gun.magazineCapacity), 1.0f, 999.0f));
+    values.gun.reloadSeconds = ReadNumber(
+        gun, "reloadSeconds", values.gun.reloadSeconds, 0.05f, 10.0f);
+    values.gun.fireIntervalSeconds = ReadNumber(
+        gun, "fireIntervalSeconds", values.gun.fireIntervalSeconds,
+        0.01f, 5.0f);
+    values.gun.damage =
+        ReadNumber(gun, "damage", values.gun.damage, 0.0f, 10000.0f);
+    values.gun.hipSpreadDegrees = ReadNumber(
+        gun, "hipSpreadDegrees", values.gun.hipSpreadDegrees, 0.0f, 30.0f);
+    values.gun.aimInitialSpreadDegrees = ReadNumber(
+        gun, "aimInitialSpreadDegrees",
+        values.gun.aimInitialSpreadDegrees, 0.0f, 30.0f);
+    values.gun.aimMinimumSpreadDegrees = ReadNumber(
+        gun, "aimMinimumSpreadDegrees",
+        values.gun.aimMinimumSpreadDegrees, 0.0f, 30.0f);
+    values.gun.spreadConvergencePerSecond = ReadNumber(
+        gun, "spreadConvergencePerSecond",
+        values.gun.spreadConvergencePerSecond, 0.0f, 30.0f);
+    values.gun.spreadBloomPerShotDegrees = ReadNumber(
+        gun, "spreadBloomPerShotDegrees",
+        values.gun.spreadBloomPerShotDegrees, 0.0f, 30.0f);
+    values.gun.moveSpreadDegrees = ReadNumber(
+        gun, "moveSpreadDegrees", values.gun.moveSpreadDegrees, 0.0f, 30.0f);
+    values.gun.recoilStrength = ReadNumber(
+        gun, "recoilStrength", values.gun.recoilStrength, 0.0f, 5.0f);
 
     const JsonValue* camera = FindChild(&root, "camera");
     CameraTuning& cameraValues = values.camera;
@@ -730,6 +776,28 @@ TuningValues ValuesFromJson(const JsonValue& root)
     cameraValues.pitchMaximumDegrees = ReadNumber(
         camera, "pitchMaximumDegrees", cameraValues.pitchMaximumDegrees,
         cameraValues.pitchMinimumDegrees, 89.0f);
+    cameraValues.aimDistance = ReadNumber(
+        camera, "aimDistance", cameraValues.aimDistance, 0.5f, 30.0f);
+    cameraValues.aimHeightOffset = ReadNumber(
+        camera, "aimHeightOffset", cameraValues.aimHeightOffset, -5.0f, 5.0f);
+    cameraValues.aimSideOffset = ReadNumber(
+        camera, "aimSideOffset", cameraValues.aimSideOffset, -5.0f, 5.0f);
+    cameraValues.aimFieldOfViewDegrees = ReadNumber(
+        camera, "aimFieldOfViewDegrees",
+        cameraValues.aimFieldOfViewDegrees, 10.0f, 150.0f);
+    cameraValues.aimSensitivityScale = ReadNumber(
+        camera, "aimSensitivityScale", cameraValues.aimSensitivityScale,
+        0.01f, 3.0f);
+    cameraValues.aimMoveSpeedScale = ReadNumber(
+        camera, "aimMoveSpeedScale", cameraValues.aimMoveSpeedScale,
+        0.01f, 3.0f);
+    cameraValues.aimBlendSeconds = ReadNumber(
+        camera, "aimBlendSeconds", cameraValues.aimBlendSeconds, 0.01f, 2.0f);
+    cameraValues.aimAutoShoulder =
+        ReadBool(camera, "aimAutoShoulder", cameraValues.aimAutoShoulder);
+    cameraValues.aimShoulderSideScale = ReadNumber(
+        camera, "aimShoulderSideScale", cameraValues.aimShoulderSideScale,
+        0.0f, 3.0f);
 
     const JsonValue* coin = FindChild(&root, "coin");
     values.coin.radius =
@@ -778,6 +846,13 @@ TuningValues ValuesFromJson(const JsonValue& root)
         audioEffects, "projectilePass", values.audio.projectilePass);
     values.audio.styleRankUp =
         ReadAudioFile(audioEffects, "styleRankUp", values.audio.styleRankUp);
+    values.audio.aim = ReadAudioFile(audioEffects, "aim", values.audio.aim);
+    values.audio.dryFire =
+        ReadAudioFile(audioEffects, "dryFire", values.audio.dryFire);
+    values.audio.reloadStart = ReadAudioFile(
+        audioEffects, "reloadStart", values.audio.reloadStart);
+    values.audio.reloadComplete = ReadAudioFile(
+        audioEffects, "reloadComplete", values.audio.reloadComplete);
     values.audio.titleIntroShoot = ReadAudioFile(
         audioEffects, "titleIntroShoot", values.audio.titleIntroShoot);
     values.audio.titleIntroReflect = ReadAudioFile(

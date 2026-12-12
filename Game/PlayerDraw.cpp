@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 
 #include "../Sys/TuningConfig.h"
 #include "CameraRig.h"
@@ -851,39 +852,396 @@ void Player::DrawCoins() const
 #endif
 }
 
-void Player::DrawCombatEffects() const
+
+VECTOR Player::GetModelDrawPosition() const
+{
+    const PlayerTuning& tuning = tuningConfig_->GetValues().player;
+    const VECTOR forward =
+        VGet(std::sin(currentYaw_), 0.0f, std::cos(currentYaw_));
+    const VECTOR right = VGet(forward.z, 0.0f, -forward.x);
+    VECTOR drawPosition = position_;
+    drawPosition = VAdd(drawPosition, VScale(right, tuning.offset.x));
+    drawPosition.y += tuning.offset.y;
+    drawPosition = VAdd(drawPosition, VScale(forward, tuning.offset.z));
+    drawPosition = VAdd(drawPosition, rootMotionCorrection_);
+    return drawPosition;
+}
+
+namespace {
+
+int SearchFrameCandidates(int modelHandle,
+                          std::initializer_list<const char*> candidates)
+{
+    if (modelHandle == -1) {
+        return -1;
+    }
+    for (const char* candidate : candidates) {
+        if (candidate == nullptr || candidate[0] == '\0') {
+            continue;
+        }
+        const int frameIndex = MV1SearchFrame(modelHandle, candidate);
+        if (frameIndex >= 0) {
+            return frameIndex;
+        }
+    }
+    return -1;
+}
+
+} // namespace
+
+int Player::FindHandFrame(bool isRightHand) const
+{
+    int& cache = isRightHand ? rightHandFrameIndex_ : leftHandFrameIndex_;
+    if (isRightHand &&
+        cachedHandBoneName_ != tuningConfig_->GetValues().gun.handBoneName) {
+        cachedHandBoneName_ = tuningConfig_->GetValues().gun.handBoneName;
+        cache = -2;
+    }
+    if (cache != -2) {
+        return cache;
+    }
+    const std::string& customName =
+        tuningConfig_->GetValues().gun.handBoneName;
+    if (isRightHand && !customName.empty()) {
+        cache = MV1SearchFrame(baseModelHandle_, customName.c_str());
+        if (cache >= 0) {
+            return cache;
+        }
+    }
+    cache = isRightHand
+        ? SearchFrameCandidates(
+              baseModelHandle_,
+              {"mixamorig:RightHand", "RightHand", "J_Bip_R_Hand",
+               "右手首", "Hand_R", "R_Hand", "Right_Hand", "right_hand",
+               "hand_r", "Bip01 R Hand"})
+        : SearchFrameCandidates(
+              baseModelHandle_,
+              {"mixamorig:LeftHand", "LeftHand", "J_Bip_L_Hand",
+               "左手首", "Hand_L", "L_Hand", "Left_Hand", "left_hand",
+               "hand_l", "Bip01 L Hand"});
+    return cache;
+}
+
+bool Player::GetHandTransform(bool isRightHand, VECTOR& position,
+                              VECTOR& right, VECTOR& up,
+                              VECTOR& forward) const
+{
+    if (baseModelHandle_ == -1 ||
+        !tuningConfig_->GetValues().gun.attachToHand) {
+        return false;
+    }
+    const int frameIndex = FindHandFrame(isRightHand);
+    if (frameIndex < 0) {
+        return false;
+    }
+    const PlayerTuning& tuning = tuningConfig_->GetValues().player;
+    MV1SetPosition(baseModelHandle_, GetModelDrawPosition());
+    MV1SetScale(baseModelHandle_,
+                VGet(tuning.scale, tuning.scale, tuning.scale));
+    MV1SetRotationXYZ(
+        baseModelHandle_,
+        VGet(0.0f,
+             currentYaw_ + tuning.yawOffsetDegrees * DX_PI_F / 180.0f,
+             0.0f));
+    const MATRIX matrix =
+        MV1GetFrameLocalWorldMatrix(baseModelHandle_, frameIndex);
+    position = VGet(matrix.m[3][0], matrix.m[3][1], matrix.m[3][2]);
+    right = NormalizeOr(
+        VGet(matrix.m[0][0], matrix.m[0][1], matrix.m[0][2]),
+        VGet(1.0f, 0.0f, 0.0f));
+    up = NormalizeOr(VGet(matrix.m[1][0], matrix.m[1][1], matrix.m[1][2]),
+                     VGet(0.0f, 1.0f, 0.0f));
+    forward = NormalizeOr(
+        VGet(matrix.m[2][0], matrix.m[2][1], matrix.m[2][2]),
+        VGet(0.0f, 0.0f, 1.0f));
+    return std::isfinite(position.x) && std::isfinite(position.y) &&
+           std::isfinite(position.z);
+}
+
+float Player::EstimateModelHeight() const
+{
+    const PlayerTuning& tuning = tuningConfig_->GetValues().player;
+    float height = 1.7f * std::max(0.001f, tuning.scale) / kModelScale;
+    if (baseModelHandle_ != -1) {
+        if (headFrameIndex_ == -2) {
+            headFrameIndex_ = SearchFrameCandidates(
+                baseModelHandle_,
+                {"mixamorig:Head", "Head", "J_Bip_C_Head", "頭", "head",
+                 "Bip01 Head"});
+        }
+        if (rightShoulderFrameIndex_ == -2) {
+            rightShoulderFrameIndex_ = SearchFrameCandidates(
+                baseModelHandle_,
+                {"mixamorig:RightShoulder", "RightShoulder",
+                 "J_Bip_R_Shoulder", "右肩", "Shoulder_R", "R_Shoulder",
+                 "right_shoulder", "Bip01 R Clavicle", "RightClavicle",
+                 "mixamorig:RightArm", "RightUpperArm", "J_Bip_R_UpperArm",
+                 "右腕", "UpperArm_R", "R_UpperArm"});
+        }
+        // 頭・肩のワールド位置から身長を推定する。
+        const auto framePosition = [this](int frameIndex, VECTOR& result) {
+            if (frameIndex < 0) {
+                return false;
+            }
+            const PlayerTuning& playerTuning =
+                tuningConfig_->GetValues().player;
+            MV1SetPosition(baseModelHandle_, GetModelDrawPosition());
+            MV1SetScale(
+                baseModelHandle_,
+                VGet(playerTuning.scale, playerTuning.scale,
+                     playerTuning.scale));
+            MV1SetRotationXYZ(
+                baseModelHandle_,
+                VGet(0.0f,
+                     currentYaw_ +
+                         playerTuning.yawOffsetDegrees * DX_PI_F / 180.0f,
+                     0.0f));
+            const MATRIX matrix =
+                MV1GetFrameLocalWorldMatrix(baseModelHandle_, frameIndex);
+            result = VGet(matrix.m[3][0], matrix.m[3][1], matrix.m[3][2]);
+            return std::isfinite(result.y);
+        };
+        VECTOR framePos;
+        if (framePosition(headFrameIndex_, framePos)) {
+            height = framePos.y - position_.y + 0.18f;
+        } else if (framePosition(rightShoulderFrameIndex_, framePos)) {
+            height = (framePos.y - position_.y) / 0.82f;
+        }
+    }
+    return std::clamp(height, 0.8f, 3.2f);
+}
+
+VECTOR Player::GetAimAnchor() const
+{
+    const CameraTuning& cameraTuning = tuningConfig_->GetValues().camera;
+    const float height = EstimateModelHeight();
+    float anchorHeight = std::clamp(height * 0.86f, 0.75f, 2.6f);
+    if (cameraTuning.aimAutoShoulder &&
+        baseModelHandle_ != -1 && rightShoulderFrameIndex_ >= 0) {
+        const PlayerTuning& tuning = tuningConfig_->GetValues().player;
+        MV1SetPosition(baseModelHandle_, GetModelDrawPosition());
+        MV1SetScale(baseModelHandle_,
+                    VGet(tuning.scale, tuning.scale, tuning.scale));
+        MV1SetRotationXYZ(
+            baseModelHandle_,
+            VGet(0.0f,
+                 currentYaw_ + tuning.yawOffsetDegrees * DX_PI_F / 180.0f,
+                 0.0f));
+        const MATRIX matrix = MV1GetFrameLocalWorldMatrix(
+            baseModelHandle_, rightShoulderFrameIndex_);
+        const float shoulderY = matrix.m[3][1];
+        if (std::isfinite(shoulderY)) {
+            anchorHeight = std::clamp(shoulderY - position_.y + 0.10f,
+                                      0.75f, 2.6f);
+        }
+    }
+    return VGet(position_.x,
+                position_.y + anchorHeight + cameraTuning.aimHeightOffset,
+                position_.z);
+}
+
+float Player::GetAimSideOffset() const
+{
+    const CameraTuning& cameraTuning = tuningConfig_->GetValues().camera;
+    const float height = EstimateModelHeight();
+    float sideOffset = std::clamp(height * 0.42f, 0.55f, 1.05f);
+    if (cameraTuning.aimAutoShoulder &&
+        baseModelHandle_ != -1 && rightShoulderFrameIndex_ >= 0) {
+        const PlayerTuning& tuning = tuningConfig_->GetValues().player;
+        MV1SetPosition(baseModelHandle_, GetModelDrawPosition());
+        MV1SetScale(baseModelHandle_,
+                    VGet(tuning.scale, tuning.scale, tuning.scale));
+        MV1SetRotationXYZ(
+            baseModelHandle_,
+            VGet(0.0f,
+                 currentYaw_ + tuning.yawOffsetDegrees * DX_PI_F / 180.0f,
+                 0.0f));
+        const MATRIX matrix = MV1GetFrameLocalWorldMatrix(
+            baseModelHandle_, rightShoulderFrameIndex_);
+        const VECTOR shoulder =
+            VGet(matrix.m[3][0], matrix.m[3][1], matrix.m[3][2]);
+        const VECTOR forward =
+            VGet(std::sin(currentYaw_), 0.0f, std::cos(currentYaw_));
+        const VECTOR right = VGet(forward.z, 0.0f, -forward.x);
+        const float shoulderSide =
+            std::abs(VDot(VSub(shoulder, position_), right));
+        if (std::isfinite(shoulderSide)) {
+            sideOffset = std::clamp(shoulderSide + 0.32f, 0.48f, 1.10f);
+        }
+    }
+    sideOffset *= std::max(0.0f, cameraTuning.aimShoulderSideScale);
+    return std::clamp(sideOffset + cameraTuning.aimSideOffset, 0.15f, 1.6f);
+}
+
+Player::GunTransform Player::GetGunTransform() const
 {
     const GunTuning& gunTuning = tuningConfig_->GetValues().gun;
+    const auto degreesToRadians = [](float degrees) {
+        return degrees * DX_PI_F / 180.0f;
+    };
+    GunTransform result;
     const VECTOR baseForward =
         VGet(std::sin(currentYaw_), 0.0f, std::cos(currentYaw_));
     const VECTOR baseRight = VGet(baseForward.z, 0.0f, -baseForward.x);
     const VECTOR baseUp = VGet(0.0f, 1.0f, 0.0f);
-    const auto degreesToRadians = [](float degrees) {
-        return degrees * DX_PI_F / 180.0f;
-    };
-    // 回転オフセットはヨー、ピッチ、ロールの順に銃の軸へ適用する。
-    VECTOR forward = RotateAroundAxis(
-        baseForward, baseUp, degreesToRadians(gunTuning.rotationDegrees.y));
-    VECTOR right = RotateAroundAxis(
-        baseRight, baseUp, degreesToRadians(gunTuning.rotationDegrees.y));
-    VECTOR up = baseUp;
-    forward = RotateAroundAxis(forward, right,
-                               degreesToRadians(gunTuning.rotationDegrees.x));
-    up = RotateAroundAxis(up, right,
-                          degreesToRadians(gunTuning.rotationDegrees.x));
-    right = RotateAroundAxis(right, forward,
-                             degreesToRadians(gunTuning.rotationDegrees.z));
-    up = RotateAroundAxis(up, forward,
-                          degreesToRadians(gunTuning.rotationDegrees.z));
+
+    VECTOR handPosition;
+    VECTOR handRight;
+    VECTOR handUp;
+    VECTOR handForward;
+    result.hasHand = GetHandTransform(true, handPosition, handRight, handUp,
+                                      handForward);
+    if (result.hasHand) {
+        // 手の回転オフセットで、モデルごとの骨軸の違いを吸収する。
+        VECTOR right = RotateAroundAxis(
+            handRight, handUp,
+            degreesToRadians(gunTuning.handRotationDegrees.y));
+        VECTOR forward = RotateAroundAxis(
+            handForward, handUp,
+            degreesToRadians(gunTuning.handRotationDegrees.y));
+        VECTOR up = handUp;
+        forward = RotateAroundAxis(
+            forward, right,
+            degreesToRadians(gunTuning.handRotationDegrees.x));
+        up = RotateAroundAxis(
+            up, right, degreesToRadians(gunTuning.handRotationDegrees.x));
+        right = RotateAroundAxis(
+            right, forward,
+            degreesToRadians(gunTuning.handRotationDegrees.z));
+        up = RotateAroundAxis(
+            up, forward, degreesToRadians(gunTuning.handRotationDegrees.z));
+        result.origin = handPosition;
+        result.origin = VAdd(
+            result.origin, VScale(right, gunTuning.handOffset.x));
+        result.origin = VAdd(result.origin,
+                             VScale(up, gunTuning.handOffset.y));
+        result.origin = VAdd(
+            result.origin, VScale(forward, gunTuning.handOffset.z));
+        result.origin = VAdd(
+            result.origin, VScale(baseRight, gunTuning.offset.x));
+        result.origin.y += gunTuning.offset.y;
+        result.origin = VAdd(
+            result.origin, VScale(baseForward, gunTuning.offset.z));
+        // 腰撃ちでは手の向きを一部だけ使い、構えでは照準方向へ寄せる。
+        const float handWeight = 0.45f * (1.0f - aimBlend_);
+        VECTOR aimForward = baseForward;
+        if (camera_ != nullptr) {
+            aimForward = NormalizeOr(camera_->GetAimDirection(), baseForward);
+        }
+        const VECTOR aimRight = NormalizeOr(
+            VCross(baseUp, aimForward), baseRight);
+        const VECTOR aimUp = NormalizeOr(VCross(aimForward, aimRight), baseUp);
+        result.forward = NormalizeOr(
+            VAdd(VScale(forward, handWeight),
+                 VScale(aimForward, 1.0f - handWeight)),
+            aimForward);
+        result.right = NormalizeOr(
+            VAdd(VScale(right, handWeight),
+                 VScale(aimRight, 1.0f - handWeight)),
+            aimRight);
+        result.up = NormalizeOr(
+            VAdd(VScale(up, handWeight), VScale(aimUp, 1.0f - handWeight)),
+            aimUp);
+    } else {
+        // 手ボーンが無い場合は従来の固定位置へ戻す。
+        result.forward = RotateAroundAxis(
+            baseForward, baseUp,
+            degreesToRadians(gunTuning.rotationDegrees.y));
+        result.right = RotateAroundAxis(
+            baseRight, baseUp,
+            degreesToRadians(gunTuning.rotationDegrees.y));
+        result.up = baseUp;
+        result.forward = RotateAroundAxis(
+            result.forward, result.right,
+            degreesToRadians(gunTuning.rotationDegrees.x));
+        result.up = RotateAroundAxis(
+            result.up, result.right,
+            degreesToRadians(gunTuning.rotationDegrees.x));
+        result.right = RotateAroundAxis(
+            result.right, result.forward,
+            degreesToRadians(gunTuning.rotationDegrees.z));
+        result.up = RotateAroundAxis(
+            result.up, result.forward,
+            degreesToRadians(gunTuning.rotationDegrees.z));
+        result.origin = VAdd(position_, VGet(0.0f, 1.44f, 0.0f));
+        result.origin = VAdd(
+            result.origin,
+            VScale(baseRight, 0.38f + gunTuning.offset.x));
+        result.origin.y += gunTuning.offset.y;
+        result.origin = VAdd(
+            result.origin,
+            VScale(baseForward, 0.38f + gunTuning.offset.z));
+    }
+
+    // 直交化してから、反動・コイン投げ・リロードの手続き的な動きを足す。
+    result.forward = NormalizeOr(result.forward, baseForward);
+    result.right = NormalizeOr(
+        VSub(result.right,
+             VScale(result.forward, VDot(result.right, result.forward))),
+        baseRight);
+    result.up = NormalizeOr(VCross(result.forward, result.right), baseUp);
+
+    float pitch = 0.0f;
+    float roll = 0.0f;
+    if (shootActionTimer_ > 0.0f) {
+        const float rate = shootActionTimer_ / 0.14f;
+        pitch -= 0.13f * rate * rate *
+                 std::max(0.0f, gunTuning.recoilStrength);
+        result.origin =
+            VSub(result.origin, VScale(result.forward, 0.055f * rate));
+    }
+    if (coinThrowActionTimer_ > 0.0f) {
+        const float rate = 1.0f - coinThrowActionTimer_ / 0.45f;
+        const float swing = std::sin(rate * DX_PI_F);
+        pitch += 0.20f * swing;
+        roll -= 0.16f * swing;
+        result.origin.y -= 0.05f * swing;
+    }
+    if (IsReloading()) {
+        const float swing = std::sin(GetReloadRate() * DX_PI_F);
+        pitch += 0.55f * swing;
+        roll += 0.38f * swing;
+        result.origin.y -= 0.08f * swing;
+        result.origin =
+            VSub(result.origin, VScale(result.forward, 0.04f * swing));
+    }
+    if (pitch != 0.0f) {
+        result.forward =
+            RotateAroundAxis(result.forward, result.right, pitch);
+        result.up = RotateAroundAxis(result.up, result.right, pitch);
+    }
+    if (roll != 0.0f) {
+        result.right =
+            RotateAroundAxis(result.right, result.forward, roll);
+        result.up = RotateAroundAxis(result.up, result.forward, roll);
+    }
+    return result;
+}
+
+VECTOR Player::GetMuzzlePosition() const
+{
+    const GunTuning& gunTuning = tuningConfig_->GetValues().gun;
+    const GunTransform gun = GetGunTransform();
+    VECTOR muzzle = gun.origin;
+    muzzle = VAdd(muzzle,
+                  VScale(gun.forward, 0.40f * gunTuning.scale));
+    muzzle = VAdd(muzzle, VScale(gun.up, 0.01f * gunTuning.scale));
+    muzzle = VAdd(muzzle, VScale(gun.right, gunTuning.muzzleOffset.x));
+    muzzle = VAdd(muzzle, VScale(gun.up, gunTuning.muzzleOffset.y));
+    muzzle = VAdd(muzzle,
+                  VScale(gun.forward, gunTuning.muzzleOffset.z));
+    return muzzle;
+}
+
+void Player::DrawCombatEffects() const
+{
+    const GunTuning& gunTuning = tuningConfig_->GetValues().gun;
+    const GunTransform gunTransform = GetGunTransform();
+    const VECTOR forward = gunTransform.forward;
+    const VECTOR right = gunTransform.right;
+    const VECTOR up = gunTransform.up;
+    const VECTOR gunOrigin = gunTransform.origin;
     const VECTOR muzzle = GetMuzzlePosition();
-    // 基準位置（右0.38m、前0.38m、高さ1.44m）はエディタのScene表示と
-    // マズル位置の基準と揃える。設定オフセットはここへ加算する。
-    VECTOR gunOrigin = VAdd(position_, VGet(0.0f, 1.44f, 0.0f));
-    gunOrigin = VAdd(
-        gunOrigin, VScale(baseRight, 0.38f + gunTuning.offset.x));
-    gunOrigin.y += gunTuning.offset.y;
-    gunOrigin = VAdd(
-        gunOrigin, VScale(baseForward, 0.38f + gunTuning.offset.z));
     const auto gunPoint = [&gunOrigin, &forward, &right, &up](
                               float forwardDistance, float height,
                               float sideDistance) {
@@ -896,14 +1254,20 @@ void Player::DrawCombatEffects() const
 
     if (gunModelHandle_ != -1) {
         // 設定モデルが読めた場合はそちらを描く。失敗時は下のコード描画になる。
-        MV1SetPosition(gunModelHandle_, gunOrigin);
-        MV1SetScale(gunModelHandle_,
-                    VGet(gunTuning.scale, gunTuning.scale, gunTuning.scale));
-        MV1SetRotationXYZ(
-            gunModelHandle_,
-            VGet(degreesToRadians(gunTuning.rotationDegrees.x),
-                 currentYaw_ + degreesToRadians(gunTuning.rotationDegrees.y),
-                 degreesToRadians(gunTuning.rotationDegrees.z)));
+        MATRIX gunMatrix = MGetIdent();
+        gunMatrix.m[0][0] = right.x * gunTuning.scale;
+        gunMatrix.m[0][1] = right.y * gunTuning.scale;
+        gunMatrix.m[0][2] = right.z * gunTuning.scale;
+        gunMatrix.m[1][0] = up.x * gunTuning.scale;
+        gunMatrix.m[1][1] = up.y * gunTuning.scale;
+        gunMatrix.m[1][2] = up.z * gunTuning.scale;
+        gunMatrix.m[2][0] = forward.x * gunTuning.scale;
+        gunMatrix.m[2][1] = forward.y * gunTuning.scale;
+        gunMatrix.m[2][2] = forward.z * gunTuning.scale;
+        gunMatrix.m[3][0] = gunOrigin.x;
+        gunMatrix.m[3][1] = gunOrigin.y;
+        gunMatrix.m[3][2] = gunOrigin.z;
+        MV1SetMatrix(gunModelHandle_, gunMatrix);
         MV1DrawModel(gunModelHandle_);
     } else {
 
@@ -935,7 +1299,21 @@ void Player::DrawCombatEffects() const
                    gripForward, 0.046f, 0.145f, 0.062f, gunDark);
     const VECTOR magazineUp = NormalizeOr(VAdd(up, VScale(forward, -0.22f)), up);
     const VECTOR magazineForward = NormalizeOr(VCross(right, magazineUp), forward);
-    AddOrientedBox(gunBuffer, gunPoint(0.43f, 1.23f, 0.38f), right, magazineUp,
+    VECTOR magazineCenter = gunPoint(0.43f, 1.23f, 0.38f);
+    if (IsReloading()) {
+        // マガジンを抜いて入れ直す動きを、部品の移動で見せる。
+        const float rate = GetReloadRate();
+        const float removeRate =
+            rate < 0.35f ? rate / 0.35f
+            : rate < 0.55f ? 1.0f
+            : rate < 0.88f ? 1.0f - (rate - 0.55f) / 0.33f
+                           : 0.0f;
+        magazineCenter = VSub(magazineCenter,
+                              VScale(up, 0.24f * removeRate));
+        magazineCenter = VSub(magazineCenter,
+                              VScale(forward, 0.05f * removeRate));
+    }
+    AddOrientedBox(gunBuffer, magazineCenter, right, magazineUp,
                    magazineForward, 0.040f, 0.130f, 0.056f, gunMetal);
     AddOrientedBox(gunBuffer, gunPoint(0.31f, 1.315f, 0.38f), right, up, forward,
                    0.018f, 0.014f, 0.075f, gunDark);

@@ -647,6 +647,55 @@ SynthesizedEffect SynthesizeEffect(SoundEffect effect)
         result.minimumIntervalSeconds = 0.18f;
         break;
     }
+    case SoundEffect::Aim: {
+        result.pcm = MakeBuffer(0.18f);
+        AddNoise(result.pcm, 0.0f, 0.13f, 0.18f, 0.32f, 0.72f, 0.08f,
+                 noiseState, 1.8f);
+        AddMetallic(result.pcm, 0.035f, 0.12f, 1760.0f, 0.08f, 0.08f);
+        result.targetPeak = 0.34f;
+        result.baseVolume = 0.58f;
+        result.voiceCount = 1;
+        result.minimumIntervalSeconds = 0.12f;
+        break;
+    }
+    case SoundEffect::DryFire: {
+        result.pcm = MakeBuffer(0.12f);
+        AddNoise(result.pcm, 0.0f, 0.035f, 0.42f, 0.72f, 0.75f, 0.0f,
+                 noiseState, 3.2f);
+        AddMetallic(result.pcm, 0.012f, 0.09f, 2093.0f, 0.16f, 0.0f);
+        result.targetPeak = 0.40f;
+        result.baseVolume = 0.66f;
+        result.voiceCount = 2;
+        result.minimumIntervalSeconds = 0.08f;
+        break;
+    }
+    case SoundEffect::ReloadStart: {
+        result.pcm = MakeBuffer(0.52f);
+        AddNoise(result.pcm, 0.0f, 0.06f, 0.36f, 0.48f, 0.55f, -0.08f,
+                 noiseState, 2.8f);
+        AddMetallic(result.pcm, 0.05f, 0.18f, 1319.0f, 0.14f, -0.08f);
+        AddNoise(result.pcm, 0.24f, 0.07f, 0.34f, 0.42f, 0.5f, 0.08f,
+                 noiseState, 2.8f);
+        AddMetallic(result.pcm, 0.31f, 0.18f, 1568.0f, 0.13f, 0.08f);
+        result.targetPeak = 0.46f;
+        result.baseVolume = 0.72f;
+        result.voiceCount = 1;
+        result.minimumIntervalSeconds = 0.15f;
+        break;
+    }
+    case SoundEffect::ReloadComplete: {
+        result.pcm = MakeBuffer(0.42f);
+        AddNoise(result.pcm, 0.0f, 0.16f, 0.28f, 0.55f, 0.68f, 0.0f,
+                 noiseState, 2.2f);
+        AddMetallic(result.pcm, 0.16f, 0.20f, 1976.0f, 0.18f, 0.0f);
+        AddTone(result.pcm, 0.16f, 0.18f, 392.0f, 196.0f, 0.18f,
+                Waveform::Triangle, 0.0f, 0.002f, 2.2f);
+        result.targetPeak = 0.48f;
+        result.baseVolume = 0.74f;
+        result.voiceCount = 1;
+        result.minimumIntervalSeconds = 0.15f;
+        break;
+    }
     default:
         result.pcm = MakeBuffer(0.01f);
         break;
@@ -754,6 +803,10 @@ const AudioFileTuning& AudioTuningFor(const AudioTuning& audio,
     case SoundEffect::EnemyShoot: return audio.enemyShoot;
     case SoundEffect::ProjectilePass: return audio.projectilePass;
     case SoundEffect::StyleRankUp: return audio.styleRankUp;
+    case SoundEffect::Aim: return audio.aim;
+    case SoundEffect::DryFire: return audio.dryFire;
+    case SoundEffect::ReloadStart: return audio.reloadStart;
+    case SoundEffect::ReloadComplete: return audio.reloadComplete;
     case SoundEffect::TitleIntroShoot: return audio.titleIntroShoot;
     case SoundEffect::TitleIntroReflect: return audio.titleIntroReflect;
     case SoundEffect::TitleLogoLand: return audio.titleLogoLand;
@@ -794,6 +847,10 @@ const char* SoundEffectName(SoundEffect effect)
     case SoundEffect::EnemyShoot: return "EnemyShoot";
     case SoundEffect::ProjectilePass: return "ProjectilePass";
     case SoundEffect::StyleRankUp: return "StyleRankUp";
+    case SoundEffect::Aim: return "Aim";
+    case SoundEffect::DryFire: return "DryFire";
+    case SoundEffect::ReloadStart: return "ReloadStart";
+    case SoundEffect::ReloadComplete: return "ReloadComplete";
     case SoundEffect::TitleIntroShoot: return "TitleIntroShoot";
     case SoundEffect::TitleIntroReflect: return "TitleIntroReflect";
     case SoundEffect::TitleLogoLand: return "TitleLogoLand";

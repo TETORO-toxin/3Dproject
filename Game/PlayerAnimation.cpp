@@ -26,6 +26,12 @@ PlayerAnimation ToPlayerAnimation(AnimatorState state)
     case AnimatorState::Aim:
     case AnimatorState::Attack:
         return PlayerAnimation::Aim;
+    case AnimatorState::Shoot:
+        return PlayerAnimation::Shoot;
+    case AnimatorState::CoinThrow:
+        return PlayerAnimation::CoinThrow;
+    case AnimatorState::Reload:
+        return PlayerAnimation::Reload;
     case AnimatorState::Idle:
     case AnimatorState::Count:
     default:
@@ -92,28 +98,51 @@ void Player::UpdateAnimator(float deltaTime,
         lowerAnimation_.playbackSpeed = decision.playbackSpeed;
         lowerAnimation_.isCurrentLooping = decision.isLooping;
     }
-    if (decision.isAimRestart) {
-        PlayAnimation(PlayerAnimation::Aim, decision.isAimLooping,
-                      AnimationLayer::Upper, decision.aimBlendSeconds,
-                      decision.aimPlaybackSpeed);
+    if (decision.isUpperRestart) {
+        PlayerAnimation upperAnimation =
+            ToPlayerAnimation(decision.upperState);
+        const AnimationClip& clip =
+            animationClips_[static_cast<size_t>(upperAnimation)];
+        if (clip.modelHandle == -1 || !clip.boneMatch.isUsable) {
+            // 専用アニメーションが無い場合は構えを土台にし、
+            // 銃の傾きや反動などの手続き的な動きで表現する。
+            upperAnimation = PlayerAnimation::Aim;
+        }
+        PlayAnimation(upperAnimation, decision.isUpperLooping,
+                      AnimationLayer::Upper, decision.upperBlendSeconds,
+                      decision.upperPlaybackSpeed);
     }
+}
+
+void Player::RequestUpperAction(AnimatorState state)
+{
+    AnimatorParameters parameters = lastAnimatorParameters_;
+    parameters.isAiming = isAimHeld_;
+    parameters.isReloading = IsReloading();
+    parameters.isUpperAimActive = upperAnimation_.hasCurrentAnimation;
+    parameters.shootTrigger = state == AnimatorState::Shoot;
+    parameters.coinThrowTrigger = state == AnimatorState::CoinThrow;
+    parameters.reloadTrigger = state == AnimatorState::Reload;
+    parameters.aimTrigger = state == AnimatorState::Aim;
+    const AnimatorDecision decision = animator_.EvaluateAim(
+        parameters, tuningConfig_->GetValues().animator.player);
+    if (!decision.isUpperRestart) {
+        return;
+    }
+    PlayerAnimation upperAnimation = ToPlayerAnimation(decision.upperState);
+    const AnimationClip& clip =
+        animationClips_[static_cast<size_t>(upperAnimation)];
+    if (clip.modelHandle == -1 || !clip.boneMatch.isUsable) {
+        upperAnimation = PlayerAnimation::Aim;
+    }
+    PlayAnimation(upperAnimation, decision.isUpperLooping,
+                  AnimationLayer::Upper, decision.upperBlendSeconds,
+                  decision.upperPlaybackSpeed);
 }
 
 void Player::RequestAimAnimation()
 {
-    // 射撃・コイン投げの瞬間に上半身の構えを入れる。全身ステートは
-    // 変えないため、現在のパラメータへトリガーだけ足して評価する。
-    AnimatorParameters parameters = lastAnimatorParameters_;
-    parameters.aimTrigger = true;
-    parameters.isAiming = true;
-    parameters.isUpperAimActive = upperAnimation_.hasCurrentAnimation;
-    const AnimatorDecision decision = animator_.EvaluateAim(
-        parameters, tuningConfig_->GetValues().animator.player);
-    if (decision.isAimRestart) {
-        PlayAnimation(PlayerAnimation::Aim, decision.isAimLooping,
-                      AnimationLayer::Upper, decision.aimBlendSeconds,
-                      decision.aimPlaybackSpeed);
-    }
+    RequestUpperAction(AnimatorState::Aim);
 }
 
 Player::AnimationPreviewInfo Player::GetAnimationPreviewInfo() const
@@ -130,8 +159,20 @@ Player::AnimationPreviewInfo Player::GetAnimationPreviewInfo() const
     info.speed = lastAnimatorParameters_.speed;
     info.moveInput = lastAnimatorParameters_.moveInput;
     info.isGrounded = lastAnimatorParameters_.isGrounded;
-    info.isAiming = lastAnimatorParameters_.isAiming ||
-                    upperAnimation_.hasCurrentAnimation;
+    info.isAiming = isAimHeld_ || lastAnimatorParameters_.isAiming;
+    info.upperStateName =
+        upperAnimation_.currentAnimation == PlayerAnimation::Shoot
+            ? "Shoot"
+        : upperAnimation_.currentAnimation == PlayerAnimation::CoinThrow
+            ? "CoinThrow"
+        : upperAnimation_.currentAnimation == PlayerAnimation::Reload
+            ? "Reload"
+            : "Aim";
+    info.aimBlend = aimBlend_;
+    info.reticleSpreadDegrees = reticleSpreadDegrees_;
+    info.magazineAmmo = magazineAmmo_;
+    info.magazineCapacity = GetMagazineCapacity();
+    info.isReloading = IsReloading();
     info.isLooping = lowerAnimation_.isCurrentLooping;
     info.hasAnimation = lowerAnimation_.currentAttachIndex != -1;
     info.matchedBoneCount = clip.boneMatch.matchedCount;

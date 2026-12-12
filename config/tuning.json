@@ -45,6 +45,21 @@
         "path": "assets/models/mirai_Aim.mv1",
         "durationSeconds": 1.0,
         "sourcePath": ""
+      },
+      "shoot": {
+        "path": "",
+        "durationSeconds": 0.35,
+        "sourcePath": ""
+      },
+      "coinThrow": {
+        "path": "",
+        "durationSeconds": 0.45,
+        "sourcePath": ""
+      },
+      "reload": {
+        "path": "",
+        "durationSeconds": 1.35,
+        "sourcePath": ""
       }
     }
   },
@@ -131,7 +146,30 @@
       "x": 0.0,
       "y": 0.0,
       "z": 0.0
-    }
+    },
+    "attachToHand": true,
+    "handBoneName": "",
+    "handOffset": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "handRotationDegrees": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "magazineCapacity": 12,
+    "reloadSeconds": 1.35,
+    "fireIntervalSeconds": 0.12,
+    "damage": 14.0,
+    "hipSpreadDegrees": 3.2,
+    "aimInitialSpreadDegrees": 1.6,
+    "aimMinimumSpreadDegrees": 0.12,
+    "spreadConvergencePerSecond": 2.8,
+    "spreadBloomPerShotDegrees": 0.55,
+    "moveSpreadDegrees": 1.4,
+    "recoilStrength": 1.0
   },
   "camera": {
     "normalDistance": 9.5,
@@ -147,7 +185,16 @@
     "stickYawSpeed": 3.0,
     "stickPitchSpeed": 2.3,
     "pitchMinimumDegrees": -31.51267873219528,
-    "pitchMaximumDegrees": 54.4309905374282
+    "pitchMaximumDegrees": 54.4309905374282,
+    "aimDistance": 3.4,
+    "aimHeightOffset": 0.0,
+    "aimSideOffset": 0.0,
+    "aimFieldOfViewDegrees": 50.0,
+    "aimSensitivityScale": 0.55,
+    "aimMoveSpeedScale": 0.55,
+    "aimBlendSeconds": 0.14,
+    "aimAutoShoulder": true,
+    "aimShoulderSideScale": 1.0
   },
   "coin": {
     "radius": 0.34,
@@ -242,6 +289,22 @@
         "volume": 1.0
       },
       "styleRankUp": {
+        "path": "",
+        "volume": 1.0
+      },
+      "aim": {
+        "path": "",
+        "volume": 1.0
+      },
+      "dryFire": {
+        "path": "",
+        "volume": 1.0
+      },
+      "reloadStart": {
+        "path": "",
+        "volume": 1.0
+      },
+      "reloadComplete": {
         "path": "",
         "volume": 1.0
       },
@@ -1182,6 +1245,30 @@
           "rootMotion": false,
           "rootMotionScale": 1.0,
           "rootMotionVertical": false
+        },
+        "shoot": {
+          "blendSeconds": 0.05,
+          "playbackSpeed": 1.0,
+          "loop": false,
+          "rootMotion": false,
+          "rootMotionScale": 1.0,
+          "rootMotionVertical": false
+        },
+        "coinThrow": {
+          "blendSeconds": 0.08,
+          "playbackSpeed": 1.0,
+          "loop": false,
+          "rootMotion": false,
+          "rootMotionScale": 1.0,
+          "rootMotionVertical": false
+        },
+        "reload": {
+          "blendSeconds": 0.12,
+          "playbackSpeed": 1.0,
+          "loop": false,
+          "rootMotion": false,
+          "rootMotionScale": 1.0,
+          "rootMotionVertical": false
         }
       }
     },
@@ -1234,6 +1321,30 @@
           "rootMotionVertical": false
         },
         "attack": {
+          "blendSeconds": 0.0,
+          "playbackSpeed": 1.0,
+          "loop": false,
+          "rootMotion": false,
+          "rootMotionScale": 1.0,
+          "rootMotionVertical": false
+        },
+        "shoot": {
+          "blendSeconds": 0.0,
+          "playbackSpeed": 1.0,
+          "loop": false,
+          "rootMotion": false,
+          "rootMotionScale": 1.0,
+          "rootMotionVertical": false
+        },
+        "coinThrow": {
+          "blendSeconds": 0.0,
+          "playbackSpeed": 1.0,
+          "loop": false,
+          "rootMotion": false,
+          "rootMotionScale": 1.0,
+          "rootMotionVertical": false
+        },
+        "reload": {
           "blendSeconds": 0.0,
           "playbackSpeed": 1.0,
           "loop": false,

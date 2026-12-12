@@ -90,6 +90,10 @@ AUDIO_EFFECT_KEYS = [
     ("enemyShoot", "敵射撃"),
     ("projectilePass", "弾通過"),
     ("styleRankUp", "スタイルランク上昇"),
+    ("aim", "構え"),
+    ("dryFire", "空撃ち"),
+    ("reloadStart", "リロード開始"),
+    ("reloadComplete", "リロード完了"),
     ("titleIntroShoot", "タイトル：起動アニメーションの銃声"),
     ("titleIntroReflect", "タイトル：コイン反射"),
     ("titleLogoLand", "タイトル：ロゴ着地"),
@@ -215,17 +219,20 @@ def guess_animation_slot(filename, target="player"):
     """
     text = re.sub(r"[^a-z]", "", str(filename or "").lower())
     rules = (
+        ("reload", ("reload", "reloading", "magazine")),
+        ("coinThrow", ("coin", "toss", "throwcoin")),
+        ("shoot", ("shoot", "shooting", "fire", "firing")),
         ("dodge", ("dodge", "roll", "evade", "dash", "sprintdodge")),
         ("jump", ("jump", "leap", "falling", "fall")),
-        ("aim", ("aim", "shoot", "shooting", "rifle", "pistol",
-                 "gun", "fire", "reload")),
+        ("aim", ("aim", "aiming", "rifle", "pistol", "gun")),
         ("attack", ("attack", "punch", "kick", "slash", "swing",
                     "hit", "strike", "melee")),
         ("move", ("walk", "walking", "run", "running", "jog",
                   "jogging", "move", "locomotion", "strafe")),
         ("idle", ("idle", "stand", "standing", "breathing", "wait")),
     )
-    valid = (("idle", "move", "jump", "dodge", "aim")
+    valid = (("idle", "move", "jump", "dodge", "aim", "shoot",
+              "coinThrow", "reload")
              if target == "player" else ("idle", "move", "attack"))
     for slot, keywords in rules:
         if slot not in valid:
@@ -259,6 +266,9 @@ def _character_animator(blend):
             "dodge": _animator_state(blend, False),
             "aim": _animator_state(blend, False),
             "attack": _animator_state(blend, False),
+            "shoot": _animator_state(0.05 if blend else 0.0, False),
+            "coinThrow": _animator_state(0.08 if blend else 0.0, False),
+            "reload": _animator_state(0.12 if blend else 0.0, False),
         },
     }
 
@@ -286,6 +296,9 @@ def default_config():
                 "jump": _animation("assets/models/mirai_jump.mv1", 0.65),
                 "dodge": _animation("assets/models/mirai_dodge.mv1", 0.45),
                 "aim": _animation("assets/models/mirai_Aim.mv1", 1.0),
+                "shoot": _animation("", 0.35),
+                "coinThrow": _animation("", 0.45),
+                "reload": _animation("", 1.35),
             },
         },
         "enemy": {
@@ -324,6 +337,21 @@ def default_config():
             "rotationDegrees": _vec(),
             "scale": 1.0,
             "muzzleOffset": _vec(),
+            "attachToHand": True,
+            "handBoneName": "",
+            "handOffset": _vec(),
+            "handRotationDegrees": _vec(),
+            "magazineCapacity": 12,
+            "reloadSeconds": 1.35,
+            "fireIntervalSeconds": 0.12,
+            "damage": 14.0,
+            "hipSpreadDegrees": 3.2,
+            "aimInitialSpreadDegrees": 1.6,
+            "aimMinimumSpreadDegrees": 0.12,
+            "spreadConvergencePerSecond": 2.8,
+            "spreadBloomPerShotDegrees": 0.55,
+            "moveSpreadDegrees": 1.4,
+            "recoilStrength": 1.0,
         },
         "camera": {
             "normalDistance": 9.5,
@@ -340,6 +368,15 @@ def default_config():
             "stickPitchSpeed": 2.3,
             "pitchMinimumDegrees": -31.51267873219528,
             "pitchMaximumDegrees": 54.4309905374282,
+            "aimDistance": 3.4,
+            "aimHeightOffset": 0.0,
+            "aimSideOffset": 0.0,
+            "aimFieldOfViewDegrees": 50.0,
+            "aimSensitivityScale": 0.55,
+            "aimMoveSpeedScale": 0.55,
+            "aimBlendSeconds": 0.14,
+            "aimAutoShoulder": True,
+            "aimShoulderSideScale": 1.0,
         },
         "coin": {
             "radius": 0.34,
@@ -724,7 +761,7 @@ class TunerApp:
         self.log(f"リポジトリ: {self.repository_root}")
         self._update_executable_status()
         self.log("モデル／アニメーション／音声／エフェクトのパス変更は、"
-                 "ゲーム再起動かプレビューのRキー再読み込みで反映されます。")
+                 "ゲーム再起動かプレビューのF5キー再読み込みで反映されます。")
         self.root.after(120, self._tick_preview)
 
     # ------------------------------------------------------------------
@@ -1641,7 +1678,9 @@ class TunerApp:
         self._number_row(params, "HP", ("player", "maxHitPoints"), 1, 10000, 1)
         for key, label in (("idle", "Idle"), ("move", "Move"),
                            ("jump", "Jump"), ("dodge", "Dodge"),
-                           ("aim", "Aim")):
+                           ("aim", "Aim（構え）"), ("shoot", "Shoot（射撃）"),
+                           ("coinThrow", "CoinThrow（コイン投げ）"),
+                           ("reload", "Reload（リロード）")):
             self._animation_rows(parent, label, ("player", "animations", key))
         self._spring_bones_section(parent, "player")
 
@@ -2015,7 +2054,7 @@ class TunerApp:
             "  4. Sequence: 空中 -> 現在ステート保持",
             "  5. Sequence: 接地＋移動入力 -> Move",
             "  6. Sequence: 常時 -> Idle",
-            "並行: 照準条件 -> Aim（上半身レイヤー）",
+            "並行: Reload > CoinThrow > Shoot > Aim（上半身）",
         )
         for line in tree_lines:
             ttk.Label(body, text=line).pack(anchor=tk.W)
@@ -2030,14 +2069,18 @@ class TunerApp:
                          "保存すると実行中へ反映されます。Aimは上半身レイヤーのため"
                          "ルートモーションは適用されません。")
         self._note(body, "プレビュー操作: WASD移動 / Spaceジャンプ / "
-                         "X回避 / 左クリック射撃・照準 / 右クリック・Cコイン / "
+                         "X回避 / 右クリック構え / 左クリック射撃 / "
+                         "F・中クリックコイン / Rリロード / "
                          "Tabでプレイヤー・敵切替 / P一時停止 / Nコマ送り / "
-                         "1〜4再生速度 / T位置リセット / 右ドラッグ・Q/Eカメラ / "
-                         "ホイールズーム / R再読み込み / Esc終了")
+                         "1〜4再生速度 / T位置リセット / 中ドラッグ・Q/Eカメラ / "
+                         "ホイールズーム / F5再読み込み / Esc終了")
         state_labels = (
             ("idle", "Idle（待機）"), ("move", "Move（移動）"),
             ("jump", "Jump（ジャンプ）"), ("dodge", "Dodge（回避）"),
-            ("aim", "Aim（照準・上半身）"), ("attack", "Attack（攻撃）"),
+            ("aim", "Aim（構え・上半身）"), ("attack", "Attack（攻撃）"),
+            ("shoot", "Shoot（射撃・上半身）"),
+            ("coinThrow", "CoinThrow（コイン投げ・上半身）"),
+            ("reload", "Reload（リロード・上半身）"),
         )
         condition_labels = (
             ("dodgeEnabled", "回避条件を有効にする"),
@@ -2094,6 +2137,54 @@ class TunerApp:
         self._number_row(transform, "Scale", ("gun", "scale"), 0.01, 10, 0.01)
         self._vector_rows(transform, "Muzzle Offset",
                           ("gun", "muzzleOffset"), -5, 5, 0.01)
+        hand = self._section(parent, "Hand Attachment（手持ち）")
+        self._checkbox_row(hand, "右手ボーンへ追従する",
+                           ("gun", "attachToHand"))
+        bone_row = ttk.Frame(hand, style="Panel.TFrame")
+        bone_row.pack(fill=tk.X, pady=1)
+        ttk.Label(bone_row, text="手ボーン名（空欄で自動）",
+                  width=16).pack(side=tk.LEFT)
+        bone_entry = ttk.Entry(bone_row)
+        bone_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        bone_entry.insert(0, str(self.get_value(("gun", "handBoneName"))))
+        bone_entry.bind(
+            "<FocusOut>",
+            lambda _e: self.set_value(("gun", "handBoneName"),
+                                      bone_entry.get().strip()))
+        bone_entry.bind(
+            "<Return>",
+            lambda _e: self.set_value(("gun", "handBoneName"),
+                                      bone_entry.get().strip()))
+        self._vector_rows(hand, "手へのオフセット（X右 Y上 Z前）",
+                          ("gun", "handOffset"), -5, 5, 0.01)
+        self._vector_rows(hand, "手への回転（度）",
+                          ("gun", "handRotationDegrees"), -180, 180, 1)
+        self._note(hand, "VRM・Mixamo・一般名・MMD名の右手ボーンを"
+                         "自動で探します。見つからない場合は従来の"
+                         "固定位置へ戻ります。コインは左手から投げます。")
+        firing = self._section(parent, "Firing / Reload（射撃・リロード）")
+        self._number_row(firing, "マガジン容量",
+                         ("gun", "magazineCapacity"), 1, 999, 1)
+        self._number_row(firing, "リロード時間（秒）",
+                         ("gun", "reloadSeconds"), 0.05, 10, 0.05)
+        self._number_row(firing, "連射間隔（秒）",
+                         ("gun", "fireIntervalSeconds"), 0.01, 5, 0.01)
+        self._number_row(firing, "威力", ("gun", "damage"), 0, 10000, 1)
+        self._number_row(firing, "反動の強さ",
+                         ("gun", "recoilStrength"), 0, 5, 0.05)
+        spread = self._section(parent, "Reticle Spread（レティクル拡散）")
+        self._number_row(spread, "腰撃ち拡散（度）",
+                         ("gun", "hipSpreadDegrees"), 0, 30, 0.05)
+        self._number_row(spread, "構え直後拡散（度）",
+                         ("gun", "aimInitialSpreadDegrees"), 0, 30, 0.05)
+        self._number_row(spread, "構え最小拡散（度）",
+                         ("gun", "aimMinimumSpreadDegrees"), 0, 30, 0.01)
+        self._number_row(spread, "収束速度（/秒）",
+                         ("gun", "spreadConvergencePerSecond"), 0, 30, 0.1)
+        self._number_row(spread, "射撃で開く量（度）",
+                         ("gun", "spreadBloomPerShotDegrees"), 0, 30, 0.05)
+        self._number_row(spread, "移動で開く量（度）",
+                         ("gun", "moveSpreadDegrees"), 0, 30, 0.05)
         self._note(transform, "位置・回転・大きさは保存すると実行中の"
                               "ゲームへも反映されます（約0.5秒）。"
                               "Play／ゲーム起動時は自動で保存されます。"
@@ -2118,6 +2209,28 @@ class TunerApp:
                          ("camera", "lockOnSideOffset"), -10, 10, 0.05)
         self._number_row(lock, "FOV（度）",
                          ("camera", "lockOnFieldOfViewDegrees"), 20, 140, 0.5)
+        aim = self._section(parent, "Camera: 構え（肩越し）")
+        self._checkbox_row(aim, "肩・頭ボーンから自動で決める",
+                           ("camera", "aimAutoShoulder"))
+        self._number_row(aim, "距離", ("camera", "aimDistance"), 0.5, 30, 0.1)
+        self._number_row(aim, "高さ手動オフセット",
+                         ("camera", "aimHeightOffset"), -5, 5, 0.05)
+        self._number_row(aim, "横手動オフセット",
+                         ("camera", "aimSideOffset"), -5, 5, 0.05)
+        self._number_row(aim, "肩幅の倍率",
+                         ("camera", "aimShoulderSideScale"), 0, 3, 0.05)
+        self._number_row(aim, "FOV（度）",
+                         ("camera", "aimFieldOfViewDegrees"), 10, 150, 0.5)
+        self._number_row(aim, "感度倍率",
+                         ("camera", "aimSensitivityScale"), 0.01, 3, 0.01)
+        self._number_row(aim, "移動速度倍率",
+                         ("camera", "aimMoveSpeedScale"), 0.01, 3, 0.01)
+        self._number_row(aim, "寄る時間（秒）",
+                         ("camera", "aimBlendSeconds"), 0.01, 2, 0.01)
+        self._note(aim, "自動では頭・肩ボーン（VRM・Mixamo・一般名・"
+                        "MMD名）から身長と肩位置を推定します。"
+                        "ボーンが無い場合は身長推定へ戻ります。"
+                        "手動オフセットは自動値へ加算されます。")
         control = self._section(parent, "操作")
         self._number_row(control, "マウス感度",
                          ("camera", "mouseSensitivity"), 0.0001, 0.02, 0.0001)
@@ -2135,6 +2248,8 @@ class TunerApp:
         self._number_row(body, "半径", ("coin", "radius"), 0.05, 2.0, 0.01)
         self._vector_rows(body, "投げ位置オフセット（X右 Y上 Z前）",
                           ("coin", "throwOffset"), -5, 5, 0.01)
+        self._note(body, "左手ボーンが見つかる場合は手元から投げ、"
+                         "このオフセットは見つからない場合に使います。")
 
     def _obstacle_editor(self, parent, title, key):
         body = self._section(parent, title)
@@ -8054,7 +8169,7 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
             self.log(f"Mixamoアニメーション完了: {label}の"
                      f"{job['slot']}スロットへ割り当て・保存済みです"
                      f"（再生時間 {job['duration']:.2f}秒）。"
-                     "ゲーム再起動かプレビューのRキー再読み込みで"
+                     "ゲーム再起動かプレビューのF5キー再読み込みで"
                      "反映されます。", "ok")
         else:
             self._set_vrm_status(f"失敗: {message}", 100,
