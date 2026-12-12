@@ -109,7 +109,10 @@ Enemy::Enemy(AssetManager& assetManager, const VECTOR& position, EnemyType type,
     strafeDirection_ = position.x >= 0.0f ? 1.0f : -1.0f;
     // 設定モデルが読めない場合は、従来モデルへ戻して戦闘を続けられるようにする。
     const int baseModel = assetManager.LoadFirstAvailableModel(
-        std::vector<std::string>{tuningConfig_->GetValues().enemy.modelPath,
+        std::vector<std::string>{
+                                 tuningConfig_->ResolveAssetPath(
+                                     tuningConfig_->GetValues()
+                                         .enemy.modelPath),
                                  "assets/models/NX.mv1",
                                  "assets/models/mirai.mv1"});
     modelHandle_ = assetManager.CreateModelInstance(baseModel);

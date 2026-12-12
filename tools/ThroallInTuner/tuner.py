@@ -6219,7 +6219,9 @@ def save_texture_image(image, index, texture_dir, stem):
     if not os.path.isfile(path) or os.path.getsize(path) == 0:
         raise RuntimeError('テクスチャを書き出せませんでした: ' + path)
     try:
-        image.filepath = '//' + filename
+        # '//名前' のような相対参照は、ビューアでは解決できても
+        # ゲーム側で解決できず白くなることがあるため絶対パスにする。
+        image.filepath = path
         image.reload()
     except Exception:
         pass
@@ -6297,6 +6299,11 @@ def rewire_material(material, image, uv_map):
     if was_transparent and alpha_usable and alpha_input is not None \
             and 'Alpha' in texture.outputs:
         node_tree.links.new(texture.outputs['Alpha'], alpha_input)
+        try:
+            # 切り抜きの閾値が高いと毛先などが欠けて見えるため下げる。
+            material.alpha_threshold = 0.1
+        except Exception:
+            pass
         try:
             material.blend_method = blend_method or 'BLEND'
         except Exception:
@@ -6654,6 +6661,8 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
                 self._finish_vrm_pon_ire, job, False,
                 f"あと足りないもの: MV1変換です。{reason}")
             return
+        for message, level in self._verify_mv1_textures(mv1_path):
+            self._post_to_ui(self.log, message, level)
         self._post_to_ui(self._assign_vrm_mv1, job, mv1_path)
 
     def _convert_fbx_to_mv1(self, viewer, fbx_path, mv1_path,
@@ -6750,6 +6759,92 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
                 user32.PostMessageW(handle, wm_keyup, vk_return, 0)
         except Exception:
             pass
+
+    @staticmethod
+    def _mv1_texture_references(mv1_path):
+        """MV1バイナリから画像ファイル参照らしき文字列を集める。"""
+        try:
+            data = mv1_path.read_bytes()
+        except OSError:
+            return []
+        extensions = (".png", ".jpg", ".jpeg", ".bmp", ".tga",
+                      ".dds", ".gif")
+        references = []
+        # ASCII / Shift_JIS想定とUTF-16LEの両方を見る。
+        texts = [data.decode("latin-1", errors="ignore")]
+        try:
+            texts.append(data.decode("utf-16-le", errors="ignore"))
+            texts.append(data[1:].decode("utf-16-le",
+                                         errors="ignore"))
+        except Exception:
+            pass
+        for text in texts:
+            for match in re.finditer(
+                    r"[^\x00-\x1f\"<>|]{1,260}?\.(?:png|jpe?g|bmp|"
+                    r"tga|dds|gif)", text, re.IGNORECASE):
+                reference = match.group(0).strip()
+                # 直前のゴミ文字を落とし、パスらしい部分だけ残す。
+                reference = re.split(r"[^0-9A-Za-z_./\\:\-]",
+                                     reference)[-1]
+                if reference.lower().endswith(extensions) and \
+                        reference not in references:
+                    references.append(reference)
+        return references
+
+    def _verify_mv1_textures(self, mv1_path):
+        """MV1が参照するテクスチャが同じフォルダにあるか揃える。
+
+        戻り値はConsoleへ出す文のリスト。不足分は同じフォルダ以下
+        （.fbmフォルダ等）から探して、参照名の場所へ複製する。
+        """
+        messages = []
+        references = self._mv1_texture_references(mv1_path)
+        if not references:
+            messages.append(
+                ("警告: MV1の中にテクスチャ参照が見つかりません。"
+                 "ゲームで白く表示される場合は、変換をやり直して"
+                 "ください。", "warning"))
+            return messages
+        folder = mv1_path.parent
+        present = 0
+        for reference in references:
+            normalized = reference.replace("\\", "/")
+            # 絶対パス参照はファイル名だけを同じフォルダで探す。
+            relative = normalized.split("/")[-1] \
+                if (":" in normalized or normalized.startswith("/")) \
+                else normalized.lstrip("./")
+            if not relative or ".." in relative.split("/"):
+                relative = normalized.split("/")[-1]
+            target = folder / relative
+            if target.is_file() and target.stat().st_size > 0:
+                present += 1
+                continue
+            source = None
+            for candidate in folder.rglob(Path(relative).name):
+                if candidate.is_file() and candidate != target:
+                    source = candidate
+                    break
+            if source is None:
+                messages.append(
+                    (f"警告: MV1が参照するテクスチャがありません: "
+                     f"{reference}（{target} に置くと読めます）",
+                     "warning"))
+                continue
+            try:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, target)
+                present += 1
+                messages.append(
+                    (f"テクスチャを参照先へ揃えました: {relative}",
+                     "ok"))
+            except OSError as error:
+                messages.append(
+                    (f"テクスチャを複製できません: {relative}: "
+                     f"{error}", "error"))
+        messages.append(
+            (f"MV1のテクスチャ参照: {present}/{len(references)}件が"
+             f"モデルと同じフォルダにあります。", "ok"))
+        return messages
 
     def _assign_vrm_mv1(self, job, mv1_path):
         target = job["target"]
