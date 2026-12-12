@@ -373,6 +373,7 @@ TitleAction TitleScene::Update(float deltaTime, const InputState& input)
             stateSeconds_ >= introSlamSeconds) {
             introSlamSoundPlayed_ = true;
             hasPlayedIntroSlamSound_ = true;
+            accentEventPending_ = true;
             shakeSeconds_ = 0.38f;
             SpawnSparks(VGet(0.0f, 2.4f, 0.0f), 70, 5.5f);
             if (audioManager_ != nullptr) {
@@ -450,6 +451,7 @@ TitleAction TitleScene::Update(float deltaTime, const InputState& input)
                             selectedMode_ == GameMode::Rush ? "RUSH"
                                                             : "NORMAL");
             shakeSeconds_ = 0.25f;
+            accentEventPending_ = true;
             SpawnSparks(VGet(0.0f, 2.2f, 0.0f), 60, 5.0f);
             if (audioManager_ != nullptr) {
                 DebugLog::Write("Title: モード決定SEを再生\n");

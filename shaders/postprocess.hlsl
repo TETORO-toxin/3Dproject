@@ -1,23 +1,26 @@
-// ポストプロセス用ピクセルシェーダーのサンプル。
-// ビネットと色補正だけを行う安全な内容にしてある。
+// ポストプロセス用ピクセルシェーダー。
+// 色収差、放射歪み、色調補正、ビネット、フィルムグレイン、
+// フラッシュ、被弾の赤い周辺、スローモーションの色調変化を行う。
+// ブルームはゲーム側で縮小バッファと加算合成により重ねる。
 //
 // DxLibが読み込むのはコンパイル済みの .pso バイナリで、この .hlsl は
 // そのままでは読み込めない。Windowsで次のようにコンパイルして、
 // 同じフォルダへ postprocess.pso として置く。
 //   fxc /T ps_5_0 /E main /Fo postprocess.pso postprocess.hlsl
-// fxc.exe はWindows SDKに含まれる。コンパイル方法と定数バッファの
-// レイアウトが実機で合うかは、Windows実機での確認が必要。
+// fxc.exe はWindows SDKに含まれる。.pso が無い場合も、ゲーム側の
+// 近似描画でブルーム等は効くため、コンパイルは必須ではない。
 
 SamplerState g_sampler : register(s0);
 Texture2D g_texture : register(t0);
 
 cbuffer PostProcessParameters : register(b0)
 {
-    float g_strength;   // 色補正の強さ
-    float g_threshold;  // 明るい部分を持ち上げるしきい値
-    float g_vignette;   // ビネットの強さ
-    float g_time;       // 経過秒
-    float4 g_tintColor; // 色補正の色（RGB）
+    float4 g_effect0;    // 色収差(px), 放射歪み, ビネット, グレイン
+    float4 g_effect1;    // 彩度, コントラスト, 色温度, 強さ
+    float4 g_effect2;    // 経過秒, フラッシュ, 被弾, スローモーション
+    float4 g_tintColor;  // 色補正の色（RGB）
+    float4 g_flashColor; // フラッシュの色（RGB）
+    float4 g_resolution; // 幅, 高さ, 1/幅, 1/高さ
 };
 
 struct PixelInput
@@ -26,24 +29,68 @@ struct PixelInput
     float2 textureCoord : TEXCOORD0;
 };
 
+float Hash(float2 seed)
+{
+    return frac(sin(dot(seed, float2(127.1f, 311.7f))) * 43758.5453f);
+}
+
 float4 main(PixelInput input) : SV_TARGET
 {
-    float4 color = g_texture.Sample(g_sampler, input.textureCoord);
-    color *= input.diffuseColor;
+    float2 uv = input.textureCoord;
+    float2 centered = uv - 0.5f;
+    float radius2 = dot(centered, centered);
 
-    // 色補正。強さ0で元の色に戻る。
-    float3 tinted = color.rgb * g_tintColor.rgb;
-    color.rgb = lerp(color.rgb, tinted, saturate(g_strength));
+    // 放射歪み。中心から外側へ向けてサンプル位置をずらす。
+    float distortion = g_effect0.y;
+    float2 distortedUv = uv + centered * distortion * radius2 * 0.35f;
 
-    // しきい値を超えた明るい部分だけを少し持ち上げる。
-    float luminance = dot(color.rgb, float3(0.299f, 0.587f, 0.114f));
-    float highlight = smoothstep(g_threshold, 1.0f, luminance);
-    color.rgb += highlight * g_strength * 0.15f;
+    // 色収差。周辺ほど大きくRGBをずらす。
+    float2 chromaticOffset =
+        centered * g_effect0.x * g_resolution.zw * 2.0f;
+    float3 color;
+    color.r = g_texture.Sample(g_sampler, distortedUv + chromaticOffset).r;
+    color.g = g_texture.Sample(g_sampler, distortedUv).g;
+    color.b = g_texture.Sample(g_sampler, distortedUv - chromaticOffset).b;
+    color *= input.diffuseColor.rgb;
+
+    // 放射ブラー寄りの重ね。歪みが強いときだけ中心方向の像を混ぜる。
+    if (distortion > 0.001f)
+    {
+        float3 inner = g_texture.Sample(
+            g_sampler, lerp(distortedUv, float2(0.5f, 0.5f), 0.04f)).rgb;
+        color = lerp(color, inner, saturate(distortion * 0.25f));
+    }
+
+    // 色調補正。彩度、コントラスト、色温度、色味。
+    float luminance = dot(color, float3(0.299f, 0.587f, 0.114f));
+    color = lerp(float3(luminance, luminance, luminance), color,
+                 g_effect1.x);
+    color = (color - 0.5f) * g_effect1.y + 0.5f;
+    color.r += g_effect1.z * 0.06f;
+    color.b -= g_effect1.z * 0.06f;
+    float3 tinted = color * g_tintColor.rgb;
+    color = lerp(color, tinted, saturate(g_effect1.w * 0.35f));
+
+    // スローモーション中は少し青く落として時間の遅さを出す。
+    color = lerp(color, color * float3(0.82f, 0.95f, 1.12f),
+                 saturate(g_effect2.w) * 0.6f);
 
     // ビネット。四隅を落として中央へ視線を集める。
-    float2 centered = input.textureCoord - 0.5f;
-    float vignette = 1.0f - dot(centered, centered) * g_vignette;
-    color.rgb *= saturate(vignette);
+    float vignette = 1.0f - radius2 * g_effect0.z * 1.6f;
+    color *= saturate(vignette);
 
-    return color;
+    // 被弾の赤い周辺。
+    float edge = smoothstep(0.12f, 0.5f, radius2);
+    color = lerp(color, float3(0.75f, 0.05f, 0.08f),
+                 edge * saturate(g_effect2.z) * 0.55f);
+
+    // フラッシュ。
+    color += g_flashColor.rgb * g_effect2.y * 0.45f;
+
+    // フィルムグレイン。控えめに、時間で種を変える。
+    float grain = Hash(uv * g_resolution.xy +
+                       frac(g_effect2.x) * 271.0f) - 0.5f;
+    color += grain * g_effect0.w;
+
+    return float4(saturate(color), 1.0f);
 }

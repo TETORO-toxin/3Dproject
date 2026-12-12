@@ -1,30 +1,52 @@
 ﻿/// @file ShaderManager.cpp
-/// @brief ポストプロセス用ピクセルシェーダーの実装。
-/// @details 画面を一度オフスクリーンへ描き、最後にピクセルシェーダー付きで
-///          裏画面へ転送する。シェーダーが無効・未コンパイル・読み込み失敗の
-///          場合は何もせず、従来描画のまま進む。
+/// @brief ポストプロセスの実装。
+/// @details 世界をレンダーターゲットへ描き、ブルーム等を合成して裏画面へ出す。
+///          ブルームは縮小バッファ＋ガウス＋加算で作るためシェーダーの
+///          コンパイルが不要。色収差・色調補正・グレイン・歪みは .pso が
+///          あればピクセルシェーダー、無ければ近似描画で出す。
+///          どの段階で失敗しても従来描画へ戻し、ゲームを止めない。
 
 #include "ShaderManager.h"
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <cstdint>
 #include <string>
 
+#include "DebugLog.h"
 #include "DxLib.h"
 #include "TuningConfig.h"
 
 namespace {
 
 /// @brief 定数バッファのレイアウト。shaders/postprocess.hlsl と合わせる。
+/// @details float4単位で並べ、パッキングのずれを避ける。
 struct PostProcessParameters {
-    float strength;
-    float threshold;
-    float vignette;
-    float time;
+    float chromaticPixels;  ///< 色収差のずれ量（ピクセル）。
+    float distortion;       ///< 放射歪みの強さ。
+    float vignette;         ///< ビネットの強さ。
+    float grain;            ///< フィルムグレインの強さ。
+    float saturation;       ///< 彩度。1で元の色。
+    float contrast;         ///< コントラスト。1で元の色。
+    float temperature;      ///< 色温度寄りの調整。正で暖色。
+    float strength;         ///< 色調補正全体の強さ。
+    float time;             ///< 経過秒。グレインの種に使う。
+    float flash;            ///< 全画面フラッシュの量。
+    float damage;           ///< 被弾の赤い周辺量。
+    float slowMotion;       ///< スローモーションの色調変化量。
     float tintRed;
     float tintGreen;
     float tintBlue;
     float tintAlpha;
+    float flashRed;
+    float flashGreen;
+    float flashBlue;
+    float flashAlpha;
+    float resolutionWidth;
+    float resolutionHeight;
+    float inverseWidth;
+    float inverseHeight;
 };
 
 bool HasExtension(const std::string& path, const char* extension)
@@ -60,6 +82,16 @@ std::string ResolveShaderBinaryPath(const ShaderTuning& shader)
     return shader.path;
 }
 
+float Clamp01(float value)
+{
+    return std::clamp(value, 0.0f, 1.0f);
+}
+
+int ToAlpha(float amount)
+{
+    return static_cast<int>(std::clamp(amount, 0.0f, 1.0f) * 255.0f);
+}
+
 } // namespace
 
 ShaderManager::~ShaderManager()
@@ -73,6 +105,14 @@ void ShaderManager::ReleaseResources()
         DeleteGraph(screenHandle_);
         screenHandle_ = -1;
     }
+    if (bloomHandle_ != -1) {
+        DeleteGraph(bloomHandle_);
+        bloomHandle_ = -1;
+    }
+    if (bloomSmallHandle_ != -1) {
+        DeleteGraph(bloomSmallHandle_);
+        bloomSmallHandle_ = -1;
+    }
     if (constantBufferHandle_ != -1) {
         DeleteShaderConstantBuffer(constantBufferHandle_);
         constantBufferHandle_ = -1;
@@ -83,7 +123,10 @@ void ShaderManager::ReleaseResources()
     }
     screenWidth_ = 0;
     screenHeight_ = 0;
+    bloomWidth_ = 0;
+    bloomHeight_ = 0;
     isFrameStarted_ = false;
+    isComposited_ = false;
 }
 
 void ShaderManager::Initialize(const TuningConfig& tuningConfig)
@@ -94,22 +137,30 @@ void ShaderManager::Initialize(const TuningConfig& tuningConfig)
         return;
     }
     const std::string binaryPath = ResolveShaderBinaryPath(shader);
-    if (binaryPath.empty()) {
-        return;
+    if (!binaryPath.empty()) {
+        pixelShaderHandle_ = LoadPixelShader(binaryPath.c_str());
     }
-    pixelShaderHandle_ = LoadPixelShader(binaryPath.c_str());
     if (pixelShaderHandle_ == -1) {
-        // .pso が無い・壊れている場合は従来描画へ戻す。
-        OutputDebugStringA("シェーダーを読み込めなかったため通常描画で進みます。\n");
+        // .pso が無くてもブルーム等は近似描画で出す。落とさない。
+        if (!hasLoggedFallback_) {
+            hasLoggedFallback_ = true;
+            DebugLog::Write(
+                "PostProcess: シェーダーを読み込めないため近似描画で進みます"
+                " path=%s\n",
+                binaryPath.c_str());
+        }
         return;
     }
     constantBufferHandle_ =
         CreateShaderConstantBuffer(sizeof(PostProcessParameters));
+    DebugLog::Write("PostProcess: シェーダーを読み込みました path=%s\n",
+                    binaryPath.c_str());
 }
 
 void ShaderManager::Reload(const TuningConfig& tuningConfig)
 {
     ReleaseResources();
+    hasLoggedFallback_ = false;
     Initialize(tuningConfig);
 }
 
@@ -117,32 +168,172 @@ bool ShaderManager::IsActive() const
 {
     return tuningConfig_ != nullptr &&
            tuningConfig_->GetValues().shader.isEnabled &&
-           isPreviewOverride_ && pixelShaderHandle_ != -1;
+           isPreviewOverride_;
+}
+
+void ShaderManager::UpdateEffects(float deltaTime, float slowMotionAmount)
+{
+    elapsedSeconds_ += deltaTime;
+    const float decay = std::exp(-deltaTime * 6.0f);
+    const float slowDecay = std::exp(-deltaTime * 3.5f);
+    chromaticPulse_ *= decay;
+    bloomPulse_ *= decay;
+    flashAmount_ *= std::exp(-deltaTime * 9.0f);
+    damageAmount_ *= slowDecay;
+    distortionPulse_ *= decay;
+    // スローモーションの色調は急に切り替わらないよう追従させる。
+    const float follow = 1.0f - std::exp(-deltaTime * 8.0f);
+    slowMotionAmount_ +=
+        (Clamp01(slowMotionAmount) - slowMotionAmount_) * follow;
+
+    // FPSが落ちたらブルームの段数を落とし、戻ったら段階的に復帰する。
+    if (deltaTime > 0.0001f) {
+        const float frameRate = 1.0f / deltaTime;
+        smoothedFrameRate_ = smoothedFrameRate_ <= 0.0f
+                                 ? frameRate
+                                 : smoothedFrameRate_ * 0.95f +
+                                       frameRate * 0.05f;
+        if (tuningConfig_ != nullptr &&
+            tuningConfig_->GetValues().shader.autoQuality) {
+            if (smoothedFrameRate_ < 45.0f && autoQualityLevel_ > 0) {
+                --autoQualityLevel_;
+                smoothedFrameRate_ = 60.0f;
+            } else if (smoothedFrameRate_ > 58.0f &&
+                       autoQualityLevel_ < 2) {
+                ++autoQualityLevel_;
+                smoothedFrameRate_ = 50.0f;
+            }
+        } else {
+            autoQualityLevel_ = 2;
+        }
+    }
+}
+
+void ShaderManager::TriggerJustEffect()
+{
+    if (tuningConfig_ == nullptr) {
+        return;
+    }
+    const ShaderTuning& shader = tuningConfig_->GetValues().shader;
+    const float amount = shader.eventStrength * shader.justEffectStrength;
+    if (amount <= 0.0f) {
+        return;
+    }
+    chromaticPulse_ = std::max(chromaticPulse_, amount);
+    bloomPulse_ = std::max(bloomPulse_, amount);
+    distortionPulse_ = std::max(distortionPulse_, amount * 0.7f);
+    flashAmount_ = std::max(flashAmount_, amount * 0.35f);
+    flashRed_ = 1.0f;
+    flashGreen_ = 0.95f;
+    flashBlue_ = 0.78f;
+}
+
+void ShaderManager::TriggerDamageEffect(float damageRatio)
+{
+    if (tuningConfig_ == nullptr) {
+        return;
+    }
+    const ShaderTuning& shader = tuningConfig_->GetValues().shader;
+    const float amount = shader.eventStrength *
+                         shader.damageEffectStrength *
+                         std::clamp(damageRatio * 4.0f, 0.35f, 1.0f);
+    if (amount <= 0.0f) {
+        return;
+    }
+    damageAmount_ = std::max(damageAmount_, amount);
+    chromaticPulse_ = std::max(chromaticPulse_, amount * 0.5f);
+}
+
+void ShaderManager::TriggerStyleRankEffect()
+{
+    if (tuningConfig_ == nullptr) {
+        return;
+    }
+    const ShaderTuning& shader = tuningConfig_->GetValues().shader;
+    const float amount = shader.eventStrength * shader.styleEffectStrength;
+    if (amount <= 0.0f) {
+        return;
+    }
+    bloomPulse_ = std::max(bloomPulse_, amount * 0.8f);
+    flashAmount_ = std::max(flashAmount_, amount * 0.22f);
+    flashRed_ = 1.0f;
+    flashGreen_ = 0.85f;
+    flashBlue_ = 0.45f;
+}
+
+void ShaderManager::TriggerTitleAccentEffect()
+{
+    if (tuningConfig_ == nullptr) {
+        return;
+    }
+    const ShaderTuning& shader = tuningConfig_->GetValues().shader;
+    const float amount = shader.eventStrength * shader.titleEffectStrength;
+    if (amount <= 0.0f) {
+        return;
+    }
+    bloomPulse_ = std::max(bloomPulse_, amount);
+    distortionPulse_ = std::max(distortionPulse_, amount * 0.5f);
+    flashAmount_ = std::max(flashAmount_, amount * 0.3f);
+    flashRed_ = 1.0f;
+    flashGreen_ = 0.82f;
+    flashBlue_ = 0.4f;
+}
+
+bool ShaderManager::EnsureBuffers(int width, int height)
+{
+    const ShaderTuning& shader = tuningConfig_->GetValues().shader;
+    const float scale = std::clamp(shader.resolutionScale, 0.125f, 1.0f);
+    const int bloomWidth =
+        std::max(64, static_cast<int>(width * scale));
+    const int bloomHeight =
+        std::max(64, static_cast<int>(height * scale));
+    if (screenHandle_ != -1 && width == screenWidth_ &&
+        height == screenHeight_ && bloomWidth == bloomWidth_ &&
+        bloomHeight == bloomHeight_) {
+        return true;
+    }
+    ReleaseResources();
+    // MakeScreenで作る画面は描画先にできるため、そのまま使う。
+    screenHandle_ = MakeScreen(width, height, FALSE);
+    bloomHandle_ = MakeScreen(bloomWidth, bloomHeight, FALSE);
+    bloomSmallHandle_ =
+        MakeScreen(std::max(32, bloomWidth / 2),
+                   std::max(32, bloomHeight / 2), FALSE);
+    screenWidth_ = width;
+    screenHeight_ = height;
+    bloomWidth_ = bloomWidth;
+    bloomHeight_ = bloomHeight;
+    if (screenHandle_ == -1) {
+        ReleaseResources();
+        return false;
+    }
+    // バッファを作り直すとシェーダーも解放されるため読み直す。
+    if (tuningConfig_ != nullptr) {
+        const TuningConfig& config = *tuningConfig_;
+        const std::string binaryPath =
+            ResolveShaderBinaryPath(config.GetValues().shader);
+        if (!binaryPath.empty()) {
+            pixelShaderHandle_ = LoadPixelShader(binaryPath.c_str());
+            if (pixelShaderHandle_ != -1) {
+                constantBufferHandle_ = CreateShaderConstantBuffer(
+                    sizeof(PostProcessParameters));
+            }
+        }
+    }
+    return true;
 }
 
 bool ShaderManager::BeginFrame()
 {
     isFrameStarted_ = false;
+    isComposited_ = false;
     if (!IsActive()) {
         return false;
     }
     int width = 0;
     int height = 0;
     GetDrawScreenSize(&width, &height);
-    if (width <= 0 || height <= 0) {
-        return false;
-    }
-    if (screenHandle_ == -1 || width != screenWidth_ ||
-        height != screenHeight_) {
-        if (screenHandle_ != -1) {
-            DeleteGraph(screenHandle_);
-        }
-        // MakeScreenで作る画面は描画先にできるため、そのまま使う。
-        screenHandle_ = MakeScreen(width, height, FALSE);
-        screenWidth_ = width;
-        screenHeight_ = height;
-    }
-    if (screenHandle_ == -1) {
+    if (width <= 0 || height <= 0 || !EnsureBuffers(width, height)) {
         return false;
     }
     SetDrawScreen(screenHandle_);
@@ -151,34 +342,276 @@ bool ShaderManager::BeginFrame()
     return true;
 }
 
-void ShaderManager::EndFrame(float elapsedSeconds)
+void ShaderManager::DrawBloom(int width, int height, float strength)
 {
-    if (!isFrameStarted_) {
+    const ShaderTuning& shader = tuningConfig_->GetValues().shader;
+    if (!shader.bloomEnabled || strength <= 0.001f ||
+        bloomHandle_ == -1) {
         return;
     }
+    const int quality = std::min(shader.quality, autoQualityLevel_);
+    // 明るい部分だけを縮小バッファへ入れる。定数を引いてしきい値以下を消す。
+    SetDrawScreen(bloomHandle_);
+    ClearDrawScreen();
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    DrawExtendGraph(0, 0, bloomWidth_, bloomHeight_, screenHandle_, FALSE);
+    const int thresholdAlpha =
+        ToAlpha(shader.threshold * shader.threshold);
+    if (thresholdAlpha > 0) {
+        SetDrawBlendMode(DX_BLENDMODE_SUB, thresholdAlpha);
+        DrawBox(0, 0, bloomWidth_, bloomHeight_, GetColor(255, 255, 255),
+                TRUE);
+    }
+    // GraphFilterの対象を描画先にしていると効かないため、先に切り替える。
+    SetDrawScreen(DX_SCREEN_BACK);
+    GraphFilter(bloomHandle_, DX_GRAPH_FILTER_GAUSS, 8, 100);
+    SetDrawBlendMode(DX_BLENDMODE_ADD, ToAlpha(strength));
+    DrawExtendGraph(0, 0, width, height, bloomHandle_, FALSE);
+
+    // 標準以上ではさらに小さい段を重ね、広い光の回り込みを作る。
+    if (quality >= 1 && bloomSmallHandle_ != -1) {
+        const int smallWidth = std::max(32, bloomWidth_ / 2);
+        const int smallHeight = std::max(32, bloomHeight_ / 2);
+        SetDrawScreen(bloomSmallHandle_);
+        ClearDrawScreen();
+        SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+        DrawExtendGraph(0, 0, smallWidth, smallHeight, bloomHandle_, FALSE);
+        SetDrawScreen(DX_SCREEN_BACK);
+        GraphFilter(bloomSmallHandle_, DX_GRAPH_FILTER_GAUSS, 8, 100);
+        SetDrawBlendMode(DX_BLENDMODE_ADD, ToAlpha(strength * 0.6f));
+        DrawExtendGraph(0, 0, width, height, bloomSmallHandle_, FALSE);
+    }
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+}
+
+void ShaderManager::DrawFallbackGrade(int width, int height)
+{
+    const ShaderTuning& shader = tuningConfig_->GetValues().shader;
+    // スローモーション中は寒色へ寄せ、通常時は設定の色味を薄く重ねる。
+    const float slow = slowMotionAmount_ * shader.eventStrength *
+                       shader.slowMotionEffectStrength;
+    if (shader.gradeEnabled) {
+        const int tintAlpha = ToAlpha(0.10f * shader.strength);
+        if (tintAlpha > 0) {
+            SetDrawBlendMode(DX_BLENDMODE_ALPHA, tintAlpha);
+            DrawBox(0, 0, width, height,
+                    GetColor(shader.tintColor.red, shader.tintColor.green,
+                             shader.tintColor.blue),
+                    TRUE);
+        }
+        const float temperature =
+            shader.temperature + slow * -0.35f;
+        if (std::abs(temperature) > 0.01f) {
+            SetDrawBlendMode(DX_BLENDMODE_ALPHA,
+                             ToAlpha(std::abs(temperature) * 0.16f));
+            DrawBox(0, 0, width, height,
+                    temperature > 0.0f ? GetColor(255, 170, 90)
+                                       : GetColor(90, 170, 255),
+                    TRUE);
+        }
+    }
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+}
+
+void ShaderManager::DrawVignetteAndFlash(int width, int height)
+{
+    const ShaderTuning& shader = tuningConfig_->GetValues().shader;
+    const float slow = slowMotionAmount_ * shader.eventStrength *
+                       shader.slowMotionEffectStrength;
+    float vignette = shader.vignetteEnabled ? shader.vignette : 0.0f;
+    vignette += slow * 0.55f;
+    if (vignette > 0.001f && pixelShaderHandle_ == -1) {
+        // 周辺から中心へ向けて薄くなる帯を重ねる。
+        constexpr int kSteps = 18;
+        const int maxDepth = std::min(width, height) / 3;
+        for (int step = 0; step < kSteps; ++step) {
+            const float rate = static_cast<float>(step) / kSteps;
+            const int inset = static_cast<int>(maxDepth * rate);
+            const int alpha = ToAlpha(vignette * 0.16f *
+                                      (1.0f - rate) * (1.0f - rate));
+            if (alpha <= 0) {
+                continue;
+            }
+            SetDrawBlendMode(DX_BLENDMODE_ALPHA, alpha);
+            const unsigned int black = GetColor(0, 0, 0);
+            DrawBox(inset, inset, width - inset, inset + maxDepth / kSteps + 1,
+                    black, TRUE);
+            DrawBox(inset, height - inset - maxDepth / kSteps - 1,
+                    width - inset, height - inset, black, TRUE);
+            DrawBox(inset, inset, inset + maxDepth / kSteps + 1,
+                    height - inset, black, TRUE);
+            DrawBox(width - inset - maxDepth / kSteps - 1, inset,
+                    width - inset, height - inset, black, TRUE);
+        }
+    }
+    if (damageAmount_ > 0.001f && pixelShaderHandle_ == -1) {
+        constexpr int kSteps = 12;
+        const int maxDepth = std::min(width, height) / 4;
+        for (int step = 0; step < kSteps; ++step) {
+            const float rate = static_cast<float>(step) / kSteps;
+            const int inset = static_cast<int>(maxDepth * rate);
+            const int alpha =
+                ToAlpha(damageAmount_ * 0.35f * (1.0f - rate));
+            if (alpha <= 0) {
+                continue;
+            }
+            SetDrawBlendMode(DX_BLENDMODE_ALPHA, alpha);
+            const unsigned int red = GetColor(220, 20, 30);
+            DrawBox(inset, inset, width - inset, inset + maxDepth / kSteps + 1,
+                    red, TRUE);
+            DrawBox(inset, height - inset - maxDepth / kSteps - 1,
+                    width - inset, height - inset, red, TRUE);
+            DrawBox(inset, inset, inset + maxDepth / kSteps + 1,
+                    height - inset, red, TRUE);
+            DrawBox(width - inset - maxDepth / kSteps - 1, inset,
+                    width - inset, height - inset, red, TRUE);
+        }
+    }
+    if (flashAmount_ > 0.001f && pixelShaderHandle_ == -1) {
+        SetDrawBlendMode(DX_BLENDMODE_ADD, ToAlpha(flashAmount_ * 0.5f));
+        DrawBox(0, 0, width, height,
+                GetColor(static_cast<int>(flashRed_ * 255.0f),
+                         static_cast<int>(flashGreen_ * 255.0f),
+                         static_cast<int>(flashBlue_ * 255.0f)),
+                TRUE);
+    }
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+}
+
+void ShaderManager::DrawGrain(int width, int height, float strength)
+{
+    if (strength <= 0.001f || pixelShaderHandle_ != -1) {
+        return;
+    }
+    // 固定配列の疑似乱数で点を打ち、確保も乱数初期化もしない。
+    const int count = std::min(
+        700, static_cast<int>(strength * 9000.0f));
+    std::uint32_t seed =
+        static_cast<std::uint32_t>(elapsedSeconds_ * 60.0f) * 2654435761u + 1u;
+    SetDrawBlendMode(DX_BLENDMODE_ALPHA, ToAlpha(strength * 2.2f));
+    for (int i = 0; i < count; ++i) {
+        seed = seed * 1664525u + 1013904223u;
+        const int x = static_cast<int>(seed % static_cast<std::uint32_t>(width));
+        seed = seed * 1664525u + 1013904223u;
+        const int y =
+            static_cast<int>(seed % static_cast<std::uint32_t>(height));
+        const int bright = (seed >> 24) & 0xFF;
+        DrawBox(x, y, x + 2, y + 2, GetColor(bright, bright, bright), TRUE);
+    }
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+}
+
+void ShaderManager::CompositeWorld()
+{
+    if (!isFrameStarted_ || isComposited_) {
+        return;
+    }
+    isComposited_ = true;
     isFrameStarted_ = false;
+    const ShaderTuning& shader = tuningConfig_->GetValues().shader;
+    const int width = screenWidth_;
+    const int height = screenHeight_;
+
     SetDrawScreen(DX_SCREEN_BACK);
     ClearDrawScreen();
 
-    if (constantBufferHandle_ != -1) {
-        const ShaderTuning& shader = tuningConfig_->GetValues().shader;
+    const float slow = slowMotionAmount_ * shader.eventStrength *
+                       shader.slowMotionEffectStrength;
+    const float chromatic = shader.chromaticEnabled
+                                ? shader.chromaticStrength +
+                                      chromaticPulse_ * 5.0f + slow * 1.2f
+                                : 0.0f;
+    const float distortion = shader.distortionEnabled
+                                 ? distortionPulse_ *
+                                       shader.distortionStrength
+                                 : 0.0f;
+
+    if (pixelShaderHandle_ != -1 && constantBufferHandle_ != -1) {
         auto* parameters = static_cast<PostProcessParameters*>(
             GetBufferShaderConstantBuffer(constantBufferHandle_));
         if (parameters != nullptr) {
+            parameters->chromaticPixels = chromatic;
+            parameters->distortion = distortion;
+            parameters->vignette =
+                (shader.vignetteEnabled ? shader.vignette : 0.0f) +
+                slow * 0.55f;
+            parameters->grain =
+                shader.grainEnabled ? shader.grainStrength : 0.0f;
+            parameters->saturation =
+                shader.gradeEnabled
+                    ? shader.saturation * (1.0f - slow * 0.45f)
+                    : 1.0f;
+            parameters->contrast =
+                shader.gradeEnabled ? shader.contrast : 1.0f;
+            parameters->temperature =
+                shader.gradeEnabled ? shader.temperature - slow * 0.35f
+                                    : 0.0f;
             parameters->strength = shader.strength;
-            parameters->threshold = shader.threshold;
-            parameters->vignette = shader.vignette;
-            parameters->time = elapsedSeconds;
+            parameters->time = elapsedSeconds_;
+            parameters->flash = flashAmount_;
+            parameters->damage = damageAmount_;
+            parameters->slowMotion = slow;
             parameters->tintRed = shader.tintColor.red / 255.0f;
             parameters->tintGreen = shader.tintColor.green / 255.0f;
             parameters->tintBlue = shader.tintColor.blue / 255.0f;
             parameters->tintAlpha = 1.0f;
+            parameters->flashRed = flashRed_;
+            parameters->flashGreen = flashGreen_;
+            parameters->flashBlue = flashBlue_;
+            parameters->flashAlpha = 1.0f;
+            parameters->resolutionWidth = static_cast<float>(width);
+            parameters->resolutionHeight = static_cast<float>(height);
+            parameters->inverseWidth = 1.0f / static_cast<float>(width);
+            parameters->inverseHeight = 1.0f / static_cast<float>(height);
             UpdateShaderConstantBuffer(constantBufferHandle_);
             SetShaderConstantBuffer(constantBufferHandle_,
                                     DX_SHADERTYPE_PIXEL, 0);
         }
+        SetUsePixelShader(pixelShaderHandle_);
+        DrawGraph(0, 0, screenHandle_, FALSE);
+        SetUsePixelShader(-1);
+    } else if (chromatic > 0.05f) {
+        // 色収差の近似。RGBを分けてずらし、加算で戻す。
+        const int offset = std::max(1, static_cast<int>(chromatic));
+        SetDrawBlendMode(DX_BLENDMODE_ADD, 255);
+        SetDrawBright(255, 0, 0);
+        DrawGraph(offset, 0, screenHandle_, FALSE);
+        SetDrawBright(0, 255, 0);
+        DrawGraph(0, 0, screenHandle_, FALSE);
+        SetDrawBright(0, 0, 255);
+        DrawGraph(-offset, 0, screenHandle_, FALSE);
+        SetDrawBright(255, 255, 255);
+        SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    } else {
+        DrawGraph(0, 0, screenHandle_, FALSE);
     }
-    SetUsePixelShader(pixelShaderHandle_);
-    DrawGraph(0, 0, screenHandle_, FALSE);
-    SetUsePixelShader(-1);
+
+    // 放射ブラー寄りの近似。中心から少し拡大した像を薄く重ねる。
+    if (distortion > 0.001f && pixelShaderHandle_ == -1) {
+        const int expand =
+            static_cast<int>(distortion * width * 0.012f) + 1;
+        SetDrawBlendMode(DX_BLENDMODE_ADD, ToAlpha(distortion * 0.35f));
+        DrawExtendGraph(-expand, -expand, width + expand, height + expand,
+                        screenHandle_, FALSE);
+        SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    }
+
+    const float bloomStrength =
+        shader.bloomStrength * shader.strength *
+        (1.0f + bloomPulse_ * 1.6f);
+    DrawBloom(width, height, bloomStrength);
+    if (pixelShaderHandle_ == -1) {
+        DrawFallbackGrade(width, height);
+    }
+    DrawVignetteAndFlash(width, height);
+    DrawGrain(width, height,
+              shader.grainEnabled ? shader.grainStrength : 0.0f);
+    SetDrawBright(255, 255, 255);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+}
+
+void ShaderManager::EndFrame(float elapsedSeconds)
+{
+    (void)elapsedSeconds;
+    CompositeWorld();
 }

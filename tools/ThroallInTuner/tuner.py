@@ -369,22 +369,22 @@ def default_config():
                 {"x": -9.0, "z": 26.0, "halfWidth": 3.0, "halfDepth": 0.8, "height": 1.1},
                 {"x": 9.0, "z": -26.0, "halfWidth": 3.0, "halfDepth": 0.8, "height": 1.1},
             ],
-            "floorColor": _color(31, 37, 50),
-            "wallColor": _color(42, 50, 68),
-            "neonCyanColor": _color(40, 225, 255),
-            "neonMagentaColor": _color(255, 65, 195),
-            "fogColor": _color(10, 14, 27),
-            "fogStart": 50.0,
-            "fogEnd": 165.0,
+            "floorColor": _color(39, 37, 35),
+            "wallColor": _color(55, 50, 46),
+            "neonCyanColor": _color(0, 205, 180),
+            "neonMagentaColor": _color(255, 52, 32),
+            "fogColor": _color(20, 13, 11),
+            "fogStart": 48.0,
+            "fogEnd": 150.0,
         },
         "lights": {
-            "ambientColor": _color(255, 255, 255),
-            "ambientIntensity": 1.0,
+            "ambientColor": _color(255, 226, 205),
+            "ambientIntensity": 0.96,
             "directionalYawDegrees": -35.0,
             "directionalPitchDegrees": 50.0,
-            "directionalColor": _color(255, 255, 255),
-            "directionalIntensity": 1.0,
-            "neonColor": _color(255, 255, 255),
+            "directionalColor": _color(255, 190, 150),
+            "directionalIntensity": 0.98,
+            "neonColor": _color(255, 235, 220),
         },
         "spawnPoints": [
             _vec(0.0, 0.0, 28.0), _vec(-26.0, 0.0, 24.0),
@@ -408,8 +408,8 @@ def default_config():
             "particleCount": 160,
             "menuOffsetX": 0.0, "menuOffsetY": 0.0,
             "menuTextScale": 1.0,
-            "menuColor": _color(155, 175, 195),
-            "menuSelectedColor": _color(235, 245, 252),
+            "menuColor": _color(190, 170, 155),
+            "menuSelectedColor": _color(255, 240, 225),
             "transitionSeconds": 0.45,
             "rushWaveCount": 5, "rushEnemyScale": 1.0,
             "rushTimeLimitSeconds": 240.0, "rushScoreScale": 2.0,
@@ -434,30 +434,52 @@ def default_config():
             "enemy": _character_animator(0.0),
         },
         "shader": {
-            "enabled": False,
+            "enabled": True,
             "path": "shaders/postprocess.pso",
             "sourcePath": "shaders/postprocess.hlsl",
-            "strength": 0.35,
-            "threshold": 0.75,
-            "vignette": 0.45,
+            "strength": 1.0,
+            "threshold": 0.58,
+            "vignette": 0.52,
             "tintColor": _color(255, 255, 255),
+            "quality": 1,
+            "resolutionScale": 0.5,
+            "autoQuality": True,
+            "bloomEnabled": True,
+            "bloomStrength": 0.65,
+            "chromaticEnabled": True,
+            "chromaticStrength": 0.35,
+            "vignetteEnabled": True,
+            "gradeEnabled": True,
+            "saturation": 1.05,
+            "contrast": 1.12,
+            "temperature": 0.14,
+            "grainEnabled": True,
+            "grainStrength": 0.05,
+            "distortionEnabled": True,
+            "distortionStrength": 0.35,
+            "eventStrength": 1.0,
+            "justEffectStrength": 1.0,
+            "slowMotionEffectStrength": 1.0,
+            "damageEffectStrength": 1.0,
+            "styleEffectStrength": 1.0,
+            "titleEffectStrength": 1.0,
         },
     }
 
 
 UI_ELEMENT_KEYS = [
-    ("hitPointBar", "HPバー", (22, 22, 332, 108), (70, 230, 255)),
+    ("hitPointBar", "HPバー", (22, 22, 332, 108), (0, 215, 190)),
     ("coinStock", "コイン所持", (22, 82, 332, 48), (255, 205, 70)),
-    ("waveDisplay", "ウェーブ表示", (514, 22, 252, 64), (255, 80, 200)),
-    ("enemyCount", "残り敵数", (640, 55, 126, 30), (255, 80, 200)),
+    ("waveDisplay", "ウェーブ表示", (514, 22, 252, 64), (255, 72, 40)),
+    ("enemyCount", "残り敵数", (640, 55, 126, 30), (255, 72, 40)),
     ("styleRank", "スタイルランク", (1020, 22, 238, 108), (255, 205, 70)),
     ("combo", "コンボ", (1076, 142, 182, 58), (255, 205, 70)),
-    ("crosshair", "照準", (610, 330, 60, 60), (70, 230, 255)),
+    ("crosshair", "照準", (610, 330, 60, 60), (0, 215, 190)),
     ("justDisplay", "ジャスト表示", (528, 234, 224, 56), (255, 205, 70)),
     ("waveBanner", "ウェーブ開始バナー", (360, 162, 560, 98), (255, 205, 70)),
-    ("controlHint", "操作説明", (370, 642, 540, 56), (70, 230, 255)),
+    ("controlHint", "操作説明", (370, 642, 540, 56), (0, 215, 190)),
     ("result", "リザルト画面", (296, 136, 688, 448), (255, 205, 70)),
-    ("title", "タイトル画面の文字", (60, 70, 420, 110), (70, 230, 255)),
+    ("title", "タイトル画面の文字", (60, 70, 420, 110), (0, 215, 190)),
 ]
 
 FONT_CANDIDATES = [
@@ -470,7 +492,7 @@ FONT_CANDIDATES = [
 def _font_group():
     return {
         "fontFamily": "", "sizeScale": 1.0, "thicknessScale": 1.0,
-        "outlineWidth": 0.0, "outlineColor": _color(2, 6, 12),
+        "outlineWidth": 0.0, "outlineColor": _color(8, 4, 3),
         "hasShadow": True,
     }
 
@@ -481,7 +503,7 @@ def _ui_defaults():
         elements[key] = {
             "visible": True, "offsetX": 0.0, "offsetY": 0.0,
             "scale": 1.0, "opacity": 1.0,
-            "baseColor": _color(10, 18, 30),
+            "baseColor": _color(18, 14, 13),
             "accentColor": _color(*accent),
             "fontFamily": "", "fontSizeScale": 1.0,
         }
@@ -981,7 +1003,7 @@ class TunerApp:
                    command=self.reset_scene_view).pack(side=tk.RIGHT)
         ttk.Button(scene_header, text="F フォーカス",
                    command=self.focus_scene_selection).pack(side=tk.RIGHT, padx=2)
-        self.scene_canvas = tk.Canvas(center, bg="#20242c", highlightthickness=0,
+        self.scene_canvas = tk.Canvas(center, bg="#211a17", highlightthickness=0,
                                       takefocus=True)
         self.scene_canvas.pack(fill=tk.BOTH, expand=True)
         self.scene_canvas.bind("<Button-1>", self._on_scene_click)
@@ -1002,7 +1024,7 @@ class TunerApp:
         self.scene_canvas.bind("<Configure>", lambda _event: self.draw_preview())
         ttk.Label(center, text="Side（側面図）", style="Header.TLabel").pack(
             fill=tk.X, padx=6, pady=2)
-        self.side_canvas = tk.Canvas(center, bg="#20242c", height=150,
+        self.side_canvas = tk.Canvas(center, bg="#211a17", height=150,
                                      highlightthickness=0)
         self.side_canvas.pack(fill=tk.X)
         self.side_canvas.bind("<Configure>", lambda _event: self.draw_preview())
@@ -2147,8 +2169,8 @@ class TunerApp:
         colors = self._section(parent, "色と霧")
         self._color_row(colors, "床の色", ("arena", "floorColor"))
         self._color_row(colors, "壁の色", ("arena", "wallColor"))
-        self._color_row(colors, "ネオン（シアン）", ("arena", "neonCyanColor"))
-        self._color_row(colors, "ネオン（マゼンタ）",
+        self._color_row(colors, "端末光（ティール）", ("arena", "neonCyanColor"))
+        self._color_row(colors, "非常灯（赤）",
                         ("arena", "neonMagentaColor"))
         self._color_row(colors, "霧の色", ("arena", "fogColor"))
         self._number_row(colors, "霧の開始距離", ("arena", "fogStart"), 0, 300, 1)
@@ -2304,7 +2326,7 @@ class TunerApp:
                          "読めない場合も合成音へ戻ります。音量は実行中に反映、"
                          "パス変更は再起動／プレビュー再読み込みで反映されます。")
         self.waveform_canvas = tk.Canvas(
-            note, bg="#20242c", height=70, highlightthickness=0)
+            note, bg="#211a17", height=70, highlightthickness=0)
         self.waveform_canvas.pack(fill=tk.X, pady=2)
         self._draw_waveform()
         self._audio_rows(parent, "BGM（タイトル）", ("audio", "bgm", "title"))
@@ -3066,27 +3088,130 @@ class TunerApp:
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def _apply_postprocess_preset(self, name):
+        presets = {
+            "subtle": {"strength": 0.7, "bloomStrength": 0.3,
+                       "threshold": 0.7, "chromaticStrength": 0.15,
+                       "vignette": 0.3, "saturation": 1.05,
+                       "contrast": 1.03, "temperature": 0.03,
+                       "grainStrength": 0.015, "distortionStrength": 0.2,
+                       "eventStrength": 0.7, "quality": 1},
+            "standard": {"strength": 1.0, "bloomStrength": 0.65,
+                         "threshold": 0.58, "chromaticStrength": 0.35,
+                         "vignette": 0.52, "saturation": 1.05,
+                         "contrast": 1.12, "temperature": 0.14,
+                         "grainStrength": 0.05, "distortionStrength": 0.35,
+                         "eventStrength": 1.0, "quality": 1},
+            "vivid": {"strength": 1.25, "bloomStrength": 0.95,
+                      "threshold": 0.5, "chromaticStrength": 0.8,
+                      "vignette": 0.65, "saturation": 1.28,
+                      "contrast": 1.14, "temperature": 0.1,
+                      "grainStrength": 0.06, "distortionStrength": 0.7,
+                      "eventStrength": 1.4, "quality": 2},
+        }
+        values = presets.get(name)
+        if not values:
+            return
+        for key, value in values.items():
+            self.set_value(("shader", key), value, record_history=False)
+        self.set_value(("shader", "enabled"), True, record_history=False)
+        self.push_history()
+        self.refresh_inspector()
+        self.log("ポストプロセスのプリセットを適用しました。"
+                 "保存すると実行中のゲームへ反映されます。")
+
     def _inspector_shaders(self, parent):
-        body = self._section(parent, "PostProcess Shader")
+        body = self._section(parent, "ポストプロセス")
         enabled = tk.BooleanVar(value=bool(self.config["shader"]["enabled"]))
         ttk.Checkbutton(
             body, text="有効にする", variable=enabled,
             command=lambda: self.set_value(("shader", "enabled"),
                                            bool(enabled.get()))).pack(anchor=tk.W)
-        self._path_row(body, "コンパイル済み（.pso）", ("shader", "path"),
+        self._note(body, "ブルームはシェーダーのコンパイル無しで効きます。"
+                         "色収差・色調補正・グレイン・歪みは .pso があれば"
+                         "シェーダーで、無ければ近似描画で出ます。"
+                         "保存すると実行中のゲームへ反映されます。"
+                         "プレビューではFキーでオン／オフ比較ができます。")
+
+        preset_row = ttk.Frame(body, style="Panel.TFrame")
+        preset_row.pack(fill=tk.X, pady=2)
+        ttk.Label(preset_row, text="プリセット", width=16).pack(side=tk.LEFT)
+        for label, preset in (("控えめ", "subtle"), ("標準", "standard"),
+                              ("派手", "vivid")):
+            ttk.Button(
+                preset_row, text=label,
+                command=lambda name=preset: self._apply_postprocess_preset(
+                    name)).pack(side=tk.LEFT, padx=2)
+
+        self._number_row(body, "全体の強さ", ("shader", "strength"), 0, 2, 0.05)
+        self._number_row(body, "品質（0軽量/1標準/2高）",
+                         ("shader", "quality"), 0, 2, 1)
+        self._number_row(body, "ブルーム解像度倍率",
+                         ("shader", "resolutionScale"), 0.125, 1, 0.125)
+        auto_quality = tk.BooleanVar(
+            value=bool(self.config["shader"]["autoQuality"]))
+        ttk.Checkbutton(
+            body, text="FPS低下時に自動で軽くする", variable=auto_quality,
+            command=lambda: self.set_value(("shader", "autoQuality"),
+                                           bool(auto_quality.get()))
+            ).pack(anchor=tk.W)
+
+        effects = self._section(parent, "効果")
+        for label, key in (("ブルーム", "bloomEnabled"),
+                           ("色収差", "chromaticEnabled"),
+                           ("ビネット", "vignetteEnabled"),
+                           ("色調補正", "gradeEnabled"),
+                           ("フィルムグレイン", "grainEnabled"),
+                           ("画面歪み", "distortionEnabled")):
+            variable = tk.BooleanVar(value=bool(self.config["shader"][key]))
+            ttk.Checkbutton(
+                effects, text=label, variable=variable,
+                command=lambda k=key, v=variable: self.set_value(
+                    ("shader", k), bool(v.get()))).pack(anchor=tk.W)
+        self._number_row(effects, "ブルームの強さ",
+                         ("shader", "bloomStrength"), 0, 2, 0.05)
+        self._number_row(effects, "ブルームのしきい値",
+                         ("shader", "threshold"), 0, 1, 0.01)
+        self._number_row(effects, "色収差の強さ",
+                         ("shader", "chromaticStrength"), 0, 4, 0.05)
+        self._number_row(effects, "ビネットの強さ",
+                         ("shader", "vignette"), 0, 2, 0.05)
+        self._number_row(effects, "彩度", ("shader", "saturation"), 0, 2, 0.01)
+        self._number_row(effects, "コントラスト",
+                         ("shader", "contrast"), 0.5, 2, 0.01)
+        self._number_row(effects, "色温度（正で暖色）",
+                         ("shader", "temperature"), -1, 1, 0.01)
+        self._number_row(effects, "グレインの強さ",
+                         ("shader", "grainStrength"), 0, 0.5, 0.005)
+        self._number_row(effects, "歪みの強さ",
+                         ("shader", "distortionStrength"), 0, 2, 0.05)
+        self._color_row(effects, "色補正の色", ("shader", "tintColor"))
+
+        events = self._section(parent, "演出連動")
+        self._note(events, "0にするとその演出は出ません。")
+        self._number_row(events, "演出全体の倍率",
+                         ("shader", "eventStrength"), 0, 2, 0.05)
+        self._number_row(events, "ジャスト反射",
+                         ("shader", "justEffectStrength"), 0, 2, 0.05)
+        self._number_row(events, "スローモーション",
+                         ("shader", "slowMotionEffectStrength"), 0, 2, 0.05)
+        self._number_row(events, "被弾",
+                         ("shader", "damageEffectStrength"), 0, 2, 0.05)
+        self._number_row(events, "スタイルランク上昇",
+                         ("shader", "styleEffectStrength"), 0, 2, 0.05)
+        self._number_row(events, "ロゴ着地・モード決定",
+                         ("shader", "titleEffectStrength"), 0, 2, 0.05)
+
+        files = self._section(parent, "シェーダーファイル")
+        self._path_row(files, "コンパイル済み（.pso）", ("shader", "path"),
                        [("ピクセルシェーダー", "*.pso"),
                         ("すべてのファイル", "*.*")])
-        self._path_row(body, "ソース（.hlsl）", ("shader", "sourcePath"),
+        self._path_row(files, "ソース（.hlsl）", ("shader", "sourcePath"),
                        [("HLSL", "*.hlsl"), ("すべてのファイル", "*.*")])
-        self._number_row(body, "強さ", ("shader", "strength"), 0, 2, 0.05)
-        self._number_row(body, "しきい値", ("shader", "threshold"), 0, 1, 0.01)
-        self._number_row(body, "ビネット", ("shader", "vignette"), 0, 2, 0.05)
-        self._color_row(body, "色補正の色", ("shader", "tintColor"))
-        self._note(body, "DxLibが読み込むのはコンパイル済み .pso です。"
-                         ".hlsl はそのままでは読めないため、Windows SDKの "
-                         "fxc で .pso へ変換してください。読み込み失敗時は"
-                         "従来描画へ戻ります。プレビューではFキーで"
-                         "オン／オフ比較ができます。")
+        self._note(files, "DxLibが読み込むのはコンパイル済み .pso です。"
+                          ".hlsl はそのままでは読めないため、Windows SDKの "
+                          "fxc で .pso へ変換してください。変換しなくても"
+                          "近似描画で効果は出ます。")
 
         editor = self._section(parent, "シェーダーコード")
         self.shader_text = tk.Text(
@@ -3964,7 +4089,7 @@ class TunerApp:
                         depth, "line",
                         [previous[0], previous[1],
                          projected[0], projected[1]],
-                        "#ffe14d" if highlighted else "#ff50c8", "",
+                        "#ffe14d" if highlighted else "#ff4528", "",
                         5 if highlighted else 2, ""))
                 previous = projected
         half_width = max(18.0, pixel_height) * 0.35
@@ -4802,7 +4927,7 @@ class TunerApp:
         origin_x, origin_y, scale = self._ui_preview_transform()
         canvas.create_rectangle(
             origin_x, origin_y, origin_x + 1280 * scale,
-            origin_y + 720 * scale, fill="#141a24", outline="#5a6a82")
+            origin_y + 720 * scale, fill="#1c1512", outline="#7a6758")
         for key, label, rect, _accent in UI_ELEMENT_KEYS:
             element = self.config["ui"]["elements"][key]
             if not element["visible"]:
@@ -4853,12 +4978,12 @@ class TunerApp:
                 origin_x + x * scale, origin_y + y * scale,
                 text=value, **kwargs)
 
-        rect(0, 0, 1280, 720, fill="#10141f", outline="#5a6a82")
+        rect(0, 0, 1280, 720, fill="#17100e", outline="#7a6758")
         # 3D背景と粒子を模式化する。
-        rect(0, 430, 1280, 290, fill="#18202f", outline="")
+        rect(0, 430, 1280, 290, fill="#241916", outline="")
         canvas.create_oval(origin_x + 590 * scale, origin_y + 330 * scale,
                            origin_x + 690 * scale, origin_y + 470 * scale,
-                           fill="#2b3a52", outline="#46e1ff")
+                           fill="#3a2b24", outline="#00cdb4")
         particle_count = int(title["particleCount"])
         for index in range(min(particle_count, 80)):
             px = (index * 173) % 1280
@@ -4887,8 +5012,8 @@ class TunerApp:
             for index, label in enumerate(("START", "CONTROLS")):
                 selected = index == 0
                 rect(menu_x - 235, menu_y + index * 80, 470, 62,
-                     fill="#2e0e10" if selected else "#0a121e",
-                     outline="#ffcd46" if selected else "#2882a5", width=2)
+                     fill="#2e0e10" if selected else "#17100e",
+                     outline="#ffcd46" if selected else "#008578", width=2)
                 color = title["menuSelectedColor"] if selected \
                     else title["menuColor"]
                 text(menu_x, menu_y + index * 80 + 31, label,
@@ -4918,7 +5043,7 @@ class TunerApp:
             hex_color = "#%02x%02x%02x" % (color["red"], color["green"],
                                            color["blue"])
             rect(bar_x, bar_y, bar_width, bar_height,
-                 fill="#222a38", outline="#5a6a82")
+                 fill="#2c211c", outline="#7a6758")
             rect(bar_x, bar_y, bar_width * 0.65, bar_height,
                  fill=hex_color, outline="")
             text(640 + loading["progressOffsetX"], bar_y + bar_height + 24,
@@ -5040,7 +5165,7 @@ class TunerApp:
             outline="#%02x%02x%02x" % (wall["red"], wall["green"], wall["blue"]),
             width=3)
 
-        for kind, fill in (("pillars", "#5a6a82"), ("covers", "#46536a")):
+        for kind, fill in (("pillars", "#7a6758"), ("covers", "#57463c")):
             for index, item in enumerate(arena[kind]):
                 px1, py1 = self._world_to_scene(
                     item["x"] - item["halfWidth"], item["z"] + item["halfDepth"])
@@ -5059,19 +5184,19 @@ class TunerApp:
                 self.selected_node == "spawn"
             radius = 8 if is_selected else 6
             canvas.create_oval(px - radius, py - radius, px + radius,
-                               py + radius, fill="#ff65c3",
+                               py + radius, fill="#ff5238",
                                outline="#ffd166" if is_selected else "#222222",
                                width=2)
             canvas.create_text(px, py - 14, text=str(index + 1),
-                               fill="#ffb3e2", font=("Yu Gothic UI", 8))
+                               fill="#ffc4b0", font=("Yu Gothic UI", 8))
 
         # プレイヤー、敵3種、銃、コイン、カメラの模式表示。
         player_scale = self.config["player"]["scale"] / 0.04
         px, py = self._world_to_scene(0, 0)
         radius = max(4.0, 9.0 * player_scale)
         canvas.create_oval(px - radius, py - radius, px + radius, py + radius,
-                           fill="#28e1ff", outline="#ffffff")
-        canvas.create_text(px, py + radius + 10, text="Player", fill="#bdefff")
+                           fill="#00cdb4", outline="#ffffff")
+        canvas.create_text(px, py + radius + 10, text="Player", fill="#c8fff2")
         for label, ex, ez, type_key in (
                 ("Melee", 6, 6, "melee"), ("Shooter", -6, 8, "shooter"),
                 ("Heavy", 0, 14, "heavy")):
@@ -5897,15 +6022,15 @@ class TunerApp:
         def to_side(z, y):
             return width / 2 + z * scale_x, ground_y - y * scale_y
 
-        canvas.create_line(0, ground_y, width, ground_y, fill="#5a6a82", width=2)
-        for kind, fill in (("pillars", "#5a6a82"), ("covers", "#46536a")):
+        canvas.create_line(0, ground_y, width, ground_y, fill="#7a6758", width=2)
+        for kind, fill in (("pillars", "#7a6758"), ("covers", "#57463c")):
             for item in self.config["arena"][kind]:
                 x1, y1 = to_side(item["z"] - item["halfDepth"], item["height"])
                 x2, y2 = to_side(item["z"] + item["halfDepth"], 0)
                 canvas.create_rectangle(x1, y1, x2, y2, fill=fill, outline="")
         px, py = to_side(0, 1.8 * self.config["player"]["scale"] / 0.04)
-        canvas.create_rectangle(px - 5, py, px + 5, ground_y, fill="#28e1ff")
-        canvas.create_text(px, py - 8, text="Player", fill="#bdefff",
+        canvas.create_rectangle(px - 5, py, px + 5, ground_y, fill="#00cdb4")
+        canvas.create_text(px, py - 8, text="Player", fill="#c8fff2",
                            font=("Yu Gothic UI", 8))
         camera = self.config["camera"]
         cam_x, cam_y = to_side(-camera["normalDistance"],
@@ -6162,7 +6287,7 @@ class TunerApp:
                 frames[offset:offset + 2], "little", signed=True) / 32768.0)
         for index, sample in enumerate(samples[:width]):
             y = height / 2 - sample * (height / 2 - 4)
-            canvas.create_line(index, height / 2, index, y, fill="#28e1ff")
+            canvas.create_line(index, height / 2, index, y, fill="#00cdb4")
 
     def load_shader_source(self):
         source = self.config["shader"]["sourcePath"]
