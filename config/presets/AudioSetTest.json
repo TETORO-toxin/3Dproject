@@ -169,7 +169,7 @@
     },
     "effects": {
       "shoot": {
-        "path": "C:\\Users\\korok\\Downloads\\銃火器・拳銃13.mp3",
+        "path": "assets/Audio/audio_effects_shoot.mp3",
         "volume": 1.0
       },
       "coinThrow": {
@@ -253,7 +253,7 @@
         "volume": 1.0
       },
       "titleLogoLand": {
-        "path": "assets/Audio/銃火器・拳銃13.mp3",
+        "path": "assets/Audio/audio_effects_titleLogoLand.mp3",
         "volume": 1.0
       },
       "menuMove": {
