@@ -1166,7 +1166,7 @@ void SceneManager::DrawBattleHud() const
 
     // 右上パネル：スタイルランクと次ランクまでの進み具合。
     {
-        const int panelWidth = layout.Scale(238.0f);
+        const int panelWidth = layout.Scale(266.0f);
         const int panelHeight = layout.Scale(108.0f);
         const int panelX = layout.screenWidth - margin - panelWidth;
         const int panelY = margin;
@@ -1554,7 +1554,7 @@ void SceneManager::DrawResult() const
     const float maxStylePoints = player_->GetMaxStylePoints();
     const unsigned int rankColor = StyleRankColor(maxStylePoints);
     const int rankCenterX = panelX + layout.Scale(548.0f);
-    const int rankCenterY = panelY + layout.Scale(238.0f);
+    const int rankCenterY = panelY + layout.Scale(266.0f);
     UiDraw::DrawDiamond(rankCenterX, rankCenterY, layout.Scale(82.0f),
                         rankColor, false, std::max(2.0f, 3.0f * scale), 240);
     UiDraw::DrawDiamond(rankCenterX, rankCenterY, layout.Scale(68.0f),
@@ -1568,7 +1568,7 @@ void SceneManager::DrawResult() const
                      "STYLE RANK", UiDraw::ColorMuted(),
                      UiDraw::FontRole::Caption, scale, 240,
                      UiDraw::TextAlign::Center);
-    UiDraw::DrawTextFormat(rankCenterX, rankCenterY + layout.Scale(118.0f),
+    UiDraw::DrawTextFormat(rankCenterX, rankCenterY + layout.Scale(142.0f),
                            UiDraw::ColorText(), UiDraw::FontRole::Body, scale,
                            255, UiDraw::TextAlign::Center, "%.0f PTS",
                            maxStylePoints);
@@ -1992,7 +1992,7 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
     const int panelX = layout.Scale(16.0f);
     const int panelY = layout.Scale(16.0f);
     UiDraw::DrawSlantedPanel(panelX, panelY, layout.Scale(660.0f),
-                             layout.Scale(238.0f), layout.Scale(10.0f),
+                             layout.Scale(266.0f), layout.Scale(10.0f),
                              UiDraw::ColorPanel(), 180,
                              UiDraw::ColorCyanDim(), 200);
     const int textX = panelX + layout.Scale(16.0f);
@@ -2014,10 +2014,17 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
         UiDraw::DrawTextFormat(
             textX, panelY + layout.Scale(66.0f), UiDraw::ColorText(),
             UiDraw::FontRole::Caption, scale, 255, UiDraw::TextAlign::Left,
-            "clip: %.2f / %.2fs  loop %s  attached %s",
+            "clip: %.2f / %.2fs  loop %s  attached %s  bones %d/%d",
             info.clipTimeSeconds, info.clipDurationSeconds,
             info.isLooping ? "ON" : "OFF",
-            info.hasAnimation ? "YES" : "NO (static pose)");
+            info.hasAnimation ? "YES" : "NO (static pose)",
+            info.matchedBoneCount, info.totalBoneCount);
+        if (!info.isBoneMatchUsable) {
+            UiDraw::DrawText(
+                textX, panelY + layout.Scale(112.0f),
+                "Bone names do not match. Use Mixamo import in the editor.",
+                UiDraw::ColorGold(), UiDraw::FontRole::Caption, scale);
+        }
         UiDraw::DrawTextFormat(
             textX, panelY + layout.Scale(90.0f), UiDraw::ColorText(),
             UiDraw::FontRole::Caption, scale, 255, UiDraw::TextAlign::Left,
@@ -2036,10 +2043,17 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
         UiDraw::DrawTextFormat(
             textX, panelY + layout.Scale(66.0f), UiDraw::ColorText(),
             UiDraw::FontRole::Caption, scale, 255, UiDraw::TextAlign::Left,
-            "clip: %.2f / %.2fs  loop %s  attached %s",
+            "clip: %.2f / %.2fs  loop %s  attached %s  bones %d/%d",
             info.clipTimeSeconds, info.clipDurationSeconds,
             info.isLooping ? "ON" : "OFF",
-            info.hasAnimation ? "YES" : "NO (static pose)");
+            info.hasAnimation ? "YES" : "NO (static pose)",
+            info.matchedBoneCount, info.totalBoneCount);
+        if (!info.isBoneMatchUsable) {
+            UiDraw::DrawText(
+                textX, panelY + layout.Scale(112.0f),
+                "Bone names do not match. Use Mixamo import in the editor.",
+                UiDraw::ColorGold(), UiDraw::FontRole::Caption, scale);
+        }
         UiDraw::DrawTextFormat(
             textX, panelY + layout.Scale(90.0f), UiDraw::ColorText(),
             UiDraw::FontRole::Caption, scale, 255, UiDraw::TextAlign::Left,
@@ -2048,26 +2062,26 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
             info.isAiming ? "YES" : "NO");
     }
     UiDraw::DrawTextFormat(
-        textX, panelY + layout.Scale(118.0f), UiDraw::ColorMuted(),
+        textX, panelY + layout.Scale(142.0f), UiDraw::ColorMuted(),
         UiDraw::FontRole::Caption, scale, 255, UiDraw::TextAlign::Left,
         "playback x%.2f   config: %s", animationPreviewSpeedScale_,
         tuningConfig_.GetConfigPathString().empty()
             ? "(defaults)"
             : tuningConfig_.GetConfigPathString().c_str());
     UiDraw::DrawText(
-        textX, panelY + layout.Scale(146.0f),
+        textX, panelY + layout.Scale(170.0f),
         "WASD: move  Space: jump  X: dodge  Left click: shoot/aim",
         UiDraw::ColorText(), UiDraw::FontRole::Caption, scale);
     UiDraw::DrawText(
-        textX, panelY + layout.Scale(170.0f),
+        textX, panelY + layout.Scale(194.0f),
         "Right click/C: coin  Tab: player/enemy  Enemy: click/Z attack",
         UiDraw::ColorText(), UiDraw::FontRole::Caption, scale);
     UiDraw::DrawText(
-        textX, panelY + layout.Scale(194.0f),
+        textX, panelY + layout.Scale(218.0f),
         "Right drag/Q/E: camera  Wheel: zoom  P: pause  N: step",
         UiDraw::ColorText(), UiDraw::FontRole::Caption, scale);
     UiDraw::DrawText(
-        textX, panelY + layout.Scale(218.0f),
+        textX, panelY + layout.Scale(242.0f),
         "1-4: speed x0.25/x0.5/x1/x2  R: reload  Esc: exit",
         UiDraw::ColorText(), UiDraw::FontRole::Caption, scale);
 }

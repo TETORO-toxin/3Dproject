@@ -92,7 +92,20 @@ void Player::LoadModelAndAnimations(AssetManager& assetManager)
         clip.modelHandle = modelHandle;
         clip.durationSeconds = source.durationSeconds;
         clip.path = source.path;
-        DebugLog::Write("Player: アニメーション読み込み成功 path=%s\n",
-                        source.path.c_str());
+        // 本体とボーン名を照合する。別リグのアニメーションを直接
+        // 入れた場合は、Tポーズのまま浮いたり震えたりするため使わない。
+        clip.boneMatch =
+            EvaluateAnimationBoneMatch(baseModelHandle_, modelHandle);
+        DebugLog::Write(
+            "Player: アニメーション読み込み成功 path=%s bones=%d/%d usable=%s\n",
+            source.path.c_str(), clip.boneMatch.matchedCount,
+            clip.boneMatch.totalCount,
+            clip.boneMatch.isUsable ? "YES" : "NO");
+        if (!clip.boneMatch.isUsable) {
+            DebugLog::Write(
+                "Player: ボーン名が合っていないため動きません path=%s "
+                "「Mixamoアニメーションを入れる」から取り込んでください\n",
+                source.path.c_str());
+        }
     }
 }

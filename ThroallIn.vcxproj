@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|Win32">
@@ -24,6 +24,7 @@
     <ClCompile Include="App\SceneManager.cpp" />
     <ClCompile Include="App\TitleScene.cpp" />
     <ClCompile Include="Code\WinMain.cpp" />
+    <ClCompile Include="Game\AnimationAttach.cpp" />
     <ClCompile Include="Game\Animator.cpp" />
     <ClCompile Include="Game\Arena.cpp" />
     <ClCompile Include="Game\CameraRig.cpp" />
@@ -52,6 +53,7 @@
     <ClInclude Include="App\SceneManager.h" />
     <ClInclude Include="App\TitleLogoImage.h" />
     <ClInclude Include="App\TitleScene.h" />
+    <ClInclude Include="Game\AnimationAttach.h" />
     <ClInclude Include="Game\Animator.h" />
     <ClInclude Include="Game\Arena.h" />
     <ClInclude Include="Game\CameraRig.h" />

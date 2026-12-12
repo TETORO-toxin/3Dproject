@@ -224,7 +224,9 @@ void Enemy::Update(float deltaTime,
         }
     }
 
-    if (attachedAnimationIndex_ == -1 && modelHandle_ != -1) {
+    if (attachedAnimationIndex_ == -1 && modelHandle_ != -1 &&
+        !hasAttemptedCurrentAnimation_) {
+        // アタッチ失敗時に毎フレーム付け直すと震えるため、1回だけ試す。
         PlayAnimation(currentAnimation_, isAnimationLooping_);
     }
 
@@ -414,6 +416,7 @@ void Enemy::Draw() const
     drawPosition = VAdd(drawPosition, VScale(right, typeTuning.offset.x));
     drawPosition.y += typeTuning.offset.y;
     drawPosition = VAdd(drawPosition, VScale(forward, typeTuning.offset.z));
+    drawPosition = VAdd(drawPosition, rootMotionCorrection_);
     const float modelScale = typeTuning.scale;
     const float modelYaw = yaw_ + tuningConfig_->GetValues().enemy
                                       .yawOffsetDegrees *
