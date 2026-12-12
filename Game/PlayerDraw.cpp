@@ -620,6 +620,8 @@ void Player::Draw() const
         drawPosition = VAdd(drawPosition, VScale(right, tuning.offset.x));
         drawPosition.y += tuning.offset.y;
         drawPosition = VAdd(drawPosition, VScale(forward, tuning.offset.z));
+        // 腰移動の正規化補正。足元オフセットとは別に1回だけ足す。
+        drawPosition = VAdd(drawPosition, rootMotionCorrection_);
         // アニメーションが無いモデル（VRM取込直後など）は、
         // 静止ポーズのまま滑らないよう上下動と前傾を付ける。
         float pitch = 0.0f;

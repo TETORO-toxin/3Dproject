@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "AnimationAttach.h"
 #include "Animator.h"
 #include "DxLib.h"
 #include "SpringBone.h"
@@ -83,6 +84,9 @@ public:
         bool isAttacking = false;
         bool isLooping = true;
         bool hasAnimation = false;
+        int matchedBoneCount = 0;
+        int totalBoneCount = 0;
+        bool isBoneMatchUsable = true;
     };
 
     /// @brief 現在のアニメーター状態をプレビュー表示用に返す。
@@ -144,6 +148,7 @@ private:
         int modelHandle = -1; ///< AssetManager所有。解放しない。
         float playbackSpeed = 1.0f;
         std::string path; ///< ログ表示用のアニメーションパス。
+        AnimationBoneMatch boneMatch; ///< 本体とのボーン名照合結果。
     };
 
     void LoadAnimations(AssetManager& assetManager);
@@ -184,6 +189,8 @@ private:
     BehaviorTreeAnimator animator_; ///< ステート選択はツリー評価に任せる。
     AnimatorParameters lastAnimatorParameters_{}; ///< プレビュー表示用。
     AnimatorState previousAnimatorState_ = AnimatorState::Idle;
+    bool hasAttemptedCurrentAnimation_ = false; ///< 再アタッチの繰り返し防止。
+    VECTOR rootMotionCorrection_ = VGet(0.0f, 0.0f, 0.0f); ///< 腰移動の補正量。
 
     const NavMesh* navMesh_ = nullptr;
     VECTOR targetPosition_{};

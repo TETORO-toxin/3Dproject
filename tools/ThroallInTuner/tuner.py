@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """THROALL`IN 外部エディタ。
 
 Unity Editor風のレイアウトで、config/tuning.json を編集する。
@@ -1286,7 +1286,8 @@ class TunerApp:
 
     def _path_row(self, parent, label, path, file_types, source_path=None,
                   allow_fbx=False, allow_vrm=False, import_dir=None,
-                  attach_label=None, import_stem=None, auto_save=False):
+                  attach_label=None, import_stem=None, auto_save=False,
+                  is_animation_slot=False):
         ttk.Label(parent, text=label).pack(anchor=tk.W, pady=(4, 0))
         row = ttk.Frame(parent, style="Panel.TFrame")
         row.pack(fill=tk.X, pady=1)
@@ -1403,6 +1404,14 @@ class TunerApp:
                 else:
                     self.log(f"アタッチしました（{attach_label or label}）: "
                              f"{value}。保存すると設定へ残ります。", "ok")
+                if is_animation_slot:
+                    # 別モデルのアニメーションを直接入れるとボーン名が
+                    # 合わず、Tポーズのまま浮いたり震えたりする。
+                    self.log(
+                        "注意: アニメーションを直接入れた場合、対象モデルと"
+                        "ボーン名が合わないと動きません。Mixamoの場合は"
+                        "上部の「Mixamoアニメーションを入れる」から"
+                        "取り込んでください。", "warning")
             except Exception as error:  # noqa: BLE001 - 無言失敗を防ぐ
                 self.log(f"アタッチ失敗（{attach_label or label}）: {error}",
                          "error")
@@ -1478,7 +1487,15 @@ class TunerApp:
         self._path_row(
             body, "モデル（.mv1）", (*path, "path"),
             [("DxLibモデル", "*.mv1"), ("すべてのファイル", "*.*")],
-            source_path=(*path, "sourcePath"), allow_fbx=True)
+            source_path=(*path, "sourcePath"), allow_fbx=True,
+            is_animation_slot=True)
+        self._note(body, "別モデルのアニメーションを直接入れると、"
+                         "ボーン名が合わずに動かない場合があります。"
+                         "Mixamoの場合は上部の「Mixamoアニメーションを"
+                         "入れる」から取り込んでください。")
+        ttk.Button(
+            body, text="Mixamoアニメーションを入れる",
+            command=self.choose_mixamo_animation).pack(anchor=tk.W, pady=2)
         self._number_row(
             body, "再生時間（秒）", (*path, "durationSeconds"),
             0.0 if allow_zero_duration else 0.05, 10.0, 0.01)

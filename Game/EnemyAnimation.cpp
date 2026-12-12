@@ -89,6 +89,24 @@ void Enemy::LoadAnimations(AssetManager& assetManager)
                                          source.variantPath});
         clip.playbackSpeed = source.playbackSpeed;
         clip.path = animationTuning.path;
+        if (clip.modelHandle != -1 && modelHandle_ != -1) {
+            clip.boneMatch =
+                EvaluateAnimationBoneMatch(modelHandle_, clip.modelHandle);
+            if (!animationTuning.path.empty()) {
+                DebugLog::Write(
+                    "Enemy: ボーン照合 path=%s bones=%d/%d usable=%s\n",
+                    animationTuning.path.c_str(),
+                    clip.boneMatch.matchedCount, clip.boneMatch.totalCount,
+                    clip.boneMatch.isUsable ? "YES" : "NO");
+                if (!clip.boneMatch.isUsable) {
+                    DebugLog::Write(
+                        "Enemy: ボーン名が合っていないため動きません "
+                        "path=%s「Mixamoアニメーションを入れる」から"
+                        "取り込んでください\n",
+                        animationTuning.path.c_str());
+                }
+            }
+        }
         if (!animationTuning.path.empty()) {
             DebugLog::Write(
                 "Enemy: アニメーション読み込み%s path=%s\n",
@@ -115,11 +133,14 @@ void Enemy::PlayAnimation(EnemyAnimation animation, bool isLooping,
     const float previousSpeedScale = playbackSpeedScale_;
     blendDurationSeconds_ = std::max(0.0f, blendSeconds);
     playbackSpeedScale_ = playbackSpeedScale;
-    if (animation == currentAnimation_ && attachedAnimationIndex_ != -1 &&
-        blendRate_ >= 1.0f) {
+    if (animation == currentAnimation_ &&
+        (attachedAnimationIndex_ != -1 || hasAttemptedCurrentAnimation_)) {
+        // 同じアニメーションを毎フレーム付け直すと再生時刻が戻り、
+        // 震えて見える。失敗時も付け直しを繰り返さない。
         isAnimationLooping_ = isLooping;
         return;
     }
+    hasAttemptedCurrentAnimation_ = true;
 
     // 直前のアニメーションはブレンド用に1つだけ残す。
     if (previousAttachedAnimationIndex_ != -1 && modelHandle_ != -1) {
@@ -151,7 +172,9 @@ void Enemy::PlayAnimation(EnemyAnimation animation, bool isLooping,
     }
 
     const AnimationClip& clip = animationClips_[static_cast<size_t>(animation)];
-    if (clip.modelHandle == -1 || modelHandle_ == -1) {
+    if (clip.modelHandle == -1 || modelHandle_ == -1 ||
+        !clip.boneMatch.isUsable) {
+        // ボーン名が合わない場合はアタッチせず静止ポーズで表示する。
         return;
     }
 
@@ -243,6 +266,11 @@ Enemy::AnimationPreviewInfo Enemy::GetAnimationPreviewInfo() const
     info.isAttacking = lastAnimatorParameters_.isAttacking;
     info.isLooping = isAnimationLooping_;
     info.hasAnimation = attachedAnimationIndex_ != -1;
+    const AnimationClip& clip =
+        animationClips_[static_cast<size_t>(currentAnimation_)];
+    info.matchedBoneCount = clip.boneMatch.matchedCount;
+    info.totalBoneCount = clip.boneMatch.totalCount;
+    info.isBoneMatchUsable = clip.boneMatch.isUsable;
     return info;
 }
 
@@ -305,6 +333,24 @@ void Enemy::UpdateAnimation(float deltaTime)
             MV1DetachAnim(modelHandle_, previousAttachedAnimationIndex_);
             previousAttachedAnimationIndex_ = -1;
         }
+    }
+    // 腰の移動を正規化し、足が地面から離れないよう補正する。
+    {
+        const EnemyTuning& enemyTuning = tuningConfig_->GetValues().enemy;
+        const EnemyTypeTuning& correctionTypeTuning =
+            type_ == EnemyType::Heavy
+                ? enemyTuning.heavy
+                : (type_ == EnemyType::Shooter ? enemyTuning.shooter
+                                               : enemyTuning.melee);
+        const VECTOR targetCorrection =
+            attachedAnimationIndex_ != -1 && modelHandle_ != -1
+                ? CalculateRootMotionCorrection(
+                      modelHandle_, clip.boneMatch,
+                      correctionTypeTuning.scale,
+                      yaw_ + enemyTuning.yawOffsetDegrees * DX_PI_F / 180.0f)
+                : VGet(0.0f, 0.0f, 0.0f);
+        rootMotionCorrection_ = SmoothRootMotionCorrection(
+            rootMotionCorrection_, targetCorrection, deltaTime);
     }
     // アニメーション適用後に揺れものを重ねる。直接描画の共有ハンドルには
     // 触らない。設定が無ければ何もしない。

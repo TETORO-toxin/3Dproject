@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "AnimationAttach.h"
 #include "Animator.h"
 #include "DxLib.h"
 #include "SpringBone.h"
@@ -118,6 +119,9 @@ public:
         bool isAiming = false;
         bool isLooping = true;
         bool hasAnimation = false; ///< 現在ステートにアニメーションが付いているか。
+        int matchedBoneCount = 0;  ///< 名前が一致した主要ボーン数。
+        int totalBoneCount = 0;    ///< アニメーション側の主要ボーン数。
+        bool isBoneMatchUsable = true; ///< ボーン名が合って動くか。
     };
 
     /// @brief 現在のアニメーター状態をプレビュー表示用に返す。
@@ -174,6 +178,7 @@ private:
         int modelHandle = -1; ///< AssetManager所有。解放しない。
         float durationSeconds = 1.0f; ///< 見た目の再生速度に合わせた長さ。
         std::string path; ///< ログ表示用のアニメーションパス。
+        AnimationBoneMatch boneMatch; ///< 本体とのボーン名照合結果。
     };
 
     /// @brief 下半身／上半身レイヤーごとの再生状態。
@@ -316,6 +321,7 @@ private:
     BehaviorTreeAnimator animator_; ///< ステート選択はツリー評価に任せる。
     AnimatorParameters lastAnimatorParameters_{}; ///< プレビュー表示用。
     AnimatorState previousAnimatorState_ = AnimatorState::Idle;
+    VECTOR rootMotionCorrection_ = VGet(0.0f, 0.0f, 0.0f); ///< 腰移動の補正量。
 
     std::array<Coin, 3> coins_{};
     int availableCoinCount_ = 3;

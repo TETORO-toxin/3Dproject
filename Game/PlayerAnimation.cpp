@@ -129,6 +129,9 @@ Player::AnimationPreviewInfo Player::GetAnimationPreviewInfo() const
                     upperAnimation_.hasCurrentAnimation;
     info.isLooping = lowerAnimation_.isCurrentLooping;
     info.hasAnimation = lowerAnimation_.currentAttachIndex != -1;
+    info.matchedBoneCount = clip.boneMatch.matchedCount;
+    info.totalBoneCount = clip.boneMatch.totalCount;
+    info.isBoneMatchUsable = clip.boneMatch.isUsable;
     return info;
 }
 
@@ -141,7 +144,10 @@ void Player::AttachAnimation(AnimationLayerState& layerState,
 {
     layerState.blendDurationSeconds = std::max(0.0f, blendSeconds);
     const AnimationClip& clip = animationClips_[static_cast<size_t>(animation)];
-    if (clip.modelHandle == -1 || baseModelHandle_ == -1) {
+    if (clip.modelHandle == -1 || baseModelHandle_ == -1 ||
+        !clip.boneMatch.isUsable) {
+        // ボーン名が合わないアニメーションはアタッチしない。付けると
+        // ルートだけ動いてTポーズのまま浮いたり震えたりするため。
         // アニメーションが無い場合も状態だけ進め、描画側の
         // 上下動・前傾の代替表示に使う。
         if (layerState.currentAttachIndex != -1 &&
@@ -219,6 +225,24 @@ void Player::UpdateAnimation(float deltaTime)
 {
     UpdateAnimationLayer(lowerAnimation_, deltaTime, false);
     UpdateAnimationLayer(upperAnimation_, deltaTime, true);
+    // 腰の移動を正規化し、足が地面から離れないよう補正する。
+    // アニメーションが無い場合は補正をゼロへ戻す。
+    {
+        const PlayerTuning& playerTuning =
+            tuningConfig_->GetValues().player;
+        const AnimationClip& currentClip = animationClips_[static_cast<size_t>(
+            lowerAnimation_.currentAnimation)];
+        const VECTOR targetCorrection =
+            lowerAnimation_.currentAttachIndex != -1
+                ? CalculateRootMotionCorrection(
+                      baseModelHandle_, currentClip.boneMatch,
+                      playerTuning.scale,
+                      currentYaw_ +
+                          playerTuning.yawOffsetDegrees * DX_PI_F / 180.0f)
+                : VGet(0.0f, 0.0f, 0.0f);
+        rootMotionCorrection_ = SmoothRootMotionCorrection(
+            rootMotionCorrection_, targetCorrection, deltaTime);
+    }
     // アニメーション適用後に揺れものを重ねる。設定が無ければ何もしない。
     const PlayerTuning& tuning = tuningConfig_->GetValues().player;
     const VECTOR forward =
