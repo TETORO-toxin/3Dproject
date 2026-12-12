@@ -3688,7 +3688,10 @@ void ResolveCameraCollision(VECTOR& cameraPosition, const VECTOR& targetPosition
             RaycastDistance(targetPosition, direction, distance);
         if (hitDistance >= 0.0f) {
             // 壁の手前で止め、めり込みと画面の真っ暗化を避ける。
-            const float safeDistance = std::max(1.2f, hitDistance - 0.45f);
+            // 下限を大きくすると近い壁の内側へ入ってしまうため、
+            // 実際の距離を超えない範囲で止める。
+            const float safeDistance =
+                std::clamp(hitDistance - 0.45f, 0.35f, distance);
             cameraPosition =
                 VAdd(targetPosition, VScale(direction, safeDistance));
         }

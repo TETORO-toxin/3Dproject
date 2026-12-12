@@ -91,4 +91,14 @@ private:
     float shakeAmount_ = 0.0f;
     float recoilOffset_ = 0.0f;
     float recoilVelocity_ = 0.0f;
+
+    // 壁際の寄せ・戻しを滑らかにするための状態。距離上限は急に
+    // 切り替えず、速度上限とヒステリシスで往復を止める。
+    float collisionLimit_ = -1.0f;
+    float lockOnSideSign_ = 1.0f;
+    float lockOnSideOffset_ = 0.0f;
+    bool hasLockOnSideOffset_ = false;
+    float smoothedAimAnchorHeight_ = 1.45f;
+    float smoothedAimSideOffset_ = 0.85f;
+    bool hasSmoothedAim_ = false;
 };

@@ -49,6 +49,11 @@ void CameraRig::ResetForBattle()
     shakeAmount_ = 0.0f;
     recoilOffset_ = 0.0f;
     recoilVelocity_ = 0.0f;
+    collisionLimit_ = -1.0f;
+    lockOnSideSign_ = 1.0f;
+    lockOnSideOffset_ = 0.0f;
+    hasLockOnSideOffset_ = false;
+    hasSmoothedAim_ = false;
 }
 
 VECTOR CameraRig::GetAimDirection() const
@@ -79,6 +84,8 @@ void CameraRig::Update(const VECTOR& playerPosition,
                        float deltaTime,
                        const AimCameraFrame& aimFrame)
 {
+    // フレーム落ちでばね積分が発散しないよう、経過時間を上限で切る。
+    deltaTime = std::clamp(deltaTime, 0.0f, 1.0f / 20.0f);
     SetCameraNearFar(0.1f, 1200.0f);
     const CameraTuning tuning = tuningConfig_ != nullptr
                                     ? tuningConfig_->GetValues().camera
@@ -123,10 +130,27 @@ void CameraRig::Update(const VECTOR& playerPosition,
         rightXZ = rightLength > 0.0001f ? VScale(rightXZ, 1.0f / rightLength)
                                         : VGet(1.0f, 0.0f, 0.0f);
 
-        // 対象に近い側の肩を選ぶ。
+        // 対象に近い側の肩を選ぶ。正面付近で符号が反転して
+        // 目標位置が跳ばないよう、ヒステリシスと平滑化を入れる。
         const VECTOR playerToTargetXZ = VGet(targetPosition.x - playerPosition.x, 0.0f, targetPosition.z - playerPosition.z);
         const float sideBias = VDot(playerToTargetXZ, rightXZ);
-        const VECTOR shoulderDirection = VScale(rightXZ, sideBias >= 0.0f ? 1.0f : -1.0f);
+        const float sideBiasRate =
+            sideBias / std::max(0.001f, VSize(playerToTargetXZ));
+        if (sideBiasRate > 0.25f) {
+            lockOnSideSign_ = 1.0f;
+        } else if (sideBiasRate < -0.25f) {
+            lockOnSideSign_ = -1.0f;
+        }
+        const float desiredSideOffset =
+            lockOnSideSign_ * tuning.lockOnSideOffset;
+        if (!hasLockOnSideOffset_) {
+            lockOnSideOffset_ = desiredSideOffset;
+            hasLockOnSideOffset_ = true;
+        } else {
+            const float sideBlend = 1.0f - std::exp(-6.0f * deltaTime);
+            lockOnSideOffset_ +=
+                (desiredSideOffset - lockOnSideOffset_) * sideBlend;
+        }
 
         // 対象が遠いほど引き、プレイヤーと対象が同時に入る距離に置く。
         const float targetDistance = VSize(playerToTargetXZ);
@@ -135,7 +159,7 @@ void CameraRig::Update(const VECTOR& playerPosition,
             tuning.lockOnMaximumDistance);
         const VECTOR cameraOffset =
             VAdd(VScale(forwardXZ, -backDistance),
-                 VAdd(VScale(shoulderDirection, tuning.lockOnSideOffset),
+                 VAdd(VScale(rightXZ, lockOnSideOffset_),
                       VGet(0.0f, tuning.lockOnHeight, 0.0f)));
         desiredPosition = VAdd(playerPosition, cameraOffset);
         // 対象だけではなく、プレイヤーとの中間寄りを見る。
@@ -252,10 +276,27 @@ void CameraRig::Update(const VECTOR& playerPosition,
         aimRight = rightLength > 0.0001f
                        ? VScale(aimRight, 1.0f / rightLength)
                        : VGet(1.0f, 0.0f, 0.0f);
-        const VECTOR anchor = aimFrame.anchor;
+        // 肩ボーン由来のアンカーはアニメーションで細かく揺れるため、
+        // プレイヤー基準の高さと横位置だけを平滑化して使う。
+        const float rawAnchorHeight = aimFrame.anchor.y - playerPosition.y;
+        if (!hasSmoothedAim_) {
+            smoothedAimAnchorHeight_ = rawAnchorHeight;
+            smoothedAimSideOffset_ = aimFrame.sideOffset;
+            hasSmoothedAim_ = true;
+        } else {
+            const float anchorBlend = 1.0f - std::exp(-10.0f * deltaTime);
+            smoothedAimAnchorHeight_ +=
+                (rawAnchorHeight - smoothedAimAnchorHeight_) * anchorBlend;
+            smoothedAimSideOffset_ +=
+                (aimFrame.sideOffset - smoothedAimSideOffset_) * anchorBlend;
+        }
+        const VECTOR anchor =
+            VGet(playerPosition.x,
+                 playerPosition.y + smoothedAimAnchorHeight_,
+                 playerPosition.z);
         const VECTOR aimDesired = VAdd(
             VSub(anchor, VScale(aimForward, tuning.aimDistance)),
-            VScale(aimRight, aimFrame.sideOffset));
+            VScale(aimRight, smoothedAimSideOffset_));
         const VECTOR aimTarget =
             VAdd(anchor, VScale(aimForward, 12.0f));
         desiredPosition = VAdd(
@@ -264,6 +305,70 @@ void CameraRig::Update(const VECTOR& playerPosition,
         if (!isTrackingTarget) {
             targetPosition_ = VAdd(VScale(targetPosition_, 1.0f - aimRate),
                                    VScale(aimTarget, aimRate));
+        }
+    }
+
+    // 壁判定の起点（ピボット）は注視点ではなくプレイヤー側に置く。
+    // 構え時の注視点は前方12mにあるため、そこを起点にすると
+    // 前方の障害物でカメラが大きく跳んでしまう。
+    VECTOR pivotPosition = VAdd(
+        playerPosition,
+        VGet(0.0f, isTrackingTarget ? 1.25f : tuning.normalHeight, 0.0f));
+    if (aimRate > 0.001f && hasSmoothedAim_) {
+        const VECTOR anchor =
+            VGet(playerPosition.x,
+                 playerPosition.y + smoothedAimAnchorHeight_,
+                 playerPosition.z);
+        pivotPosition = VAdd(VScale(pivotPosition, 1.0f - aimRate),
+                             VScale(anchor, aimRate));
+    }
+    {
+        // 目標位置を壁の手前へ寄せる。寄せ・戻しとも速度上限付きで
+        // 滑らかにし、戻しにはヒステリシスを入れて往復を止める。
+        const VECTOR toDesired = VSub(desiredPosition, pivotPosition);
+        const float desiredDistance = VSize(toDesired);
+        if (desiredDistance > 0.0001f && !isFrozenAbovePlayer_) {
+            const VECTOR direction =
+                VScale(toDesired, 1.0f / desiredDistance);
+            const float hitDistance = Arena::RaycastDistance(
+                pivotPosition, direction, desiredDistance);
+            const float allowedDistance =
+                hitDistance >= 0.0f
+                    ? std::clamp(hitDistance - 0.45f, 0.35f,
+                                 desiredDistance)
+                    : desiredDistance;
+            if (collisionLimit_ < 0.0f ||
+                !std::isfinite(collisionLimit_)) {
+                collisionLimit_ = allowedDistance;
+            } else if (allowedDistance < collisionLimit_) {
+                // 壁へ近づくときは速めに、ただし一瞬では切り替えない。
+                const float step =
+                    (collisionLimit_ - allowedDistance) *
+                    (1.0f - std::exp(-18.0f * deltaTime));
+                collisionLimit_ -=
+                    std::min(step, 20.0f * deltaTime + 0.001f);
+                collisionLimit_ =
+                    std::max(collisionLimit_, allowedDistance);
+            } else if (allowedDistance > collisionLimit_ + 0.15f) {
+                // 壁から離れたらゆっくり戻す。0.15mの不感帯で
+                // 境界付近の往復を止める。
+                // 壁が無くなった場合は少し速く戻し、構え解除や
+                // 旋回で距離が戻るまで長く待たせない。
+                const float releaseRate = hitDistance >= 0.0f ? 5.0f : 9.0f;
+                const float step =
+                    (allowedDistance - collisionLimit_) *
+                    (1.0f - std::exp(-releaseRate * deltaTime));
+                collisionLimit_ +=
+                    std::min(step, 12.0f * deltaTime + 0.001f);
+                collisionLimit_ =
+                    std::min(collisionLimit_, allowedDistance);
+            }
+            collisionLimit_ = std::clamp(collisionLimit_, 0.35f,
+                                         desiredDistance);
+            if (desiredDistance > collisionLimit_) {
+                desiredPosition = VAdd(
+                    pivotPosition, VScale(direction, collisionLimit_));
+            }
         }
     }
 
@@ -293,13 +398,68 @@ void CameraRig::Update(const VECTOR& playerPosition,
         isTrackingTarget ? kLockOnSpringStiffness : kSpringStiffness;
     const float damping =
         isTrackingTarget ? kLockOnSpringDamping : kSpringDamping;
-    const VECTOR displacement = VSub(position_, desiredPosition);
-    const VECTOR springForce = VScale(displacement, -stiffness);
-    const VECTOR dampingForce = VScale(velocity_, -damping);
-    const VECTOR acceleration = VAdd(springForce, dampingForce);
-
-    velocity_ = VAdd(velocity_, VScale(acceleration, deltaTime));
-    position_ = VAdd(position_, VScale(velocity_, deltaTime));
+    // ばねは細かく分けて積分し、フレーム落ちでも発散させない。
+    {
+        const int subSteps = std::clamp(
+            static_cast<int>(std::ceil(deltaTime * 240.0f)), 1, 12);
+        const float stepTime = deltaTime / static_cast<float>(subSteps);
+        for (int step = 0; step < subSteps; ++step) {
+            const VECTOR displacement = VSub(position_, desiredPosition);
+            const VECTOR acceleration =
+                VAdd(VScale(displacement, -stiffness),
+                     VScale(velocity_, -damping));
+            velocity_ = VAdd(velocity_, VScale(acceleration, stepTime));
+            const float speed = VSize(velocity_);
+            constexpr float kMaximumCameraSpeed = 35.0f;
+            if (speed > kMaximumCameraSpeed) {
+                velocity_ =
+                    VScale(velocity_, kMaximumCameraSpeed / speed);
+            }
+            position_ = VAdd(position_, VScale(velocity_, stepTime));
+        }
+    }
+    {
+        // 積分後の最終防衛。壁を越えていたら手前へ戻し、壁方向の
+        // 速度を消す。これをしないとばねが壁の向こうを狙い続けて
+        // 速度が溜まり、ガクガクと暴走の原因になる。
+        const VECTOR toCamera = VSub(position_, pivotPosition);
+        const float cameraDistance = VSize(toCamera);
+        if (cameraDistance > 0.0001f) {
+            const VECTOR direction =
+                VScale(toCamera, 1.0f / cameraDistance);
+            const float hitDistance = Arena::RaycastDistance(
+                pivotPosition, direction, cameraDistance);
+            if (hitDistance >= 0.0f) {
+                const float safeDistance = std::clamp(
+                    hitDistance - 0.45f, 0.35f, cameraDistance);
+                if (safeDistance < cameraDistance) {
+                    position_ = VAdd(pivotPosition,
+                                     VScale(direction, safeDistance));
+                    const float velocityAlongWall =
+                        VDot(velocity_, direction);
+                    if (velocityAlongWall > 0.0f) {
+                        velocity_ = VSub(
+                            velocity_,
+                            VScale(direction, velocityAlongWall));
+                    }
+                    velocity_ = VScale(velocity_, 0.85f);
+                }
+            }
+        }
+        // 足場へのめり込みは速度上限付きで持ち上げる。
+        const float floorHeight =
+            Arena::SupportHeight(position_.x, position_.z, position_.y) +
+            0.45f;
+        if (position_.y < floorHeight) {
+            const float lift = std::min(
+                floorHeight - position_.y,
+                8.0f * deltaTime + 0.001f);
+            position_.y += lift;
+            if (velocity_.y < 0.0f) {
+                velocity_.y = 0.0f;
+            }
+        }
+    }
 
     // ばねで地面へめり込んだ場合は押し戻し、真上付近では固定する。
 
@@ -452,8 +612,9 @@ void CameraRig::Update(const VECTOR& playerPosition,
     const float fieldOfViewBlendRate = 1.0f - std::pow(0.001f, deltaTime);
     fieldOfView_ += (targetFieldOfView - fieldOfView_) * fieldOfViewBlendRate;
     SetupCamera_Perspective(fieldOfView_);
-    // 境界壁や柱へ大きくめり込まないよう、注視点との間で寄せる。
-    Arena::ResolveCameraCollision(position_, targetPosition_);
+    // 壁判定はピボット基準で積分前後に済ませてある。注視点を起点に
+    // すると構え時に前方12mから測ることになり跳ねるため、ここでは
+    // 行わない。
     // 揺れはばねの状態へ混ぜず、描画位置へだけ短時間加える。
     VECTOR drawPosition = position_;
     if (shakeTimer_ > 0.0f && shakeDuration_ > 0.0f) {
