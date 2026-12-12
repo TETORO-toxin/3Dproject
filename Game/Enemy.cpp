@@ -411,7 +411,10 @@ void Enemy::Draw() const
         MV1SetPosition(directAnimationModelHandle_, drawPosition);
         MV1SetRotationXYZ(directAnimationModelHandle_,
                           VGet(0.0f, modelYaw, 0.0f));
+        // 薄い板ポリゴンの両面表示のため裏面カリングを切る。
+        SetUseBackCulling(FALSE);
         MV1DrawModel(directAnimationModelHandle_);
+        SetUseBackCulling(TRUE);
         return;
     }
     if (modelHandle_ != -1) {
@@ -430,7 +433,10 @@ void Enemy::Draw() const
         MV1SetScale(modelHandle_, VGet(modelScale, modelScale, modelScale));
         MV1SetPosition(modelHandle_, drawPosition);
         MV1SetRotationXYZ(modelHandle_, VGet(pitch, modelYaw, 0.0f));
+        // 薄い板ポリゴンの両面表示のため裏面カリングを切る。
+        SetUseBackCulling(FALSE);
         MV1DrawModel(modelHandle_);
+        SetUseBackCulling(TRUE);
         return;
     }
 
