@@ -11,21 +11,18 @@ namespace ScreenProjection {
 /// @details カメラ後方では投影座標が反転して画面内へ入り込むため、
 ///          カメラ前方への深度を必須とし、画面外や端へ寄る表示を除く。
 inline bool IsVisible(float depth, float screenX, float screenY,
-                      float screenZ, int screenWidth, int screenHeight,
-                      float halfWidth, float topMargin, float bottomMargin)
+                      int screenWidth, int screenHeight)
 {
     if (!std::isfinite(depth) || !std::isfinite(screenX) ||
-        !std::isfinite(screenY) || !std::isfinite(screenZ) ||
-        screenWidth <= 0 || screenHeight <= 0) {
+        !std::isfinite(screenY) || screenWidth <= 0 || screenHeight <= 0) {
         return false;
     }
-    if (depth <= 0.35f || screenZ <= 0.0f || screenZ >= 1.0f) {
-        return false;
-    }
-    return screenX >= halfWidth &&
-           screenX <= static_cast<float>(screenWidth) - halfWidth &&
-           screenY >= topMargin &&
-           screenY <= static_cast<float>(screenHeight) - bottomMargin;
+    // ConvWorldPosToScreenPos の z は 0..1 の表示可否ではないため使わない。
+    // カメラ前方深度と、投影中心が画面内にあるかだけで判定する。
+    // パネルが画面端へ少しはみ出す場合は、呼び出し側で画面内へ寄せる。
+    return depth > 0.35f && screenX >= 0.0f &&
+           screenX <= static_cast<float>(screenWidth) && screenY >= 0.0f &&
+           screenY <= static_cast<float>(screenHeight);
 }
 
 } // namespace ScreenProjection

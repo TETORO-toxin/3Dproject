@@ -24,6 +24,11 @@ void SetTuningConfig(const TuningConfig* tuningConfig);
 /// @brief 指定位置の地面高さを返す。台・スロープ・通路の高さを含む。
 float GroundHeight(float x, float z);
 
+/// @brief 現在の高さを基準に、足場になる地面高さを返す。
+/// @details 下を通れるデッキは、その上か近くにいる場合だけ足場にする。
+///          デッキの下では床の高さを返し、上面へ吸い付かない。
+float SupportHeight(float x, float z, float referenceY);
+
 /// @brief キャラクターの接地影を描く。高さに応じて薄く広がる。
 void DrawContactShadow(const VECTOR& position, float radius);
 
@@ -43,6 +48,10 @@ float RaycastDistance(const VECTOR& origin, const VECTOR& direction,
 
 /// @brief 指定位置が柱・遮蔽物の中か。経路探索の通行不可設定に使う。
 bool IsPositionBlocked(float x, float z, float margin);
+
+/// @brief 指定した足場高さで、柱・遮蔽物・手すり等に塞がれているか。
+bool IsPositionBlockedAtHeight(float x, float z, float margin,
+                               float groundHeight);
 
 /// @brief カメラが境界壁や柱へ大きくめり込まないよう位置を寄せる。
 /// @param cameraPosition カメラ位置。必要に応じて書き換える。

@@ -11,7 +11,10 @@
 
 namespace {
 /// @brief 隣セルへ移れる高さ差の上限（m）。スロープは通り、崖は通れない。
-constexpr float kMaxStepHeight = 0.7f;
+// 1mセルで最も急な東通路スロープでも隣セル差は約0.34m。
+// これより大きい段差を崖にし、スロープ側面や台の側面から
+// 経路が入り込まないようにする。
+constexpr float kMaxStepHeight = 0.36f;
 /// @brief 塞がれた開始・目標セルから探す範囲（セル）。
 constexpr int kNearestSearchRadius = 8;
 } // namespace
@@ -39,6 +42,33 @@ void NavMesh::SetGroundHeight(int cellX, int cellZ, float groundHeight)
     if (IsInRange(cellX, cellZ)) {
         groundHeights_[ToIndex(cellX, cellZ)] = groundHeight;
     }
+}
+
+void NavMesh::ErodeCliffEdges()
+{
+    std::vector<char> eroded = isWalkableCells_;
+    constexpr int kDirections[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    for (int cellZ = 0; cellZ < height_; ++cellZ) {
+        for (int cellX = 0; cellX < width_; ++cellX) {
+            if (!IsWalkable(cellX, cellZ)) {
+                continue;
+            }
+            const float height = CellHeight(cellX, cellZ);
+            if (height <= 0.35f) {
+                continue;
+            }
+            for (const auto& direction : kDirections) {
+                const int nextX = cellX + direction[0];
+                const int nextZ = cellZ + direction[1];
+                if (!IsInRange(nextX, nextZ) ||
+                    CellHeight(nextX, nextZ) < height - kMaxStepHeight) {
+                    eroded[ToIndex(cellX, cellZ)] = 0;
+                    break;
+                }
+            }
+        }
+    }
+    isWalkableCells_ = eroded;
 }
 
 bool NavMesh::IsWalkable(int cellX, int cellZ) const
@@ -180,7 +210,11 @@ std::vector<VECTOR> NavMesh::FindPath(const VECTOR& start,
             }
             if (direction[0] != 0 && direction[1] != 0 &&
                 (!IsWalkable(currentX + direction[0], currentZ) ||
-                 !IsWalkable(currentX, currentZ + direction[1]))) {
+                 !IsWalkable(currentX, currentZ + direction[1]) ||
+                 std::abs(CellHeight(currentX + direction[0], currentZ) -
+                          currentHeight) > kMaxStepHeight ||
+                 std::abs(CellHeight(currentX, currentZ + direction[1]) -
+                          currentHeight) > kMaxStepHeight)) {
                 continue;
             }
             const float heightDifference =
@@ -221,29 +255,50 @@ std::vector<VECTOR> NavMesh::FindPath(const VECTOR& start,
     }
     std::reverse(orderedCells.begin(), orderedCells.end());
 
+    // 経路点を間引くと、スロープ入口の角を切って側面へ突っ込む。
+    // セル中心をすべて返し、実際に歩ける高さの連続した経路を辿らせる。
     std::vector<VECTOR> waypoints;
     waypoints.reserve(orderedCells.size());
-    for (size_t i = 0; i < orderedCells.size(); ++i) {
-        const bool isEndpoint = i == 0 || i + 1 == orderedCells.size();
-        bool isTurnPoint = false;
-        if (!isEndpoint) {
-            const int previous = orderedCells[i - 1];
-            const int current = orderedCells[i];
-            const int next = orderedCells[i + 1];
-            isTurnPoint =
-                (current % width_ - previous % width_ !=
-                 next % width_ - current % width_) ||
-                (current / width_ - previous / width_ !=
-                 next / width_ - current / width_);
-        }
-        if (isEndpoint || isTurnPoint) {
-            const int cell = orderedCells[i];
-            waypoints.push_back(CellToWorld(cell % width_, cell / width_));
-        }
+    for (const int cell : orderedCells) {
+        waypoints.push_back(CellToWorld(cell % width_, cell / width_));
     }
     if (targetIndex == goalIndex && !waypoints.empty()) {
-        // 最後はセル中心ではなく実際の目標位置へ向かわせる。
-        waypoints.back() = VGet(goal.x, CellHeight(goalX, goalZ), goal.z);
+        // 目標が目標セル内にある場合だけ、セル中心ではなく実際の位置へ
+        // 向かわせる。寄せたセルから目標へ直進して崖を切らないため。
+        const VECTOR goalCellCenter = CellToWorld(goalX, goalZ);
+        int originalGoalX = 0;
+        int originalGoalZ = 0;
+        const bool isOriginalGoalCell =
+            WorldToCell(goal, originalGoalX, originalGoalZ) &&
+            originalGoalX == goalX && originalGoalZ == goalZ;
+        const float offsetX = goal.x - goalCellCenter.x;
+        const float offsetZ = goal.z - goalCellCenter.z;
+        bool isExactGoalWalkable = isOriginalGoalCell &&
+            offsetX * offsetX + offsetZ * offsetZ <=
+                cellSize_ * cellSize_ * 0.5625f &&
+            std::abs(goal.y - goalCellCenter.y) <= kMaxStepHeight;
+        if (isExactGoalWalkable && waypoints.size() >= 2) {
+            // 最後の直線が塞がれたセルの角を切らないか確認する。
+            const VECTOR previous = waypoints[waypoints.size() - 2];
+            for (int i = 1; i < 8; ++i) {
+                const float ratio = static_cast<float>(i) / 8.0f;
+                const VECTOR sample = VGet(
+                    previous.x + (goal.x - previous.x) * ratio, goal.y,
+                    previous.z + (goal.z - previous.z) * ratio);
+                int sampleX = 0;
+                int sampleZ = 0;
+                if (!WorldToCell(sample, sampleX, sampleZ) ||
+                    !IsWalkable(sampleX, sampleZ) ||
+                    std::abs(CellHeight(sampleX, sampleZ) -
+                             goalCellCenter.y) > kMaxStepHeight) {
+                    isExactGoalWalkable = false;
+                    break;
+                }
+            }
+        }
+        if (isExactGoalWalkable) {
+            waypoints.back() = VGet(goal.x, goalCellCenter.y, goal.z);
+        }
     }
     return waypoints;
 }

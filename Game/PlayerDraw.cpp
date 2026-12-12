@@ -1043,9 +1043,8 @@ void Player::DrawCombatEffects() const
         const float depth =
             VDot(cameraForwardUnit, VSub(number.position, cameraPosition));
         const VECTOR screen = ConvWorldPosToScreenPos(number.position);
-        if (!ScreenProjection::IsVisible(depth, screen.x, screen.y, screen.z,
-                                         screenWidth, screenHeight, 24.0f,
-                                         24.0f, 24.0f)) {
+        if (!ScreenProjection::IsVisible(depth, screen.x, screen.y,
+                                         screenWidth, screenHeight)) {
             continue;
         }
         char text[16];

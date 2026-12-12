@@ -166,6 +166,8 @@ private:
     void UpdateAnimation(float deltaTime);
     void RequestPathTo(const VECTOR& goal);
     bool HasLineOfSight(const VECTOR& from, const VECTOR& to) const;
+    /// @brief 崖やスロープ側面を切らずに直進できるか。
+    bool HasWalkableLine(const VECTOR& from, const VECTOR& to) const;
     void AddWeakGauge(float weakGain);
     void Launch();
 

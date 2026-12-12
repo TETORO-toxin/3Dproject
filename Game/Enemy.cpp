@@ -149,32 +149,37 @@ void Enemy::RequestPathTo(const VECTOR& goal)
     if (navMesh_ == nullptr) {
         return;
     }
-
-    // 目標セルが通行不可でも追跡を止めないよう、近くの通行可能セルへ寄せる。
+    // 開始・目標セルが塞がれている場合の寄せはNavMesh側で行う。
+    // 高さを考慮して寄せるため、崖の向こうのセルへは寄せない。
     VECTOR adjustedGoal = goal;
-    int goalCellX = 0;
-    int goalCellZ = 0;
-    if (navMesh_->WorldToCell(goal, goalCellX, goalCellZ) &&
-        !navMesh_->IsWalkable(goalCellX, goalCellZ)) {
-        constexpr int kMaxSearchRadius = 10;
-        bool found = false;
-        for (int radius = 1; radius <= kMaxSearchRadius && !found; ++radius) {
-            for (int offsetX = -radius; offsetX <= radius && !found; ++offsetX) {
-                for (int offsetZ = -radius; offsetZ <= radius && !found; ++offsetZ) {
-                    if (std::max(std::abs(offsetX), std::abs(offsetZ)) != radius) {
-                        continue;
-                    }
-                    const int cellX = goalCellX + offsetX;
-                    const int cellZ = goalCellZ + offsetZ;
-                    if (navMesh_->IsWalkable(cellX, cellZ)) {
-                        adjustedGoal = navMesh_->CellToWorld(cellX, cellZ);
-                        found = true;
-                    }
+    if (Arena::GroundHeight(goal.x, goal.z) > goal.y + 0.9f) {
+        // 通路の下にいる目標は、単層NavMeshでは通路上面のセルになる。
+        // 近くの出口を経路目標にし、そこから歩ける直線で下へ入らせる。
+        float bestDistanceSquared = 64.0f;
+        for (float radius = 0.5f; radius <= 8.0f; radius += 0.5f) {
+            for (int i = 0; i < 16; ++i) {
+                const float angle = DX_PI_F * 2.0f * i / 16.0f;
+                const VECTOR candidate = VGet(
+                    goal.x + std::cos(angle) * radius, goal.y,
+                    goal.z + std::sin(angle) * radius);
+                if (std::abs(Arena::GroundHeight(candidate.x,
+                                                 candidate.z) -
+                             goal.y) > 0.36f ||
+                    Arena::IsPositionBlockedAtHeight(
+                        candidate.x, candidate.z, 0.32f, goal.y)) {
+                    continue;
                 }
+                const float distanceSquared = radius * radius;
+                if (distanceSquared < bestDistanceSquared) {
+                    bestDistanceSquared = distanceSquared;
+                    adjustedGoal = candidate;
+                }
+            }
+            if (bestDistanceSquared <= radius * radius) {
+                break;
             }
         }
     }
-
     path_ = navMesh_->FindPath(position_, adjustedGoal);
     currentPathIndex_ = 0;
 }
@@ -194,18 +199,42 @@ bool Enemy::HasLineOfSight(const VECTOR& from, const VECTOR& to) const
     if (hitDistance >= 0.0f && hitDistance < distance - 0.35f) {
         return false;
     }
-    // 崖を直進で登らないよう、途中の地面が大きく盛り上がる経路も塞ぐ。
+    return true;
+}
+
+bool Enemy::HasWalkableLine(const VECTOR& from, const VECTOR& to) const
+{
+    const float offsetX = to.x - from.x;
+    const float offsetZ = to.z - from.z;
+    const float distance =
+        std::sqrt(offsetX * offsetX + offsetZ * offsetZ);
+    if (distance < 0.001f) {
+        return std::abs(to.y - from.y) <= 0.55f;
+    }
+    // 射線が見えても、崖やスロープ側面を直進できるとは限らない。
+    // 足場高さが少しずつ変わる経路だけを近道として認める。
     const int sampleCount =
-        std::clamp(static_cast<int>(distance / 0.75f), 2, 40);
-    for (int i = 1; i < sampleCount; ++i) {
+        std::clamp(static_cast<int>(distance / 0.25f) + 1, 2, 160);
+    float previousSupport =
+        Arena::SupportHeight(from.x, from.z, from.y);
+    for (int i = 1; i <= sampleCount; ++i) {
         const float ratio =
             static_cast<float>(i) / static_cast<float>(sampleCount);
-        const float sampleX = from.x + difference.x * ratio;
-        const float sampleZ = from.z + difference.z * ratio;
-        const float sampleY = from.y + difference.y * ratio;
-        if (Arena::GroundHeight(sampleX, sampleZ) > sampleY + 0.75f) {
+        const float sampleX = from.x + offsetX * ratio;
+        const float sampleZ = from.z + offsetZ * ratio;
+        const float sampleY = from.y + (to.y - from.y) * ratio;
+        const float support =
+            Arena::SupportHeight(sampleX, sampleZ, sampleY);
+        if (std::abs(support - previousSupport) > 0.42f ||
+            support > sampleY + 0.55f) {
             return false;
         }
+        if (i < sampleCount &&
+            Arena::IsPositionBlockedAtHeight(sampleX, sampleZ, 0.32f,
+                                             support)) {
+            return false;
+        }
+        previousSupport = support;
     }
     return true;
 }
@@ -225,11 +254,9 @@ void Enemy::Update(float deltaTime,
         const float previousY = position_.y;
         verticalVelocity_ -= kGravity * deltaTime;
         position_.y += verticalVelocity_ * deltaTime;
-        const float groundHeight =
-            Arena::GroundHeight(position_.x, position_.z);
         // 通路の下で打ち上がった場合はデッキ上面へ吸い付かない。
-        const float landingHeight =
-            groundHeight <= previousY + 0.35f ? groundHeight : 0.0f;
+        const float landingHeight = Arena::SupportHeight(
+            position_.x, position_.z, previousY);
         if (verticalVelocity_ <= 0.0f && position_.y <= landingHeight) {
             position_.y = landingHeight;
             isAirborne_ = false;
@@ -282,7 +309,7 @@ void Enemy::Update(float deltaTime,
            HasLineOfSight(GetChestPosition(),
                           VAdd(playerPosition, VGet(0.0f, 1.2f, 0.0f))))
         : (playerDistance <= stats.attackRange &&
-           std::abs(toPlayer.y) < 2.2f);
+           std::abs(toPlayer.y) <= 0.9f);
     if (!isAirborne_ && isInAttackRange && attackCooldownTimer_ <= 0.0f) {
         attackWindupTimer_ = stats.attackWindupSeconds;
         facePlayer();
@@ -301,14 +328,24 @@ void Enemy::Update(float deltaTime,
         RequestPathTo(targetPosition_);
     }
 
-    // 経路を辿りつつ、見通せる範囲では先のウェイポイントへ近道する。
+    const bool hasSight = HasLineOfSight(position_, playerPosition);
+    const bool canWalkToPlayer =
+        HasWalkableLine(position_, playerPosition);
+
+    // 経路を辿りつつ、歩ける直線の範囲だけ先のウェイポイントへ近道する。
+    // 射線が見えるだけでは近道にしない。崖やスロープ側面を切って
+    // 突っかかる原因になるため。
     VECTOR moveTarget = targetPosition_;
+    bool hasPathTarget = false;
     if (!path_.empty() && currentPathIndex_ < path_.size()) {
         while (currentPathIndex_ < path_.size()) {
             const VECTOR waypoint = path_[currentPathIndex_];
             const float offsetX = waypoint.x - position_.x;
             const float offsetZ = waypoint.z - position_.z;
-            if (offsetX * offsetX + offsetZ * offsetZ > 0.36f) {
+            const float arrivalRadius =
+                currentPathIndex_ == 0 ? 0.7f : 0.45f;
+            if (offsetX * offsetX + offsetZ * offsetZ >
+                arrivalRadius * arrivalRadius) {
                 break;
             }
             ++currentPathIndex_;
@@ -318,26 +355,27 @@ void Enemy::Update(float deltaTime,
             const size_t lastCheckedIndex =
                 std::min(path_.size() - 1, currentPathIndex_ + 4);
             for (size_t i = currentPathIndex_; i <= lastCheckedIndex; ++i) {
-                if (HasLineOfSight(position_, path_[i])) {
+                if (HasWalkableLine(position_, path_[i])) {
                     bestIndex = i;
                 }
             }
             currentPathIndex_ = bestIndex;
             moveTarget = path_[bestIndex];
+            hasPathTarget = true;
         }
-    } else if (navMesh_ != nullptr && !HasLineOfSight(position_, targetPosition_)) {
+    }
+    if (canWalkToPlayer) {
+        moveTarget = playerPosition;
+        hasPathTarget = true;
+    } else if (navMesh_ != nullptr && !hasPathTarget) {
         // 経路が無くても止まらない。回り込み行動へ切り替える。
         detourTimer_ = std::max(detourTimer_, 0.9f);
-    }
-    if (HasLineOfSight(position_, playerPosition)) {
-        moveTarget = playerPosition;
     }
 
     detourTimer_ = std::max(0.0f, detourTimer_ - deltaTime);
     VECTOR desiredMove = VGet(0.0f, 0.0f, 0.0f);
     if (!isAirborne_) {
-        const bool hasSight = HasLineOfSight(position_, playerPosition);
-        if (detourTimer_ > 0.0f && !hasSight) {
+        if (detourTimer_ > 0.0f && !canWalkToPlayer && !hasPathTarget) {
             // 経路が無い／壁に擦り続ける場合の代替行動。
             // プレイヤー方向へ少し寄せながら横へ回り込み、経路を取り直す。
             const float length = std::max(playerDistance, 0.001f);
@@ -364,7 +402,7 @@ void Enemy::Update(float deltaTime,
                 strafeDirection_ = -strafeDirection_;
             }
         } else if (playerDistance > stats.stopDistance ||
-                   std::abs(toPlayer.y) > 1.2f) {
+                   std::abs(toPlayer.y) > 0.6f) {
             // 遠い場合と高さが違う場合はNavMeshの経路（スロープ経由）を辿る。
             const VECTOR toTarget = VSub(moveTarget, position_);
             const float length = std::sqrt(toTarget.x * toTarget.x + toTarget.z * toTarget.z);
@@ -382,7 +420,8 @@ void Enemy::Update(float deltaTime,
         const VECTOR difference = VSub(position_, other->GetPosition());
         const float distanceSquared = difference.x * difference.x + difference.z * difference.z;
         if (distanceSquared <= 0.0001f ||
-            distanceSquared >= kSeparationRadius * kSeparationRadius) {
+            distanceSquared >= kSeparationRadius * kSeparationRadius ||
+            std::abs(difference.y) > 0.8f) {
             continue;
         }
         const float distance = std::sqrt(distanceSquared);
@@ -401,7 +440,8 @@ void Enemy::Update(float deltaTime,
             Arena::ResolveCollision(position_, type_ == EnemyType::Heavy ? 0.85f : 0.55f);
         }
         // 見通せない間は進行方向を向き、スロープを登る姿が自然に見えるようにする。
-        if (HasLineOfSight(position_, playerPosition)) {
+        if (canWalkToPlayer ||
+            (type_ == EnemyType::Shooter && hasSight)) {
             facePlayer();
         } else if (moveLength > 0.001f) {
             const float targetYaw =
@@ -418,9 +458,14 @@ void Enemy::Update(float deltaTime,
         const float movedZ = position_.z - lastPosition_.z;
         if (isMoving && !isRootMotionEnabled_ &&
             movedX * movedX + movedZ * movedZ < 0.04f &&
-            playerDistance > stats.stopDistance) {
-            detourTimer_ = 0.9f;
-            detourDirection_ = -detourDirection_;
+            (playerDistance > stats.stopDistance ||
+             std::abs(toPlayer.y) > 0.6f)) {
+            // 有効な経路がある間は回り込みで経路を捨てず、取り直す。
+            // 回り込みがスロープ側面へ突っ込む原因になっていた。
+            if (!hasPathTarget) {
+                detourTimer_ = 0.9f;
+                detourDirection_ = -detourDirection_;
+            }
             strafeDirection_ = -strafeDirection_;
             pathRecalculationTimer_ = 0.0f;
         }
@@ -431,8 +476,8 @@ void Enemy::Update(float deltaTime,
     if (!isAirborne_) {
         // スロープと段差へ追従し、高台から出たら落下する。
         // 通路の下では地面高さが頭上にあるため、そのまま下を通る。
-        const float groundHeight =
-            Arena::GroundHeight(position_.x, position_.z);
+        const float groundHeight = Arena::SupportHeight(
+            position_.x, position_.z, position_.y);
         if (groundHeight <= position_.y + 0.55f &&
             groundHeight >= position_.y - 0.9f) {
             position_.y = groundHeight;

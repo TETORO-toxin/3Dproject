@@ -217,6 +217,8 @@ void SceneManager::Initialize(bool isTuningPreview, bool isAnimationPreview)
             }
         }
     }
+    // 崖とスロープ側面の際は、敵の半径分だけ経路を内側へ寄せる。
+    navMesh_.ErodeCliffEdges();
 
     titleScene_ = std::make_unique<TitleScene>();
     titleScene_->SetTuningConfig(&tuningConfig_);
@@ -897,7 +899,7 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
             const float hitRange =
                 enemy->GetType() == EnemyType::Heavy ? 3.7f : 2.7f;
             if (horizontalDistance <= hitRange &&
-                std::abs(difference.y) < 2.2f) {
+                std::abs(difference.y) < 1.1f) {
                 player_->TakeDamage(enemy->GetAttackDamage());
             }
         }
@@ -932,20 +934,10 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
         info.depth = VDot(cameraForward, VSub(enemy->GetPosition(), cameraPosition));
 
         const VECTOR headPosition = VAdd(enemy->GetPosition(), VGet(0.0f, enemy->GetHeight(), 0.0f));
-        const float headDepth =
+        info.depth =
             VDot(cameraForward, VSub(headPosition, cameraPosition));
-        if (headDepth > 0.35f) {
-            const VECTOR screenPosition = ConvWorldPosToScreenPos(headPosition);
-            int screenWidth = 0;
-            int screenHeight = 0;
-            GetDrawScreenSize(&screenWidth, &screenHeight);
-            const float panelHalfWidth =
-                enemy->GetType() == EnemyType::Heavy ? 118.0f : 90.0f;
-            info.isHudVisible = ScreenProjection::IsVisible(
-                headDepth, screenPosition.x, screenPosition.y,
-                screenPosition.z, screenWidth, screenHeight, panelHalfWidth,
-                72.0f, 24.0f);
-        }
+        // 表示可否はポストプロセス合成後、最終描画先の大きさで判定する。
+        info.isHudVisible = info.depth > 0.35f;
     }
 
     // 接地影はモデルより先に描く。打ち上げ中も落下位置が読み取れる。
@@ -981,10 +973,25 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
     // HUDはポストプロセスの後に描き、文字の読みやすさを保つ。
     shaderManager_.CompositeWorld();
     // 敵HUDはモデル描画の後に出し、頭上表示が体に隠れないようにする。
-    for (size_t i = 0; i < enemyDrawCount; ++i) {
-        const EnemyDrawInfo& info = enemyDrawInfos[i];
-        if (info.isHudVisible) {
-            EnemyHud::Draw(*info.enemy, info.enemy == lockOnTarget_);
+    {
+        int screenWidth = 0;
+        int screenHeight = 0;
+        GetDrawScreenSize(&screenWidth, &screenHeight);
+        for (size_t i = 0; i < enemyDrawCount; ++i) {
+            const EnemyDrawInfo& info = enemyDrawInfos[i];
+            if (!info.isHudVisible) {
+                continue;
+            }
+            const VECTOR headPosition =
+                VAdd(info.enemy->GetPosition(),
+                     VGet(0.0f, info.enemy->GetHeight(), 0.0f));
+            const VECTOR screenPosition =
+                ConvWorldPosToScreenPos(headPosition);
+            if (ScreenProjection::IsVisible(info.depth, screenPosition.x,
+                                            screenPosition.y, screenWidth,
+                                            screenHeight)) {
+                EnemyHud::Draw(*info.enemy, info.enemy == lockOnTarget_);
+            }
         }
     }
     DrawBattleHud();

@@ -25,6 +25,11 @@ public:
     /// @brief セルの地面高さを設定する。段差判定とウェイポイントの高さに使う。
     void SetGroundHeight(int cellX, int cellZ, float groundHeight);
 
+    /// @brief 崖やスロープ側面に接する高い側のセルを通行不可にする。
+    /// @details 敵の半径分だけ側面から離れた経路にし、経路点へ向かう途中で
+    ///          側面衝突に押し戻されて詰まることを防ぐ。
+    void ErodeCliffEdges();
+
     /// @brief セルが通行可能か。範囲外は通行不可として扱う。
     bool IsWalkable(int cellX, int cellZ) const;
 
@@ -35,7 +40,7 @@ public:
     VECTOR CellToWorld(int cellX, int cellZ) const;
 
     /// @brief 開始位置から目標位置までの経路を返す。
-    /// @return 方向が変わる点だけに間引いたウェイポイント列。
+    /// @return セル中心を順に辿るウェイポイント列。
     ///         目標へ届かない場合は最も近づける地点までの経路。
     ///         開始位置の近くに通行可能セルが無い場合だけ空。
     std::vector<VECTOR> FindPath(const VECTOR& start, const VECTOR& goal) const;
