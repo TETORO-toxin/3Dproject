@@ -2,7 +2,7 @@
   "player": {
     "modelPath": "assets/models/mirai2.mv1",
     "modelSourcePath": "",
-    "scale": 0.04,
+    "scale": 0.024,
     "offset": {
       "x": 0.0,
       "y": 0.0,
@@ -76,7 +76,7 @@
     },
     "types": {
       "melee": {
-        "scale": 0.04,
+        "scale": 0.024,
         "offset": {
           "x": 0.0,
           "y": 0.0,
@@ -88,7 +88,7 @@
         "attackCooldownSeconds": 1.35
       },
       "shooter": {
-        "scale": 0.042,
+        "scale": 0.025,
         "offset": {
           "x": 0.0,
           "y": 0.0,
@@ -100,7 +100,7 @@
         "attackCooldownSeconds": 2.2
       },
       "heavy": {
-        "scale": 0.066,
+        "scale": 0.037,
         "offset": {
           "x": 0.0,
           "y": 0.0,
@@ -134,15 +134,15 @@
     }
   },
   "camera": {
-    "normalDistance": 14.5,
-    "normalHeight": 1.7,
+    "normalDistance": 9.5,
+    "normalHeight": 1.35,
     "normalSideOffset": 0.0,
-    "normalFieldOfViewDegrees": 61.879441874128915,
-    "lockOnMinimumDistance": 9.5,
-    "lockOnMaximumDistance": 13.0,
-    "lockOnHeight": 3.0,
-    "lockOnSideOffset": 1.7,
-    "lockOnFieldOfViewDegrees": 59.58761069360562,
+    "normalFieldOfViewDegrees": 58.0,
+    "lockOnMinimumDistance": 6.5,
+    "lockOnMaximumDistance": 10.0,
+    "lockOnHeight": 2.2,
+    "lockOnSideOffset": 1.1,
+    "lockOnFieldOfViewDegrees": 56.0,
     "mouseSensitivity": 0.0028,
     "stickYawSpeed": 3.0,
     "stickPitchSpeed": 2.3,

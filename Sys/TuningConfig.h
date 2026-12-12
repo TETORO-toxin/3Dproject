@@ -64,7 +64,7 @@ struct SpringBonesTuning {
 struct PlayerTuning {
     std::string modelPath = "assets/models/mirai2.mv1";
     std::string modelSourcePath; ///< 元の .fbx パス。ゲームは読まない。
-    float scale = 0.04f;
+    float scale = 0.024f;
     TuningVector3 offset;
     float yawOffsetDegrees = 180.0f;
     AnimationTuning idle{"assets/models/mirai_Idle.mv1", 2.0f};
@@ -83,7 +83,7 @@ struct PlayerTuning {
 
 /// @brief 敵の役割ごとの見た目設定。
 struct EnemyTypeTuning {
-    float scale = 0.04f;
+    float scale = 0.024f;
     TuningVector3 offset;
     float hitPoints = 70.0f;
     float moveSpeed = 4.7f;
@@ -100,9 +100,9 @@ struct EnemyTuning {
     AnimationTuning idle{"assets/models/NX_idle.mv1", 0.0f};
     AnimationTuning move{"assets/models/NX_move2.mv1", 0.0f};
     AnimationTuning attack{"assets/models/NX_attack.mv1", 0.0f};
-    EnemyTypeTuning melee{0.04f, TuningVector3{}, 70.0f, 4.7f, 12.0f, 1.35f};
-    EnemyTypeTuning shooter{0.042f, TuningVector3{}, 85.0f, 3.4f, 10.0f, 2.2f};
-    EnemyTypeTuning heavy{0.066f, TuningVector3{}, 280.0f, 2.3f, 26.0f, 2.0f};
+    EnemyTypeTuning melee{0.024f, TuningVector3{}, 70.0f, 4.7f, 12.0f, 1.35f};
+    EnemyTypeTuning shooter{0.025f, TuningVector3{}, 85.0f, 3.4f, 10.0f, 2.2f};
+    EnemyTypeTuning heavy{0.037f, TuningVector3{}, 280.0f, 2.3f, 26.0f, 2.0f};
     SpringBonesTuning springBones;
 };
 
@@ -118,15 +118,15 @@ struct GunTuning {
 
 /// @brief カメラ距離・視野角・感度の設定。
 struct CameraTuning {
-    float normalDistance = 14.5f;
-    float normalHeight = 1.7f;
+    float normalDistance = 9.5f;
+    float normalHeight = 1.35f;
     float normalSideOffset = 0.0f;
-    float normalFieldOfViewDegrees = 61.879441874128915f;
-    float lockOnMinimumDistance = 9.5f;
-    float lockOnMaximumDistance = 13.0f;
-    float lockOnHeight = 3.0f;
-    float lockOnSideOffset = 1.7f;
-    float lockOnFieldOfViewDegrees = 59.58761069360562f;
+    float normalFieldOfViewDegrees = 58.0f;
+    float lockOnMinimumDistance = 6.5f;
+    float lockOnMaximumDistance = 10.0f;
+    float lockOnHeight = 2.2f;
+    float lockOnSideOffset = 1.1f;
+    float lockOnFieldOfViewDegrees = 56.0f;
     float mouseSensitivity = 0.0028f;
     float stickYawSpeed = 3.0f;
     float stickPitchSpeed = 2.3f;

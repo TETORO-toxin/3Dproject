@@ -59,14 +59,14 @@ public:
 
 private:
     const TuningConfig* tuningConfig_ = nullptr; ///< 借用。所有者はSceneManager。
-    VECTOR position_ = VGet(0.0f, 4.6f, -14.0f);
+    VECTOR position_ = VGet(0.0f, 3.4f, -9.5f);
     VECTOR velocity_ = VGet(0.0f, 0.0f, 0.0f);
-    VECTOR targetPosition_ = VGet(0.0f, 1.6f, 0.0f);
+    VECTOR targetPosition_ = VGet(0.0f, 1.35f, 0.0f);
     VECTOR lastForwardXZ_ = VGet(0.0f, 0.0f, 1.0f);
 
     // オービット状態。yaw=πでカメラが-Z側に置かれ、+Z方向を向く。
     float yaw_ = DX_PI_F;
-    float pitch_ = 0.18f;
+    float pitch_ = 0.12f;
     bool hasMouseCenter_ = false;
 
     // 真上に固定された状態では入力とばねを止め、視点の暴れを防ぐ。

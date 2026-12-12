@@ -14,7 +14,7 @@
 namespace {
 
 constexpr float kTurnSpeed = 8.0f;
-constexpr float kSeparationRadius = 1.5f;
+constexpr float kSeparationRadius = 1.1f;
 constexpr float kSeparationStrength = 2.8f;
 constexpr float kPathRecalculationInterval = 0.2f;
 constexpr float kGravity = 9.8f;
@@ -45,16 +45,16 @@ EnemyStats GetStats(EnemyType type, const TuningConfig& tuningConfig)
     case EnemyType::Shooter:
         // 距離を保って撃つ。HPは中程度で、近づかれると下がる。
         return {tuning.hitPoints, tuning.moveSpeed, tuning.scale, 13.0f, 26.0f, 0.65f, tuning.attackCooldownSeconds,
-                tuning.attackDamage, 11.0f, 1.0f, 0.95f, 2.0f};
+                tuning.attackDamage, 11.0f, 1.0f, 0.62f, 1.85f};
     case EnemyType::Heavy:
         // 遅いが硬く、近接が重い。WEAKは溜まりにくく打ち上がりも低い。
-        return {tuning.hitPoints, tuning.moveSpeed, tuning.scale, 2.8f, 3.2f, 0.70f,
-                tuning.attackCooldownSeconds, tuning.attackDamage, 6.5f, 0.5f, 1.45f, 3.1f};
+        return {tuning.hitPoints, tuning.moveSpeed, tuning.scale, 2.1f, 2.5f, 0.70f,
+                tuning.attackCooldownSeconds, tuning.attackDamage, 6.5f, 0.5f, 1.0f, 2.7f};
     case EnemyType::Melee:
     default:
         // 速く寄ってくるがHPは低い。反射1回と追撃で倒せる。
-        return {tuning.hitPoints, tuning.moveSpeed, tuning.scale, 2.2f, 2.45f, 0.42f,
-                tuning.attackCooldownSeconds, tuning.attackDamage, 12.0f, 1.0f, 0.95f, 2.0f};
+        return {tuning.hitPoints, tuning.moveSpeed, tuning.scale, 1.55f, 1.85f, 0.42f,
+                tuning.attackCooldownSeconds, tuning.attackDamage, 12.0f, 1.0f, 0.62f, 1.85f};
     }
 }
 

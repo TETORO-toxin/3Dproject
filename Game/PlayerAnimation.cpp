@@ -285,7 +285,7 @@ void Player::UpdateAnimation(float deltaTime)
                 position_.y = 0.0f;
             }
             // 柱・遮蔽物・境界壁へめり込まないよう押し戻す。
-            Arena::ResolveCollision(position_, 0.55f);
+            Arena::ResolveCollision(position_, 0.42f);
         }
     }
     // アニメーション適用後に揺れものを重ねる。設定が無ければ何もしない。

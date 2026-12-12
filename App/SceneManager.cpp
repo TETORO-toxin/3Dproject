@@ -17,6 +17,7 @@
 #include "../Game/EnemyHud.h"
 #include "../Game/GameParameters.h"
 #include "../Game/Player.h"
+#include "../Game/ScreenProjection.h"
 #include "../Sys/DebugLog.h"
 #include "../Sys/UiDraw.h"
 #include "TitleScene.h"
@@ -930,11 +931,19 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
         info.depth = VDot(cameraForward, VSub(enemy->GetPosition(), cameraPosition));
 
         const VECTOR headPosition = VAdd(enemy->GetPosition(), VGet(0.0f, enemy->GetHeight(), 0.0f));
-        if (VDot(cameraForward, VSub(headPosition, cameraPosition)) > 0.001f) {
+        const float headDepth =
+            VDot(cameraForward, VSub(headPosition, cameraPosition));
+        if (headDepth > 0.35f) {
             const VECTOR screenPosition = ConvWorldPosToScreenPos(headPosition);
-            info.isHudVisible = screenPosition.z > 0.01f &&
-                                std::abs(screenPosition.x) < 10000.0f &&
-                                std::abs(screenPosition.y) < 10000.0f;
+            int screenWidth = 0;
+            int screenHeight = 0;
+            GetDrawScreenSize(&screenWidth, &screenHeight);
+            const float panelHalfWidth =
+                enemy->GetType() == EnemyType::Heavy ? 118.0f : 90.0f;
+            info.isHudVisible = ScreenProjection::IsVisible(
+                headDepth, screenPosition.x, screenPosition.y,
+                screenPosition.z, screenWidth, screenHeight, panelHalfWidth,
+                72.0f, 24.0f);
         }
     }
 
@@ -1903,7 +1912,7 @@ void SceneManager::ResetAnimationPreview()
 
     previewCameraYaw_ = 0.6f;
     previewCameraPitch_ = 0.35f;
-    previewCameraDistance_ = 11.0f;
+    previewCameraDistance_ = 8.0f;
     isAnimationPreviewPaused_ = false;
     animationPreviewSpeedScale_ = 1.0f;
     battleTimeSeconds_ = 0.0f;

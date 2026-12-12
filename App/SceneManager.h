@@ -113,7 +113,7 @@ private:
     float animationPreviewSpeedScale_ = 1.0f;
     float previewCameraYaw_ = 0.6f;
     float previewCameraPitch_ = 0.35f;
-    float previewCameraDistance_ = 18.0f;
+    float previewCameraDistance_ = 12.0f;
     int previewEnemyAnimation_ = 0;
     int previewPreviousMouseX_ = 0;
     int previewPreviousMouseY_ = 0;

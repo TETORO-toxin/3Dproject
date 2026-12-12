@@ -134,6 +134,9 @@
     <ClInclude Include="Game\EnemyHud.h">
       <Filter>Game</Filter>
     </ClInclude>
+    <ClInclude Include="Game\ScreenProjection.h">
+      <Filter>Game</Filter>
+    </ClInclude>
     <ClInclude Include="Game\GameParameters.h">
       <Filter>Game</Filter>
     </ClInclude>
