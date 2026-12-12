@@ -8,6 +8,7 @@
 
 #include "../Sys/DebugLog.h"
 #include "../Sys/TuningConfig.h"
+#include "Arena.h"
 #include "CameraRig.h"
 
 namespace {
@@ -74,6 +75,10 @@ void Player::UpdateAnimator(float deltaTime,
     const AnimatorDecision decision = animator_.Update(
         deltaTime, evaluated, tuningConfig_->GetValues().animator.player);
     previousAnimatorState_ = decision.previousState;
+    // ルートモーション設定は保存で実行中へ反映されるよう毎回取り込む。
+    isRootMotionEnabled_ = decision.isRootMotionEnabled;
+    isRootMotionVertical_ = decision.isRootMotionVertical;
+    rootMotionScale_ = decision.rootMotionScale;
     if (decision.isStateChanged) {
         const bool isFullBody = decision.state == AnimatorState::Jump ||
                                 decision.state == AnimatorState::Dodge;
@@ -132,17 +137,27 @@ Player::AnimationPreviewInfo Player::GetAnimationPreviewInfo() const
     info.matchedBoneCount = clip.boneMatch.matchedCount;
     info.totalBoneCount = clip.boneMatch.totalCount;
     info.isBoneMatchUsable = clip.boneMatch.isUsable;
+    info.isRootMotionEnabled = isRootMotionEnabled_;
+    info.isRootMotionVertical = isRootMotionVertical_;
+    info.rootMotionScale = rootMotionScale_;
+    info.rootMotionDelta = rootMotionTracker_.GetLastDelta();
+    info.rootMotionTotal = rootMotionTracker_.GetTotalDelta();
     return info;
 }
 
 void Player::AttachAnimation(AnimationLayerState& layerState,
                              PlayerAnimation animation,
                              bool isLooping,
-                             bool /*isUpperLayer*/,
+                             bool isUpperLayer,
                              float blendSeconds,
                              float playbackSpeed)
 {
     layerState.blendDurationSeconds = std::max(0.0f, blendSeconds);
+    if (!isUpperLayer) {
+        // 全身／下半身の切り替えではルート移動の基準を取り直し、
+        // クリップ間の腰位置の差を移動として数えない。
+        rootMotionTracker_.Reset();
+    }
     const AnimationClip& clip = animationClips_[static_cast<size_t>(animation)];
     if (clip.modelHandle == -1 || baseModelHandle_ == -1 ||
         !clip.boneMatch.isUsable) {
@@ -227,21 +242,44 @@ void Player::UpdateAnimation(float deltaTime)
     UpdateAnimationLayer(upperAnimation_, deltaTime, true);
     // 腰の移動を正規化し、足が地面から離れないよう補正する。
     // アニメーションが無い場合は補正をゼロへ戻す。
+    // ルートモーション有効時は、描画から差し引いた腰の移動量の
+    // 差分を位置へ加算する（描画側と相殺し、二重に動かない）。
     {
         const PlayerTuning& playerTuning =
             tuningConfig_->GetValues().player;
         const AnimationClip& currentClip = animationClips_[static_cast<size_t>(
             lowerAnimation_.currentAnimation)];
+        const float modelYaw =
+            currentYaw_ + playerTuning.yawOffsetDegrees * DX_PI_F / 180.0f;
+        const bool hasAnimation = lowerAnimation_.currentAttachIndex != -1;
         const VECTOR targetCorrection =
-            lowerAnimation_.currentAttachIndex != -1
+            hasAnimation
                 ? CalculateRootMotionCorrection(
                       baseModelHandle_, currentClip.boneMatch,
-                      playerTuning.scale,
-                      currentYaw_ +
-                          playerTuning.yawOffsetDegrees * DX_PI_F / 180.0f)
+                      playerTuning.scale, modelYaw, isRootMotionVertical_)
                 : VGet(0.0f, 0.0f, 0.0f);
         rootMotionCorrection_ = SmoothRootMotionCorrection(
             rootMotionCorrection_, targetCorrection, deltaTime);
+        const VECTOR rawDeviation =
+            hasAnimation
+                ? CalculateRootMotionRawDeviation(
+                      baseModelHandle_, currentClip.boneMatch,
+                      playerTuning.scale, modelYaw)
+                : VGet(0.0f, 0.0f, 0.0f);
+        const VECTOR rootDelta = rootMotionTracker_.Update(
+            rawDeviation, lowerAnimation_.currentTimeSeconds,
+            lowerAnimation_.isCurrentLooping, lowerAnimation_.blendRate,
+            isRootMotionEnabled_ && hasAnimation, isRootMotionVertical_,
+            rootMotionScale_);
+        if (rootDelta.x != 0.0f || rootDelta.y != 0.0f ||
+            rootDelta.z != 0.0f) {
+            position_ = VAdd(position_, rootDelta);
+            if (position_.y < 0.0f) {
+                position_.y = 0.0f;
+            }
+            // 柱・遮蔽物・境界壁へめり込まないよう押し戻す。
+            Arena::ResolveCollision(position_, 0.55f);
+        }
     }
     // アニメーション適用後に揺れものを重ねる。設定が無ければ何もしない。
     const PlayerTuning& tuning = tuningConfig_->GetValues().player;

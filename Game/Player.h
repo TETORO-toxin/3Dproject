@@ -122,6 +122,11 @@ public:
         int matchedBoneCount = 0;  ///< 名前が一致した主要ボーン数。
         int totalBoneCount = 0;    ///< アニメーション側の主要ボーン数。
         bool isBoneMatchUsable = true; ///< ボーン名が合って動くか。
+        bool isRootMotionEnabled = false; ///< 現在ステートで有効か。
+        bool isRootMotionVertical = false; ///< 上下動も位置へ反映するか。
+        float rootMotionScale = 1.0f;      ///< ルート移動量の倍率。
+        VECTOR rootMotionDelta = VGet(0.0f, 0.0f, 0.0f); ///< 今フレーム分。
+        VECTOR rootMotionTotal = VGet(0.0f, 0.0f, 0.0f); ///< ステート累計。
     };
 
     /// @brief 現在のアニメーター状態をプレビュー表示用に返す。
@@ -322,6 +327,10 @@ private:
     AnimatorParameters lastAnimatorParameters_{}; ///< プレビュー表示用。
     AnimatorState previousAnimatorState_ = AnimatorState::Idle;
     VECTOR rootMotionCorrection_ = VGet(0.0f, 0.0f, 0.0f); ///< 腰移動の補正量。
+    RootMotionTracker rootMotionTracker_; ///< ルート移動量の差分抽出。
+    bool isRootMotionEnabled_ = false;   ///< 現在ステートの設定。
+    bool isRootMotionVertical_ = false;
+    float rootMotionScale_ = 1.0f;
 
     std::array<Coin, 3> coins_{};
     int availableCoinCount_ = 3;

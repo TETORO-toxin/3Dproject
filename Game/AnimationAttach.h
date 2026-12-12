@@ -26,18 +26,71 @@ AnimationBoneMatch EvaluateAnimationBoneMatch(int baseModelHandle,
                                               int animationModelHandle);
 
 /// @brief ルート／腰の移動を打ち消す描画位置の補正量を求める。
-/// @details 水平移動はその場再生として全て打ち消し、上下動は腰高さ比で
-///          正規化した分だけ残す。単位違い（cmとm等）で腰が大きく
-///          ずれている場合も、足が地面から離れないようにする。
+/// @details 水平移動は描画から全て差し引く。その場再生ではそのまま
+///          足元が固定され、ルートモーション有効時は差し引いた分を
+///          RootMotionTracker が位置へ加算するため二重に動かない。
+///          上下動は腰高さ比で正規化した分だけ見た目に残すが、
+///          垂直ルートモーション有効時は水平と同じく全て差し引く。
+///          単位違い（cmとm等）で腰が大きくずれている場合も、
+///          足が地面から離れないようにする。
 /// @param baseModelHandle 本体モデルのハンドル。
 /// @param match アタッチ時に求めた照合結果。
 /// @param modelScale 描画時のモデルスケール。
 /// @param modelYawRadians 描画時のモデルヨー角（ラジアン）。
+/// @param isVerticalRootMotion 上下動も位置へ反映するか。
 /// @return ワールド座標での補正量。補正不要ならゼロベクトル。
 VECTOR CalculateRootMotionCorrection(int baseModelHandle,
                                      const AnimationBoneMatch& match,
                                      float modelScale,
-                                     float modelYawRadians);
+                                     float modelYawRadians,
+                                     bool isVerticalRootMotion = false);
+
+/// @brief 腰の静止位置からのずれをワールド座標で求める。
+/// @details 水平成分はモデルヨーで回し、上下成分は腰高さ比で
+///          正規化する。ルートモーションの差分抽出に使う。
+/// @return ずれ量。腰が見つからなければゼロベクトル。
+VECTOR CalculateRootMotionRawDeviation(int baseModelHandle,
+                                       const AnimationBoneMatch& match,
+                                       float modelScale,
+                                       float modelYawRadians);
+
+/// @brief ルートモーションの移動量をフレーム差分として取り出す。
+/// @details ループの巻き戻しでは開始位置へ戻る跳びを差し引き、
+///          ステート遷移・ブレンド中・無効時は差分を出さずに
+///          基準だけ更新するため、移動量が飛ばない。一時停止中は
+///          再生時刻が進まず差分もゼロになる。毎フレームの確保は無い。
+class RootMotionTracker {
+public:
+    /// @brief 基準を捨てる。ステート遷移・アタッチし直しで呼ぶ。
+    void Reset();
+
+    /// @brief 今フレームのルート移動量を求める。
+    /// @param rawDeviation CalculateRootMotionRawDeviation の結果。
+    /// @param clipTimeSeconds 現在クリップの再生時刻。
+    /// @param isLooping ループ再生か。
+    /// @param blendRate 遷移ブレンド率（1で遷移完了）。
+    /// @param isEnabled ルートモーション有効か。
+    /// @param isVerticalEnabled 上下動も位置へ反映するか。
+    /// @param scale 移動量の倍率。
+    /// @return 位置へ加算する移動量（ワールド座標）。
+    VECTOR Update(const VECTOR& rawDeviation, float clipTimeSeconds,
+                  bool isLooping, float blendRate, bool isEnabled,
+                  bool isVerticalEnabled, float scale);
+
+    VECTOR GetLastDelta() const { return lastDelta_; }
+    VECTOR GetTotalDelta() const { return totalDelta_; }
+    bool IsEnabled() const { return isEnabled_; }
+
+private:
+    bool hasPrevious_ = false;
+    VECTOR previousRaw_ = VGet(0.0f, 0.0f, 0.0f);
+    VECTOR loopStartRaw_ = VGet(0.0f, 0.0f, 0.0f);
+    VECTOR lastRawDelta_ = VGet(0.0f, 0.0f, 0.0f); ///< 巻き戻し推定用。
+    float previousClipTimeSeconds_ = 0.0f;
+    VECTOR lastDelta_ = VGet(0.0f, 0.0f, 0.0f);
+    VECTOR totalDelta_ = VGet(0.0f, 0.0f, 0.0f);
+    bool isEnabled_ = false;
+};
 
 /// @brief 補正量を滑らかに追従させる。震えを防ぐため急変させない。
 /// @param current 現在の補正量。

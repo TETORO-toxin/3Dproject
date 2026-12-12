@@ -367,9 +367,13 @@ void Enemy::Update(float deltaTime,
         std::sqrt(desiredMove.x * desiredMove.x + desiredMove.z * desiredMove.z);
     const bool isMoving = moveLength > 0.0001f && !isAirborne_;
     if (isMoving) {
-        position_.x += desiredMove.x / moveLength * stats.moveSpeed * deltaTime;
-        position_.z += desiredMove.z / moveLength * stats.moveSpeed * deltaTime;
-        Arena::ResolveCollision(position_, type_ == EnemyType::Heavy ? 0.85f : 0.55f);
+        if (!isRootMotionEnabled_) {
+            // ルートモーション有効時はアニメーションの移動量が位置を
+            // 動かすため、AIの速度では動かさず二重移動を防ぐ。
+            position_.x += desiredMove.x / moveLength * stats.moveSpeed * deltaTime;
+            position_.z += desiredMove.z / moveLength * stats.moveSpeed * deltaTime;
+            Arena::ResolveCollision(position_, type_ == EnemyType::Heavy ? 0.85f : 0.55f);
+        }
         facePlayer();
     }
     AnimatorParameters parameters;

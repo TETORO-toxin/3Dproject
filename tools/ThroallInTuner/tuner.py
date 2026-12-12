@@ -241,7 +241,9 @@ def guess_animation_slot(filename, target="player"):
 
 
 def _animator_state(blend, loop):
-    return {"blendSeconds": blend, "playbackSpeed": 1.0, "loop": loop}
+    return {"blendSeconds": blend, "playbackSpeed": 1.0, "loop": loop,
+            "rootMotion": False, "rootMotionScale": 1.0,
+            "rootMotionVertical": False}
 
 
 def _character_animator(blend):
@@ -560,6 +562,10 @@ class TunerApp:
         self.selected_spawn_index = 0
         self.selected_wave_index = 0
         self.selected_ui_element = "hitPointBar"
+        # 揺れもの一覧の選択・検索状態（Inspector再描画でも保つ）。
+        self.spring_selected_index = {"player": 0, "enemy": 0}
+        self.spring_search_text = {"player": "", "enemy": ""}
+        self.spring_group_filter = {"player": "すべて", "enemy": "すべて"}
         self.drag_target = None
         self.scene_view_mode = "3d"
         self.scene_orbit_yaw = 0.62
@@ -1583,8 +1589,121 @@ class TunerApp:
             self._animation_rows(parent, label, ("player", "animations", key))
         self._spring_bones_section(parent, "player")
 
+    # 揺れものの分類キーワード。名前とボーン名の両方を見る。
+    _SPRING_GROUP_KEYWORDS = (
+        ("髪", ("hair", "髪", "ahoge", "アホ毛", "ponytail", "ポニーテール",
+                "twin", "ツインテール", "braid", "三つ編み", "bang",
+                "前髪", "sidehair", "backhair", "fronthair", "j_sec_hair")),
+        ("アクセサリー", ("accessor", "アクセ", "ribbon", "リボン", "bow",
+                          "ear", "耳", "tail", "尻尾", "しっぽ", "wing",
+                          "羽", "hat", "帽子", "glasses", "メガネ",
+                          "necklace", "earring", "ピアス", "choker",
+                          "チョーカー", "bell", "鈴")),
+        ("スカート・服", ("skirt", "スカート", "cloth", "dress", "ドレス",
+                          "sleeve", "袖", "coat", "コート", "cape",
+                          "マント", "frill", "フリル", "apron",
+                          "エプロン", "j_sec_skirt", "j_sec_cloth")),
+    )
+    _SPRING_PRESETS = {
+        "弱め": {"stiffness": 1.5, "dragPower": 0.6,
+                 "gravityPower": 0.5, "angleLimitDegrees": 45.0},
+        "標準": {"stiffness": 1.0, "dragPower": 0.4,
+                 "gravityPower": 1.0, "angleLimitDegrees": 70.0},
+        "強め": {"stiffness": 0.5, "dragPower": 0.25,
+                 "gravityPower": 1.2, "angleLimitDegrees": 90.0},
+    }
+    _SPRING_LIMITS = {"stiffness": (0.0, 4.0), "dragPower": (0.0, 0.95),
+                      "gravityPower": (0.0, 4.0),
+                      "angleLimitDegrees": (1.0, 179.0)}
+
+    @classmethod
+    def _spring_chain_group(cls, chain):
+        text = " ".join([str(chain.get("name", ""))]
+                        + [str(b) for b in chain.get("bones", [])]).lower()
+        for group, keywords in cls._SPRING_GROUP_KEYWORDS:
+            if any(keyword in text for keyword in keywords):
+                return group
+        return "その他"
+
+    @staticmethod
+    def _spring_chain_position(chain):
+        text = " ".join([str(chain.get("name", ""))]
+                        + [str(b) for b in chain.get("bones", [])])
+        lowered = text.lower()
+        side = ""
+        if re.search(r"(?<![a-z])l(?![a-z])|left|左", lowered):
+            side = "左"
+        elif re.search(r"(?<![a-z])r(?![a-z])|right|右", lowered):
+            side = "右"
+        depth = ""
+        if "front" in lowered or "前" in text:
+            depth = "前"
+        elif "back" in lowered or "後" in text or "rear" in lowered:
+            depth = "後"
+        elif "side" in lowered or "横" in text:
+            depth = "横"
+        elif "center" in lowered or "中央" in text:
+            depth = "中央"
+        return side + depth or "位置不明"
+
+    @classmethod
+    def _spring_chain_label(cls, chains, index):
+        chain = chains[index]
+        bones = [str(b) for b in chain.get("bones", [])]
+        name = str(chain.get("name") or (bones[0] if bones else "?"))
+        same = [i for i, other in enumerate(chains)
+                if str(other.get("name") or "") == name]
+        duplicate = ""
+        if len(same) > 1:
+            duplicate = f" 同名{len(same)}件中{same.index(index) + 1}番目"
+        parent = str(chain.get("parentBone") or "")
+        path = ""
+        if bones:
+            path = bones[0] if len(bones) == 1 else \
+                f"{bones[0]} → {bones[-1]}"
+        return (f"#{index + 1} {cls._spring_chain_group(chain)}・"
+                f"{cls._spring_chain_position(chain)} {name}{duplicate}"
+                f"（{len(bones)}ボーン）"
+                + (f" 親: {parent}" if parent else "")
+                + (f" 経路: {path}" if path else ""))
+
+    def _spring_apply(self, kind, indices, values=None, multipliers=None,
+                      strength=None, description=""):
+        """複数チェーンへ一括適用する。Undo可能な1操作にする。"""
+        chains = self.config[kind]["springBones"].get("chains", [])
+        targets = [chains[i] for i in indices
+                   if 0 <= i < len(chains) and isinstance(chains[i], dict)]
+        if not targets:
+            return 0
+        if self._history_timer is not None:
+            self.root.after_cancel(self._history_timer)
+            self.push_history()
+        for chain in targets:
+            for key, (low, high) in self._SPRING_LIMITS.items():
+                current = float(chain.get(key, 0.0) or 0.0)
+                if values is not None and key in values:
+                    current = float(values[key])
+                if multipliers is not None and key in multipliers:
+                    current *= float(multipliers[key])
+                if strength is not None:
+                    factor = max(0.05, float(strength))
+                    if key in ("stiffness", "dragPower"):
+                        current /= factor
+                    else:
+                        current *= factor
+                chain[key] = max(low, min(high, current))
+        self.mark_dirty()
+        self.push_history()
+        self.log(f"揺れもの{description}を{len(targets)}チェーンへ"
+                 "適用しました（Ctrl+Zで戻せます）。", "ok")
+        scroll = self.inspector_canvas.yview()[0]
+        self.refresh_inspector()
+        self.inspector_canvas.yview_moveto(scroll)
+        self.draw_preview(force=True)
+        return len(targets)
+
     def _spring_bones_section(self, parent, kind):
-        """揺れものチェーンの一覧と調整。VRM取込時に自動で入る。"""
+        """揺れもの調整。一括・グループを中心に、個別は選択時のみ。"""
         body = self._section(parent, "揺れもの（SpringBone）")
         base = (kind, "springBones")
         spring = self.get_value(base) or {}
@@ -1595,35 +1714,207 @@ class TunerApp:
                              "ここへ入ります。設定が無いモデルでは"
                              "従来どおりアニメーションだけで動きます。")
             return
-        self._note(body, f"{len(chains)}チェーン。硬さ・減衰・重力・半径は"
-                         "保存すると実行中のゲームへも反映されます。"
-                         "ボーン名が変換後のMV1と一致しないチェーンは"
-                         "ゲーム側で自動的に無効化されます。")
-        self._number_row(body, "単位換算（m→モデル単位）",
-                         (*base, "unitScale"), 0.01, 1000, 1)
-        for index, chain in enumerate(chains[:32]):
-            if not isinstance(chain, dict):
-                continue
-            bones = chain.get("bones", [])
-            label = chain.get("name") or (bones[0] if bones else "?")
-            self._note(body, f"{index + 1}. {label}"
-                             f"（{len(bones)}ボーン、衝突球"
-                             f"{len(chain.get('colliders', []))}個）")
+        groups = {}
+        for index, chain in enumerate(chains):
+            if isinstance(chain, dict):
+                groups.setdefault(self._spring_chain_group(chain),
+                                  []).append(index)
+        summary = " / ".join(f"{name} {len(items)}件"
+                              for name, items in groups.items())
+        self._note(body, f"全{len(chains)}チェーン（{summary}）。"
+                         "まず全体かグループで調整し、必要なときだけ"
+                         "一覧から選んで個別に直してください。"
+                         "保存すると実行中のゲームへも反映されます。")
+
+        # ---- 全体の一括調整（最上部） ----
+        ttk.Label(body, text="全体の揺れ具合（一括）",
+                  style="Muted.TLabel").pack(anchor=tk.W, pady=(4, 0))
+        preset_row = ttk.Frame(body, style="Panel.TFrame")
+        preset_row.pack(fill=tk.X, pady=2)
+        ttk.Label(preset_row, text="プリセット").pack(side=tk.LEFT)
+        for preset_name, preset in self._SPRING_PRESETS.items():
+            ttk.Button(
+                preset_row, text=preset_name,
+                command=lambda name=preset_name, values=preset:
+                    self._spring_apply(
+                        kind, list(range(len(chains))), values=values,
+                        description=f"プリセット「{name}」")).pack(
+                            side=tk.LEFT, padx=2)
+        multiplier_vars = {}
+        for key, label in (("stiffness", "硬さ×"), ("dragPower", "減衰×"),
+                           ("gravityPower", "重力×"),
+                           ("angleLimitDegrees", "角度制限×")):
+            row = ttk.Frame(body, style="Panel.TFrame")
+            row.pack(fill=tk.X, pady=1)
+            ttk.Label(row, text=label, width=12).pack(side=tk.LEFT)
+            variable = tk.DoubleVar(value=1.0)
+            multiplier_vars[key] = variable
+            value_label = ttk.Label(row, text="1.00", width=6)
+            ttk.Scale(row, from_=0.25, to=2.0, variable=variable,
+                      command=lambda raw, label=value_label:
+                          label.configure(
+                              text=f"{float(raw):.2f}")).pack(
+                                  side=tk.LEFT, fill=tk.X, expand=True,
+                                  padx=4)
+            value_label.pack(side=tk.LEFT)
+        ttk.Button(
+            body, text=f"倍率を全{len(chains)}チェーンへ適用",
+            command=lambda: self._spring_apply(
+                kind, list(range(len(chains))),
+                multipliers={key: var.get()
+                             for key, var in multiplier_vars.items()},
+                description="倍率")).pack(anchor=tk.W, pady=3)
+
+        # ---- グループ単位 ----
+        ttk.Label(body, text="グループごとに調整",
+                  style="Muted.TLabel").pack(anchor=tk.W, pady=(6, 0))
+        for group_name, indices in groups.items():
+            row = ttk.Frame(body, style="Panel.TFrame")
+            row.pack(fill=tk.X, pady=1)
+            ttk.Label(row, text=f"{group_name}（{len(indices)}件）",
+                      width=20).pack(side=tk.LEFT)
+            ttk.Button(row, text="弱く",
+                       command=lambda items=list(indices), name=group_name:
+                           self._spring_apply(
+                               kind, items, strength=0.8,
+                               description=f"グループ「{name}」弱く")).pack(
+                                   side=tk.LEFT, padx=1)
+            ttk.Button(row, text="強く",
+                       command=lambda items=list(indices), name=group_name:
+                           self._spring_apply(
+                               kind, items, strength=1.25,
+                               description=f"グループ「{name}」強く")).pack(
+                                   side=tk.LEFT, padx=1)
+            variable = tk.DoubleVar(value=1.0)
+            value_label = ttk.Label(row, text="×1.00", width=7)
+            ttk.Scale(row, from_=0.25, to=2.0, variable=variable,
+                      command=lambda raw, label=value_label:
+                          label.configure(
+                              text=f"×{float(raw):.2f}")).pack(
+                                  side=tk.LEFT, fill=tk.X, expand=True,
+                                  padx=3)
+            value_label.pack(side=tk.LEFT)
+            ttk.Button(row, text="適用",
+                       command=lambda items=list(indices), name=group_name,
+                       var=variable: self._spring_apply(
+                           kind, items, strength=var.get(),
+                           description=f"グループ「{name}」倍率")).pack(
+                               side=tk.LEFT)
+        self._note(body, "グループ倍率は、大きいほど揺れます"
+                         "（硬さ・減衰は下がり、重力・角度制限は上がります）。")
+
+        # ---- 検索・絞り込みと一覧 ----
+        ttk.Label(body, text="チェーン一覧（選ぶとSceneで強調表示）",
+                  style="Muted.TLabel").pack(anchor=tk.W, pady=(6, 0))
+        search_row = ttk.Frame(body, style="Panel.TFrame")
+        search_row.pack(fill=tk.X, pady=2)
+        ttk.Label(search_row, text="検索").pack(side=tk.LEFT)
+        search_var = tk.StringVar(value=self.spring_search_text[kind])
+        ttk.Entry(search_row, textvariable=search_var).pack(
+            side=tk.LEFT, fill=tk.X, expand=True, padx=3)
+        filter_var = tk.StringVar(value=self.spring_group_filter[kind])
+        filter_box = ttk.Combobox(
+            search_row, textvariable=filter_var, state="readonly",
+            values=["すべて"] + list(groups), width=14)
+        filter_box.pack(side=tk.LEFT)
+        list_frame = ttk.Frame(body, style="Panel.TFrame")
+        list_frame.pack(fill=tk.X)
+        scrollbar = ttk.Scrollbar(list_frame, orient=tk.VERTICAL)
+        listbox = tk.Listbox(list_frame, height=8, exportselection=False,
+                             yscrollcommand=scrollbar.set)
+        scrollbar.configure(command=listbox.yview)
+        listbox.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        count_label = ttk.Label(body, text="", style="Muted.TLabel")
+        count_label.pack(anchor=tk.W)
+        visible_indices = []
+
+        # ---- 個別調整（折りたたみ） ----
+        individual_toggle = ttk.Button(body, text="▶ 個別調整")
+        individual_toggle.pack(anchor=tk.W, pady=(4, 0))
+        individual = ttk.Frame(body, style="Panel.TFrame")
+        individual_open = {"value": False}
+
+        def rebuild_individual():
+            for child in individual.winfo_children():
+                child.destroy()
+            index = self.spring_selected_index[kind]
+            if not (0 <= index < len(chains)):
+                self._note(individual, "一覧からチェーンを選んでください。")
+                return
+            self._note(individual,
+                       self._spring_chain_label(chains, index))
             chain_base = (*base, "chains", index)
-            self._number_row(body, "  硬さ", (*chain_base, "stiffness"),
-                             0, 4, 0.05)
-            self._number_row(body, "  減衰", (*chain_base, "dragPower"),
-                             0, 0.95, 0.01)
-            self._number_row(body, "  重力", (*chain_base, "gravityPower"),
-                             0, 4, 0.05)
-            self._number_row(body, "  半径（m）", (*chain_base, "hitRadius"),
-                             0, 0.5, 0.005)
-            self._number_row(body, "  角度制限（度）",
+            self._number_row(individual, "硬さ",
+                             (*chain_base, "stiffness"), 0, 4, 0.05)
+            self._number_row(individual, "減衰",
+                             (*chain_base, "dragPower"), 0, 0.95, 0.01)
+            self._number_row(individual, "重力",
+                             (*chain_base, "gravityPower"), 0, 4, 0.05)
+            self._number_row(individual, "半径（m）",
+                             (*chain_base, "hitRadius"), 0, 0.5, 0.005)
+            self._number_row(individual, "角度制限（度）",
                              (*chain_base, "angleLimitDegrees"),
                              1, 179, 1)
-        if len(chains) > 32:
-            self._note(body, f"残り{len(chains) - 32}チェーンは"
-                             "設定ファイルの値のまま使われます。")
+
+        def toggle_individual():
+            individual_open["value"] = not individual_open["value"]
+            if individual_open["value"]:
+                individual.pack(fill=tk.X, padx=4, pady=2)
+                individual_toggle.configure(text="▼ 個別調整")
+                rebuild_individual()
+            else:
+                individual.pack_forget()
+                individual_toggle.configure(text="▶ 個別調整")
+
+        individual_toggle.configure(command=toggle_individual)
+
+        def rebuild_list(*_args):
+            self.spring_search_text[kind] = search_var.get()
+            self.spring_group_filter[kind] = filter_var.get()
+            query = search_var.get().strip().lower()
+            group_filter = filter_var.get()
+            visible_indices.clear()
+            listbox.delete(0, tk.END)
+            for index, chain in enumerate(chains):
+                if not isinstance(chain, dict):
+                    continue
+                label = self._spring_chain_label(chains, index)
+                if group_filter != "すべて" and \
+                        self._spring_chain_group(chain) != group_filter:
+                    continue
+                if query and query not in label.lower() and query not in \
+                        " ".join(str(b) for b in
+                                 chain.get("bones", [])).lower():
+                    continue
+                visible_indices.append(index)
+                listbox.insert(tk.END, label)
+            count_label.configure(
+                text=f"{len(visible_indices)}件表示 / 全{len(chains)}件")
+            selected = self.spring_selected_index[kind]
+            if selected in visible_indices:
+                position = visible_indices.index(selected)
+                listbox.selection_set(position)
+                listbox.see(position)
+
+        def on_select(_event=None):
+            selection = listbox.curselection()
+            if not selection:
+                return
+            self.spring_selected_index[kind] = \
+                visible_indices[selection[0]]
+            if individual_open["value"]:
+                rebuild_individual()
+            self.draw_preview(force=True)
+
+        listbox.bind("<<ListboxSelect>>", on_select)
+        search_var.trace_add("write", rebuild_list)
+        filter_box.bind("<<ComboboxSelected>>", rebuild_list)
+        rebuild_list()
+        self._number_row(body, "単位換算（m→モデル単位）",
+                         (*base, "unitScale"), 0.01, 1000, 1)
+        self._note(body, "ボーン名が変換後のMV1と一致しないチェーンは"
+                         "ゲーム側で自動的に無効化されます。")
 
     def _inspector_enemy(self, parent):
         self._model_preview_section(parent, "enemy")
@@ -1675,10 +1966,17 @@ class TunerApp:
         ttk.Button(body, text="アニメーションプレビューを起動",
                    command=self.launch_animation_preview).pack(
                        anchor=tk.W, pady=4)
+        self._note(body, "ルートモーションを有効にしたステートでは、"
+                         "アニメーションの腰の移動量でキャラクターが"
+                         "実際に動きます（コード側の移動は止まります）。"
+                         "既定は無効で、その場再生です。上下動も"
+                         "位置へ反映する場合は別途チェックしてください。"
+                         "保存すると実行中へ反映されます。Aimは上半身レイヤーのため"
+                         "ルートモーションは適用されません。")
         self._note(body, "プレビュー操作: WASD移動 / Spaceジャンプ / "
                          "X回避 / 左クリック射撃・照準 / 右クリック・Cコイン / "
                          "Tabでプレイヤー・敵切替 / P一時停止 / Nコマ送り / "
-                         "1〜4再生速度 / 右ドラッグ・Q/Eカメラ / "
+                         "1〜4再生速度 / T位置リセット / 右ドラッグ・Q/Eカメラ / "
                          "ホイールズーム / R再読み込み / Esc終了")
         state_labels = (
             ("idle", "Idle（待機）"), ("move", "Move（移動）"),
@@ -1712,6 +2010,15 @@ class TunerApp:
                                  0.01, 10.0, 0.05)
                 self._checkbox_row(section, "  ループ再生",
                                    (*state_base, "loop"))
+                self._checkbox_row(
+                    section, "  ルートモーション（移動量で動く）",
+                    (*state_base, "rootMotion"))
+                self._number_row(section, "  ルート移動量の倍率",
+                                 (*state_base, "rootMotionScale"),
+                                 0.0, 5.0, 0.05)
+                self._checkbox_row(
+                    section, "  上下動も位置へ反映する",
+                    (*state_base, "rootMotionVertical"))
 
     def _inspector_gun(self, parent):
         self._model_preview_section(parent, "gun")
@@ -3629,7 +3936,14 @@ class TunerApp:
             return False
         self._scene_model_polygon_count += drawn
         # 揺れものチェーンをマゼンタの線で重ねる（上限付き）。
-        for chain in (mesh.get("springLines") or [])[:64]:
+        # 一覧で選択中のチェーンは黄色い太線で強調する。
+        selected_chain = self.spring_selected_index.get(kind, -1)
+        for entry in (mesh.get("springLines") or [])[:64]:
+            if isinstance(entry, tuple) and len(entry) == 2:
+                chain_index, chain = entry
+            else:
+                chain_index, chain = -1, entry
+            highlighted = chain_index == selected_chain
             previous = None
             for x, y, z in chain[:32]:
                 local_x = x * body_height
@@ -3639,12 +3953,14 @@ class TunerApp:
                          base[2] - local_x * sin_yaw + local_z * cos_yaw)
                 projected = self._project_3d(point, basis, width, height)
                 if previous is not None and projected is not None:
-                    depth = (previous[2] + projected[2]) / 2 - 0.01
+                    depth = (previous[2] + projected[2]) / 2 - \
+                        (0.05 if highlighted else 0.01)
                     primitives.append((
                         depth, "line",
                         [previous[0], previous[1],
                          projected[0], projected[1]],
-                        "#ff50c8", "", 2, ""))
+                        "#ffe14d" if highlighted else "#ff50c8", "",
+                        5 if highlighted else 2, ""))
                 previous = projected
         half_width = max(18.0, pixel_height) * 0.35
         center_screen_x = (bottom[0] + top[0]) / 2
@@ -3956,6 +4272,16 @@ class TunerApp:
                         "z": float(value[2])}
             return {"x": fallback[0], "y": fallback[1], "z": fallback[2]}
 
+        parent_of = {}
+        for parent_index, node in enumerate(nodes):
+            if isinstance(node, dict):
+                for child in node.get("children", []) or []:
+                    if isinstance(child, int):
+                        parent_of[child] = parent_index
+
+        def parent_name(index):
+            return node_name(parent_of.get(index))
+
         extensions = gltf.get("extensions", {}) or {}
         chains = []
         node_chains = []
@@ -3998,6 +4324,7 @@ class TunerApp:
                         })
                 chains.append({
                     "name": spring.get("name", "") or bones[0],
+                    "parentBone": parent_name(joints[0].get("node")),
                     "bones": bones,
                     "stiffness": float(first.get("stiffness", 1.0)),
                     "dragPower": float(first.get("dragForce", 0.4)),
@@ -4042,6 +4369,8 @@ class TunerApp:
                     })
             chains.append({
                 "name": group.get("comment", "") or bones[0],
+                "parentBone": parent_name(bone_indices[0])
+                if bone_indices else "",
                 "bones": bones,
                 # VRM 0.xの綴りは stiffiness。
                 "stiffness": float(group.get(
@@ -4252,7 +4581,7 @@ class TunerApp:
             center_x = (minimum[0] + maximum[0]) / 2
             center_z = (minimum[2] + maximum[2]) / 2
             lines = []
-            for chain in node_chains[:64]:
+            for chain_index, chain in enumerate(node_chains[:64]):
                 points = []
                 for node_index in chain:
                     position = node_positions.get(node_index)
@@ -4263,7 +4592,7 @@ class TunerApp:
                         (position[1] - minimum[1]) / model_height,
                         (position[2] - center_z) / model_height))
                 if len(points) >= 2:
-                    lines.append(points)
+                    lines.append((chain_index, points))
             mesh["springLines"] = lines
         return mesh
 
@@ -4616,6 +4945,7 @@ class TunerApp:
             self.inspector_preview_kind, self.inspector_preview_animation,
             round(self.inspector_preview_time, 2),
             self.scene_drag_mode is not None,
+            tuple(sorted(self.spring_selected_index.items())),
         )
 
     def draw_preview(self, force=False):
@@ -7338,7 +7668,7 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
                "target_source": target_source,
                "fbx_path": folder / f"{stem}_{slot}.fbx",
                "mv1_path": folder / f"{stem}_{slot}.mv1",
-               "duration": 0.0}
+               "duration": 0.0, "root_motion_meters": 0.0}
         self.vrm_job = job
         self.vrm_job_cancelled = False
         label = "プレイヤー" if target == "player" else "敵"
@@ -7356,7 +7686,8 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
         return True
 
     def _mixamo_worker(self, job, blender):
-        success, reason, duration = self._run_blender_mixamo_conversion(
+        (success, reason, duration,
+         root_motion_meters) = self._run_blender_mixamo_conversion(
             blender, job["target_source"], job["source_path"],
             job["fbx_path"])
         if not success:
@@ -7364,6 +7695,7 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
                              reason)
             return
         job["duration"] = duration
+        job["root_motion_meters"] = root_motion_meters
         self._post_to_ui(
             self.log,
             f"リターゲットしたFBXを書き出しました: "
@@ -7407,6 +7739,27 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
         self.mark_dirty()
         self.push_history()
         self.save_config(create_backup=False)
+        root_meters = float(job.get("root_motion_meters") or 0.0)
+        if root_meters > 0.3:
+            label = "プレイヤー" if target == "player" else "敵"
+            if slot in ("dodge", "attack"):
+                self.log(
+                    f"このアニメーションは水平に約{root_meters:.2f}m"
+                    "移動します（In Placeではありません）。回避・攻撃は"
+                    "ルートモーション向きです。Animatorの"
+                    f"{label} {slot} で「ルートモーション」を"
+                    "有効にすると、その移動量で実際に動きます。"
+                    "勝手には有効化していません。", "warning")
+            else:
+                self.log(
+                    f"このアニメーションは水平に約{root_meters:.2f}m"
+                    "移動します（In Placeではありません）。"
+                    "ルートモーション候補です。Animatorの"
+                    f"{label} {slot} で「ルートモーション」を"
+                    "有効にすると、その移動量で実際に動きます。"
+                    "その場で動かしたい場合はIn Placeで"
+                    "ダウンロードし直してください。"
+                    "勝手には有効化していません。", "warning")
         self.select_node(target)
         self.refresh_inspector()
         self.draw_preview(force=True)
@@ -7440,7 +7793,7 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
                                        timeout_seconds=600):
         """Blenderを窓なしで実行し、リターゲット結果を受け取る。
 
-        戻り値は (成功したか, 失敗理由, 再生時間秒)。
+        戻り値は (成功したか, 失敗理由, 再生時間秒, 水平移動量m)。
         """
         script_dir = Path(__file__).resolve().parent / "cache"
         try:
@@ -7449,7 +7802,7 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
             script_path.write_text(self._mixamo_blender_script(),
                                    encoding="utf-8")
         except OSError as error:
-            return False, f"変換スクリプトを書けません: {error}", 0.0
+            return False, f"変換スクリプトを書けません: {error}", 0.0, 0.0
         command = [str(blender), "--background", "--python",
                    str(script_path), "--", str(target_source),
                    str(mixamo_path), str(fbx_path)]
@@ -7464,11 +7817,12 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
                 text=True, encoding="utf-8", errors="replace",
                 bufsize=1, **popen_kwargs)
         except OSError as error:
-            return False, f"Blenderを起動できません: {error}", 0.0
+            return False, f"Blenderを起動できません: {error}", 0.0, 0.0
         self.vrm_conversion_process = process
         self.vrm_conversion_running = True
         output_lines = []
         duration = 0.0
+        root_motion_meters = 0.0
         deadline = time.monotonic() + timeout_seconds
         timed_out = False
 
@@ -7540,6 +7894,13 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
                             line[len("MIXAMO_DURATION "):])
                     except ValueError:
                         duration = 0.0
+                elif line.startswith("MIXAMO_ROOT_MOTION "):
+                    try:
+                        root_motion_meters = float(
+                            line[len("MIXAMO_ROOT_MOTION "):]
+                            .split(" ")[0])
+                    except ValueError:
+                        root_motion_meters = 0.0
                 elif line.startswith("MIXAMO_"):
                     continue
                 else:
@@ -7549,27 +7910,27 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
             self.vrm_conversion_process = None
             self.vrm_conversion_running = False
         if self.vrm_job_cancelled:
-            return False, "キャンセルしました。", 0.0
+            return False, "キャンセルしました。", 0.0, 0.0
         if timed_out:
             return False, (f"Blender変換が{timeout_seconds}秒で"
-                           "終わらなかったため止めました。"), 0.0
+                           "終わらなかったため止めました。"), 0.0, 0.0
         joined = "\n".join(output_lines)
         if "VRM_ADDON_NOT_FOUND" in joined:
             return False, ("対象モデルがVRMのため、Blenderの"
                            "「VRM format」アドオンが必要です。"
                            "Preferences > Extensions で有効に"
-                           "なっているか確認してください。"), 0.0
+                           "なっているか確認してください。"), 0.0, 0.0
         errors = [line for line in output_lines
                   if line.startswith("MIXAMO_ERROR ")]
         if errors:
-            return False, errors[-1][len("MIXAMO_ERROR "):], 0.0
+            return False, errors[-1][len("MIXAMO_ERROR "):], 0.0, 0.0
         if return_code == 0 and fbx_path.exists() and \
                 fbx_path.stat().st_size > 0:
-            return True, "", duration
+            return True, "", duration, root_motion_meters
         tail = output_lines[-1] if output_lines else ""
         return False, (f"Blender変換に失敗しました"
                        f"（終了コード {return_code}）"
-                       + (f": {tail}" if tail else "")), 0.0
+                       + (f": {tail}" if tail else "")), 0.0, 0.0
 
     def _mixamo_blender_script(self):
         # 対応表はエディタ側の定義をそのまま埋め込む。
@@ -7823,6 +8184,8 @@ if target_rig.animation_data is None:
 target_action = bpy.data.actions.new(name='RetargetedAnimation')
 target_rig.animation_data.action = target_action
 
+root_start = None
+root_end = None
 print('MIXAMO_STAGE bake', flush=True)
 target_world_inverse = target_rig.matrix_world.inverted()
 total_frames = frame_end - frame_start + 1
@@ -7843,6 +8206,10 @@ for offset in range(total_frames):
                             @ item['correction'])
         target_pose = target_rig.pose.bones[item['target']]
         if item['key'] == 'hips':
+            # ルートモーション候補か分かるよう水平移動量を記録する。
+            if root_start is None:
+                root_start = source_world.translation.copy()
+            root_end = source_world.translation.copy()
             # In Placeなら水平移動はほぼ0のまま、上下動だけが移る。
             displacement = (source_world.translation
                             - source_hips_rest.translation)
@@ -7869,6 +8236,12 @@ for offset in range(total_frames):
 
 scene.frame_start = frame_start
 scene.frame_end = frame_end
+if root_start is not None and root_end is not None:
+    # BlenderはZが上。水平成分だけを身長比で換算して知らせる。
+    root_delta = root_end - root_start
+    root_meters = ((root_delta.x ** 2 + root_delta.y ** 2) ** 0.5
+                   * height_ratio)
+    print('MIXAMO_ROOT_MOTION %.3f' % root_meters, flush=True)
 
 # Mixamo側のオブジェクトは書き出さない。対象モデルのリグと
 # メッシュだけを残し、モデル変換時と同じ軸設定で書き出す。

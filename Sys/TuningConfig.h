@@ -393,6 +393,15 @@ struct AnimatorStateTuning {
     float blendSeconds = 0.139f;
     float playbackSpeed = 1.0f; ///< 再生速度倍率。
     bool isLooping = true;      ///< ループ再生するか。
+    /// @brief ルートモーションを使うか。既定は無効（その場再生）。
+    /// @details 有効にすると、アニメーションの腰の水平移動量で
+    ///          キャラクター自体が動き、コード側の移動は止まる。
+    bool isRootMotionEnabled = false;
+    float rootMotionScale = 1.0f; ///< ルート移動量の倍率。
+    /// @brief 上下動もルートモーションとして位置へ反映するか。
+    /// @details 無効時は従来どおり腰高さ比で正規化した上下動を
+    ///          見た目だけに残す。有効時は位置のYへ加算する。
+    bool isRootMotionVertical = false;
 };
 
 /// @brief キャラクター1体分のアニメーター設定。

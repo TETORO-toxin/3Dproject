@@ -87,6 +87,11 @@ public:
         int matchedBoneCount = 0;
         int totalBoneCount = 0;
         bool isBoneMatchUsable = true;
+        bool isRootMotionEnabled = false;
+        bool isRootMotionVertical = false;
+        float rootMotionScale = 1.0f;
+        VECTOR rootMotionDelta = VGet(0.0f, 0.0f, 0.0f);
+        VECTOR rootMotionTotal = VGet(0.0f, 0.0f, 0.0f);
     };
 
     /// @brief 現在のアニメーター状態をプレビュー表示用に返す。
@@ -191,6 +196,10 @@ private:
     AnimatorState previousAnimatorState_ = AnimatorState::Idle;
     bool hasAttemptedCurrentAnimation_ = false; ///< 再アタッチの繰り返し防止。
     VECTOR rootMotionCorrection_ = VGet(0.0f, 0.0f, 0.0f); ///< 腰移動の補正量。
+    RootMotionTracker rootMotionTracker_; ///< ルート移動量の差分抽出。
+    bool isRootMotionEnabled_ = false;   ///< 現在ステートの設定。
+    bool isRootMotionVertical_ = false;
+    float rootMotionScale_ = 1.0f;
 
     const NavMesh* navMesh_ = nullptr;
     VECTOR targetPosition_{};
