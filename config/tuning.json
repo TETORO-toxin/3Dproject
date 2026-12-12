@@ -1,7 +1,7 @@
 {
   "player": {
-    "modelPath": "assets/models/mirai2.mv1",
-    "modelSourcePath": "",
+    "modelPath": "assets/models/imported/AvatarSample_M/AvatarSample_M.mv1",
+    "modelSourcePath": "assets/models/imported/AvatarSample_M/AvatarSample_M.vrm",
     "scale": 0.04,
     "offset": {
       "x": 0.0,
@@ -18,18 +18,3549 @@
     "springBones": {
       "enabled": true,
       "unitScale": 100.0,
-      "chains": []
+      "chains": [
+        {
+          "name": "Bust",
+          "parentBone": "J_Bip_C_UpperChest",
+          "bones": [
+            "J_Sec_L_Bust1",
+            "J_Sec_L_Bust2",
+            "J_Sec_L_Bust2_end"
+          ],
+          "stiffness": 0.75,
+          "dragPower": 0.05,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.00309505546,
+          "angleLimitDegrees": 70.0,
+          "colliders": []
+        },
+        {
+          "name": "Bust",
+          "parentBone": "J_Bip_C_UpperChest",
+          "bones": [
+            "J_Sec_R_Bust1",
+            "J_Sec_R_Bust2",
+            "J_Sec_R_Bust2_end"
+          ],
+          "stiffness": 0.75,
+          "dragPower": 0.05,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.00309505546,
+          "angleLimitDegrees": 70.0,
+          "colliders": []
+        },
+        {
+          "name": "Skirt",
+          "parentBone": "J_Sec_L_SkirtBack0_01",
+          "bones": [
+            "J_Sec_L_SkirtBack1_01",
+            "J_Sec_L_SkirtBack2_01",
+            "J_Sec_L_SkirtBack2_end_01",
+            "J_Sec_L_SkirtBack2_end_01_end"
+          ],
+          "stiffness": 0.5,
+          "dragPower": 0.05,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.008061547,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            }
+          ]
+        },
+        {
+          "name": "Skirt",
+          "parentBone": "J_Sec_L_SkirtFront0_01",
+          "bones": [
+            "J_Sec_L_SkirtFront1_01",
+            "J_Sec_L_SkirtFront2_01",
+            "J_Sec_L_SkirtFront2_end_01",
+            "J_Sec_L_SkirtFront2_end_01_end"
+          ],
+          "stiffness": 0.5,
+          "dragPower": 0.05,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.008061547,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            }
+          ]
+        },
+        {
+          "name": "Skirt",
+          "parentBone": "J_Sec_L_SkirtSide0_01",
+          "bones": [
+            "J_Sec_L_SkirtSide1_01",
+            "J_Sec_L_SkirtSide2_01",
+            "J_Sec_L_SkirtSide2_end_01",
+            "J_Sec_L_SkirtSide2_end_01_end"
+          ],
+          "stiffness": 0.5,
+          "dragPower": 0.05,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.008061547,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            }
+          ]
+        },
+        {
+          "name": "Skirt",
+          "parentBone": "J_Sec_R_SkirtBack0_01",
+          "bones": [
+            "J_Sec_R_SkirtBack1_01",
+            "J_Sec_R_SkirtBack2_01",
+            "J_Sec_R_SkirtBack2_end_01",
+            "J_Sec_R_SkirtBack2_end_01_end"
+          ],
+          "stiffness": 0.5,
+          "dragPower": 0.05,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.008061547,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            }
+          ]
+        },
+        {
+          "name": "Skirt",
+          "parentBone": "J_Sec_R_SkirtFront0_01",
+          "bones": [
+            "J_Sec_R_SkirtFront1_01",
+            "J_Sec_R_SkirtFront2_01",
+            "J_Sec_R_SkirtFront2_end_01",
+            "J_Sec_R_SkirtFront2_end_01_end"
+          ],
+          "stiffness": 0.5,
+          "dragPower": 0.05,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.008061547,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            }
+          ]
+        },
+        {
+          "name": "Skirt",
+          "parentBone": "J_Sec_R_SkirtSide0_01",
+          "bones": [
+            "J_Sec_R_SkirtSide1_01",
+            "J_Sec_R_SkirtSide2_01",
+            "J_Sec_R_SkirtSide2_end_01",
+            "J_Sec_R_SkirtSide2_end_01_end"
+          ],
+          "stiffness": 0.5,
+          "dragPower": 0.05,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.008061547,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            }
+          ]
+        },
+        {
+          "name": "Skirt",
+          "parentBone": "J_Sec_L_SkirtBack0_02",
+          "bones": [
+            "J_Sec_L_SkirtBack1_02",
+            "J_Sec_L_SkirtBack2_02",
+            "J_Sec_L_SkirtBack2_end_02",
+            "J_Sec_L_SkirtBack2_end_02_end"
+          ],
+          "stiffness": 0.5,
+          "dragPower": 0.05,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.008061547,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            }
+          ]
+        },
+        {
+          "name": "Skirt",
+          "parentBone": "J_Sec_L_SkirtFront0_02",
+          "bones": [
+            "J_Sec_L_SkirtFront1_02",
+            "J_Sec_L_SkirtFront2_02",
+            "J_Sec_L_SkirtFront2_end_02",
+            "J_Sec_L_SkirtFront2_end_02_end"
+          ],
+          "stiffness": 0.5,
+          "dragPower": 0.05,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.008061547,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            }
+          ]
+        },
+        {
+          "name": "Skirt",
+          "parentBone": "J_Sec_L_SkirtSide0_02",
+          "bones": [
+            "J_Sec_L_SkirtSide1_02",
+            "J_Sec_L_SkirtSide2_02",
+            "J_Sec_L_SkirtSide2_end_02",
+            "J_Sec_L_SkirtSide2_end_02_end"
+          ],
+          "stiffness": 0.5,
+          "dragPower": 0.05,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.008061547,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            }
+          ]
+        },
+        {
+          "name": "Skirt",
+          "parentBone": "J_Sec_R_SkirtBack0_02",
+          "bones": [
+            "J_Sec_R_SkirtBack1_02",
+            "J_Sec_R_SkirtBack2_02",
+            "J_Sec_R_SkirtBack2_end_02",
+            "J_Sec_R_SkirtBack2_end_02_end"
+          ],
+          "stiffness": 0.5,
+          "dragPower": 0.05,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.008061547,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            }
+          ]
+        },
+        {
+          "name": "Skirt",
+          "parentBone": "J_Sec_R_SkirtFront0_02",
+          "bones": [
+            "J_Sec_R_SkirtFront1_02",
+            "J_Sec_R_SkirtFront2_02",
+            "J_Sec_R_SkirtFront2_end_02",
+            "J_Sec_R_SkirtFront2_end_02_end"
+          ],
+          "stiffness": 0.5,
+          "dragPower": 0.05,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.008061547,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            }
+          ]
+        },
+        {
+          "name": "Skirt",
+          "parentBone": "J_Sec_R_SkirtSide0_02",
+          "bones": [
+            "J_Sec_R_SkirtSide1_02",
+            "J_Sec_R_SkirtSide2_02",
+            "J_Sec_R_SkirtSide2_end_02",
+            "J_Sec_R_SkirtSide2_end_02_end"
+          ],
+          "stiffness": 0.5,
+          "dragPower": 0.05,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.008061547,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            }
+          ]
+        },
+        {
+          "name": "Skirt",
+          "parentBone": "J_Sec_L_SkirtBack0_03",
+          "bones": [
+            "J_Sec_L_SkirtBack1_03",
+            "J_Sec_L_SkirtBack2_03",
+            "J_Sec_L_SkirtBack2_end_03",
+            "J_Sec_L_SkirtBack2_end_03_end"
+          ],
+          "stiffness": 0.5,
+          "dragPower": 0.05,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.008061547,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            }
+          ]
+        },
+        {
+          "name": "Skirt",
+          "parentBone": "J_Sec_L_SkirtFront0_03",
+          "bones": [
+            "J_Sec_L_SkirtFront1_03",
+            "J_Sec_L_SkirtFront2_03",
+            "J_Sec_L_SkirtFront2_end_03",
+            "J_Sec_L_SkirtFront2_end_03_end"
+          ],
+          "stiffness": 0.5,
+          "dragPower": 0.05,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.008061547,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            }
+          ]
+        },
+        {
+          "name": "Skirt",
+          "parentBone": "J_Sec_L_SkirtSide0_03",
+          "bones": [
+            "J_Sec_L_SkirtSide1_03",
+            "J_Sec_L_SkirtSide2_03",
+            "J_Sec_L_SkirtSide2_end_03",
+            "J_Sec_L_SkirtSide2_end_03_end"
+          ],
+          "stiffness": 0.5,
+          "dragPower": 0.05,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.008061547,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            }
+          ]
+        },
+        {
+          "name": "Skirt",
+          "parentBone": "J_Sec_R_SkirtBack0_03",
+          "bones": [
+            "J_Sec_R_SkirtBack1_03",
+            "J_Sec_R_SkirtBack2_03",
+            "J_Sec_R_SkirtBack2_end_03",
+            "J_Sec_R_SkirtBack2_end_03_end"
+          ],
+          "stiffness": 0.5,
+          "dragPower": 0.05,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.008061547,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            }
+          ]
+        },
+        {
+          "name": "Skirt",
+          "parentBone": "J_Sec_R_SkirtFront0_03",
+          "bones": [
+            "J_Sec_R_SkirtFront1_03",
+            "J_Sec_R_SkirtFront2_03",
+            "J_Sec_R_SkirtFront2_end_03",
+            "J_Sec_R_SkirtFront2_end_03_end"
+          ],
+          "stiffness": 0.5,
+          "dragPower": 0.05,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.008061547,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            }
+          ]
+        },
+        {
+          "name": "Skirt",
+          "parentBone": "J_Sec_R_SkirtSide0_03",
+          "bones": [
+            "J_Sec_R_SkirtSide1_03",
+            "J_Sec_R_SkirtSide2_03",
+            "J_Sec_R_SkirtSide2_end_03",
+            "J_Sec_R_SkirtSide2_end_03_end"
+          ],
+          "stiffness": 0.5,
+          "dragPower": 0.05,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.008061547,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            }
+          ]
+        },
+        {
+          "name": "Skirt",
+          "parentBone": "J_Sec_L_SkirtBack0_04",
+          "bones": [
+            "J_Sec_L_SkirtBack1_04",
+            "J_Sec_L_SkirtBack2_04",
+            "J_Sec_L_SkirtBack2_end_04",
+            "J_Sec_L_SkirtBack2_end_04_end"
+          ],
+          "stiffness": 0.5,
+          "dragPower": 0.05,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.008061547,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            }
+          ]
+        },
+        {
+          "name": "Skirt",
+          "parentBone": "J_Sec_L_SkirtFront0_04",
+          "bones": [
+            "J_Sec_L_SkirtFront1_04",
+            "J_Sec_L_SkirtFront2_04",
+            "J_Sec_L_SkirtFront2_end_04",
+            "J_Sec_L_SkirtFront2_end_04_end"
+          ],
+          "stiffness": 0.5,
+          "dragPower": 0.05,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.008061547,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            }
+          ]
+        },
+        {
+          "name": "Skirt",
+          "parentBone": "J_Sec_L_SkirtSide0_04",
+          "bones": [
+            "J_Sec_L_SkirtSide1_04",
+            "J_Sec_L_SkirtSide2_04",
+            "J_Sec_L_SkirtSide2_end_04",
+            "J_Sec_L_SkirtSide2_end_04_end"
+          ],
+          "stiffness": 0.5,
+          "dragPower": 0.05,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.008061547,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            }
+          ]
+        },
+        {
+          "name": "Skirt",
+          "parentBone": "J_Sec_R_SkirtBack0_04",
+          "bones": [
+            "J_Sec_R_SkirtBack1_04",
+            "J_Sec_R_SkirtBack2_04",
+            "J_Sec_R_SkirtBack2_end_04",
+            "J_Sec_R_SkirtBack2_end_04_end"
+          ],
+          "stiffness": 0.5,
+          "dragPower": 0.05,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.008061547,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            }
+          ]
+        },
+        {
+          "name": "Skirt",
+          "parentBone": "J_Sec_R_SkirtFront0_04",
+          "bones": [
+            "J_Sec_R_SkirtFront1_04",
+            "J_Sec_R_SkirtFront2_04",
+            "J_Sec_R_SkirtFront2_end_04",
+            "J_Sec_R_SkirtFront2_end_04_end"
+          ],
+          "stiffness": 0.5,
+          "dragPower": 0.05,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.008061547,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            }
+          ]
+        },
+        {
+          "name": "Skirt",
+          "parentBone": "J_Sec_R_SkirtSide0_04",
+          "bones": [
+            "J_Sec_R_SkirtSide1_04",
+            "J_Sec_R_SkirtSide2_04",
+            "J_Sec_R_SkirtSide2_end_04",
+            "J_Sec_R_SkirtSide2_end_04_end"
+          ],
+          "stiffness": 0.5,
+          "dragPower": 0.05,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.008061547,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_L_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.104494005,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            },
+            {
+              "bone": "J_Bip_R_UpperLeg",
+              "offset": {
+                "x": 0.0,
+                "y": -0.191572338,
+                "z": 0.0
+              },
+              "radius": 0.0705334544
+            }
+          ]
+        },
+        {
+          "name": "Hair",
+          "parentBone": "J_Bip_C_Head",
+          "bones": [
+            "J_Sec_Hair1_04",
+            "J_Sec_Hair2_04",
+            "J_Sec_Hair3_04",
+            "J_Sec_Hair3_04_end"
+          ],
+          "stiffness": 0.825,
+          "dragPower": 0.4,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.00371750677,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_C_Head",
+              "offset": {
+                "x": 0.0,
+                "y": 0.08572409,
+                "z": -0.0123442691
+              },
+              "radius": 0.08572409
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.0,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.06530878,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.130617559,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": 0.0,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": -0.06530878,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": -0.130617559,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.0435391851,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0304774288
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.08707837,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.130617559,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.0435391851,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0304774288
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.08707837,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.130617559,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_Hand",
+              "offset": {
+                "x": 0.0158197414,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0237296131
+            }
+          ]
+        },
+        {
+          "name": "Hair",
+          "parentBone": "J_Bip_C_Head",
+          "bones": [
+            "J_Sec_Hair1_03",
+            "J_Sec_Hair2_03",
+            "J_Sec_Hair3_03",
+            "J_Sec_Hair3_03_end"
+          ],
+          "stiffness": 0.8208333,
+          "dragPower": 0.4,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.00371751,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_C_Head",
+              "offset": {
+                "x": 0.0,
+                "y": 0.08572409,
+                "z": -0.0123442691
+              },
+              "radius": 0.08572409
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.0,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.06530878,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.130617559,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": 0.0,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": -0.06530878,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": -0.130617559,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.0435391851,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0304774288
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.08707837,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.130617559,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.0435391851,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0304774288
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.08707837,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.130617559,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_Hand",
+              "offset": {
+                "x": 0.0158197414,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0237296131
+            }
+          ]
+        },
+        {
+          "name": "Hair",
+          "parentBone": "J_Bip_C_Head",
+          "bones": [
+            "J_Sec_Hair1_02",
+            "J_Sec_Hair2_02",
+            "J_Sec_Hair3_02",
+            "J_Sec_Hair3_02_end"
+          ],
+          "stiffness": 0.825,
+          "dragPower": 0.4,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.0037175098,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_C_Head",
+              "offset": {
+                "x": 0.0,
+                "y": 0.08572409,
+                "z": -0.0123442691
+              },
+              "radius": 0.08572409
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.0,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.06530878,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.130617559,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": 0.0,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": -0.06530878,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": -0.130617559,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.0435391851,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0304774288
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.08707837,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.130617559,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.0435391851,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0304774288
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.08707837,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.130617559,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_Hand",
+              "offset": {
+                "x": 0.0158197414,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0237296131
+            }
+          ]
+        },
+        {
+          "name": "Hair",
+          "parentBone": "J_Bip_C_Head",
+          "bones": [
+            "J_Sec_Hair1_01",
+            "J_Sec_Hair2_01",
+            "J_Sec_Hair3_01",
+            "J_Sec_Hair3_01_end"
+          ],
+          "stiffness": 0.7083333,
+          "dragPower": 0.4,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.00371751,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_C_Head",
+              "offset": {
+                "x": 0.0,
+                "y": 0.08572409,
+                "z": -0.0123442691
+              },
+              "radius": 0.08572409
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.0,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.06530878,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.130617559,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": 0.0,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": -0.06530878,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": -0.130617559,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.0435391851,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0304774288
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.08707837,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.130617559,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.0435391851,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0304774288
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.08707837,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.130617559,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_Hand",
+              "offset": {
+                "x": 0.0158197414,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0237296131
+            }
+          ]
+        },
+        {
+          "name": "Hair",
+          "parentBone": "J_Bip_C_Head",
+          "bones": [
+            "J_Sec_Hair1_05",
+            "J_Sec_Hair2_05",
+            "J_Sec_Hair3_05",
+            "J_Sec_Hair3_05_end"
+          ],
+          "stiffness": 0.7416667,
+          "dragPower": 0.4,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.00371751026,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_C_Head",
+              "offset": {
+                "x": 0.0,
+                "y": 0.08572409,
+                "z": -0.0123442691
+              },
+              "radius": 0.08572409
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.0,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.06530878,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.130617559,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": 0.0,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": -0.06530878,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": -0.130617559,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.0435391851,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0304774288
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.08707837,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.130617559,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.0435391851,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0304774288
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.08707837,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.130617559,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_Hand",
+              "offset": {
+                "x": 0.0158197414,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0237296131
+            }
+          ]
+        },
+        {
+          "name": "Hair",
+          "parentBone": "J_Bip_C_Head",
+          "bones": [
+            "J_Sec_Hair1_06",
+            "J_Sec_Hair2_06",
+            "J_Sec_Hair3_06",
+            "J_Sec_Hair4_06",
+            "J_Sec_Hair5_06",
+            "J_Sec_Hair5_06_end"
+          ],
+          "stiffness": 0.6041667,
+          "dragPower": 0.4,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.0148700308,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_C_Head",
+              "offset": {
+                "x": 0.0,
+                "y": 0.08572409,
+                "z": -0.0123442691
+              },
+              "radius": 0.08572409
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.0,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.06530878,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.130617559,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": 0.0,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": -0.06530878,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": -0.130617559,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.0435391851,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0304774288
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.08707837,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.130617559,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.0435391851,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0304774288
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.08707837,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.130617559,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_Hand",
+              "offset": {
+                "x": 0.0158197414,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0237296131
+            }
+          ]
+        },
+        {
+          "name": "Hair",
+          "parentBone": "J_Bip_C_Head",
+          "bones": [
+            "J_Sec_Hair1_07",
+            "J_Sec_Hair2_07",
+            "J_Sec_Hair3_07",
+            "J_Sec_Hair4_07",
+            "J_Sec_Hair5_07",
+            "J_Sec_Hair5_07_end"
+          ],
+          "stiffness": 0.6,
+          "dragPower": 0.4,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.0148700448,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_C_Head",
+              "offset": {
+                "x": 0.0,
+                "y": 0.08572409,
+                "z": -0.0123442691
+              },
+              "radius": 0.08572409
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.0,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.06530878,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.130617559,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": 0.0,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": -0.06530878,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": -0.130617559,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.0435391851,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0304774288
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.08707837,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.130617559,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.0435391851,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0304774288
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.08707837,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.130617559,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_Hand",
+              "offset": {
+                "x": 0.0158197414,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0237296131
+            }
+          ]
+        },
+        {
+          "name": "Hair",
+          "parentBone": "J_Bip_C_Head",
+          "bones": [
+            "J_Sec_Hair1_08",
+            "J_Sec_Hair2_08",
+            "J_Sec_Hair3_08",
+            "J_Sec_Hair4_08",
+            "J_Sec_Hair5_08",
+            "J_Sec_Hair5_08_end"
+          ],
+          "stiffness": 0.608333349,
+          "dragPower": 0.4,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.0148700308,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_C_Head",
+              "offset": {
+                "x": 0.0,
+                "y": 0.08572409,
+                "z": -0.0123442691
+              },
+              "radius": 0.08572409
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.0,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.06530878,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.130617559,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": 0.0,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": -0.06530878,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": -0.130617559,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.0435391851,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0304774288
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.08707837,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.130617559,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.0435391851,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0304774288
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.08707837,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.130617559,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_Hand",
+              "offset": {
+                "x": 0.0158197414,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0237296131
+            }
+          ]
+        },
+        {
+          "name": "Hair",
+          "parentBone": "J_Bip_C_Head",
+          "bones": [
+            "J_Sec_Hair1_09",
+            "J_Sec_Hair2_09",
+            "J_Sec_Hair3_09",
+            "J_Sec_Hair3_09_end"
+          ],
+          "stiffness": 0.858333349,
+          "dragPower": 0.4,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.00371750724,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_C_Head",
+              "offset": {
+                "x": 0.0,
+                "y": 0.08572409,
+                "z": -0.0123442691
+              },
+              "radius": 0.08572409
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.0,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.06530878,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.130617559,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": 0.0,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": -0.06530878,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": -0.130617559,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.0435391851,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0304774288
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.08707837,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.130617559,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.0435391851,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0304774288
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.08707837,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.130617559,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_Hand",
+              "offset": {
+                "x": 0.0158197414,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0237296131
+            }
+          ]
+        },
+        {
+          "name": "Hair",
+          "parentBone": "J_Bip_C_Head",
+          "bones": [
+            "J_Sec_Hair1_10",
+            "J_Sec_Hair2_10",
+            "J_Sec_Hair3_10",
+            "J_Sec_Hair3_10_end"
+          ],
+          "stiffness": 0.8375,
+          "dragPower": 0.4,
+          "gravityPower": 0.0,
+          "gravityDirection": {
+            "x": 0.0,
+            "y": -1.0,
+            "z": 0.0
+          },
+          "hitRadius": 0.00371750677,
+          "angleLimitDegrees": 70.0,
+          "colliders": [
+            {
+              "bone": "J_Bip_C_Head",
+              "offset": {
+                "x": 0.0,
+                "y": 0.08572409,
+                "z": -0.0123442691
+              },
+              "radius": 0.08572409
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.0,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.06530878,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_UpperArm",
+              "offset": {
+                "x": 0.130617559,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": 0.0,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": -0.06530878,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_R_UpperArm",
+              "offset": {
+                "x": -0.130617559,
+                "y": -0.008707836,
+                "z": 0.0
+              },
+              "radius": 0.0435391851
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.0435391851,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0304774288
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.08707837,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_LowerArm",
+              "offset": {
+                "x": 0.130617559,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.0435391851,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0304774288
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.08707837,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_R_LowerArm",
+              "offset": {
+                "x": -0.130617559,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.02612351
+            },
+            {
+              "bone": "J_Bip_L_Hand",
+              "offset": {
+                "x": 0.0158197414,
+                "y": 0.0,
+                "z": 0.0
+              },
+              "radius": 0.0237296131
+            }
+          ]
+        }
+      ]
     },
     "animations": {
       "idle": {
-        "path": "assets/models/mirai_Idle.mv1",
-        "durationSeconds": 2.0,
-        "sourcePath": ""
+        "path": "assets/models/imported/player_animations/Dwarf_Idle_idle.mv1",
+        "durationSeconds": 6.667,
+        "sourcePath": "assets/models/imported/player_animations/Dwarf_Idle_mixamo.fbx"
       },
       "move": {
-        "path": "assets/models/mirai_move2.mv1",
-        "durationSeconds": 2.0,
-        "sourcePath": ""
+        "path": "assets/models/imported/player_animations/Walking_move.mv1",
+        "durationSeconds": 0.967,
+        "sourcePath": "assets/models/imported/player_animations/Walking_mixamo.fbx"
       },
       "jump": {
         "path": "assets/models/mirai_jump.mv1",
@@ -160,21 +3691,21 @@
   "audio": {
     "bgm": {
       "title": {
-        "path": "",
+        "path": "assets/Audio/Glacial brilliance.wav",
         "volume": 1.0
       },
       "battle": {
-        "path": "",
+        "path": "assets/Audio/銃火器・拳銃13.mp3",
         "volume": 1.0
       }
     },
     "effects": {
       "shoot": {
-        "path": "",
+        "path": "assets/Audio/audio_effects_shoot.mp3",
         "volume": 1.0
       },
       "coinThrow": {
-        "path": "",
+        "path": "assets/Audio/freesound_community-coin-flip-88793.mp3",
         "volume": 1.0
       },
       "coinHit": {
@@ -246,15 +3777,15 @@
         "volume": 1.0
       },
       "titleIntroShoot": {
-        "path": "",
+        "path": "assets/Audio/銃火器・拳銃10.mp3",
         "volume": 1.0
       },
       "titleIntroReflect": {
-        "path": "",
+        "path": "assets/Audio/freesound_community-coin-flip-88793.mp3",
         "volume": 1.0
       },
       "titleLogoLand": {
-        "path": "",
+        "path": "assets/Audio/audio_effects_titleLogoLand.mp3",
         "volume": 1.0
       },
       "menuMove": {
@@ -1029,7 +4560,7 @@
     }
   },
   "title": {
-    "logoPath": "",
+    "logoPath": "assets/THROALL`IN ロゴ.png",
     "logoOffsetX": 0.0,
     "logoOffsetY": 0.0,
     "logoScale": 1.0,
@@ -1085,19 +4616,6 @@
     "scorePerCombo": 100,
     "showDebugHud": true,
     "showFps": false
-  },
-  "shader": {
-    "enabled": false,
-    "path": "shaders/postprocess.pso",
-    "sourcePath": "shaders/postprocess.hlsl",
-    "strength": 0.35,
-    "threshold": 0.75,
-    "vignette": 0.45,
-    "tintColor": {
-      "red": 255,
-      "green": 255,
-      "blue": 255
-    }
   },
   "animator": {
     "player": {
@@ -1215,6 +4733,19 @@
           "rootMotionVertical": false
         }
       }
+    }
+  },
+  "shader": {
+    "enabled": false,
+    "path": "shaders/postprocess.pso",
+    "sourcePath": "shaders/postprocess.hlsl",
+    "strength": 0.35,
+    "threshold": 0.75,
+    "vignette": 0.45,
+    "tintColor": {
+      "red": 255,
+      "green": 255,
+      "blue": 255
     }
   }
 }
