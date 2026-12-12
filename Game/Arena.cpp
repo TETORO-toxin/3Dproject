@@ -1,7 +1,7 @@
 ﻿/// @file Arena.cpp
-/// @brief 夜のアリーナの手続き描画と簡易衝突の実装。
+/// @brief 非常灯に照らされた工業アリーナの手続き描画と簡易衝突の実装。
 /// @details シェーダーは使わず、頂点色のグラデーションと加算ポリゴンで
-///          空・霧・ネオンの反射や光柱を疑似表現する。実機ビルドで未確認の
+///          煤けた空・霧・非常灯の反射や光柱を疑似表現する。実機ビルドで未確認の
 ///          シェーダー経路に依存せず、既存の DrawPolygon3D だけで完結させるため。
 
 #include "Arena.h"
@@ -79,7 +79,7 @@ COLOR_U8 TintColor(const TuningColor& color, const TuningColor& light,
 constexpr float kWallHeight = 6.0f;
 constexpr float kWallThickness = 1.0f;
 
-/// @brief 夜のアリーナで使う色。シアン・マゼンタ・金・暗い青灰色に絞る。
+/// @brief 工業アリーナで使う色。非常灯の赤、端末のティール、金、錆と煤の暖灰色に絞る。
 struct Palette {
     COLOR_U8 cyan;
     COLOR_U8 magenta;
@@ -477,6 +477,302 @@ void AddHazardStripes(std::vector<VERTEX3D>& geometry,
     }
 }
 
+/// @brief 配管を多角柱で描く。面ごとの明暗と継ぎ手のフランジで円筒らしく見せる。
+void AddPipe(std::vector<VERTEX3D>& geometry, const VECTOR& from,
+             const VECTOR& to, float radius, const COLOR_U8& color,
+             bool withFlanges = true)
+{
+    VECTOR axis = VSub(to, from);
+    const float length = VSize(axis);
+    if (length < 0.01f || radius <= 0.0f) {
+        return;
+    }
+    axis = VScale(axis, 1.0f / length);
+    VECTOR side = VCross(axis, VGet(0.0f, 1.0f, 0.0f));
+    if (VSize(side) < 0.01f) {
+        side = VCross(axis, VGet(1.0f, 0.0f, 0.0f));
+    }
+    side = VScale(side, 1.0f / VSize(side));
+    const VECTOR up = VCross(side, axis);
+    constexpr int kSides = 10;
+    const auto rimPoint = [&](const VECTOR& center, float angle, float scale) {
+        return VAdd(center, VAdd(VScale(side, std::cos(angle) * radius * scale),
+                                 VScale(up, std::sin(angle) * radius * scale)));
+    };
+    for (int i = 0; i < kSides; ++i) {
+        const float angle0 = DX_PI_F * 2.0f * i / kSides;
+        const float angle1 = DX_PI_F * 2.0f * (i + 1) / kSides;
+        const float shade = 0.58f + 0.42f * std::max(
+            0.0f, std::sin((angle0 + angle1) * 0.5f) * 0.7f +
+                      std::cos((angle0 + angle1) * 0.5f) * 0.3f);
+        const COLOR_U8 faceColor = ScaleColor(color, shade);
+        VECTOR normal = VAdd(VScale(side, std::cos((angle0 + angle1) * 0.5f)),
+                             VScale(up, std::sin((angle0 + angle1) * 0.5f)));
+        AddQuad(geometry, rimPoint(from, angle0, 1.0f),
+                rimPoint(from, angle1, 1.0f), rimPoint(to, angle1, 1.0f),
+                rimPoint(to, angle0, 1.0f), normal, faceColor);
+    }
+    if (withFlanges && length > radius * 4.0f) {
+        // 両端の継ぎ手。短く太い輪とボルトの示唆で、ただの棒に見せない。
+        const float flangeLength = radius * 0.85f;
+        AddPipe(geometry, from, VAdd(from, VScale(axis, flangeLength)),
+                radius * 1.38f, ScaleColor(color, 0.72f), false);
+        AddPipe(geometry, VSub(to, VScale(axis, flangeLength)), to,
+                radius * 1.38f, ScaleColor(color, 0.72f), false);
+        for (int end = 0; end < 2; ++end) {
+            const VECTOR center = end == 0
+                ? VAdd(from, VScale(axis, flangeLength * 0.5f))
+                : VSub(to, VScale(axis, flangeLength * 0.5f));
+            for (int bolt = 0; bolt < 6; ++bolt) {
+                const float angle = DX_PI_F * 2.0f * bolt / 6.0f;
+                const VECTOR boltCenter = rimPoint(center, angle, 1.38f);
+                AddFaceQuad(geometry, boltCenter, side, up, radius * 0.16f,
+                            radius * 0.16f, ScaleColor(color, 1.35f));
+            }
+        }
+    }
+}
+
+/// @brief 配管の曲がり角を八面体で埋める。継ぎ目が開いて見えないようにする。
+void AddPipeJoint(std::vector<VERTEX3D>& geometry, const VECTOR& center,
+                  float radius, const COLOR_U8& color)
+{
+    const VECTOR points[6] = {
+        VAdd(center, VGet(radius, 0.0f, 0.0f)),
+        VAdd(center, VGet(-radius, 0.0f, 0.0f)),
+        VAdd(center, VGet(0.0f, radius, 0.0f)),
+        VAdd(center, VGet(0.0f, -radius, 0.0f)),
+        VAdd(center, VGet(0.0f, 0.0f, radius)),
+        VAdd(center, VGet(0.0f, 0.0f, -radius)),
+    };
+    constexpr int kFaces[8][3] = {
+        {2, 0, 4}, {2, 4, 1}, {2, 1, 5}, {2, 5, 0},
+        {3, 4, 0}, {3, 1, 4}, {3, 5, 1}, {3, 0, 5},
+    };
+    for (int i = 0; i < 8; ++i) {
+        AddTriangle(geometry, points[kFaces[i][0]], points[kFaces[i][1]],
+                    points[kFaces[i][2]], VGet(0.0f, 1.0f, 0.0f),
+                    ScaleColor(color, 0.72f + 0.05f * i));
+    }
+}
+
+/// @brief 垂れ下がるケーブル。交差する帯で、どの方向からも線として読めるようにする。
+void AddCable(std::vector<VERTEX3D>& geometry, const VECTOR& from,
+              const VECTOR& to, float sag, float halfWidth,
+              const COLOR_U8& color)
+{
+    constexpr int kSegments = 12;
+    VECTOR previous = from;
+    for (int i = 1; i <= kSegments; ++i) {
+        const float rate = static_cast<float>(i) / kSegments;
+        VECTOR point = VAdd(VScale(from, 1.0f - rate), VScale(to, rate));
+        point.y -= sag * 4.0f * rate * (1.0f - rate);
+        VECTOR widthDirection = VCross(VSub(point, previous),
+                                       VGet(0.0f, 1.0f, 0.0f));
+        if (VSize(widthDirection) < 0.001f) {
+            widthDirection = VGet(1.0f, 0.0f, 0.0f);
+        }
+        widthDirection = VScale(widthDirection, 1.0f / VSize(widthDirection));
+        AddSegmentQuad(geometry, previous, point, widthDirection, halfWidth,
+                       color, color);
+        AddSegmentQuad(geometry, previous, point, VGet(0.0f, 1.0f, 0.0f),
+                       halfWidth, ScaleColor(color, 0.75f),
+                       ScaleColor(color, 0.75f));
+        previous = point;
+    }
+}
+
+/// @brief 壁面の格子・換気口。窪み、枠、斜めの羽根で作る。
+void AddGrateFace(std::vector<VERTEX3D>& geometry, const VECTOR& center,
+                  const VECTOR& right, const VECTOR& normal,
+                  float halfWidth, float halfHeight, const Palette& palette)
+{
+    const VECTOR up = VGet(0.0f, 1.0f, 0.0f);
+    AddFaceQuad(geometry, center, right, up, halfWidth, halfHeight,
+                MakeColor(12, 10, 9));
+    const COLOR_U8 frame = ScaleColor(palette.metalDark, 1.55f);
+    const float border = 0.07f;
+    AddFaceQuad(geometry, VAdd(center, VAdd(VGet(0.0f, halfHeight, 0.0f),
+                                            VScale(normal, 0.03f))),
+                right, up, halfWidth, border, frame);
+    AddFaceQuad(geometry, VAdd(center, VAdd(VGet(0.0f, -halfHeight, 0.0f),
+                                            VScale(normal, 0.03f))),
+                right, up, halfWidth, border, frame);
+    AddFaceQuad(geometry, VAdd(center, VAdd(VScale(right, -halfWidth),
+                                            VScale(normal, 0.03f))),
+                right, up, border, halfHeight, frame);
+    AddFaceQuad(geometry, VAdd(center, VAdd(VScale(right, halfWidth),
+                                            VScale(normal, 0.03f))),
+                right, up, border, halfHeight, frame);
+    const int slats = std::max(3, static_cast<int>(halfHeight * 7.0f));
+    for (int i = 0; i < slats; ++i) {
+        const float y = -halfHeight + (i + 0.5f) * (halfHeight * 2.0f / slats);
+        const VECTOR slatCenter = VAdd(
+            center, VAdd(VGet(0.0f, y, 0.0f), VScale(normal, 0.045f)));
+        AddSegmentQuad(geometry,
+                       VAdd(slatCenter, VScale(right, -halfWidth * 0.92f)),
+                       VAdd(slatCenter, VScale(right, halfWidth * 0.92f)),
+                       VAdd(up, VScale(normal, 0.65f)), 0.035f,
+                       ScaleColor(palette.metalDark, 1.9f),
+                       ScaleColor(palette.metalDark, 1.25f));
+    }
+}
+
+/// @brief パネル四辺のリベット。金属板が留められている感じを出す。
+void AddRivetsFace(std::vector<VERTEX3D>& geometry, const VECTOR& center,
+                   const VECTOR& right, const VECTOR& normal,
+                   float halfWidth, float halfHeight, const COLOR_U8& color)
+{
+    const VECTOR up = VGet(0.0f, 1.0f, 0.0f);
+    const auto rivet = [&](float along, float vertical) {
+        const VECTOR point = VAdd(
+            center, VAdd(VScale(right, along),
+                         VAdd(VGet(0.0f, vertical, 0.0f),
+                              VScale(normal, 0.035f))));
+        AddFaceQuad(geometry, point, right, up, 0.045f, 0.045f, color);
+        AddFaceQuad(geometry, VAdd(point, VScale(normal, 0.012f)), right, up,
+                    0.02f, 0.02f, ScaleColor(color, 1.45f));
+    };
+    const int across = std::max(2, static_cast<int>(halfWidth * 1.6f));
+    const int down = std::max(2, static_cast<int>(halfHeight * 1.6f));
+    for (int i = 0; i <= across; ++i) {
+        const float along = -halfWidth + halfWidth * 2.0f * i / across;
+        rivet(along, halfHeight);
+        rivet(along, -halfHeight);
+    }
+    for (int i = 1; i < down; ++i) {
+        const float vertical = -halfHeight + halfHeight * 2.0f * i / down;
+        rivet(-halfWidth, vertical);
+        rivet(halfWidth, vertical);
+    }
+}
+
+/// @brief 錆や煤の垂れ跡。上端が濃く、下へ行くほど消える。
+void AddRustStreak(std::vector<VERTEX3D>& glow, const VECTOR& topCenter,
+                   const VECTOR& right, float halfWidth, float length,
+                   float strength)
+{
+    const COLOR_U8 top = ScaleColor(MakeColor(150, 62, 28), strength);
+    AddFaceQuadGradient(glow,
+                        VSub(topCenter, VGet(0.0f, length * 0.5f, 0.0f)),
+                        right, VGet(0.0f, 1.0f, 0.0f), halfWidth,
+                        length * 0.5f, MakeColor(0, 0, 0), top);
+    AddFaceQuadGradient(glow,
+                        VSub(topCenter, VGet(0.0f, length * 0.32f, 0.0f)),
+                        right, VGet(0.0f, 1.0f, 0.0f), halfWidth * 0.42f,
+                        length * 0.32f, MakeColor(0, 0, 0),
+                        ScaleColor(top, 0.8f));
+}
+
+/// @brief 警告標識。板、枠、三角の警告記号、山形で作る。文字には頼らない。
+void AddWarningSign(std::vector<VERTEX3D>& opaque,
+                    std::vector<VERTEX3D>& glow, const VECTOR& center,
+                    const VECTOR& right, const VECTOR& normal, float scale,
+                    float flicker, const Palette& palette)
+{
+    const VECTOR up = VGet(0.0f, 1.0f, 0.0f);
+    AddFaceQuad(opaque, center, right, up, 0.78f * scale, 0.58f * scale,
+                MakeColor(24, 18, 15));
+    AddRivetsFace(opaque, VAdd(center, VScale(normal, 0.02f)), right, normal,
+                  0.68f * scale, 0.48f * scale, MakeColor(150, 128, 105));
+    const VECTOR face = VAdd(center, VScale(normal, 0.045f));
+    const COLOR_U8 border = ScaleColor(palette.magenta, 0.85f * flicker);
+    AddFaceQuad(glow, VAdd(face, VGet(0.0f, 0.5f * scale, 0.0f)), right, up,
+                0.7f * scale, 0.035f * scale, border);
+    AddFaceQuad(glow, VAdd(face, VGet(0.0f, -0.5f * scale, 0.0f)), right, up,
+                0.7f * scale, 0.035f * scale, border);
+    AddFaceQuad(glow, VAdd(face, VScale(right, -0.7f * scale)), right, up,
+                0.035f * scale, 0.5f * scale, border);
+    AddFaceQuad(glow, VAdd(face, VScale(right, 0.7f * scale)), right, up,
+                0.035f * scale, 0.5f * scale, border);
+    const VECTOR triangleCenter =
+        VAdd(face, VAdd(VScale(right, -0.34f * scale),
+                        VGet(0.0f, 0.08f * scale, 0.0f)));
+    const COLOR_U8 warning = ScaleColor(MakeColor(255, 176, 48), flicker);
+    AddTriangle(glow, VAdd(triangleCenter, VGet(0.0f, 0.34f * scale, 0.0f)),
+                VAdd(triangleCenter,
+                     VAdd(VScale(right, 0.3f * scale),
+                          VGet(0.0f, -0.24f * scale, 0.0f))),
+                VAdd(triangleCenter,
+                     VAdd(VScale(right, -0.3f * scale),
+                          VGet(0.0f, -0.24f * scale, 0.0f))),
+                normal, ScaleColor(warning, 0.32f));
+    AddSegmentQuad(glow,
+                   VAdd(triangleCenter, VGet(0.0f, 0.18f * scale, 0.0f)),
+                   VAdd(triangleCenter, VGet(0.0f, -0.08f * scale, 0.0f)),
+                   right, 0.035f * scale, warning, warning);
+    AddFaceQuad(glow, VAdd(triangleCenter, VGet(0.0f, -0.17f * scale, 0.0f)),
+                right, up, 0.04f * scale, 0.04f * scale, warning);
+    for (int row = 0; row < 3; ++row) {
+        const float y = (0.28f - row * 0.24f) * scale;
+        const float width = (0.34f - row * 0.07f) * scale;
+        AddFaceQuad(glow,
+                    VAdd(face, VAdd(VScale(right, 0.34f * scale),
+                                    VGet(0.0f, y, 0.0f))),
+                    right, up, width, 0.045f * scale,
+                    ScaleColor(row == 0 ? palette.magenta : palette.gold,
+                               0.75f * flicker));
+    }
+}
+
+/// @brief バルブのハンドル。輪、スポーク、軸で作る。
+void AddValveWheel(std::vector<VERTEX3D>& geometry, const VECTOR& center,
+                   const VECTOR& right, const VECTOR& normal, float radius,
+                   const COLOR_U8& color)
+{
+    const VECTOR up = VGet(0.0f, 1.0f, 0.0f);
+    constexpr int kSegments = 18;
+    for (int i = 0; i < kSegments; ++i) {
+        const float angle0 = DX_PI_F * 2.0f * i / kSegments;
+        const float angle1 = DX_PI_F * 2.0f * (i + 1) / kSegments;
+        const auto point = [&](float angle, float scale) {
+            return VAdd(center, VAdd(VScale(right, std::cos(angle) * radius * scale),
+                                     VGet(0.0f, std::sin(angle) * radius * scale, 0.0f)));
+        };
+        AddQuad(geometry, point(angle0, 0.86f), point(angle1, 0.86f),
+                point(angle1, 1.0f), point(angle0, 1.0f), normal, color);
+    }
+    for (int spoke = 0; spoke < 3; ++spoke) {
+        const float angle = DX_PI_F * spoke / 3.0f;
+        const VECTOR direction = VAdd(VScale(right, std::cos(angle)),
+                                      VGet(0.0f, std::sin(angle), 0.0f));
+        AddSegmentQuad(geometry, VSub(center, VScale(direction, radius * 0.88f)),
+                       VAdd(center, VScale(direction, radius * 0.88f)),
+                       VCross(direction, normal), radius * 0.07f, color, color);
+    }
+    AddPipe(geometry, VSub(center, VScale(normal, radius * 0.55f)), center,
+            radius * 0.18f, ScaleColor(color, 0.7f), false);
+}
+
+/// @brief 蒸気の噴き出し。上昇しながら広がって消える淡い塊を重ねる。
+void AddSteamVent(std::vector<VERTEX3D>& glow, const VECTOR& base,
+                  float elapsedSeconds, std::uint32_t seed, float scale)
+{
+    constexpr int kPuffs = 8;
+    for (int i = 0; i < kPuffs; ++i) {
+        const float cycle = std::fmod(
+            Hash01(seed + static_cast<std::uint32_t>(i) * 7u) +
+                elapsedSeconds * HashRange(seed + 100u + i, 0.10f, 0.17f),
+            1.0f);
+        const float fade = std::sin(cycle * DX_PI_F);
+        const float radius = (0.35f + cycle * 1.25f) * scale;
+        const VECTOR center = VGet(
+            base.x + std::sin(elapsedSeconds * 0.7f + i * 1.9f) * cycle * 0.7f,
+            base.y + cycle * 3.4f * scale,
+            base.z + std::cos(elapsedSeconds * 0.6f + i * 1.3f) * cycle * 0.5f);
+        const COLOR_U8 steam = ScaleColor(MakeColor(190, 175, 165),
+                                          0.10f * fade);
+        AddFlatDisc(glow, center.x, center.y, center.z, radius, steam,
+                    MakeColor(0, 0, 0), 18);
+        AddFaceQuad(glow, center, VGet(1.0f, 0.0f, 0.0f),
+                    VGet(0.0f, 1.0f, 0.0f), radius * 0.8f, radius * 0.55f,
+                    ScaleColor(steam, 0.55f));
+        AddFaceQuad(glow, center, VGet(0.0f, 0.0f, 1.0f),
+                    VGet(0.0f, 1.0f, 0.0f), radius * 0.8f, radius * 0.55f,
+                    ScaleColor(steam, 0.55f));
+    }
+}
+
 /// @brief 空・星・月を組み立てる。霧の影響を受けない距離に置くため別バッファ。
 void BuildSky(float elapsedSeconds, const Palette& palette,
               std::vector<VERTEX3D>& opaque, std::vector<VERTEX3D>& glow)
@@ -486,14 +782,14 @@ void BuildSky(float elapsedSeconds, const Palette& palette,
     // 地平線の街明かりから天頂の深い青へ落とす帯の高さと色。
     constexpr float kBandHeights[6] = {-14.0f, 4.0f, 18.0f, 42.0f, 82.0f, 160.0f};
     const COLOR_U8 bandColors[6] = {
-        MakeColor(34, 26, 48), MakeColor(30, 32, 58), MakeColor(20, 28, 56),
-        MakeColor(13, 21, 46), MakeColor(7, 13, 34),  MakeColor(3, 6, 18),
+        MakeColor(58, 30, 24), MakeColor(46, 28, 26), MakeColor(34, 26, 28),
+        MakeColor(22, 20, 26), MakeColor(12, 13, 20),  MakeColor(5, 6, 11),
     };
     for (int band = 0; band < 5; ++band) {
         for (int i = 0; i < kSegments; ++i) {
             const float angle0 = DX_PI_F * 2.0f * i / kSegments;
             const float angle1 = DX_PI_F * 2.0f * (i + 1) / kSegments;
-            // 方角で地平線の色味を変え、シアン側とマゼンタ側の街明かりを作る。
+            // 方角で地平線の色味を変え、非常灯側と端末光側の街明かりを作る。
             const auto horizonTint = [&](float angle, const COLOR_U8& base) {
                 if (band > 1) {
                     return base;
@@ -564,7 +860,7 @@ void BuildSky(float elapsedSeconds, const Palette& palette,
         }
         const COLOR_U8 starColor = ScaleColor(
             Hash01(seed + 6u) > 0.82f ? MakeColor(255, 226, 190)
-                                       : MakeColor(205, 228, 255),
+                                       : MakeColor(225, 215, 200),
             brightness);
         const float size = HashRange(seed + 7u, 0.45f, 1.25f);
         AddFaceQuad(glow, center, right, up, size, size, starColor);
@@ -587,14 +883,14 @@ void BuildSky(float elapsedSeconds, const Palette& palette,
                         VAdd(VScale(moonRight, std::cos(angle) * radius),
                              VScale(moonUp, std::sin(angle) * radius)));
         };
-        AddTriangleGradient(opaque, moonCenter, MakeColor(228, 238, 250),
-                            rim(angle0, kMoonRadius), MakeColor(168, 188, 218),
-                            rim(angle1, kMoonRadius), MakeColor(168, 188, 218),
+        AddTriangleGradient(opaque, moonCenter, MakeColor(238, 214, 190),
+                            rim(angle0, kMoonRadius), MakeColor(176, 142, 128),
+                            rim(angle1, kMoonRadius), MakeColor(176, 142, 128),
                             VScale(moonDirection, -1.0f));
         // 暈は内側から外側へ黒へ落とす加算の輪。
         AddQuadGradient(glow, rim(angle0, kMoonRadius),
-                        MakeColor(52, 68, 96), rim(angle1, kMoonRadius),
-                        MakeColor(52, 68, 96), rim(angle1, kMoonRadius * 2.6f),
+                        MakeColor(96, 52, 40), rim(angle1, kMoonRadius),
+                        MakeColor(96, 52, 40), rim(angle1, kMoonRadius * 2.6f),
                         MakeColor(0, 0, 0), rim(angle0, kMoonRadius * 2.6f),
                         MakeColor(0, 0, 0), VScale(moonDirection, -1.0f));
     }
@@ -618,7 +914,7 @@ void BuildSky(float elapsedSeconds, const Palette& palette,
                                  VScale(moonUp, std::sin(angle) * crater[2])));
             };
             AddTriangle(opaque, craterCenter, rim(angle0), rim(angle1),
-                        VScale(moonDirection, -1.0f), MakeColor(156, 174, 202));
+                        VScale(moonDirection, -1.0f), MakeColor(150, 118, 106));
         }
     }
 }
@@ -630,7 +926,7 @@ void BuildFloor(float elapsedSeconds, const Palette& palette,
     const float halfSize = Arena::kHalfSize;
     // 継ぎ目の下地。パネルの隙間から覗く暗い溝になる。
     AddFlatQuad(opaque, 0.0f, 0.0f, halfSize, halfSize, -0.04f,
-                MakeColor(11, 14, 22));
+                MakeColor(16, 13, 11));
 
     constexpr int kPanelCount = 16;
     constexpr float kPanelSize = 4.25f;
@@ -648,9 +944,9 @@ void BuildFloor(float elapsedSeconds, const Palette& palette,
             float shade = HashRange(seed, 0.88f, 1.10f) * (1.10f - 0.24f * distanceRate);
             // 大きな区画ごとに色温度を少し変え、床の区切りを感じさせる。
             if ((panelX / 4 + panelZ / 4) % 2 == 0) {
-                base = MixColor(base, MakeColor(44, 52, 66), 0.35f);
+                base = MixColor(base, MakeColor(58, 50, 44), 0.35f);
             } else {
-                base = MixColor(base, MakeColor(48, 44, 58), 0.30f);
+                base = MixColor(base, MakeColor(52, 40, 34), 0.30f);
             }
             const COLOR_U8 color = ScaleColor(base, shade);
             // 継ぎ目は主要格子で太くする。距離感の目盛りになる。
@@ -682,7 +978,7 @@ void BuildFloor(float elapsedSeconds, const Palette& palette,
         AddRotatedFlatQuad(opaque, x, z, HashRange(seed + 2u, 0.6f, 2.0f),
                            HashRange(seed + 3u, 0.2f, 0.65f),
                            Hash01(seed + 4u) * DX_PI_F, 0.006f,
-                           ScaleColor(MakeColor(27, 32, 44),
+                           ScaleColor(MakeColor(30, 24, 20),
                                       HashRange(seed + 5u, 0.9f, 1.08f)));
     }
     for (int i = 0; i < 34; ++i) {
@@ -694,7 +990,7 @@ void BuildFloor(float elapsedSeconds, const Palette& palette,
         const VECTOR from = VGet(x, 0.012f, z);
         const VECTOR to = VGet(x + std::cos(yaw) * length, 0.012f,
                                z + std::sin(yaw) * length);
-        const COLOR_U8 scuff = ScaleColor(MakeColor(150, 190, 215),
+        const COLOR_U8 scuff = ScaleColor(MakeColor(215, 175, 145),
                                           HashRange(seed + 4u, 0.04f, 0.10f));
         AddFlatSegment(glow, from, to, 0.035f, scuff, MakeColor(0, 0, 0));
     }
@@ -1408,8 +1704,8 @@ void BuildTower(float elapsedSeconds, const Palette& palette, const Tower& tower
                 COLOR_U8 windowColor = (colorRate < 0.62f)
                                            ? MakeColor(255, 196, 110)
                                            : ((colorRate < 0.88f)
-                                                  ? MakeColor(140, 225, 255)
-                                                  : MakeColor(255, 130, 205));
+                                                  ? MakeColor(120, 235, 215)
+                                                  : MakeColor(255, 92, 58));
                 float brightness = HashRange(windowSeed + 2u, 0.30f, 0.95f) *
                                    (isFar ? 0.7f : 1.0f);
                 // まれに瞬く窓。街の生活感を出すが、頻度は低く抑える。
@@ -1438,7 +1734,7 @@ void BuildTower(float elapsedSeconds, const Palette& palette, const Tower& tower
             VScale(normal, faceDistance + 0.22f));
         AddFaceQuad(opaque, signCenter, right, VGet(0.0f, 1.0f, 0.0f),
                     signHalfWidth + 0.35f, signHalfHeight + 0.35f,
-                    MakeColor(7, 10, 18));
+                    MakeColor(14, 9, 8));
         const float signPulse =
             0.88f + 0.12f * std::sin(elapsedSeconds * 3.1f + index * 2.0f);
         // 看板の枠。
@@ -1475,7 +1771,7 @@ void BuildTower(float elapsedSeconds, const Palette& palette, const Tower& tower
             VGet(tower.x, tower.height * 0.84f, tower.z),
             VScale(bandNormal, bandDistance + 0.14f));
         AddFaceQuad(opaque, bandCenter, bandRight, VGet(0.0f, 1.0f, 0.0f),
-                    bandFaceHalf * 0.8f, 0.85f, MakeColor(7, 10, 18));
+                    bandFaceHalf * 0.8f, 0.85f, MakeColor(14, 9, 8));
         float cursor = -bandFaceHalf * 0.72f;
         for (int bar = 0; bar < 6; ++bar) {
             const float barHalf = HashRange(seed + 900u + bar * 13u, 0.35f, 0.9f);
@@ -1513,17 +1809,17 @@ void BuildSkyline(float elapsedSeconds, const Palette& palette,
 {
     // 外側の地面。壁の外が虚空にならないよう、霧の先まで敷く。
     AddFlatQuad(opaque, 0.0f, 0.0f, 150.0f, 150.0f, -0.18f,
-                MakeColor(15, 19, 30));
+                MakeColor(22, 17, 14));
     // アリーナを囲む環状路と、その縁の淡い発光。
     const float roadHalf = Arena::kHalfSize + 9.0f;
     AddFlatQuad(opaque, 0.0f, roadHalf, roadHalf + 3.0f, 3.0f, -0.1f,
-                MakeColor(20, 25, 38));
+                MakeColor(28, 22, 19));
     AddFlatQuad(opaque, 0.0f, -roadHalf, roadHalf + 3.0f, 3.0f, -0.1f,
-                MakeColor(20, 25, 38));
+                MakeColor(28, 22, 19));
     AddFlatQuad(opaque, roadHalf, 0.0f, 3.0f, roadHalf - 3.0f, -0.1f,
-                MakeColor(20, 25, 38));
+                MakeColor(28, 22, 19));
     AddFlatQuad(opaque, -roadHalf, 0.0f, 3.0f, roadHalf - 3.0f, -0.1f,
-                MakeColor(20, 25, 38));
+                MakeColor(28, 22, 19));
     const COLOR_U8 roadLine = ScaleColor(palette.cyan, 0.22f);
     const float roadEdge = roadHalf + 3.0f;
     AddFlatSegment(glow, VGet(-roadEdge, -0.04f, roadEdge),
@@ -1635,7 +1931,7 @@ void BuildAtmosphere(float elapsedSeconds, const Palette& palette,
         const float twinkle =
             0.45f + 0.55f * (0.5f + 0.5f * std::sin(elapsedSeconds * 1.9f + phase * 3.0f));
         const COLOR_U8 dustColor = ScaleColor(
-            Hash01(seed + 5u) > 0.72f ? palette.gold : MakeColor(170, 225, 255),
+            Hash01(seed + 5u) > 0.72f ? palette.gold : MakeColor(235, 205, 175),
             0.46f * twinkle);
         const float size = HashRange(seed + 6u, 0.05f, 0.11f);
         // 交差する2枚で、どの方向から見ても点として拾えるようにする。
@@ -1685,6 +1981,353 @@ void BuildAtmosphere(float elapsedSeconds, const Palette& palette,
     // 輪から床へ落ちる淡い光の筒。中央サークルと上空をつなぐ。
     AddLightBeam(glow, 0.0f, 0.0f, 0.1f, ringY, 2.6f, 3.4f,
                  ScaleColor(palette.magenta, 0.05f));
+}
+
+/// @brief 工業施設としての作り込みを重ねる。
+/// @details 配管・ケーブル・格子・リベット・錆・警告標識・蒸気・非常灯で、
+///          箱を並べただけの見た目にしない。張り出しは小さく抑え、
+///          当たり判定と経路探索には一切触れない。
+///          追加分はおおよそ6千〜9千三角形で、固定配置と決定的な
+///          疑似乱数だけを使うため毎フレームの確保は無い。
+void BuildIndustrialDetails(float elapsedSeconds, const Palette& palette,
+                            std::vector<VERTEX3D>& opaque,
+                            std::vector<VERTEX3D>& glow)
+{
+    const float halfSize = Arena::kHalfSize;
+    const COLOR_U8 rustPipe = MakeColor(112, 72, 52);
+    const COLOR_U8 darkPipe = MakeColor(62, 58, 56);
+    const COLOR_U8 tealPipe = MakeColor(38, 92, 88);
+    const WallSide sides[4] = {
+        {VGet(0.0f, 0.0f, halfSize), VGet(1.0f, 0.0f, 0.0f),
+         VGet(0.0f, 0.0f, -1.0f), palette.magenta},
+        {VGet(0.0f, 0.0f, -halfSize), VGet(-1.0f, 0.0f, 0.0f),
+         VGet(0.0f, 0.0f, 1.0f), palette.magenta},
+        {VGet(halfSize, 0.0f, 0.0f), VGet(0.0f, 0.0f, -1.0f),
+         VGet(-1.0f, 0.0f, 0.0f), palette.cyan},
+        {VGet(-halfSize, 0.0f, 0.0f), VGet(0.0f, 0.0f, 1.0f),
+         VGet(1.0f, 0.0f, 0.0f), palette.cyan},
+    };
+
+    for (int sideIndex = 0; sideIndex < 4; ++sideIndex) {
+        const WallSide& side = sides[sideIndex];
+        // 壁際を走る主配管と細い副配管。継ぎ手と支持金具で区切る。
+        AddPipe(opaque, WallPoint(side, -halfSize + 0.6f, 0.30f, 5.18f),
+                WallPoint(side, halfSize - 0.6f, 0.30f, 5.18f), 0.15f,
+                rustPipe);
+        AddPipe(opaque, WallPoint(side, -halfSize + 0.6f, 0.22f, 4.86f),
+                WallPoint(side, halfSize - 0.6f, 0.22f, 4.86f), 0.075f,
+                sideIndex % 2 == 0 ? tealPipe : darkPipe);
+        for (float along = -25.5f; along <= 25.5f; along += 8.5f) {
+            const VECTOR bracketTop = WallPoint(side, along, 0.05f, 5.48f);
+            const VECTOR bracketBottom = WallPoint(side, along, 0.34f, 5.02f);
+            AddSegmentQuad(opaque, bracketTop, bracketBottom, side.tangent,
+                           0.055f, ScaleColor(palette.metalDark, 1.7f),
+                           ScaleColor(palette.metalDark, 1.2f));
+            AddRustStreak(glow, WallPoint(side, along + 0.35f, 0.045f, 4.78f),
+                          side.tangent, 0.16f, 2.3f, 0.20f);
+        }
+        // 縦配管、曲がり、バルブ、接続箱。壁面の区画ごとに役割を変える。
+        for (int bay = 0; bay < 4; ++bay) {
+            const float along = -21.25f + bay * 14.17f +
+                                (sideIndex % 2 == 0 ? 0.0f : 3.4f);
+            const VECTOR top = WallPoint(side, along, 0.30f, 5.18f);
+            const VECTOR bottom = WallPoint(side, along, 0.30f, 1.05f);
+            AddPipe(opaque, bottom, top, 0.11f,
+                    bay % 2 == 0 ? rustPipe : darkPipe);
+            AddPipeJoint(opaque, top, 0.17f, rustPipe);
+            AddPipe(opaque, bottom,
+                    WallPoint(side, along, 0.85f, 0.42f), 0.09f, darkPipe);
+            if (bay % 2 == 0) {
+                AddValveWheel(
+                    opaque, WallPoint(side, along + 0.42f, 0.52f, 1.72f),
+                    side.tangent, side.inward, 0.34f,
+                    MakeColor(150, 48, 34));
+            }
+            const VECTOR boxCenter = WallPoint(side, along - 1.15f, 0.20f, 2.35f);
+            AddWallBox(opaque, side, along - 1.65f, along - 0.65f, 0.02f, 0.38f,
+                       1.85f, 2.85f, ScaleColor(palette.metalDark, 1.25f));
+            AddFaceQuad(opaque, VAdd(boxCenter, VScale(side.inward, 0.20f)),
+                        side.tangent, VGet(0.0f, 1.0f, 0.0f), 0.38f, 0.38f,
+                        ScaleColor(palette.wallPanel, 0.82f));
+            AddRivetsFace(opaque, VAdd(boxCenter, VScale(side.inward, 0.21f)),
+                          side.tangent, side.inward, 0.38f, 0.38f,
+                          MakeColor(165, 142, 118));
+            const float lampBlink =
+                Hash01(110000u + sideIndex * 100u + bay * 13u) > 0.72f
+                    ? (std::sin(elapsedSeconds * 7.0f + bay * 2.1f) > 0.25f
+                           ? 1.0f : 0.12f)
+                    : 0.72f + 0.28f * std::sin(elapsedSeconds * 2.0f + bay);
+            AddFaceQuad(glow,
+                        VAdd(boxCenter, VAdd(VScale(side.inward, 0.23f),
+                                             VGet(0.0f, 0.24f, 0.0f))),
+                        side.tangent, VGet(0.0f, 1.0f, 0.0f), 0.16f, 0.045f,
+                        ScaleColor(bay % 2 == 0 ? palette.magenta : palette.cyan,
+                                   lampBlink));
+            AddCable(opaque, VAdd(boxCenter, VGet(0.0f, 0.5f, 0.0f)),
+                     WallPoint(side, along, 0.30f, 4.55f), 0.34f, 0.035f,
+                     MakeColor(18, 16, 15));
+        }
+        // 付け柱の間を渡るケーブル。垂れ具合を変えて単調さを消す。
+        for (int span = 0; span < 6; ++span) {
+            const float fromAlong = -25.5f + span * 8.5f;
+            AddCable(opaque, WallPoint(side, fromAlong, 0.42f, 5.62f),
+                     WallPoint(side, fromAlong + 8.5f, 0.42f, 5.62f),
+                     0.55f + 0.18f * (span % 3), 0.032f,
+                     MakeColor(16, 14, 13));
+            if (span % 2 == 0) {
+                AddCable(opaque, WallPoint(side, fromAlong, 0.36f, 5.42f),
+                         WallPoint(side, fromAlong + 8.5f, 0.36f, 5.42f),
+                         0.38f, 0.022f, MakeColor(42, 34, 30));
+            }
+        }
+        // 換気口、警告標識、壊れた発光帯、回転する非常灯。
+        for (int panel = 0; panel < 8; ++panel) {
+            const float along = -halfSize + (panel + 0.5f) * 8.5f;
+            if (panel % 2 == 0) {
+                AddGrateFace(opaque, WallPoint(side, along - 1.7f, 0.06f, 1.72f),
+                             side.tangent, side.inward, 1.05f, 0.62f, palette);
+            }
+            if (panel % 3 == 1) {
+                const float flicker =
+                    std::sin(elapsedSeconds * 9.0f + panel * 2.7f +
+                              sideIndex) > -0.72f ? 1.0f : 0.18f;
+                AddWarningSign(opaque, glow,
+                               WallPoint(side, along + 1.55f, 0.07f, 2.55f),
+                               side.tangent, side.inward, 1.0f, flicker,
+                               palette);
+            }
+            if ((panel + sideIndex) % 4 == 2) {
+                // 切れた非常灯の区間。暗い板で発光帯を欠けさせる。
+                AddFaceQuad(opaque, WallPoint(side, along, 0.085f, 5.71f),
+                            side.tangent, VGet(0.0f, 1.0f, 0.0f), 1.35f,
+                            0.16f, MakeColor(28, 20, 18));
+            }
+            AddRustStreak(glow, WallPoint(side, along + 2.6f, 0.045f, 4.65f),
+                          side.tangent, 0.10f, 3.1f, 0.13f);
+        }
+        for (int beacon = 0; beacon < 3; ++beacon) {
+            const float along = -17.0f + beacon * 17.0f;
+            const VECTOR base = WallPoint(side, along, 0.48f, 5.92f);
+            AddPipe(opaque, VSub(base, VGet(0.0f, 0.28f, 0.0f)), base, 0.09f,
+                    darkPipe, false);
+            const float sweep = elapsedSeconds * 1.9f + beacon * 2.1f +
+                                sideIndex * 1.3f;
+            const VECTOR beamDirection = VAdd(
+                VScale(side.tangent, std::cos(sweep)),
+                VScale(side.inward, 0.55f + 0.45f * std::sin(sweep)));
+            const VECTOR tip = VAdd(base, VAdd(VScale(beamDirection, 7.5f),
+                                               VGet(0.0f, -1.5f, 0.0f)));
+            AddQuadGradient(glow, base, ScaleColor(palette.magenta, 0.34f),
+                            base, ScaleColor(palette.magenta, 0.34f),
+                            VAdd(tip, VScale(side.tangent, 1.5f)),
+                            MakeColor(0, 0, 0),
+                            VSub(tip, VScale(side.tangent, 1.5f)),
+                            MakeColor(0, 0, 0), side.inward);
+            AddFaceQuad(glow, base, side.tangent, VGet(0.0f, 1.0f, 0.0f),
+                        0.17f, 0.17f, ScaleColor(palette.magenta, 1.0f));
+        }
+        // 壁際の蒸気。格子の近くからだけ出し、視界全体を白くしない。
+        AddSteamVent(glow, WallPoint(side, -12.75f, 0.75f, 0.25f),
+                     elapsedSeconds, 120000u + sideIndex * 1000u, 0.9f);
+        AddSteamVent(glow, WallPoint(side, 21.25f, 0.75f, 0.25f),
+                     elapsedSeconds, 121000u + sideIndex * 1000u, 0.75f);
+    }
+
+    // 床の排水溝。溝、縁の金属、格子の桟、汚れた水の反射で作る。
+    for (int sideIndex = 0; sideIndex < 4; ++sideIndex) {
+        const WallSide& side = sides[sideIndex];
+        const VECTOR channelCenter = WallPoint(side, 0.0f, 2.15f, 0.012f);
+        const bool alongX = std::abs(side.tangent.x) > 0.5f;
+        AddFlatQuad(opaque, channelCenter.x, channelCenter.z,
+                    alongX ? halfSize - 1.2f : 0.42f,
+                    alongX ? 0.42f : halfSize - 1.2f, 0.012f,
+                    MakeColor(14, 12, 11));
+        for (float along = -halfSize + 2.0f; along < halfSize - 1.0f;
+             along += 0.82f) {
+            const VECTOR grate = WallPoint(side, along, 2.15f, 0.025f);
+            AddFlatQuad(opaque, grate.x, grate.z, alongX ? 0.07f : 0.40f,
+                        alongX ? 0.40f : 0.07f, 0.025f,
+                        ScaleColor(palette.metalDark, 1.65f));
+        }
+        const COLOR_U8 water = ScaleColor(
+            sideIndex % 2 == 0 ? palette.magenta : palette.cyan, 0.10f);
+        AddFlatSegment(glow, WallPoint(side, -halfSize + 2.0f, 2.15f, 0.03f),
+                       WallPoint(side, halfSize - 2.0f, 2.15f, 0.03f), 0.16f,
+                       water, water);
+    }
+
+    // 油だまり、焦げ跡、ひび。格子へ沿わない跡で床の使用感を出す。
+    for (int i = 0; i < 26; ++i) {
+        const std::uint32_t seed = 130000u + static_cast<std::uint32_t>(i) * 43u;
+        const float x = HashRange(seed, -halfSize + 3.0f, halfSize - 3.0f);
+        const float z = HashRange(seed + 1u, -halfSize + 3.0f, halfSize - 3.0f);
+        const float radius = HashRange(seed + 2u, 0.7f, 1.9f);
+        AddFlatDisc(opaque, x, 0.014f, z, radius, MakeColor(18, 15, 13),
+                    MakeColor(30, 24, 20), 22);
+        const COLOR_U8 sheen = ScaleColor(
+            i % 3 == 0 ? palette.cyan : palette.magenta, 0.10f);
+        AddFlatSegment(glow, VGet(x - radius * 0.7f, 0.02f, z),
+                       VGet(x + radius * 0.7f, 0.02f, z + radius * 0.18f),
+                       0.09f, sheen, MakeColor(0, 0, 0));
+    }
+    for (int i = 0; i < 34; ++i) {
+        const std::uint32_t seed = 140000u + static_cast<std::uint32_t>(i) * 47u;
+        VECTOR point = VGet(HashRange(seed, -halfSize + 2.0f, halfSize - 2.0f),
+                            0.018f,
+                            HashRange(seed + 1u, -halfSize + 2.0f,
+                                      halfSize - 2.0f));
+        float angle = Hash01(seed + 2u) * DX_PI_F * 2.0f;
+        for (int branch = 0; branch < 4; ++branch) {
+            const float length = HashRange(seed + 3u + branch, 0.45f, 1.15f);
+            const VECTOR next = VGet(point.x + std::cos(angle) * length,
+                                     0.018f,
+                                     point.z + std::sin(angle) * length);
+            AddFlatSegment(opaque, point, next, 0.028f, MakeColor(10, 9, 8),
+                           MakeColor(10, 9, 8));
+            point = next;
+            angle += HashRange(seed + 10u + branch, -0.85f, 0.85f);
+        }
+    }
+    // 中央へ向かう擦れた山形表示。警告色だが、中央の金円より弱くする。
+    for (int i = 0; i < 8; ++i) {
+        const float angle = DX_PI_F * 2.0f * i / 8.0f;
+        const VECTOR direction = VGet(std::cos(angle), 0.0f, std::sin(angle));
+        const VECTOR side = VGet(-direction.z, 0.0f, direction.x);
+        const VECTOR tip = VScale(direction, 14.2f);
+        const COLOR_U8 chevron = ScaleColor(palette.magenta, 0.30f);
+        AddFlatSegment(glow, VAdd(VScale(direction, 16.0f),
+                                  VAdd(VScale(side, -1.15f), VGet(0.0f, 0.02f, 0.0f))),
+                       VAdd(tip, VGet(0.0f, 0.02f, 0.0f)), 0.11f, chevron,
+                       chevron);
+        AddFlatSegment(glow, VAdd(VScale(direction, 16.0f),
+                                  VAdd(VScale(side, 1.15f), VGet(0.0f, 0.02f, 0.0f))),
+                       VAdd(tip, VGet(0.0f, 0.02f, 0.0f)), 0.11f, chevron,
+                       chevron);
+    }
+
+    // 柱と遮蔽物へ、配管・接続箱・格子・取っ手・錆を重ねる。
+    const std::vector<Obstacle>& obstacles = Obstacles();
+    for (std::size_t i = 0; i < obstacles.size(); ++i) {
+        const Obstacle& obstacle = obstacles[i];
+        const float signX = obstacle.centerX >= 0.0f ? 1.0f : -1.0f;
+        const float signZ = obstacle.centerZ >= 0.0f ? 1.0f : -1.0f;
+        if (obstacle.isPillar) {
+            const VECTOR pipeBottom = VGet(
+                obstacle.centerX + signX * (obstacle.halfWidth + 0.13f), 0.35f,
+                obstacle.centerZ - obstacle.halfDepth * 0.45f);
+            const VECTOR pipeTop = VGet(pipeBottom.x, obstacle.height - 0.75f,
+                                        pipeBottom.z);
+            AddPipe(opaque, pipeBottom, pipeTop, 0.09f,
+                    i % 2 == 0 ? rustPipe : tealPipe);
+            AddPipeJoint(opaque, pipeTop, 0.14f, rustPipe);
+            AddCable(opaque, pipeTop,
+                     VGet(signX * (halfSize - 0.35f), 5.65f, pipeTop.z),
+                     0.85f, 0.03f, MakeColor(15, 13, 12));
+            const VECTOR panelCenter = VGet(
+                obstacle.centerX, obstacle.height * 0.52f,
+                obstacle.centerZ - signZ * (obstacle.halfDepth + 0.045f));
+            AddRivetsFace(opaque, panelCenter, VGet(1.0f, 0.0f, 0.0f),
+                          VGet(0.0f, 0.0f, -signZ),
+                          obstacle.halfWidth * 0.52f,
+                          obstacle.height * 0.34f, MakeColor(160, 136, 112));
+            AddRustStreak(glow,
+                          VGet(obstacle.centerX + obstacle.halfWidth * 0.35f,
+                               obstacle.height * 0.78f,
+                               obstacle.centerZ -
+                                   signZ * (obstacle.halfDepth + 0.055f)),
+                          VGet(1.0f, 0.0f, 0.0f), 0.13f,
+                          obstacle.height * 0.52f, 0.16f);
+            if (i % 2 == 0) {
+                AddGrateFace(opaque,
+                             VGet(obstacle.centerX - signX *
+                                      (obstacle.halfWidth + 0.045f),
+                                  1.55f, obstacle.centerZ),
+                             VGet(0.0f, 0.0f, 1.0f), VGet(-signX, 0.0f, 0.0f),
+                             obstacle.halfDepth * 0.55f, 0.52f, palette);
+                AddSteamVent(glow,
+                             VGet(obstacle.centerX - signX *
+                                      (obstacle.halfWidth + 0.65f),
+                                  0.22f, obstacle.centerZ),
+                             elapsedSeconds,
+                             150000u + static_cast<std::uint32_t>(i) * 1000u,
+                             0.65f);
+            }
+        } else {
+            const bool alongX = obstacle.halfWidth > obstacle.halfDepth;
+            const float longHalf = alongX ? obstacle.halfWidth : obstacle.halfDepth;
+            const float shortHalf = alongX ? obstacle.halfDepth : obstacle.halfWidth;
+            const VECTOR longDirection = alongX ? VGet(1.0f, 0.0f, 0.0f)
+                                                : VGet(0.0f, 0.0f, 1.0f);
+            const VECTOR shortDirection = alongX ? VGet(0.0f, 0.0f, 1.0f)
+                                                 : VGet(1.0f, 0.0f, 0.0f);
+            for (int face = -1; face <= 1; face += 2) {
+                const VECTOR normal = VScale(shortDirection,
+                                             static_cast<float>(face));
+                const VECTOR center = VAdd(
+                    VGet(obstacle.centerX, obstacle.height * 0.52f,
+                         obstacle.centerZ),
+                    VScale(normal, shortHalf + 0.045f));
+                AddGrateFace(opaque, center, longDirection, normal,
+                             longHalf * 0.42f, obstacle.height * 0.24f,
+                             palette);
+                AddRivetsFace(opaque, center, longDirection, normal,
+                              longHalf * 0.78f, obstacle.height * 0.26f,
+                              MakeColor(155, 132, 110));
+                AddRustStreak(glow,
+                              VAdd(center, VAdd(VScale(longDirection,
+                                                       longHalf * 0.55f),
+                                                VGet(0.0f, obstacle.height * 0.28f,
+                                                     0.0f))),
+                              longDirection, 0.09f, obstacle.height * 0.55f,
+                              0.18f);
+            }
+            // 天板の取っ手。U字の配管で、置かれた設備らしく見せる。
+            for (int handle = -1; handle <= 1; handle += 2) {
+                const VECTOR baseCenter = VAdd(
+                    VGet(obstacle.centerX, obstacle.height, obstacle.centerZ),
+                    VScale(longDirection, handle * longHalf * 0.48f));
+                const VECTOR left = VSub(baseCenter,
+                                         VScale(longDirection, 0.42f));
+                const VECTOR right = VAdd(baseCenter,
+                                          VScale(longDirection, 0.42f));
+                AddPipe(opaque, left, VAdd(left, VGet(0.0f, 0.34f, 0.0f)),
+                        0.045f, darkPipe, false);
+                AddPipe(opaque, right, VAdd(right, VGet(0.0f, 0.34f, 0.0f)),
+                        0.045f, darkPipe, false);
+                AddPipe(opaque, VAdd(left, VGet(0.0f, 0.34f, 0.0f)),
+                        VAdd(right, VGet(0.0f, 0.34f, 0.0f)), 0.045f,
+                        rustPipe, false);
+            }
+        }
+    }
+
+    // 遠景の火災と煙柱。壁の外で燃えている気配だけを出し、敵の視認性は保つ。
+    constexpr float kFirePositions[5][2] = {
+        {-72.0f, 58.0f}, {38.0f, 82.0f}, {84.0f, -34.0f},
+        {-44.0f, -84.0f}, {8.0f, -96.0f},
+    };
+    for (int i = 0; i < 5; ++i) {
+        const float flicker = 0.72f + 0.28f * std::sin(
+            elapsedSeconds * (5.0f + i) + i * 1.7f) *
+            std::sin(elapsedSeconds * 2.3f + i);
+        const float x = kFirePositions[i][0];
+        const float z = kFirePositions[i][1];
+        AddFlatDisc(glow, x, 7.0f, z, 9.0f,
+                    ScaleColor(MakeColor(255, 82, 28), 0.16f * flicker),
+                    MakeColor(0, 0, 0), 24);
+        AddLightBeam(glow, x, z, 1.0f, 24.0f, 3.2f, 5.5f,
+                     ScaleColor(MakeColor(255, 96, 32), 0.10f * flicker));
+        for (int puff = 0; puff < 6; ++puff) {
+            const float cycle = std::fmod(
+                puff / 6.0f + elapsedSeconds * 0.035f, 1.0f);
+            AddFlatDisc(glow, x + cycle * 7.0f, 18.0f + cycle * 34.0f,
+                        z + std::sin(cycle * 5.0f + i) * 3.0f,
+                        5.0f + cycle * 11.0f,
+                        ScaleColor(MakeColor(72, 58, 52),
+                                   0.055f * std::sin(cycle * DX_PI_F)),
+                        MakeColor(0, 0, 0), 20);
+        }
+    }
 }
 
 /// @brief 軸平行な箱とレイの交差距離を求める。
@@ -1757,11 +2400,11 @@ void Draw(float elapsedSeconds)
     if (skyGlowGeometry.capacity() < 4096) {
         skyGlowGeometry.reserve(4096);
     }
-    if (opaqueGeometry.capacity() < 24576) {
-        opaqueGeometry.reserve(24576);
+    if (opaqueGeometry.capacity() < 65536) {
+        opaqueGeometry.reserve(65536);
     }
-    if (glowGeometry.capacity() < 32768) {
-        glowGeometry.reserve(32768);
+    if (glowGeometry.capacity() < 65536) {
+        glowGeometry.reserve(65536);
     }
 
     const float pulse = 0.86f + 0.14f * std::sin(elapsedSeconds * 2.4f);
@@ -1783,14 +2426,14 @@ void Draw(float elapsedSeconds)
             pulse),
         MakeColor(255, 185, 70),
         floorColor,
-        OffsetColor(floorColor, 8, 10, 12),
-        OffsetColor(wallColor, 32, 32, 30),
-        OffsetColor(wallColor, 6, 4, 0),
+        OffsetColor(floorColor, 10, 8, 6),
+        OffsetColor(wallColor, 34, 28, 22),
+        OffsetColor(wallColor, 4, 1, -2),
         wallColor,
-        OffsetColor(wallColor, 12, 12, 12),
-        MakeColor(26, 30, 40),
-        MakeColor(20, 26, 42),
-        MakeColor(14, 19, 34),
+        OffsetColor(wallColor, 14, 10, 7),
+        MakeColor(34, 29, 27),
+        MakeColor(30, 24, 22),
+        MakeColor(20, 16, 15),
     };
 
     BuildSky(elapsedSeconds, palette, skyGeometry, skyGlowGeometry);
@@ -1799,6 +2442,8 @@ void Draw(float elapsedSeconds)
     BuildObstacles(elapsedSeconds, palette, opaqueGeometry, glowGeometry);
     BuildSkyline(elapsedSeconds, palette, opaqueGeometry, glowGeometry);
     BuildAtmosphere(elapsedSeconds, palette, glowGeometry);
+    BuildIndustrialDetails(elapsedSeconds, palette, opaqueGeometry,
+                           glowGeometry);
 
     SetUseBackCulling(FALSE);
 

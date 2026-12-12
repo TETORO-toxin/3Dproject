@@ -390,10 +390,10 @@ void Enemy::Draw() const
     const EnemyStats stats = GetStats(type_, *tuningConfig_);
     // 足元の色リングで役割を判別できるようにする。
     const unsigned int typeColor = type_ == EnemyType::Shooter
-                                       ? GetColor(60, 220, 255)
+                                       ? GetColor(0, 225, 200)
                                        : (type_ == EnemyType::Heavy
-                                              ? GetColor(255, 150, 50)
-                                              : GetColor(255, 70, 190));
+                                              ? GetColor(255, 150, 42)
+                                              : GetColor(255, 58, 38));
     constexpr int kRingSegments = 28;
     const float ringRadius = type_ == EnemyType::Heavy ? 1.25f : 0.8f;
     for (int i = 0; i < kRingSegments; ++i) {
@@ -463,7 +463,7 @@ void Enemy::Draw() const
     // モデルが無い環境でも敵の位置が分かるよう、箱のワイヤーフレームで代替する。
     const float kHalfWidth = type_ == EnemyType::Heavy ? 0.85f : 0.5f;
     const float kHeight = stats.height;
-    const unsigned int color = isWeak_ ? GetColor(200, 200, 255) : typeColor;
+    const unsigned int color = isWeak_ ? GetColor(255, 226, 190) : typeColor;
     VECTOR corners[8];
     corners[0] = VAdd(position_, VGet(-kHalfWidth, 0.0f, -kHalfWidth));
     corners[1] = VAdd(position_, VGet(kHalfWidth, 0.0f, -kHalfWidth));

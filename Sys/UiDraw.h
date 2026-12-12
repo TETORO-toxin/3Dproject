@@ -64,19 +64,20 @@ inline Layout GetLayout()
     return layout;
 }
 
-// 色はシアン／マゼンタ／金を主役にし、土台は暗い青灰色で統一する。
-inline unsigned int ColorPanel() { return GetColor(10, 18, 30); }
-inline unsigned int ColorPanelLight() { return GetColor(22, 36, 54); }
-inline unsigned int ColorCyan() { return GetColor(70, 230, 255); }
-inline unsigned int ColorCyanDim() { return GetColor(40, 130, 165); }
-inline unsigned int ColorMagenta() { return GetColor(255, 80, 200); }
-inline unsigned int ColorMagentaDim() { return GetColor(165, 45, 130); }
+// 色は非常灯の赤・警告の橙・金を主役にし、端末のティールを差し色にする。
+// 土台は煤と錆を含んだ暗い暖灰色で統一する。
+inline unsigned int ColorPanel() { return GetColor(18, 14, 13); }
+inline unsigned int ColorPanelLight() { return GetColor(42, 32, 28); }
+inline unsigned int ColorCyan() { return GetColor(0, 215, 190); }
+inline unsigned int ColorCyanDim() { return GetColor(0, 125, 115); }
+inline unsigned int ColorMagenta() { return GetColor(255, 72, 40); }
+inline unsigned int ColorMagentaDim() { return GetColor(165, 42, 28); }
 inline unsigned int ColorGold() { return GetColor(255, 205, 70); }
 inline unsigned int ColorGoldDark() { return GetColor(150, 105, 25); }
-inline unsigned int ColorText() { return GetColor(235, 245, 252); }
-inline unsigned int ColorMuted() { return GetColor(155, 175, 195); }
-inline unsigned int ColorRed() { return GetColor(255, 70, 70); }
-inline unsigned int ColorShadow() { return GetColor(2, 6, 12); }
+inline unsigned int ColorText() { return GetColor(255, 240, 225); }
+inline unsigned int ColorMuted() { return GetColor(190, 170, 155); }
+inline unsigned int ColorRed() { return GetColor(255, 48, 38); }
+inline unsigned int ColorShadow() { return GetColor(8, 4, 3); }
 
 namespace detail {
 
@@ -90,8 +91,8 @@ struct ElementState {
     float opacity = 1.0f;
     int anchorX = 0;
     int anchorY = 0;
-    TuningColor baseColor{10, 18, 30};
-    TuningColor accentColor{70, 230, 255};
+    TuningColor baseColor{18, 14, 13};
+    TuningColor accentColor{0, 215, 190};
     std::string fontFamily;
     float fontSizeScale = 1.0f;
 };
@@ -735,9 +736,9 @@ inline void DrawCoinIcon(int centerX, int centerY, int radius, bool isAvailable,
     DrawCircleAA(cx + r * 0.12f, cy + r * 0.18f, r, 32, ColorShadow(), TRUE);
     detail::SetAlpha(alpha);
     DrawCircleAA(cx, cy, r, 32,
-                 isAvailable ? ColorGoldDark() : GetColor(52, 62, 78), TRUE);
+                 isAvailable ? ColorGoldDark() : GetColor(72, 60, 52), TRUE);
     DrawCircleAA(cx, cy, r * 0.86f, 32,
-                 isAvailable ? ColorGold() : GetColor(24, 34, 48), TRUE);
+                 isAvailable ? ColorGold() : GetColor(34, 28, 24), TRUE);
 
     if (!isAvailable && isRecharging && clampedRate > 0.0f) {
         // 回復分を扇形で塗り、残り時間の目安を一目で分かるようにする。
@@ -775,7 +776,7 @@ inline void DrawCoinIcon(int centerX, int centerY, int radius, bool isAvailable,
 
     // 内側の模様。ダイヤと四つの鋲で金貨らしく見せる。
     const unsigned int patternColor =
-        isAvailable ? ColorGoldDark() : GetColor(95, 110, 130);
+        isAvailable ? ColorGoldDark() : GetColor(130, 112, 96);
     detail::SetAlpha(alpha);
     DrawCircleAA(cx, cy, r * 0.66f, 32, patternColor, FALSE,
                  std::max(1.4f, r * 0.1f));
