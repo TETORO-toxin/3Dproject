@@ -620,13 +620,27 @@ void Player::Draw() const
         drawPosition = VAdd(drawPosition, VScale(right, tuning.offset.x));
         drawPosition.y += tuning.offset.y;
         drawPosition = VAdd(drawPosition, VScale(forward, tuning.offset.z));
+        // アニメーションが無いモデル（VRM取込直後など）は、
+        // 静止ポーズのまま滑らないよう上下動と前傾を付ける。
+        float pitch = 0.0f;
+        if (lowerAnimation_.currentAttachIndex == -1) {
+            const float speed = VSize(horizontalVelocity_);
+            const float phase = lowerAnimation_.currentTimeSeconds;
+            if (speed > 0.5f && isOnGround_) {
+                drawPosition.y +=
+                    std::abs(std::sin(phase * 9.0f)) * 0.07f;
+                pitch = 0.10f;
+            } else if (isOnGround_) {
+                drawPosition.y += std::sin(phase * 2.0f) * 0.015f;
+            }
+        }
         MV1SetPosition(baseModelHandle_, drawPosition);
         MV1SetScale(baseModelHandle_,
                     VGet(tuning.scale, tuning.scale, tuning.scale));
         // 既定ではモデルの正面がヨー角と180度ずれているため180度を足す。
         MV1SetRotationXYZ(
             baseModelHandle_,
-            VGet(0.0f,
+            VGet(pitch,
                  currentYaw_ + tuning.yawOffsetDegrees * DX_PI_F / 180.0f,
                  0.0f));
         MV1DrawModel(baseModelHandle_);

@@ -615,6 +615,9 @@ TuningValues ValuesFromJson(const JsonValue& root)
         ReadString(enemy, "modelPath", values.enemy.modelPath);
     values.enemy.modelSourcePath =
         ReadString(enemy, "modelSourcePath", values.enemy.modelSourcePath);
+    values.enemy.yawOffsetDegrees = ReadNumber(
+        enemy, "yawOffsetDegrees", values.enemy.yawOffsetDegrees,
+        -360.0f, 360.0f);
     const JsonValue* enemyAnimations = FindChild(enemy, "animations");
     values.enemy.idle =
         ReadAnimation(enemyAnimations, "idle", values.enemy.idle, 0.0f);
