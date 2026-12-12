@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "../Sys/AssetManager.h"
+#include "../Sys/DebugLog.h"
 #include "../Sys/TuningConfig.h"
 
 #include <string>
@@ -68,6 +69,13 @@ void Enemy::LoadAnimations(AssetManager& assetManager)
                                          source.fallbackPath,
                                          source.variantPath});
         clip.playbackSpeed = source.playbackSpeed;
+        clip.path = animationTuning.path;
+        if (!animationTuning.path.empty()) {
+            DebugLog::Write(
+                "Enemy: アニメーション読み込み%s path=%s\n",
+                clip.modelHandle != -1 ? "成功" : "失敗",
+                animationTuning.path.c_str());
+        }
         // 再生時間が指定された場合は、モデル本来の総時間から速度へ換算する。
         // 0の場合は従来の再生速度をそのまま使う。
         if (animationTuning.durationSeconds > 0.0f &&
@@ -106,6 +114,17 @@ void Enemy::PlayAnimation(EnemyAnimation animation, bool isLooping)
 
     attachedAnimationIndex_ =
         MV1AttachAnim(modelHandle_, 0, clip.modelHandle, TRUE);
+    // 敵は複数いるため、アタッチ成否は種別ごとに1回だけ記録する。
+    static bool loggedAttachResult[static_cast<size_t>(
+        EnemyAnimation::Count)] = {};
+    const size_t animationIndex = static_cast<size_t>(animation);
+    if (!loggedAttachResult[animationIndex]) {
+        loggedAttachResult[animationIndex] = true;
+        DebugLog::Write(
+            "Enemy: アニメーションアタッチ%s path=%s\n",
+            attachedAnimationIndex_ != -1 ? "成功" : "失敗",
+            clip.path.c_str());
+    }
     if (attachedAnimationIndex_ == -1) {
         // 骨名が合わない場合は別モデルへ差し替えず、本体モデルの
         // 静止ポーズ＋上下動で表示する（VRM取込時など）。

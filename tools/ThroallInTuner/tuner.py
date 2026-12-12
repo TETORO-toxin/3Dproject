@@ -122,6 +122,124 @@ EFFECT_KEYS = [
 ]
 
 
+# ---------------------------------------------------------------------------
+# Mixamoアニメーションのリターゲット用ボーン対応表。
+# Mixamo名（mixamorig:Hips等）、VRM名（J_Bip_C_Hips等）、
+# 一般的な英語名を、共通の部位名へ正規化して対応付ける。
+# ---------------------------------------------------------------------------
+
+# 部位名 -> 別名（左右を除いた形、小文字・記号なし）
+BONE_ALIASES = {
+    "hips": ("hips", "hip", "pelvis", "root", "center", "waistroot"),
+    "spine": ("spine", "spine0", "lowerback", "waist", "abdomen"),
+    "chest": ("chest", "spine1", "upperback"),
+    "upperchest": ("upperchest", "spine2", "chestupper"),
+    "neck": ("neck",),
+    "head": ("head",),
+    "headtop": ("headtop", "headtopend", "headend"),
+    "shoulder": ("shoulder", "clavicle", "collar", "collarbone"),
+    "upperarm": ("upperarm", "arm", "uparm"),
+    "forearm": ("forearm", "lowerarm", "elbow"),
+    "hand": ("hand", "wrist"),
+    "upperleg": ("upperleg", "upleg", "thigh", "legupper"),
+    "lowerleg": ("lowerleg", "leg", "shin", "calf", "knee"),
+    "foot": ("foot", "ankle"),
+    "toe": ("toe", "toebase", "toes", "ball"),
+}
+# 指: Mixamoは LeftHandIndex1、VRMは J_Bip_L_Index1 の形。
+FINGER_NAMES = ("thumb", "index", "middle", "ring", "pinky", "little")
+# 対応が必須の主要部位。欠けたら失敗として理由を出す。
+REQUIRED_BONES = ("hips", "spine", "head",
+                  "left_upperarm", "right_upperarm",
+                  "left_upperleg", "right_upperleg")
+
+
+def canonical_bone_name(name):
+    """ボーン名を共通の部位名（例: left_upperarm）へ正規化する。
+
+    対応表に無い名前は None を返す。
+    """
+    text = str(name or "").strip()
+    # mixamorig:Hips のような名前空間を落とす。
+    if ":" in text:
+        text = text.rsplit(":", 1)[-1]
+    lowered = text.lower()
+    # J_Bip_C_Hips / J_Bip_L_UpperArm の接頭辞を落とす。
+    for prefix in ("j_bip_", "j_adj_", "j_sec_"):
+        if lowered.startswith(prefix):
+            lowered = lowered[len(prefix):]
+            break
+    # J_Bip_C_Hips の C（中心）を落とす。
+    if lowered.startswith("c_"):
+        lowered = lowered[2:]
+    side = ""
+    # 左右の判定: left/right、_l_/_r_、末尾の .l/.r、l_/r_ 接頭辞。
+    if "left" in lowered:
+        side = "left"
+        lowered = lowered.replace("left", "")
+    elif "right" in lowered:
+        side = "right"
+        lowered = lowered.replace("right", "")
+    else:
+        match = re.search(r"(?:^|[_.\- ])([lr])(?:[_.\- ]|$)", lowered)
+        if match:
+            side = "left" if match.group(1) == "l" else "right"
+            lowered = (lowered[:match.start()] + "_"
+                       + lowered[match.end():])
+    # 記号と空白を除いた形で別名表を引く。
+    core = re.sub(r"[^a-z0-9]", "", lowered)
+    if not core:
+        return None
+    # 指: handindex1 / index1 / thumb2 等。
+    finger_core = core[4:] if core.startswith("hand") else core
+    for finger in FINGER_NAMES:
+        if finger_core.startswith(finger):
+            rest = finger_core[len(finger):]
+            if rest == "" or rest.isdigit():
+                joint = rest or "1"
+                name_finger = "pinky" if finger == "little" else finger
+                return f"{side}_{name_finger}{joint}" if side else None
+    for canonical, aliases in BONE_ALIASES.items():
+        if core in aliases:
+            if canonical in ("shoulder", "upperarm", "forearm", "hand",
+                             "upperleg", "lowerleg", "foot", "toe"):
+                return f"{side}_{canonical}" if side else None
+            return canonical
+    return None
+
+
+def guess_animation_slot(filename, target="player"):
+    """ファイル名からアニメーションスロットを推定する。
+
+    推定できない場合は空文字を返す（呼び出し側で選ばせる）。
+    """
+    text = re.sub(r"[^a-z]", "", str(filename or "").lower())
+    rules = (
+        ("dodge", ("dodge", "roll", "evade", "dash", "sprintdodge")),
+        ("jump", ("jump", "leap", "falling", "fall")),
+        ("aim", ("aim", "shoot", "shooting", "rifle", "pistol",
+                 "gun", "fire", "reload")),
+        ("attack", ("attack", "punch", "kick", "slash", "swing",
+                    "hit", "strike", "melee")),
+        ("move", ("walk", "walking", "run", "running", "jog",
+                  "jogging", "move", "locomotion", "strafe")),
+        ("idle", ("idle", "stand", "standing", "breathing", "wait")),
+    )
+    valid = (("idle", "move", "jump", "dodge", "aim")
+             if target == "player" else ("idle", "move", "attack"))
+    for slot, keywords in rules:
+        if slot not in valid:
+            continue
+        if any(keyword in text for keyword in keywords):
+            return slot
+    # 敵で aim 系の名前が来たら攻撃として扱う。
+    if target == "enemy" and any(
+            keyword in text for keyword in
+            ("aim", "shoot", "shooting", "gun", "fire")):
+        return "attack"
+    return ""
+
+
 def default_config():
     """ゲームの既定挙動と一致する設定を返す。"""
     return {
@@ -715,6 +833,9 @@ class TunerApp:
         ttk.Button(toolbar, text="VRMを入れる",
                    command=self.choose_vrm_pon_ire).pack(
                        side=tk.LEFT, padx=(8, 2))
+        ttk.Button(toolbar, text="Mixamoアニメーションを入れる",
+                   command=self.choose_mixamo_animation).pack(
+                       side=tk.LEFT, padx=2)
         ttk.Label(toolbar, text="表示").pack(side=tk.LEFT, padx=(8, 2))
         display_mode = self.editor_settings.get("displayMode", "windowed")
         if display_mode not in ("windowed", "fullscreen"):
@@ -5810,9 +5931,9 @@ class TunerApp:
                    command=dialog.destroy).pack(side=tk.LEFT, padx=2)
 
     def _set_vrm_status(self, text, percent=None, running=False,
-                        finished=False):
+                        finished=False, prefix="VRMポン入れ"):
         if self.vrm_status_label is not None:
-            self.vrm_status_label.configure(text=f"VRMポン入れ: {text}")
+            self.vrm_status_label.configure(text=f"{prefix}: {text}")
         if self.vrm_progress is not None and percent is not None:
             self.vrm_progress.configure(value=max(0, min(100, percent)))
         if self.vrm_cancel_button is not None:
@@ -6936,6 +7057,739 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
         self.save_config(create_backup=False)
         self.log(f"{'敵' if target == 'enemy' else 'プレイヤー'}の向きを"
                  "180°反転して保存しました。", "ok")
+
+    # ------------------------------------------------------------------
+    # Mixamoアニメーション取込（リターゲット）
+    # ------------------------------------------------------------------
+    MIXAMO_SLOT_LABELS = {
+        "player": (("idle", "待機（Idle）"), ("move", "移動（Move）"),
+                   ("jump", "ジャンプ（Jump）"),
+                   ("dodge", "回避（Dodge）"), ("aim", "構え（Aim）")),
+        "enemy": (("idle", "待機（Idle）"), ("move", "移動（Move）"),
+                  ("attack", "攻撃（Attack）")),
+    }
+
+    def choose_mixamo_animation(self):
+        if self.vrm_job is not None:
+            self.log("変換が実行中です。終わるか、キャンセルしてから"
+                     "次を入れてください。", "warning")
+            return
+        chosen = filedialog.askopenfilename(
+            title="Mixamoアニメーション（FBX）を選ぶ",
+            filetypes=[("FBX", "*.fbx"), ("すべてのファイル", "*.*")])
+        if chosen:
+            self._ask_mixamo_target_and_start(Path(chosen))
+
+    def _ask_mixamo_target_and_start(self, source):
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Mixamoアニメーションを入れる")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        ttk.Label(dialog, text=f"{source.name} をどちらへ付けますか？"
+                  ).pack(padx=12, pady=(12, 6), anchor=tk.W)
+        default = "enemy" if self.selected_node == "enemy" else "player"
+        target_var = tk.StringVar(value=default)
+        slot_var = tk.StringVar(value="")
+        slot_combo = ttk.Combobox(dialog, textvariable=slot_var,
+                                  state="readonly", width=24)
+
+        def refresh_slots():
+            labels = self.MIXAMO_SLOT_LABELS[target_var.get()]
+            slot_combo.configure(values=[label for _key, label in labels])
+            guessed = guess_animation_slot(source.stem, target_var.get())
+            chosen_label = ""
+            for key, label in labels:
+                if key == guessed:
+                    chosen_label = label
+            # 推定できない場合は先頭を仮置きし、選んでもらう。
+            slot_var.set(chosen_label or labels[0][1])
+            guess_label.configure(
+                text=(f"ファイル名から「{chosen_label}」と推定しました。"
+                      if chosen_label else
+                      "ファイル名からスロットを推定できませんでした。"
+                      "下から選んでください。"))
+
+        for value, text in (("player", "プレイヤー"),
+                            ("enemy", "敵（全タイプ共通）")):
+            ttk.Radiobutton(dialog, text=text, value=value,
+                            variable=target_var,
+                            command=refresh_slots).pack(
+                                padx=12, anchor=tk.W)
+        guess_label = ttk.Label(dialog, text="")
+        guess_label.pack(padx=12, pady=(8, 2), anchor=tk.W)
+        slot_combo.pack(padx=12, anchor=tk.W)
+        ttk.Label(dialog, text="ボーン名の違いは自動で対応付けし、"
+                               "対象モデルのリグへ動きを移してから"
+                               "MV1変換とスロット割り当てまで"
+                               "自動で進みます。メッシュ抜き"
+                               "（Without Skin）のFBXで構いません。"
+                  ).pack(padx=12, pady=6, anchor=tk.W)
+        refresh_slots()
+        buttons = ttk.Frame(dialog)
+        buttons.pack(padx=12, pady=(6, 12), anchor=tk.E)
+
+        def start():
+            target = target_var.get()
+            slot = ""
+            for key, label in self.MIXAMO_SLOT_LABELS[target]:
+                if label == slot_var.get():
+                    slot = key
+            dialog.destroy()
+            self.start_mixamo_animation(source, target, slot)
+
+        ttk.Button(buttons, text="入れる", command=start).pack(
+            side=tk.LEFT, padx=2)
+        ttk.Button(buttons, text="キャンセル",
+                   command=dialog.destroy).pack(side=tk.LEFT, padx=2)
+
+    def _mixamo_target_source(self, target):
+        """リターゲット先モデルの元データ（VRM/FBX）を探す。
+
+        MV1しか無い場合は (None, 理由) を返す。
+        """
+        config = self.config.get(target, {})
+        candidates = [config.get("modelSourcePath", ""),
+                      config.get("modelPath", "")]
+        for value in candidates:
+            if value and value.lower().endswith((".vrm", ".fbx")):
+                path = self.resolve_path(value)
+                if path.exists():
+                    return path, ""
+        # MV1と同じフォルダに元データが残っていないか探す。
+        model_value = config.get("modelPath", "")
+        if model_value:
+            model_path = self.resolve_path(model_value)
+            for suffix in (".vrm", ".fbx"):
+                sibling = model_path.with_suffix(suffix)
+                if sibling.exists():
+                    return sibling, ""
+            folder = model_path.parent
+            if folder.is_dir():
+                for pattern in ("*.vrm", "*.fbx"):
+                    for found in sorted(folder.glob(pattern)):
+                        # アニメーション用FBXを誤って掴まない。
+                        stem = found.stem.lower()
+                        if "anim" not in stem and "mixamo" not in stem \
+                                and not stem.endswith(
+                                    ("_idle", "_move", "_jump",
+                                     "_dodge", "_aim", "_attack")):
+                            return found, ""
+        label = "プレイヤー" if target == "player" else "敵"
+        return None, (
+            f"{label}モデルの元データ（VRM/FBX）が見つかりません。"
+            "MV1だけではリグへ動きを移せません。先に「VRMを入れる」"
+            "でモデルを入れるか、モデルと同じフォルダへ元の"
+            "VRM/FBXを置いてから、もう一度試してください。")
+
+    def start_mixamo_animation(self, source, target="player", slot=""):
+        """Mixamo FBXを対象リグへ移し、スロットへ割り当てる。"""
+        if self.vrm_job is not None:
+            self.log("変換が実行中です。", "warning")
+            return False
+        source = Path(source)
+        if not source.exists() or source.suffix.lower() != ".fbx":
+            self.log(f"MixamoのFBXが見つかりません: {source}", "error")
+            return False
+        if target not in ("player", "enemy"):
+            target = "player"
+        valid_slots = [key for key, _label
+                       in self.MIXAMO_SLOT_LABELS[target]]
+        if slot not in valid_slots:
+            slot = guess_animation_slot(source.stem, target)
+        if slot not in valid_slots:
+            self.log("アニメーションスロットを推定できませんでした。"
+                     "ダイアログで選んでください。", "warning")
+            return False
+        target_source, reason = self._mixamo_target_source(target)
+        if target_source is None:
+            self._set_vrm_status("対象モデルの元データがありません",
+                                 0, prefix="Mixamoアニメーション")
+            self.log(reason, "error")
+            return False
+        blender = self.find_blender()
+        if blender is None:
+            self._set_vrm_status("Blenderが必要です", 0,
+                                 prefix="Mixamoアニメーション")
+            self.log("MixamoアニメーションのリターゲットにはBlenderが"
+                     "必要です。blender.org から入れて、もう一度"
+                     "「Mixamoアニメーションを入れる」から同じ"
+                     "ファイルを選んでください。", "error")
+            return False
+        stem = self._ascii_stem(source.stem)
+        folder = (self.repository_root / "assets" / "models" /
+                  "imported" / f"{target}_animations")
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            imported = folder / f"{stem}_mixamo.fbx"
+            if source.resolve() != imported.resolve():
+                shutil.copy2(source, imported)
+        except OSError as error:
+            self.log(f"Mixamo FBXを取り込めません: {error}", "error")
+            return False
+        job = {"kind": "mixamo", "target": target, "slot": slot,
+               "source_path": imported,
+               "target_source": target_source,
+               "fbx_path": folder / f"{stem}_{slot}.fbx",
+               "mv1_path": folder / f"{stem}_{slot}.mv1",
+               "duration": 0.0}
+        self.vrm_job = job
+        self.vrm_job_cancelled = False
+        label = "プレイヤー" if target == "player" else "敵"
+        self._set_vrm_status(
+            f"{label}の{slot}へリターゲット中"
+            "（バックグラウンド）…", 15, running=True,
+            prefix="Mixamoアニメーション")
+        self.log(f"Mixamoアニメーションを取り込みました: "
+                 f"{self.to_relative_path(imported)}")
+        self.log(f"対象モデル: {self.to_relative_path(target_source)} / "
+                 f"スロット: {slot}。Blenderの画面やコンソール窓は"
+                 "開きません。")
+        threading.Thread(target=self._mixamo_worker,
+                         args=(job, blender), daemon=True).start()
+        return True
+
+    def _mixamo_worker(self, job, blender):
+        success, reason, duration = self._run_blender_mixamo_conversion(
+            blender, job["target_source"], job["source_path"],
+            job["fbx_path"])
+        if not success:
+            self._post_to_ui(self._finish_mixamo_animation, job, False,
+                             reason)
+            return
+        job["duration"] = duration
+        self._post_to_ui(
+            self.log,
+            f"リターゲットしたFBXを書き出しました: "
+            f"{self.to_relative_path(job['fbx_path'])}"
+            f"（再生時間 {duration:.2f}秒）", "ok")
+        if self.vrm_job_cancelled:
+            self._post_to_ui(self._finish_mixamo_animation, job, False,
+                             "キャンセルしました。")
+            return
+        viewer = self.find_model_viewer()
+        if viewer is None:
+            self._post_to_ui(
+                self._finish_mixamo_animation, job, False,
+                "あと足りないもの: DxLibModelViewerです。"
+                "用意して、もう一度「Mixamoアニメーションを入れる」"
+                "から同じファイルを選んでください。")
+            return
+        self._post_to_ui(self._set_vrm_status,
+                         "DxLibModelViewerでMV1へ変換中…", 75, True,
+                         False, "Mixamoアニメーション")
+        success, reason = self._convert_fbx_to_mv1(
+            viewer, job["fbx_path"], job["mv1_path"])
+        if not success:
+            self._post_to_ui(self._finish_mixamo_animation, job, False,
+                             f"あと足りないもの: MV1変換です。{reason}")
+            return
+        self._post_to_ui(self._assign_mixamo_animation, job)
+
+    def _assign_mixamo_animation(self, job):
+        target, slot = job["target"], job["slot"]
+        relative = self.to_relative_path(job["mv1_path"])
+        base = (target, "animations", slot)
+        self.set_value((*base, "path"), relative, record_history=False)
+        if job["duration"] > 0:
+            self.set_value((*base, "durationSeconds"),
+                           round(job["duration"], 3),
+                           record_history=False)
+        self.set_value((*base, "sourcePath"),
+                       self.to_relative_path(job["source_path"]),
+                       record_history=False)
+        self.mark_dirty()
+        self.push_history()
+        self.save_config(create_backup=False)
+        self.select_node(target)
+        self.refresh_inspector()
+        self.draw_preview(force=True)
+        self._finish_mixamo_animation(job, True, "")
+
+    def _finish_mixamo_animation(self, job, success, message):
+        self.vrm_job = None
+        self.vrm_conversion_running = False
+        label = "プレイヤー" if job["target"] == "player" else "敵"
+        if success:
+            self._set_vrm_status(
+                f"完了: {label}の{job['slot']}へ割り当て済み。"
+                "「プレビューで確認」から見てください", 100,
+                finished=True, prefix="Mixamoアニメーション")
+            self.log(f"Mixamoアニメーション完了: {label}の"
+                     f"{job['slot']}スロットへ割り当て・保存済みです"
+                     f"（再生時間 {job['duration']:.2f}秒）。"
+                     "ゲーム再起動かプレビューのRキー再読み込みで"
+                     "反映されます。", "ok")
+        else:
+            self._set_vrm_status(f"失敗: {message}", 100,
+                                 finished=True,
+                                 prefix="Mixamoアニメーション")
+            self.log(f"Mixamoアニメーションに失敗しました: {message}",
+                     "error")
+            self.log("既存のアニメーション設定は変更していません。"
+                     "ゲームはそのまま動きます。", "warning")
+
+    def _run_blender_mixamo_conversion(self, blender, target_source,
+                                       mixamo_path, fbx_path,
+                                       timeout_seconds=600):
+        """Blenderを窓なしで実行し、リターゲット結果を受け取る。
+
+        戻り値は (成功したか, 失敗理由, 再生時間秒)。
+        """
+        script_dir = Path(__file__).resolve().parent / "cache"
+        try:
+            script_dir.mkdir(parents=True, exist_ok=True)
+            script_path = script_dir / "retarget_mixamo.py"
+            script_path.write_text(self._mixamo_blender_script(),
+                                   encoding="utf-8")
+        except OSError as error:
+            return False, f"変換スクリプトを書けません: {error}", 0.0
+        command = [str(blender), "--background", "--python",
+                   str(script_path), "--", str(target_source),
+                   str(mixamo_path), str(fbx_path)]
+        self._post_to_ui(self.log, "実行: " + " ".join(command))
+        try:
+            popen_kwargs = self._hidden_process_kwargs()
+            if not sys.platform.startswith("win"):
+                popen_kwargs["start_new_session"] = True
+            process = subprocess.Popen(
+                command, cwd=str(self.repository_root),
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding="utf-8", errors="replace",
+                bufsize=1, **popen_kwargs)
+        except OSError as error:
+            return False, f"Blenderを起動できません: {error}", 0.0
+        self.vrm_conversion_process = process
+        self.vrm_conversion_running = True
+        output_lines = []
+        duration = 0.0
+        deadline = time.monotonic() + timeout_seconds
+        timed_out = False
+
+        def stop_process():
+            try:
+                if sys.platform.startswith("win"):
+                    process.terminate()
+                else:
+                    os.killpg(os.getpgid(process.pid), signal.SIGTERM)
+            except (OSError, ProcessLookupError):
+                pass
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                try:
+                    if sys.platform.startswith("win"):
+                        process.kill()
+                    else:
+                        os.killpg(os.getpgid(process.pid),
+                                  signal.SIGKILL)
+                except (OSError, ProcessLookupError):
+                    pass
+
+        def watchdog():
+            nonlocal timed_out
+            while process.poll() is None:
+                if self.vrm_job_cancelled:
+                    stop_process()
+                    return
+                if time.monotonic() > deadline:
+                    timed_out = True
+                    stop_process()
+                    return
+                time.sleep(0.25)
+
+        threading.Thread(target=watchdog, daemon=True).start()
+        stage_status = {
+            "target": ("対象モデルを読み込み中…", 25),
+            "mixamo": ("Mixamoアニメーションを読み込み中…", 35),
+            "bake": ("動きを対象リグへ移しています…", 55),
+            "export": ("FBXを書き出し中…", 68),
+        }
+        try:
+            for line in process.stdout:
+                line = line.rstrip()
+                if not line:
+                    continue
+                output_lines.append(line)
+                if line.startswith("MIXAMO_STAGE "):
+                    stage = line[len("MIXAMO_STAGE "):].split(" ")[0]
+                    if stage in stage_status:
+                        text, percent = stage_status[stage]
+                        self._post_to_ui(self._set_vrm_status, text,
+                                         percent, True, False,
+                                         "Mixamoアニメーション")
+                elif line.startswith("MIXAMO_MAPPED "):
+                    self._post_to_ui(
+                        self.log,
+                        "ボーン対応付け: "
+                        + line[len("MIXAMO_MAPPED "):] + "件", "ok")
+                elif line.startswith("MIXAMO_UNMAPPED "):
+                    self._post_to_ui(
+                        self.log,
+                        "対応付けできなかったボーン: "
+                        + line[len("MIXAMO_UNMAPPED "):], "warning")
+                elif line.startswith("MIXAMO_DURATION "):
+                    try:
+                        duration = float(
+                            line[len("MIXAMO_DURATION "):])
+                    except ValueError:
+                        duration = 0.0
+                elif line.startswith("MIXAMO_"):
+                    continue
+                else:
+                    self._post_to_ui(self.log, f"[Blender] {line}")
+            return_code = process.wait()
+        finally:
+            self.vrm_conversion_process = None
+            self.vrm_conversion_running = False
+        if self.vrm_job_cancelled:
+            return False, "キャンセルしました。", 0.0
+        if timed_out:
+            return False, (f"Blender変換が{timeout_seconds}秒で"
+                           "終わらなかったため止めました。"), 0.0
+        joined = "\n".join(output_lines)
+        if "VRM_ADDON_NOT_FOUND" in joined:
+            return False, ("対象モデルがVRMのため、Blenderの"
+                           "「VRM format」アドオンが必要です。"
+                           "Preferences > Extensions で有効に"
+                           "なっているか確認してください。"), 0.0
+        errors = [line for line in output_lines
+                  if line.startswith("MIXAMO_ERROR ")]
+        if errors:
+            return False, errors[-1][len("MIXAMO_ERROR "):], 0.0
+        if return_code == 0 and fbx_path.exists() and \
+                fbx_path.stat().st_size > 0:
+            return True, "", duration
+        tail = output_lines[-1] if output_lines else ""
+        return False, (f"Blender変換に失敗しました"
+                       f"（終了コード {return_code}）"
+                       + (f": {tail}" if tail else "")), 0.0
+
+    def _mixamo_blender_script(self):
+        # 対応表はエディタ側の定義をそのまま埋め込む。
+        aliases = json.dumps(BONE_ALIASES)
+        required = json.dumps(list(REQUIRED_BONES))
+        script = r'''
+import addon_utils
+import bpy
+import json
+import os
+import re
+import sys
+import traceback
+from mathutils import Matrix
+
+argv = sys.argv[sys.argv.index('--') + 1:]
+target_source, mixamo_source, destination = argv[0], argv[1], argv[2]
+ALIASES = json.loads('__ALIASES__')
+REQUIRED = json.loads('__REQUIRED__')
+FINGERS = ("thumb", "index", "middle", "ring", "pinky", "little")
+SIDED = ("shoulder", "upperarm", "forearm", "hand",
+         "upperleg", "lowerleg", "foot", "toe")
+
+
+def fail(message):
+    print('MIXAMO_ERROR ' + message, flush=True)
+    sys.exit(6)
+
+
+def canonical(name):
+    text = str(name or '').strip()
+    if ':' in text:
+        text = text.rsplit(':', 1)[-1]
+    lowered = text.lower()
+    for prefix in ('j_bip_', 'j_adj_', 'j_sec_'):
+        if lowered.startswith(prefix):
+            lowered = lowered[len(prefix):]
+            break
+    if lowered.startswith('c_'):
+        lowered = lowered[2:]
+    side = ''
+    if 'left' in lowered:
+        side = 'left'
+        lowered = lowered.replace('left', '')
+    elif 'right' in lowered:
+        side = 'right'
+        lowered = lowered.replace('right', '')
+    else:
+        match = re.search(r'(?:^|[_. \-])([lr])(?:[_. \-]|$)', lowered)
+        if match:
+            side = 'left' if match.group(1) == 'l' else 'right'
+            lowered = lowered[:match.start()] + '_' + lowered[match.end():]
+    core = re.sub(r'[^a-z0-9]', '', lowered)
+    if not core:
+        return None
+    finger_core = core[4:] if core.startswith('hand') else core
+    for finger in FINGERS:
+        if finger_core.startswith(finger):
+            rest = finger_core[len(finger):]
+            if rest == '' or rest.isdigit():
+                if not side:
+                    return None
+                joint = rest or '1'
+                finger = 'pinky' if finger == 'little' else finger
+                return side + '_' + finger + joint
+    for canonical_name, names in ALIASES.items():
+        if core in names:
+            if canonical_name in SIDED:
+                return side + '_' + canonical_name if side else None
+            return canonical_name
+    return None
+
+
+def vrm_operator():
+    try:
+        operator = bpy.ops.import_scene.vrm
+        operator.get_rna_type()
+        return operator
+    except Exception:
+        return None
+
+
+def ensure_vrm_addon():
+    if vrm_operator() is not None:
+        return True
+    for module in addon_utils.modules():
+        name = module.__name__
+        if name == 'io_scene_vrm' or name.endswith('.vrm'):
+            try:
+                addon_utils.enable(name, default_set=True)
+            except Exception:
+                pass
+            if vrm_operator() is not None:
+                return True
+    print('VRM_ADDON_NOT_FOUND', flush=True)
+    return False
+
+
+def armatures():
+    return [obj for obj in bpy.data.objects if obj.type == 'ARMATURE']
+
+
+def pick_armature(candidates):
+    # 腰ボーンを持ち、ボーン数が多いものを本体リグとみなす。
+    best = None
+    best_score = -1
+    for obj in candidates:
+        names = [canonical(bone.name) for bone in obj.data.bones]
+        score = len(obj.data.bones) + (1000 if 'hips' in names else 0)
+        if score > best_score:
+            best, best_score = obj, score
+    return best
+
+
+def import_file(path):
+    before = set(bpy.data.objects)
+    lower = path.lower()
+    if lower.endswith('.vrm'):
+        if not ensure_vrm_addon():
+            sys.exit(3)
+        bpy.ops.import_scene.vrm(filepath=path)
+    elif lower.endswith('.fbx'):
+        bpy.ops.import_scene.fbx(filepath=path)
+    else:
+        fail('対応していない対象モデル形式です: ' + path)
+    return [obj for obj in bpy.data.objects if obj not in before]
+
+
+for obj in list(bpy.data.objects):
+    bpy.data.objects.remove(obj, do_unlink=True)
+
+print('MIXAMO_STAGE target', flush=True)
+try:
+    target_objects = import_file(target_source)
+except SystemExit:
+    raise
+except Exception as error:
+    traceback.print_exc()
+    fail('対象モデルを読み込めません: ' + repr(error))
+target_rig = pick_armature(
+    [obj for obj in target_objects if obj.type == 'ARMATURE']
+    or armatures())
+if target_rig is None:
+    fail('対象モデルにリグ（アーマチュア）がありません。'
+         'ボーン付きのVRM/FBXを用意してください。')
+
+print('MIXAMO_STAGE mixamo', flush=True)
+try:
+    mixamo_objects = import_file(mixamo_source)
+except SystemExit:
+    raise
+except Exception as error:
+    traceback.print_exc()
+    fail('Mixamo FBXを読み込めません: ' + repr(error))
+# メッシュ抜き（Without Skin）が前提。メッシュ付きでも、
+# 動きだけを使うのでそのまま進める。
+source_rig = pick_armature(
+    [obj for obj in mixamo_objects if obj.type == 'ARMATURE'])
+if source_rig is None or source_rig is target_rig:
+    fail('Mixamo FBXにリグがありません。'
+         'アニメーション付きFBXを選んでください。')
+
+target_bones = {}
+for bone in target_rig.data.bones:
+    key = canonical(bone.name)
+    if key and key not in target_bones:
+        target_bones[key] = bone.name
+source_bones = {}
+unmapped = []
+for bone in source_rig.data.bones:
+    key = canonical(bone.name)
+    if key and key in target_bones and key not in source_bones:
+        source_bones[key] = bone.name
+    elif 'end' not in bone.name.lower():
+        unmapped.append(bone.name)
+pairs = [(key, source_bones[key], target_bones[key])
+         for key in source_bones]
+print('MIXAMO_MAPPED ' + str(len(pairs)), flush=True)
+if unmapped:
+    print('MIXAMO_UNMAPPED ' + ', '.join(unmapped[:40])
+          + (' 他%d件' % (len(unmapped) - 40)
+             if len(unmapped) > 40 else ''), flush=True)
+missing = [key for key in REQUIRED if key not in source_bones]
+if missing:
+    fail('主要ボーンを対応付けできません: ' + ', '.join(missing)
+         + '。対象モデルのボーン名を確認してください。')
+
+action = None
+if source_rig.animation_data and source_rig.animation_data.action:
+    action = source_rig.animation_data.action
+elif bpy.data.actions:
+    action = max(bpy.data.actions,
+                 key=lambda item: len(item.fcurves))
+if action is None:
+    fail('Mixamo FBXにアニメーションがありません。'
+         'ダウンロード時にアニメーションを含めてください。')
+frame_start = int(action.frame_range[0])
+frame_end = int(action.frame_range[1])
+if frame_end <= frame_start:
+    frame_end = frame_start + 1
+scene = bpy.context.scene
+fps = scene.render.fps / max(scene.render.fps_base, 0.001)
+duration = (frame_end - frame_start) / fps
+print('MIXAMO_DURATION %.3f' % duration, flush=True)
+
+
+def rest_world(rig, bone_name):
+    bone = rig.data.bones[bone_name]
+    return rig.matrix_world @ bone.matrix_local
+
+
+def depth_of(rig, bone_name):
+    depth = 0
+    bone = rig.data.bones[bone_name]
+    while bone.parent is not None:
+        depth += 1
+        bone = bone.parent
+    return depth
+
+
+# レストポーズの差を吸収する補正を部位ごとに用意する。
+# 対象の姿勢 = Mixamoのレストからの変化量 × 対象のレスト姿勢。
+# TポーズとAポーズの違いがあっても、静止時は対象のレストのままになる。
+prepared = []
+for key, source_name, target_name in pairs:
+    source_rest = rest_world(source_rig, source_name).to_3x3().normalized()
+    target_rest = rest_world(target_rig, target_name).to_3x3().normalized()
+    prepared.append({
+        'key': key,
+        'source': source_name,
+        'target': target_name,
+        'correction': source_rest.inverted() @ target_rest,
+        'depth': depth_of(target_rig, target_name),
+    })
+prepared.sort(key=lambda item: item['depth'])
+
+# 腰の移動は身長比（腰の高さ比）でスケールする。
+source_hips_rest = rest_world(source_rig, source_bones['hips'])
+target_hips_rest = rest_world(target_rig, target_bones['hips'])
+source_height = abs(source_hips_rest.translation.z)
+target_height = abs(target_hips_rest.translation.z)
+height_ratio = 1.0
+if source_height > 0.001 and target_height > 0.001:
+    height_ratio = max(0.05, min(20.0, target_height / source_height))
+print('MIXAMO_HEIGHT_RATIO %.3f' % height_ratio, flush=True)
+
+for pose_bone in target_rig.pose.bones:
+    pose_bone.rotation_mode = 'QUATERNION'
+if target_rig.animation_data is None:
+    target_rig.animation_data_create()
+target_action = bpy.data.actions.new(name='RetargetedAnimation')
+target_rig.animation_data.action = target_action
+
+print('MIXAMO_STAGE bake', flush=True)
+target_world_inverse = target_rig.matrix_world.inverted()
+total_frames = frame_end - frame_start + 1
+for offset in range(total_frames):
+    frame = frame_start + offset
+    scene.frame_set(frame)
+    bpy.context.view_layer.update()
+    # 対象をレストへ戻してから、親から順に姿勢を決める。
+    for pose_bone in target_rig.pose.bones:
+        pose_bone.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+        pose_bone.location = (0.0, 0.0, 0.0)
+        pose_bone.scale = (1.0, 1.0, 1.0)
+    bpy.context.view_layer.update()
+    for item in prepared:
+        source_pose = source_rig.pose.bones[item['source']]
+        source_world = source_rig.matrix_world @ source_pose.matrix
+        desired_rotation = (source_world.to_3x3().normalized()
+                            @ item['correction'])
+        target_pose = target_rig.pose.bones[item['target']]
+        if item['key'] == 'hips':
+            # In Placeなら水平移動はほぼ0のまま、上下動だけが移る。
+            displacement = (source_world.translation
+                            - source_hips_rest.translation)
+            translation = (target_hips_rest.translation
+                           + displacement * height_ratio)
+        else:
+            head_world = (target_rig.matrix_world
+                          @ target_pose.head)
+            translation = head_world
+        desired_world = (Matrix.Translation(translation)
+                         @ desired_rotation.to_4x4())
+        target_pose.matrix = target_world_inverse @ desired_world
+        bpy.context.view_layer.update()
+    for item in prepared:
+        target_pose = target_rig.pose.bones[item['target']]
+        target_pose.keyframe_insert(
+            data_path='rotation_quaternion', frame=frame)
+        if item['key'] == 'hips':
+            target_pose.keyframe_insert(
+                data_path='location', frame=frame)
+    if offset % 60 == 0:
+        print('MIXAMO_STAGE bake %d/%d' % (offset + 1, total_frames),
+              flush=True)
+
+scene.frame_start = frame_start
+scene.frame_end = frame_end
+
+# Mixamo側のオブジェクトは書き出さない。対象モデルのリグと
+# メッシュだけを残し、モデル変換時と同じ軸設定で書き出す。
+print('MIXAMO_STAGE export', flush=True)
+for obj in list(mixamo_objects):
+    bpy.data.objects.remove(obj, do_unlink=True)
+for obj in bpy.data.objects:
+    obj.select_set(obj in target_objects)
+bpy.context.view_layer.objects.active = target_rig
+try:
+    bpy.ops.export_scene.fbx(
+        filepath=destination, use_selection=True,
+        object_types={'ARMATURE', 'MESH', 'EMPTY'},
+        add_leaf_bones=False, bake_anim=True,
+        bake_anim_use_all_bones=True,
+        bake_anim_use_nla_strips=False,
+        bake_anim_use_all_actions=False,
+        bake_anim_force_startend_keying=True,
+        axis_forward='-Z', axis_up='Y')
+except Exception as error:
+    traceback.print_exc()
+    fail('FBXを書き出せません: ' + repr(error))
+if not os.path.isfile(destination) or os.path.getsize(destination) == 0:
+    fail('FBXが書かれませんでした: ' + destination)
+print('MIXAMO_OK ' + str(os.path.getsize(destination)), flush=True)
+'''
+        return (script.replace("__ALIASES__", aliases)
+                .replace("__REQUIRED__", required))
 
     # ------------------------------------------------------------------
     # VRoid（VRM）取込・Blender変換

@@ -91,5 +91,8 @@ void Player::LoadModelAndAnimations(AssetManager& assetManager)
         }
         clip.modelHandle = modelHandle;
         clip.durationSeconds = source.durationSeconds;
+        clip.path = source.path;
+        DebugLog::Write("Player: アニメーション読み込み成功 path=%s\n",
+                        source.path.c_str());
     }
 }
