@@ -232,24 +232,24 @@ struct ArenaTuning {
         {-21.0f, 0.0f, 0.8f, 4.5f, 1.25f}, {21.0f, 0.0f, 0.8f, 4.5f, 1.25f},
         {-9.0f, 26.0f, 3.0f, 0.8f, 1.1f}, {9.0f, -26.0f, 3.0f, 0.8f, 1.1f},
     };
-    TuningColor floorColor{31, 37, 50};
-    TuningColor wallColor{42, 50, 68};
-    TuningColor neonCyanColor{40, 225, 255};
-    TuningColor neonMagentaColor{255, 65, 195};
-    TuningColor fogColor{10, 14, 27};
-    float fogStart = 50.0f;
-    float fogEnd = 165.0f;
+    TuningColor floorColor{39, 37, 35};
+    TuningColor wallColor{55, 50, 46};
+    TuningColor neonCyanColor{0, 205, 180};
+    TuningColor neonMagentaColor{255, 52, 32};
+    TuningColor fogColor{20, 13, 11};
+    float fogStart = 48.0f;
+    float fogEnd = 150.0f;
 };
 
 /// @brief 環境光・方向光・ネオンの色設定。
 struct LightsTuning {
-    TuningColor ambientColor{255, 255, 255};
-    float ambientIntensity = 1.0f;
+    TuningColor ambientColor{255, 226, 205};
+    float ambientIntensity = 0.96f;
     float directionalYawDegrees = -35.0f;
     float directionalPitchDegrees = 50.0f;
-    TuningColor directionalColor{255, 255, 255};
-    float directionalIntensity = 1.0f;
-    TuningColor neonColor{255, 255, 255};
+    TuningColor directionalColor{255, 190, 150};
+    float directionalIntensity = 0.98f;
+    TuningColor neonColor{255, 235, 220};
 };
 
 /// @brief ウェーブ1つ分の敵編成。
@@ -263,13 +263,35 @@ struct WaveTuning {
 /// @details DxLibが読み込むのはコンパイル済み .pso で、.hlsl は編集用ソース。
 ///          既定では無効で、読み込みに失敗しても従来描画へ戻る。
 struct ShaderTuning {
-    bool isEnabled = false;
+    bool isEnabled = true;
     std::string path = "shaders/postprocess.pso";
     std::string sourcePath = "shaders/postprocess.hlsl";
-    float strength = 0.35f;
-    float threshold = 0.75f;
-    float vignette = 0.45f;
+    float strength = 1.0f; ///< ポストプロセス全体の強さ。
+    float threshold = 0.58f; ///< ブルームへ入れる明るさのしきい値。
+    float vignette = 0.52f;
     TuningColor tintColor{255, 255, 255};
+    int quality = 1; ///< 0=軽量、1=標準、2=高品質。
+    float resolutionScale = 0.5f; ///< ブルーム用バッファの解像度倍率。
+    bool autoQuality = true; ///< FPS低下時にブルーム段数を落とす。
+    bool bloomEnabled = true;
+    float bloomStrength = 0.65f;
+    bool chromaticEnabled = true;
+    float chromaticStrength = 0.35f; ///< 色収差のずれ量（ピクセル換算）。
+    bool vignetteEnabled = true;
+    bool gradeEnabled = true;
+    float saturation = 1.05f;
+    float contrast = 1.12f;
+    float temperature = 0.14f; ///< 正で暖色、負で寒色へ寄せる。
+    bool grainEnabled = true;
+    float grainStrength = 0.05f;
+    bool distortionEnabled = true;
+    float distortionStrength = 0.35f; ///< 演出時の放射歪みの強さ。
+    float eventStrength = 1.0f; ///< 演出連動全体の倍率。0で無効。
+    float justEffectStrength = 1.0f;
+    float slowMotionEffectStrength = 1.0f;
+    float damageEffectStrength = 1.0f;
+    float styleEffectStrength = 1.0f;
+    float titleEffectStrength = 1.0f;
 };
 
 /// @brief UI要素1つ分の表示設定。位置は基準解像度でのピクセルオフセット。
@@ -279,8 +301,8 @@ struct UiElementTuning {
     float offsetY = 0.0f;
     float scale = 1.0f;
     float opacity = 1.0f;
-    TuningColor baseColor{10, 18, 30};
-    TuningColor accentColor{70, 230, 255};
+    TuningColor baseColor{18, 14, 13};
+    TuningColor accentColor{0, 215, 190};
     std::string fontFamily; ///< 空欄なら全体／グループ設定を使う。
     float fontSizeScale = 1.0f;
 };
@@ -291,7 +313,7 @@ struct FontGroupTuning {
     float sizeScale = 1.0f;
     float thicknessScale = 1.0f;
     float outlineWidth = 0.0f;
-    TuningColor outlineColor{2, 6, 12};
+    TuningColor outlineColor{8, 4, 3};
     bool hasShadow = true;
 };
 
@@ -324,8 +346,8 @@ struct UiTuning {
 
     UiTuning()
     {
-        waveDisplay.accentColor = TuningColor{255, 80, 200};
-        enemyCount.accentColor = TuningColor{255, 80, 200};
+        waveDisplay.accentColor = TuningColor{255, 72, 40};
+        enemyCount.accentColor = TuningColor{255, 72, 40};
         styleRank.accentColor = TuningColor{255, 205, 70};
         combo.accentColor = TuningColor{255, 205, 70};
         justDisplay.accentColor = TuningColor{255, 205, 70};
@@ -363,8 +385,8 @@ struct TitleTuning {
     float menuOffsetX = 0.0f;
     float menuOffsetY = 0.0f;
     float menuTextScale = 1.0f;
-    TuningColor menuColor{155, 175, 195};
-    TuningColor menuSelectedColor{235, 245, 252};
+    TuningColor menuColor{190, 170, 155};
+    TuningColor menuSelectedColor{255, 240, 225};
     float transitionSeconds = 0.45f;
     int rushWaveCount = 5;
     float rushEnemyScale = 1.0f;

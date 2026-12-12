@@ -153,4 +153,7 @@ private:
     float waveBannerTimer_ = 0.0f;
     float battleTimeSeconds_ = 0.0f;
     float smoothedFrameRate_ = 0.0f; ///< デバッグ表示用の平滑化したFPS。
+    int previousJustCount_ = 0; ///< ポストプロセス演出の検知用。
+    float previousHitPoints_ = -1.0f; ///< 被弾検知用。負は未初期化。
+    int previousStyleRank_ = 0; ///< スタイルランク上昇の検知用。
 };

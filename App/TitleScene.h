@@ -90,6 +90,15 @@ public:
     /// @brief 決定済みのモード。
     GameMode GetSelectedMode() const { return selectedMode_; }
 
+    /// @brief ロゴ着地やモード決定の演出が発生したかを取り出す。
+    /// @details ポストプロセスの発光に使う。取り出すと旗は下りる。
+    bool ConsumeAccentEvent()
+    {
+        const bool occurred = accentEventPending_;
+        accentEventPending_ = false;
+        return occurred;
+    }
+
     /// @brief タイトルへ戻す。
     /// @param playIntro 起動アニメーションを再生するか。リザルトから戻る場合はfalse。
     void Reset(bool playIntro);
@@ -155,6 +164,7 @@ private:
     GameMode selectedMode_ = GameMode::Normal;
 
     bool introCoinSoundPlayed_ = false;
+    bool accentEventPending_ = false; ///< 演出連動用の旗。
     bool introSlamSoundPlayed_ = false;
     // 起動演出の音は、状態が戻ってもプロセス内で一度だけ鳴らす。
     bool hasPlayedIntroCoinSound_ = false;
