@@ -129,10 +129,36 @@ AnimationBoneMatch EvaluateAnimationBoneMatch(int baseModelHandle,
     return match;
 }
 
+VECTOR CalculateRootMotionRawDeviation(int baseModelHandle,
+                                       const AnimationBoneMatch& match,
+                                       float modelScale,
+                                       float modelYawRadians)
+{
+    if (baseModelHandle == -1 || match.baseHipsFrameIndex == -1 ||
+        modelScale <= 0.0f) {
+        return VGet(0.0f, 0.0f, 0.0f);
+    }
+    const VECTOR currentPosition =
+        FrameLocalPosition(baseModelHandle, match.baseHipsFrameIndex);
+    const VECTOR deviation = VSub(currentPosition, match.baseHipsRestPosition);
+    VECTOR rawLocal = VGet(deviation.x,
+                           deviation.y * match.hipsHeightRatio,
+                           deviation.z);
+    rawLocal = VScale(rawLocal, modelScale);
+    const float cosine = std::cos(modelYawRadians);
+    const float sine = std::sin(modelYawRadians);
+    return VGet(ClampCorrection(rawLocal.x * cosine +
+                                rawLocal.z * sine),
+                ClampCorrection(rawLocal.y),
+                ClampCorrection(-rawLocal.x * sine +
+                                rawLocal.z * cosine));
+}
+
 VECTOR CalculateRootMotionCorrection(int baseModelHandle,
                                      const AnimationBoneMatch& match,
                                      float modelScale,
-                                     float modelYawRadians)
+                                     float modelYawRadians,
+                                     bool isVerticalRootMotion)
 {
     if (baseModelHandle == -1 || match.baseHipsFrameIndex == -1 ||
         modelScale <= 0.0f) {
@@ -142,10 +168,13 @@ VECTOR CalculateRootMotionCorrection(int baseModelHandle,
         FrameLocalPosition(baseModelHandle, match.baseHipsFrameIndex);
     const VECTOR deviation = VSub(currentPosition, match.baseHipsRestPosition);
     // 上下動は腰高さ比で正規化した分だけ残し、残りを打ち消す。
-    // 水平移動はその場再生として全て打ち消す。
+    // 垂直ルートモーション有効時は位置側で動かすため全て打ち消す。
+    // 水平移動は描画から全て差し引く（位置側で加算する分と相殺）。
     VECTOR correctionLocal = VGet(
         -deviation.x,
-        deviation.y * match.hipsHeightRatio - deviation.y,
+        isVerticalRootMotion
+            ? -deviation.y
+            : deviation.y * match.hipsHeightRatio - deviation.y,
         -deviation.z);
     correctionLocal = VScale(correctionLocal, modelScale);
     // モデルのヨー回転に合わせてワールド座標へ回す。
@@ -172,4 +201,73 @@ VECTOR SmoothRootMotionCorrection(const VECTOR& current,
     result.y = applyDeadband(result.y, target.y);
     result.z = applyDeadband(result.z, target.z);
     return result;
+}
+
+void RootMotionTracker::Reset()
+{
+    hasPrevious_ = false;
+    previousRaw_ = VGet(0.0f, 0.0f, 0.0f);
+    loopStartRaw_ = VGet(0.0f, 0.0f, 0.0f);
+    lastRawDelta_ = VGet(0.0f, 0.0f, 0.0f);
+    previousClipTimeSeconds_ = 0.0f;
+    lastDelta_ = VGet(0.0f, 0.0f, 0.0f);
+    totalDelta_ = VGet(0.0f, 0.0f, 0.0f);
+    isEnabled_ = false;
+}
+
+VECTOR RootMotionTracker::Update(const VECTOR& rawDeviation,
+                                 float clipTimeSeconds, bool isLooping,
+                                 float blendRate, bool isEnabled,
+                                 bool isVerticalEnabled, float scale)
+{
+    lastDelta_ = VGet(0.0f, 0.0f, 0.0f);
+    isEnabled_ = isEnabled;
+    const bool isFirstFrame = !hasPrevious_;
+    const bool isBlending = blendRate < 0.999f;
+    if (isFirstFrame || !isEnabled || isBlending) {
+        // 無効・ブレンド中は基準だけ追従させる。途中で有効化したり
+        // 遷移が終わったりした瞬間に、溜まった分が飛ばない。
+        // ブレンド中の腰位置は2クリップの混ざり物であり、その差分を
+        // 位置へ入れると遷移のたびに前後へずれるため使わない。
+        if (isFirstFrame ||
+            (isLooping && clipTimeSeconds < previousClipTimeSeconds_)) {
+            loopStartRaw_ = rawDeviation;
+        }
+        previousRaw_ = rawDeviation;
+        previousClipTimeSeconds_ = clipTimeSeconds;
+        lastRawDelta_ = VGet(0.0f, 0.0f, 0.0f);
+        hasPrevious_ = true;
+        return lastDelta_;
+    }
+
+    VECTOR delta = VSub(rawDeviation, previousRaw_);
+    const bool isLoopWrap =
+        isLooping && clipTimeSeconds < previousClipTimeSeconds_ - 0.0001f;
+    if (isLoopWrap) {
+        // 巻き戻しで開始位置へ戻る跳びは移動ではない。前フレームから
+        // ループ末尾までの分を直近の差分で推定し、開始位置から
+        // 今フレームまでの分と合わせて数える。
+        delta = VAdd(lastRawDelta_, VSub(rawDeviation, loopStartRaw_));
+    }
+    lastRawDelta_ = isLoopWrap ? lastRawDelta_ : delta;
+    previousRaw_ = rawDeviation;
+    previousClipTimeSeconds_ = clipTimeSeconds;
+
+    // 単位違いやモデル差し替え等で差分が異常に大きい場合は、
+    // 飛ばさずに基準を取り直す。
+    constexpr float kMaxDeltaPerFrame = 1.5f;
+    if (!std::isfinite(delta.x) || !std::isfinite(delta.y) ||
+        !std::isfinite(delta.z) ||
+        std::abs(delta.x) > kMaxDeltaPerFrame ||
+        std::abs(delta.y) > kMaxDeltaPerFrame ||
+        std::abs(delta.z) > kMaxDeltaPerFrame) {
+        return lastDelta_;
+    }
+    if (!isVerticalEnabled) {
+        delta.y = 0.0f;
+    }
+    delta = VScale(delta, std::clamp(scale, 0.0f, 5.0f));
+    lastDelta_ = delta;
+    totalDelta_ = VAdd(totalDelta_, delta);
+    return delta;
 }

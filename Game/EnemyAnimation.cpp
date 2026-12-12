@@ -9,6 +9,7 @@
 #include "../Sys/AssetManager.h"
 #include "../Sys/DebugLog.h"
 #include "../Sys/TuningConfig.h"
+#include "Arena.h"
 
 #include <string>
 #include <vector>
@@ -141,6 +142,8 @@ void Enemy::PlayAnimation(EnemyAnimation animation, bool isLooping,
         return;
     }
     hasAttemptedCurrentAnimation_ = true;
+    // クリップ切り替えではルート移動の基準を取り直す。
+    rootMotionTracker_.Reset();
 
     // 直前のアニメーションはブレンド用に1つだけ残す。
     if (previousAttachedAnimationIndex_ != -1 && modelHandle_ != -1) {
@@ -210,6 +213,9 @@ void Enemy::UpdateAnimator(float deltaTime,
     const AnimatorDecision decision = animator_.Update(
         deltaTime, parameters, tuningConfig_->GetValues().animator.enemy);
     previousAnimatorState_ = decision.previousState;
+    isRootMotionEnabled_ = decision.isRootMotionEnabled;
+    isRootMotionVertical_ = decision.isRootMotionVertical;
+    rootMotionScale_ = decision.rootMotionScale;
     if (decision.isStateChanged) {
         PlayAnimation(ToEnemyAnimation(decision.state), decision.isLooping,
                       decision.blendSeconds, decision.playbackSpeed);
@@ -231,10 +237,16 @@ void Enemy::UpdateAnimatorPreview(const AnimatorParameters& parameters,
         const float length =
             std::sqrt(direction.x * direction.x + direction.z * direction.z);
         if (length > 0.0001f) {
-            position_.x += direction.x / length * parameters.speed *
-                           deltaTime;
-            position_.z += direction.z / length * parameters.speed *
-                           deltaTime;
+            if (!isRootMotionEnabled_) {
+                // ルートモーション有効時はアニメーションの移動量が
+                // 位置を動かすため、入力速度では動かさない。
+                position_.x += direction.x / length * parameters.speed *
+                               deltaTime;
+                position_.z += direction.z / length * parameters.speed *
+                               deltaTime;
+                Arena::ResolveCollision(
+                    position_, type_ == EnemyType::Heavy ? 0.85f : 0.55f);
+            }
             // モデルの正面が進行方向と180度ずれているためπを足す。
             yaw_ = std::atan2(direction.x, direction.z) + DX_PI_F;
         }
@@ -271,6 +283,11 @@ Enemy::AnimationPreviewInfo Enemy::GetAnimationPreviewInfo() const
     info.matchedBoneCount = clip.boneMatch.matchedCount;
     info.totalBoneCount = clip.boneMatch.totalCount;
     info.isBoneMatchUsable = clip.boneMatch.isUsable;
+    info.isRootMotionEnabled = isRootMotionEnabled_;
+    info.isRootMotionVertical = isRootMotionVertical_;
+    info.rootMotionScale = rootMotionScale_;
+    info.rootMotionDelta = rootMotionTracker_.GetLastDelta();
+    info.rootMotionTotal = rootMotionTracker_.GetTotalDelta();
     return info;
 }
 
@@ -342,15 +359,40 @@ void Enemy::UpdateAnimation(float deltaTime)
                 ? enemyTuning.heavy
                 : (type_ == EnemyType::Shooter ? enemyTuning.shooter
                                                : enemyTuning.melee);
+        const float modelYaw =
+            yaw_ + enemyTuning.yawOffsetDegrees * DX_PI_F / 180.0f;
+        const bool hasAnimation =
+            attachedAnimationIndex_ != -1 && modelHandle_ != -1;
         const VECTOR targetCorrection =
-            attachedAnimationIndex_ != -1 && modelHandle_ != -1
+            hasAnimation
                 ? CalculateRootMotionCorrection(
                       modelHandle_, clip.boneMatch,
-                      correctionTypeTuning.scale,
-                      yaw_ + enemyTuning.yawOffsetDegrees * DX_PI_F / 180.0f)
+                      correctionTypeTuning.scale, modelYaw,
+                      isRootMotionVertical_)
                 : VGet(0.0f, 0.0f, 0.0f);
         rootMotionCorrection_ = SmoothRootMotionCorrection(
             rootMotionCorrection_, targetCorrection, deltaTime);
+        // ルートモーション有効時は腰の移動量の差分を位置へ加算する。
+        // 描画側では同じ分を差し引いているため二重に動かない。
+        const VECTOR rawDeviation =
+            hasAnimation
+                ? CalculateRootMotionRawDeviation(
+                      modelHandle_, clip.boneMatch,
+                      correctionTypeTuning.scale, modelYaw)
+                : VGet(0.0f, 0.0f, 0.0f);
+        const VECTOR rootDelta = rootMotionTracker_.Update(
+            rawDeviation, animationTime_, isAnimationLooping_, blendRate_,
+            isRootMotionEnabled_ && hasAnimation, isRootMotionVertical_,
+            rootMotionScale_);
+        if (rootDelta.x != 0.0f || rootDelta.y != 0.0f ||
+            rootDelta.z != 0.0f) {
+            position_ = VAdd(position_, rootDelta);
+            if (position_.y < 0.0f && !isAirborne_) {
+                position_.y = 0.0f;
+            }
+            Arena::ResolveCollision(
+                position_, type_ == EnemyType::Heavy ? 0.85f : 0.55f);
+        }
     }
     // アニメーション適用後に揺れものを重ねる。直接描画の共有ハンドルには
     // 触らない。設定が無ければ何もしない。

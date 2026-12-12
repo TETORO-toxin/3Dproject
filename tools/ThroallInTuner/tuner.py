@@ -241,7 +241,9 @@ def guess_animation_slot(filename, target="player"):
 
 
 def _animator_state(blend, loop):
-    return {"blendSeconds": blend, "playbackSpeed": 1.0, "loop": loop}
+    return {"blendSeconds": blend, "playbackSpeed": 1.0, "loop": loop,
+            "rootMotion": False, "rootMotionScale": 1.0,
+            "rootMotionVertical": False}
 
 
 def _character_animator(blend):
@@ -1675,10 +1677,17 @@ class TunerApp:
         ttk.Button(body, text="アニメーションプレビューを起動",
                    command=self.launch_animation_preview).pack(
                        anchor=tk.W, pady=4)
+        self._note(body, "ルートモーションを有効にしたステートでは、"
+                         "アニメーションの腰の移動量でキャラクターが"
+                         "実際に動きます（コード側の移動は止まります）。"
+                         "既定は無効で、その場再生です。上下動も"
+                         "位置へ反映する場合は別途チェックしてください。"
+                         "保存すると実行中へ反映されます。Aimは上半身レイヤーのため"
+                         "ルートモーションは適用されません。")
         self._note(body, "プレビュー操作: WASD移動 / Spaceジャンプ / "
                          "X回避 / 左クリック射撃・照準 / 右クリック・Cコイン / "
                          "Tabでプレイヤー・敵切替 / P一時停止 / Nコマ送り / "
-                         "1〜4再生速度 / 右ドラッグ・Q/Eカメラ / "
+                         "1〜4再生速度 / T位置リセット / 右ドラッグ・Q/Eカメラ / "
                          "ホイールズーム / R再読み込み / Esc終了")
         state_labels = (
             ("idle", "Idle（待機）"), ("move", "Move（移動）"),
@@ -1712,6 +1721,15 @@ class TunerApp:
                                  0.01, 10.0, 0.05)
                 self._checkbox_row(section, "  ループ再生",
                                    (*state_base, "loop"))
+                self._checkbox_row(
+                    section, "  ルートモーション（移動量で動く）",
+                    (*state_base, "rootMotion"))
+                self._number_row(section, "  ルート移動量の倍率",
+                                 (*state_base, "rootMotionScale"),
+                                 0.0, 5.0, 0.05)
+                self._checkbox_row(
+                    section, "  上下動も位置へ反映する",
+                    (*state_base, "rootMotionVertical"))
 
     def _inspector_gun(self, parent):
         self._model_preview_section(parent, "gun")
@@ -7338,7 +7356,7 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
                "target_source": target_source,
                "fbx_path": folder / f"{stem}_{slot}.fbx",
                "mv1_path": folder / f"{stem}_{slot}.mv1",
-               "duration": 0.0}
+               "duration": 0.0, "root_motion_meters": 0.0}
         self.vrm_job = job
         self.vrm_job_cancelled = False
         label = "プレイヤー" if target == "player" else "敵"
@@ -7356,7 +7374,8 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
         return True
 
     def _mixamo_worker(self, job, blender):
-        success, reason, duration = self._run_blender_mixamo_conversion(
+        (success, reason, duration,
+         root_motion_meters) = self._run_blender_mixamo_conversion(
             blender, job["target_source"], job["source_path"],
             job["fbx_path"])
         if not success:
@@ -7364,6 +7383,7 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
                              reason)
             return
         job["duration"] = duration
+        job["root_motion_meters"] = root_motion_meters
         self._post_to_ui(
             self.log,
             f"リターゲットしたFBXを書き出しました: "
@@ -7407,6 +7427,27 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
         self.mark_dirty()
         self.push_history()
         self.save_config(create_backup=False)
+        root_meters = float(job.get("root_motion_meters") or 0.0)
+        if root_meters > 0.3:
+            label = "プレイヤー" if target == "player" else "敵"
+            if slot in ("dodge", "attack"):
+                self.log(
+                    f"このアニメーションは水平に約{root_meters:.2f}m"
+                    "移動します（In Placeではありません）。回避・攻撃は"
+                    "ルートモーション向きです。Animatorの"
+                    f"{label} {slot} で「ルートモーション」を"
+                    "有効にすると、その移動量で実際に動きます。"
+                    "勝手には有効化していません。", "warning")
+            else:
+                self.log(
+                    f"このアニメーションは水平に約{root_meters:.2f}m"
+                    "移動します（In Placeではありません）。"
+                    "ルートモーション候補です。Animatorの"
+                    f"{label} {slot} で「ルートモーション」を"
+                    "有効にすると、その移動量で実際に動きます。"
+                    "その場で動かしたい場合はIn Placeで"
+                    "ダウンロードし直してください。"
+                    "勝手には有効化していません。", "warning")
         self.select_node(target)
         self.refresh_inspector()
         self.draw_preview(force=True)
@@ -7440,7 +7481,7 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
                                        timeout_seconds=600):
         """Blenderを窓なしで実行し、リターゲット結果を受け取る。
 
-        戻り値は (成功したか, 失敗理由, 再生時間秒)。
+        戻り値は (成功したか, 失敗理由, 再生時間秒, 水平移動量m)。
         """
         script_dir = Path(__file__).resolve().parent / "cache"
         try:
@@ -7449,7 +7490,7 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
             script_path.write_text(self._mixamo_blender_script(),
                                    encoding="utf-8")
         except OSError as error:
-            return False, f"変換スクリプトを書けません: {error}", 0.0
+            return False, f"変換スクリプトを書けません: {error}", 0.0, 0.0
         command = [str(blender), "--background", "--python",
                    str(script_path), "--", str(target_source),
                    str(mixamo_path), str(fbx_path)]
@@ -7464,11 +7505,12 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
                 text=True, encoding="utf-8", errors="replace",
                 bufsize=1, **popen_kwargs)
         except OSError as error:
-            return False, f"Blenderを起動できません: {error}", 0.0
+            return False, f"Blenderを起動できません: {error}", 0.0, 0.0
         self.vrm_conversion_process = process
         self.vrm_conversion_running = True
         output_lines = []
         duration = 0.0
+        root_motion_meters = 0.0
         deadline = time.monotonic() + timeout_seconds
         timed_out = False
 
@@ -7540,6 +7582,13 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
                             line[len("MIXAMO_DURATION "):])
                     except ValueError:
                         duration = 0.0
+                elif line.startswith("MIXAMO_ROOT_MOTION "):
+                    try:
+                        root_motion_meters = float(
+                            line[len("MIXAMO_ROOT_MOTION "):]
+                            .split(" ")[0])
+                    except ValueError:
+                        root_motion_meters = 0.0
                 elif line.startswith("MIXAMO_"):
                     continue
                 else:
@@ -7549,27 +7598,27 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
             self.vrm_conversion_process = None
             self.vrm_conversion_running = False
         if self.vrm_job_cancelled:
-            return False, "キャンセルしました。", 0.0
+            return False, "キャンセルしました。", 0.0, 0.0
         if timed_out:
             return False, (f"Blender変換が{timeout_seconds}秒で"
-                           "終わらなかったため止めました。"), 0.0
+                           "終わらなかったため止めました。"), 0.0, 0.0
         joined = "\n".join(output_lines)
         if "VRM_ADDON_NOT_FOUND" in joined:
             return False, ("対象モデルがVRMのため、Blenderの"
                            "「VRM format」アドオンが必要です。"
                            "Preferences > Extensions で有効に"
-                           "なっているか確認してください。"), 0.0
+                           "なっているか確認してください。"), 0.0, 0.0
         errors = [line for line in output_lines
                   if line.startswith("MIXAMO_ERROR ")]
         if errors:
-            return False, errors[-1][len("MIXAMO_ERROR "):], 0.0
+            return False, errors[-1][len("MIXAMO_ERROR "):], 0.0, 0.0
         if return_code == 0 and fbx_path.exists() and \
                 fbx_path.stat().st_size > 0:
-            return True, "", duration
+            return True, "", duration, root_motion_meters
         tail = output_lines[-1] if output_lines else ""
         return False, (f"Blender変換に失敗しました"
                        f"（終了コード {return_code}）"
-                       + (f": {tail}" if tail else "")), 0.0
+                       + (f": {tail}" if tail else "")), 0.0, 0.0
 
     def _mixamo_blender_script(self):
         # 対応表はエディタ側の定義をそのまま埋め込む。
@@ -7823,6 +7872,8 @@ if target_rig.animation_data is None:
 target_action = bpy.data.actions.new(name='RetargetedAnimation')
 target_rig.animation_data.action = target_action
 
+root_start = None
+root_end = None
 print('MIXAMO_STAGE bake', flush=True)
 target_world_inverse = target_rig.matrix_world.inverted()
 total_frames = frame_end - frame_start + 1
@@ -7843,6 +7894,10 @@ for offset in range(total_frames):
                             @ item['correction'])
         target_pose = target_rig.pose.bones[item['target']]
         if item['key'] == 'hips':
+            # ルートモーション候補か分かるよう水平移動量を記録する。
+            if root_start is None:
+                root_start = source_world.translation.copy()
+            root_end = source_world.translation.copy()
             # In Placeなら水平移動はほぼ0のまま、上下動だけが移る。
             displacement = (source_world.translation
                             - source_hips_rest.translation)
@@ -7869,6 +7924,12 @@ for offset in range(total_frames):
 
 scene.frame_start = frame_start
 scene.frame_end = frame_end
+if root_start is not None and root_end is not None:
+    # BlenderはZが上。水平成分だけを身長比で換算して知らせる。
+    root_delta = root_end - root_start
+    root_meters = ((root_delta.x ** 2 + root_delta.y ** 2) ** 0.5
+                   * height_ratio)
+    print('MIXAMO_ROOT_MOTION %.3f' % root_meters, flush=True)
 
 # Mixamo側のオブジェクトは書き出さない。対象モデルのリグと
 # メッシュだけを残し、モデル変換時と同じ軸設定で書き出す。

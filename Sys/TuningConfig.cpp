@@ -581,6 +581,12 @@ AnimatorStateTuning ReadAnimatorState(const JsonValue* parent,
     result.playbackSpeed = ReadNumber(
         child, "playbackSpeed", fallback.playbackSpeed, 0.01f, 10.0f);
     result.isLooping = ReadBool(child, "loop", fallback.isLooping);
+    result.isRootMotionEnabled =
+        ReadBool(child, "rootMotion", fallback.isRootMotionEnabled);
+    result.rootMotionScale = ReadNumber(
+        child, "rootMotionScale", fallback.rootMotionScale, 0.0f, 5.0f);
+    result.isRootMotionVertical = ReadBool(
+        child, "rootMotionVertical", fallback.isRootMotionVertical);
     return result;
 }
 

@@ -109,6 +109,9 @@ void Player::ResetForBattle()
     styleDecayTimer_ = 0.0f;
 
     ClearUpperAnimation();
+    rootMotionTracker_.Reset();
+    rootMotionCorrection_ = VGet(0.0f, 0.0f, 0.0f);
+    isRootMotionEnabled_ = false;
     animator_.Reset(AnimatorState::Idle);
     previousAnimatorState_ = AnimatorState::Idle;
     lastAnimatorParameters_ = AnimatorParameters{};
@@ -193,7 +196,12 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
         dodgeTrigger = true;
     }
 
-    if (IsDodging()) {
+    if (isRootMotionEnabled_ && !IsDead()) {
+        // ルートモーション有効ステートではアニメーションの移動量が
+        // 位置を動かすため、コード側の速度は止めて二重移動を防ぐ。
+        // 向きは入力で変えられるため、進行方向の操舵はできる。
+        horizontalVelocity_ = VGet(0.0f, 0.0f, 0.0f);
+    } else if (IsDodging()) {
         horizontalVelocity_ = VScale(dodgeDirection_, tuning.dodgeSpeed);
     } else {
         const VECTOR targetVelocity = IsDead()
@@ -293,6 +301,13 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
     AnimatorParameters parameters;
     parameters.speed = std::sqrt(horizontalVelocity_.x * horizontalVelocity_.x +
                                  horizontalVelocity_.z * horizontalVelocity_.z);
+    if (isRootMotionEnabled_ && deltaTime > 0.0f) {
+        // ルートモーション中は実際の移動量から速度を求める。
+        const VECTOR rootDelta = rootMotionTracker_.GetLastDelta();
+        parameters.speed = std::sqrt(rootDelta.x * rootDelta.x +
+                                     rootDelta.z * rootDelta.z) /
+                           deltaTime;
+    }
     parameters.moveInput = std::min(1.0f, desiredLength);
     parameters.isGrounded = isOnGround_;
     parameters.isAiming = input.isShootHeld;

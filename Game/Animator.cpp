@@ -221,6 +221,10 @@ AnimatorDecision BehaviorTreeAnimator::Update(
     decision.playbackSpeed =
         std::clamp(stateTuning.playbackSpeed, 0.01f, 10.0f);
     decision.isLooping = stateTuning.isLooping;
+    decision.isRootMotionEnabled = stateTuning.isRootMotionEnabled;
+    decision.rootMotionScale =
+        std::clamp(stateTuning.rootMotionScale, 0.0f, 5.0f);
+    decision.isRootMotionVertical = stateTuning.isRootMotionVertical;
 
     const AnimatorDecision aimDecision = EvaluateAim(parameters, tuning);
     decision.isAimRestart = aimDecision.isAimRestart;

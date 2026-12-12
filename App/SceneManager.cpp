@@ -1873,6 +1873,13 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
     if (isKeyPressed(KEY_INPUT_TAB)) {
         isAnimationPreviewEnemyTarget_ = !isAnimationPreviewEnemyTarget_;
     }
+    if (isKeyPressed(KEY_INPUT_T)) {
+        // ルートモーションでアリーナ端まで行ったときの戻し用。
+        player_->SetPreviewPose(VGet(0.0f, 0.0f, 0.0f), 0.0f);
+        if (!enemies_.empty()) {
+            enemies_.front()->SetPreviewPose(VGet(4.0f, 0.0f, 4.0f), 0.0f);
+        }
+    }
     if (isKeyPressed(KEY_INPUT_P)) {
         isAnimationPreviewPaused_ = !isAnimationPreviewPaused_;
     }
@@ -1992,7 +1999,7 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
     const int panelX = layout.Scale(16.0f);
     const int panelY = layout.Scale(16.0f);
     UiDraw::DrawSlantedPanel(panelX, panelY, layout.Scale(660.0f),
-                             layout.Scale(266.0f), layout.Scale(10.0f),
+                             layout.Scale(292.0f), layout.Scale(10.0f),
                              UiDraw::ColorPanel(), 180,
                              UiDraw::ColorCyanDim(), 200);
     const int textX = panelX + layout.Scale(16.0f);
@@ -2021,7 +2028,7 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
             info.matchedBoneCount, info.totalBoneCount);
         if (!info.isBoneMatchUsable) {
             UiDraw::DrawText(
-                textX, panelY + layout.Scale(112.0f),
+                textX, panelY + layout.Scale(138.0f),
                 "Bone names do not match. Use Mixamo import in the editor.",
                 UiDraw::ColorGold(), UiDraw::FontRole::Caption, scale);
         }
@@ -2031,6 +2038,17 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
             "speed %.2f m/s  moveInput %.2f  grounded %s  attacking %s",
             info.speed, info.moveInput, info.isGrounded ? "YES" : "NO",
             info.isAttacking ? "YES" : "NO");
+        UiDraw::DrawTextFormat(
+            textX, panelY + layout.Scale(114.0f), UiDraw::ColorText(),
+            UiDraw::FontRole::Caption, scale, 255, UiDraw::TextAlign::Left,
+            "root motion %s%s x%.2f  delta (%.2f, %.2f, %.2f)  "
+            "total (%.2f, %.2f, %.2f)",
+            info.isRootMotionEnabled ? "ON" : "OFF",
+            info.isRootMotionVertical ? " +vertical" : "",
+            info.rootMotionScale, info.rootMotionDelta.x,
+            info.rootMotionDelta.y, info.rootMotionDelta.z,
+            info.rootMotionTotal.x, info.rootMotionTotal.y,
+            info.rootMotionTotal.z);
     } else {
         const Player::AnimationPreviewInfo info =
             player_->GetAnimationPreviewInfo();
@@ -2050,7 +2068,7 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
             info.matchedBoneCount, info.totalBoneCount);
         if (!info.isBoneMatchUsable) {
             UiDraw::DrawText(
-                textX, panelY + layout.Scale(112.0f),
+                textX, panelY + layout.Scale(138.0f),
                 "Bone names do not match. Use Mixamo import in the editor.",
                 UiDraw::ColorGold(), UiDraw::FontRole::Caption, scale);
         }
@@ -2060,28 +2078,39 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
             "speed %.2f m/s  moveInput %.2f  grounded %s  aiming %s",
             info.speed, info.moveInput, info.isGrounded ? "YES" : "NO",
             info.isAiming ? "YES" : "NO");
+        UiDraw::DrawTextFormat(
+            textX, panelY + layout.Scale(114.0f), UiDraw::ColorText(),
+            UiDraw::FontRole::Caption, scale, 255, UiDraw::TextAlign::Left,
+            "root motion %s%s x%.2f  delta (%.2f, %.2f, %.2f)  "
+            "total (%.2f, %.2f, %.2f)",
+            info.isRootMotionEnabled ? "ON" : "OFF",
+            info.isRootMotionVertical ? " +vertical" : "",
+            info.rootMotionScale, info.rootMotionDelta.x,
+            info.rootMotionDelta.y, info.rootMotionDelta.z,
+            info.rootMotionTotal.x, info.rootMotionTotal.y,
+            info.rootMotionTotal.z);
     }
     UiDraw::DrawTextFormat(
-        textX, panelY + layout.Scale(142.0f), UiDraw::ColorMuted(),
+        textX, panelY + layout.Scale(166.0f), UiDraw::ColorMuted(),
         UiDraw::FontRole::Caption, scale, 255, UiDraw::TextAlign::Left,
         "playback x%.2f   config: %s", animationPreviewSpeedScale_,
         tuningConfig_.GetConfigPathString().empty()
             ? "(defaults)"
             : tuningConfig_.GetConfigPathString().c_str());
     UiDraw::DrawText(
-        textX, panelY + layout.Scale(170.0f),
+        textX, panelY + layout.Scale(194.0f),
         "WASD: move  Space: jump  X: dodge  Left click: shoot/aim",
         UiDraw::ColorText(), UiDraw::FontRole::Caption, scale);
     UiDraw::DrawText(
-        textX, panelY + layout.Scale(194.0f),
+        textX, panelY + layout.Scale(218.0f),
         "Right click/C: coin  Tab: player/enemy  Enemy: click/Z attack",
         UiDraw::ColorText(), UiDraw::FontRole::Caption, scale);
     UiDraw::DrawText(
-        textX, panelY + layout.Scale(218.0f),
+        textX, panelY + layout.Scale(242.0f),
         "Right drag/Q/E: camera  Wheel: zoom  P: pause  N: step",
         UiDraw::ColorText(), UiDraw::FontRole::Caption, scale);
     UiDraw::DrawText(
-        textX, panelY + layout.Scale(242.0f),
-        "1-4: speed x0.25/x0.5/x1/x2  R: reload  Esc: exit",
+        textX, panelY + layout.Scale(266.0f),
+        "1-4: speed x0.25/x0.5/x1/x2  T: reset pose  R: reload  Esc: exit",
         UiDraw::ColorText(), UiDraw::FontRole::Caption, scale);
 }
