@@ -74,6 +74,10 @@ void Player::LoadModelAndAnimations(AssetManager& assetManager)
     for (const PlayerAnimation animation : kAnimations) {
         const AnimationTuning& source = AnimationSourceFor(tuning, animation);
         AnimationClip& clip = animationClips_[static_cast<size_t>(animation)];
+        if (source.path.empty()) {
+            // 空欄は「アニメーション無し」の明示指定（VRM取込時など）。
+            continue;
+        }
         const int modelHandle = assetManager.LoadModel(source.path);
         if (modelHandle == -1 || MV1GetAnimNum(modelHandle) == 0) {
             DebugLog::Write("Player: アニメーションを使えない path=%s\n",

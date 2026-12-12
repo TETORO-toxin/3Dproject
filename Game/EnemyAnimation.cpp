@@ -57,9 +57,15 @@ void Enemy::LoadAnimations(AssetManager& assetManager)
         const AnimationTuning& animationTuning =
             AnimationTuningFor(tuning, source.animation);
         AnimationClip& clip = animationClips_[static_cast<size_t>(source.animation)];
-        clip.modelHandle = assetManager.LoadFirstAvailableModel(
-            std::vector<std::string>{animationTuning.path, source.fallbackPath,
-                                     source.variantPath});
+        // パスが空欄の場合は「アニメーション無し」の明示指定。
+        // 別モデルの代替アニメーションを勝手に付けない。
+        clip.modelHandle = animationTuning.path.empty()
+                               ? -1
+                               : assetManager.LoadFirstAvailableModel(
+                                     std::vector<std::string>{
+                                         animationTuning.path,
+                                         source.fallbackPath,
+                                         source.variantPath});
         clip.playbackSpeed = source.playbackSpeed;
         // 再生時間が指定された場合は、モデル本来の総時間から速度へ換算する。
         // 0の場合は従来の再生速度をそのまま使う。
@@ -100,8 +106,8 @@ void Enemy::PlayAnimation(EnemyAnimation animation, bool isLooping)
     attachedAnimationIndex_ =
         MV1AttachAnim(modelHandle_, 0, clip.modelHandle, TRUE);
     if (attachedAnimationIndex_ == -1) {
-        // アタッチできないモデルでも動きが見えるよう、直接描画へ切り替える。
-        directAnimationModelHandle_ = clip.modelHandle;
+        // 骨名が合わない場合は別モデルへ差し替えず、本体モデルの
+        // 静止ポーズ＋上下動で表示する（VRM取込時など）。
         return;
     }
     attachedAnimationTotalTime_ =
@@ -155,7 +161,10 @@ void Enemy::UpdateAnimation(float deltaTime)
         drawPosition.y += typeTuning.offset.y;
         drawPosition = VAdd(drawPosition, VScale(forward, typeTuning.offset.z));
         springBones_.Update(modelHandle_, tuning.springBones, deltaTime,
-                            drawPosition, yaw_, typeTuning.scale,
+                            drawPosition,
+                            yaw_ + tuning.yawOffsetDegrees * DX_PI_F /
+                                       180.0f,
+                            typeTuning.scale,
                             VSize(VSub(targetPosition_, position_)));
     }
 }

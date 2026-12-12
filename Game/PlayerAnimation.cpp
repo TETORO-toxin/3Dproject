@@ -50,6 +50,20 @@ void Player::AttachAnimation(AnimationLayerState& layerState,
 {
     const AnimationClip& clip = animationClips_[static_cast<size_t>(animation)];
     if (clip.modelHandle == -1 || baseModelHandle_ == -1) {
+        // アニメーションが無い場合も状態だけ進め、描画側の
+        // 上下動・前傾の代替表示に使う。
+        if (layerState.currentAttachIndex != -1 &&
+            baseModelHandle_ != -1) {
+            MV1DetachAnim(baseModelHandle_,
+                          layerState.currentAttachIndex);
+        }
+        layerState.currentAnimation = animation;
+        layerState.hasCurrentAnimation = true;
+        layerState.currentAttachIndex = -1;
+        layerState.currentTotalTime = 0.0f;
+        layerState.currentTimeSeconds = 0.0f;
+        layerState.isCurrentLooping = isLooping;
+        layerState.blendRate = 1.0f;
         return;
     }
 
