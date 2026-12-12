@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import os
+import signal
 import queue
 import shutil
 import re
@@ -30,6 +31,13 @@ try:
     import winsound
 except ImportError:  # Windows以外では試聴を外部プレイヤーへ任せる
     winsound = None
+
+try:
+    # 任意導入。無くても「VRMを入れる」ボタンで同じことができる。
+    from tkinterdnd2 import DND_FILES, TkinterDnD
+except ImportError:
+    DND_FILES = None
+    TkinterDnD = None
 
 
 # ---------------------------------------------------------------------------
@@ -142,6 +150,7 @@ def default_config():
         "enemy": {
             "modelPath": "assets/models/NX.mv1",
             "modelSourcePath": "",
+            "yawOffsetDegrees": 0.0,
             "springBones": {"enabled": True, "unitScale": 100.0,
                             "chains": []},
             "animations": {
@@ -482,6 +491,14 @@ class TunerApp:
         # 勝手に再起動したように見えるため。
         self.vrm_conversion_process = None
         self.vrm_conversion_running = False
+        # VRMポン入れの進行状態。変換は明示操作のときだけ始める。
+        self.vrm_job = None
+        self.vrm_job_cancelled = False
+        self.vrm_status_label = None
+        self.vrm_progress = None
+        self.vrm_cancel_button = None
+        self.vrm_preview_button = None
+        self.vrm_flip_button = None
         self.game_process = None
         self.game_process_kind = ""
         self.play_button = None
@@ -494,6 +511,7 @@ class TunerApp:
 
         self._setup_styles()
         self._build_layout()
+        self._register_vrm_drop_target()
         self.load_config()
         self._build_hierarchy()
         self.select_node("player")
@@ -671,6 +689,9 @@ class TunerApp:
                    command=self.reset_defaults).pack(side=tk.LEFT, padx=2)
         ttk.Button(toolbar, text="ゲーム起動",
                    command=self.launch_game).pack(side=tk.LEFT, padx=(8, 2))
+        ttk.Button(toolbar, text="VRMを入れる",
+                   command=self.choose_vrm_pon_ire).pack(
+                       side=tk.LEFT, padx=(8, 2))
         ttk.Label(toolbar, text="表示").pack(side=tk.LEFT, padx=(8, 2))
         display_mode = self.editor_settings.get("displayMode", "windowed")
         if display_mode not in ("windowed", "fullscreen"):
@@ -704,6 +725,32 @@ class TunerApp:
         self.exe_status_label.pack(side=tk.LEFT, padx=(8, 2))
         self.save_state_label = ttk.Label(toolbar, text="保存済み")
         self.save_state_label.pack(side=tk.RIGHT)
+
+        vrm_bar = ttk.Frame(self.root, style="Panel.TFrame")
+        vrm_bar.pack(side=tk.TOP, fill=tk.X, padx=4, pady=(0, 4))
+        dnd_note = ("VRMファイルをこのウィンドウへドラッグ＆ドロップ、"
+                    "または「VRMを入れる」から選んでください"
+                    if TkinterDnD is not None else
+                    "「VRMを入れる」からVRMファイルを選んでください"
+                    "（ドラッグ＆ドロップは tkinterdnd2 導入時のみ）")
+        self.vrm_status_label = ttk.Label(
+            vrm_bar, text=f"VRMポン入れ: {dnd_note}")
+        self.vrm_status_label.pack(side=tk.LEFT, padx=6)
+        self.vrm_progress = ttk.Progressbar(
+            vrm_bar, mode="determinate", maximum=100, length=180)
+        self.vrm_progress.pack(side=tk.LEFT, padx=6)
+        self.vrm_cancel_button = ttk.Button(
+            vrm_bar, text="変換をキャンセル",
+            command=self.cancel_vrm_pon_ire, state=tk.DISABLED)
+        self.vrm_cancel_button.pack(side=tk.LEFT, padx=2)
+        self.vrm_flip_button = ttk.Button(
+            vrm_bar, text="向きを180°反転",
+            command=self.flip_vrm_yaw, state=tk.DISABLED)
+        self.vrm_flip_button.pack(side=tk.LEFT, padx=2)
+        self.vrm_preview_button = ttk.Button(
+            vrm_bar, text="プレビューで確認",
+            command=self.launch_preview, state=tk.DISABLED)
+        self.vrm_preview_button.pack(side=tk.LEFT, padx=2)
 
         main = ttk.PanedWindow(self.root, orient=tk.HORIZONTAL)
         main.pack(fill=tk.BOTH, expand=True, padx=4)
@@ -1396,6 +1443,8 @@ class TunerApp:
                         ("すべてのファイル", "*.*")],
                        source_path=("enemy", "modelSourcePath"),
                        allow_fbx=True, allow_vrm=True)
+        self._number_row(model, "Yaw Offset（度）",
+                         ("enemy", "yawOffsetDegrees"), -360.0, 360.0, 1.0)
         for key, label in (("idle", "Idle"), ("move", "Move"),
                            ("attack", "Attack")):
             self._animation_rows(parent, label, ("enemy", "animations", key),
@@ -2508,7 +2557,7 @@ class TunerApp:
             return {
                 "path": config["modelPath"],
                 "sourcePath": config.get("modelSourcePath", ""),
-                "yawOffset": 0.0,
+                "yawOffset": config.get("yawOffsetDegrees", 0.0),
                 "animations": config.get("animations", {}),
             }
         config = self.config["gun"]
@@ -5652,6 +5701,759 @@ class TunerApp:
                  "割り当ててください。")
 
     # ------------------------------------------------------------------
+    # VRMポン入れ
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _hidden_process_kwargs():
+        """コンソール窓を出さずに子プロセスを起動するための指定。
+
+        blender.exe はコンソールアプリのため、そのまま起動すると
+        コマンドウィンドウが出て、出力もそちらへ流れてしまう。
+        Windowsでは CREATE_NO_WINDOW と SW_HIDE の両方を指定し、
+        出力はパイプ経由でエディタConsoleへ流す。
+        """
+        kwargs = {}
+        if sys.platform.startswith("win"):
+            startupinfo = subprocess.STARTUPINFO()
+            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            startupinfo.wShowWindow = subprocess.SW_HIDE
+            kwargs["startupinfo"] = startupinfo
+            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+        return kwargs
+
+    def _register_vrm_drop_target(self):
+        if TkinterDnD is None:
+            return
+        try:
+            self.root.drop_target_register(DND_FILES)
+            self.root.dnd_bind("<<Drop>>", self._on_vrm_drop)
+        except (tk.TclError, AttributeError):
+            self.log("ドラッグ＆ドロップを有効にできませんでした。"
+                     "「VRMを入れる」ボタンから選んでください。",
+                     "warning")
+
+    def _on_vrm_drop(self, event):
+        try:
+            paths = self.root.tk.splitlist(event.data)
+        except tk.TclError:
+            paths = [event.data]
+        for path in paths:
+            if str(path).lower().endswith(".vrm"):
+                self._ask_vrm_target_and_start(Path(path))
+                return
+        self.log("ドロップされたファイルに .vrm がありません。",
+                 "warning")
+
+    def choose_vrm_pon_ire(self):
+        chosen = filedialog.askopenfilename(
+            title="VRMモデルを選ぶ",
+            filetypes=[("VRoidモデル", "*.vrm"),
+                       ("すべてのファイル", "*.*")])
+        if chosen:
+            self._ask_vrm_target_and_start(Path(chosen))
+
+    def _ask_vrm_target_and_start(self, source):
+        if self.vrm_job is not None:
+            self.log("VRMポン入れは既に実行中です。終わるか、"
+                     "キャンセルしてから次を入れてください。", "warning")
+            return
+        dialog = tk.Toplevel(self.root)
+        dialog.title("VRMを入れる")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        ttk.Label(dialog, text=f"{source.name} をどちらへ入れますか？"
+                  ).pack(padx=12, pady=(12, 6), anchor=tk.W)
+        default = "enemy" if self.selected_node == "enemy" else "player"
+        target_var = tk.StringVar(value=default)
+        ttk.Radiobutton(dialog, text="プレイヤー", value="player",
+                        variable=target_var).pack(padx=12, anchor=tk.W)
+        ttk.Radiobutton(dialog, text="敵（全タイプ共通）", value="enemy",
+                        variable=target_var).pack(padx=12, anchor=tk.W)
+        ttk.Label(dialog, text="取り込み・揺れもの・大きさ・向き・足元は"
+                               "自動で合わせ、Blenderがあれば変換も"
+                               "バックグラウンドで自動実行します。"
+                  ).pack(padx=12, pady=6, anchor=tk.W)
+        buttons = ttk.Frame(dialog)
+        buttons.pack(padx=12, pady=(6, 12), anchor=tk.E)
+
+        def start():
+            target = target_var.get()
+            dialog.destroy()
+            self.start_vrm_pon_ire(source, target)
+
+        ttk.Button(buttons, text="入れる", command=start).pack(
+            side=tk.LEFT, padx=2)
+        ttk.Button(buttons, text="キャンセル",
+                   command=dialog.destroy).pack(side=tk.LEFT, padx=2)
+
+    def _set_vrm_status(self, text, percent=None, running=False,
+                        finished=False):
+        if self.vrm_status_label is not None:
+            self.vrm_status_label.configure(text=f"VRMポン入れ: {text}")
+        if self.vrm_progress is not None and percent is not None:
+            self.vrm_progress.configure(value=max(0, min(100, percent)))
+        if self.vrm_cancel_button is not None:
+            self.vrm_cancel_button.configure(
+                state=tk.NORMAL if running else tk.DISABLED)
+        if self.vrm_preview_button is not None:
+            self.vrm_preview_button.configure(
+                state=tk.NORMAL if finished else tk.DISABLED)
+        if self.vrm_flip_button is not None:
+            self.vrm_flip_button.configure(
+                state=tk.NORMAL if finished else tk.DISABLED)
+
+    @staticmethod
+    def _ascii_stem(name):
+        stem = re.sub(r"[^A-Za-z0-9_-]+", "_", name).strip("_-")
+        return stem or "vrm_model"
+
+    @classmethod
+    def _vrm_bounds(cls, path):
+        """GLBのアクセサ最小・最大から身長と足元を軽く見積もる。
+
+        頂点全体は読まず、POSITIONアクセサのmin/maxとノード変換
+        だけを使う。スキニングのバインドポーズ前提の概算であり、
+        MV1変換後に実測値で直す。
+        """
+        parsed = cls._read_glb(path)
+        if parsed is None:
+            return None
+        gltf, _binary = parsed
+        accessors = gltf.get("accessors", []) or []
+        meshes = gltf.get("meshes", []) or []
+        nodes = gltf.get("nodes", []) or []
+
+        def node_matrix(node):
+            if isinstance(node.get("matrix"), list) and \
+                    len(node["matrix"]) == 16:
+                m = [float(v) for v in node["matrix"]]
+                # glTFは列優先。行優先の4x4へ並べ替える。
+                return [[m[c * 4 + r] for c in range(4)]
+                        for r in range(4)]
+            tx, ty, tz = [float(v) for v in
+                          (node.get("translation") or [0, 0, 0])[:3]]
+            qx, qy, qz, qw = [float(v) for v in
+                              (node.get("rotation") or [0, 0, 0, 1])[:4]]
+            sx, sy, sz = [float(v) for v in
+                          (node.get("scale") or [1, 1, 1])[:3]]
+            rot = [
+                [1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qz * qw),
+                 2 * (qx * qz + qy * qw)],
+                [2 * (qx * qy + qz * qw), 1 - 2 * (qx * qx + qz * qz),
+                 2 * (qy * qz - qx * qw)],
+                [2 * (qx * qz - qy * qw), 2 * (qy * qz + qx * qw),
+                 1 - 2 * (qx * qx + qy * qy)],
+            ]
+            return [
+                [rot[0][0] * sx, rot[0][1] * sy, rot[0][2] * sz, tx],
+                [rot[1][0] * sx, rot[1][1] * sy, rot[1][2] * sz, ty],
+                [rot[2][0] * sx, rot[2][1] * sy, rot[2][2] * sz, tz],
+                [0.0, 0.0, 0.0, 1.0],
+            ]
+
+        def multiply(a, b):
+            return [[sum(a[r][k] * b[k][c] for k in range(4))
+                     for c in range(4)] for r in range(4)]
+
+        identity = [[1.0 if r == c else 0.0 for c in range(4)]
+                    for r in range(4)]
+        world = {}
+
+        def compute(index, parent):
+            if index in world or not (0 <= index < len(nodes)):
+                return
+            matrix = multiply(parent, node_matrix(nodes[index]))
+            world[index] = matrix
+            for child in nodes[index].get("children", []) or []:
+                if isinstance(child, int):
+                    compute(child, matrix)
+
+        scenes = gltf.get("scenes", []) or []
+        roots = []
+        if scenes:
+            roots = scenes[gltf.get("scene", 0) % len(scenes)].get(
+                "nodes", []) or []
+        for root_index in roots:
+            if isinstance(root_index, int):
+                compute(root_index, identity)
+        for index in range(len(nodes)):
+            compute(index, identity)
+
+        minimum = [float("inf")] * 3
+        maximum = [float("-inf")] * 3
+        found = False
+        for index, node in enumerate(nodes):
+            mesh_index = node.get("mesh")
+            if not isinstance(mesh_index, int) or \
+                    not (0 <= mesh_index < len(meshes)):
+                continue
+            matrix = world.get(index, identity)
+            for primitive in meshes[mesh_index].get("primitives", []) or []:
+                accessor_index = (primitive.get("attributes", {}) or {}
+                                  ).get("POSITION")
+                if not isinstance(accessor_index, int) or \
+                        not (0 <= accessor_index < len(accessors)):
+                    continue
+                accessor = accessors[accessor_index]
+                low = accessor.get("min")
+                high = accessor.get("max")
+                if not (isinstance(low, list) and isinstance(high, list)
+                        and len(low) >= 3 and len(high) >= 3):
+                    continue
+                for corner in range(8):
+                    point = [float(high[axis] if corner & (1 << axis)
+                                   else low[axis]) for axis in range(3)]
+                    transformed = [
+                        sum(matrix[r][k] * point[k] for k in range(3))
+                        + matrix[r][3] for r in range(3)]
+                    for axis in range(3):
+                        minimum[axis] = min(minimum[axis],
+                                            transformed[axis])
+                        maximum[axis] = max(maximum[axis],
+                                            transformed[axis])
+                    found = True
+        if not found:
+            return None
+        return {"min": minimum, "max": maximum,
+                "height": maximum[1] - minimum[1]}
+
+    def start_vrm_pon_ire(self, source, target="player",
+                          auto_convert=True):
+        """VRMを1つ入れて、割り当て・保存・変換まで自動で進める。"""
+        if self.vrm_job is not None:
+            self.log("VRMポン入れは既に実行中です。", "warning")
+            return False
+        source = Path(source)
+        if not source.exists() or source.suffix.lower() != ".vrm":
+            self.log(f"VRMファイルが見つかりません: {source}", "error")
+            return False
+        if target not in ("player", "enemy"):
+            target = "player"
+        self.vrm_job_cancelled = False
+        self._set_vrm_status("取り込み中…", 5, running=True)
+        stem = self._ascii_stem(source.stem)
+        base_dir = (self.repository_root / "assets" / "models" /
+                    "imported")
+        destination_dir = base_dir / stem
+        suffix = 2
+        while destination_dir.exists():
+            existing = destination_dir / f"{stem}.vrm"
+            if existing.exists() and \
+                    existing.stat().st_size == source.stat().st_size:
+                break
+            destination_dir = base_dir / f"{stem}_{suffix}"
+            suffix += 1
+        destination = destination_dir / f"{destination_dir.name}.vrm"
+        try:
+            destination_dir.mkdir(parents=True, exist_ok=True)
+            if source.resolve() != destination.resolve():
+                shutil.copy2(source, destination)
+        except OSError as error:
+            self._set_vrm_status(f"取り込めませんでした: {error}", 0)
+            self.log(f"VRMを取り込めません: {error}", "error")
+            return False
+        relative = self.to_relative_path(destination)
+        if stem != source.stem:
+            self.log(f"ファイル名を英数字へ変えて取り込みました: "
+                     f"{source.name} → {destination.name}")
+        # メタ情報・ライセンス
+        meta = self._vrm_metadata(destination)
+        if meta is None:
+            self.log("VRMのメタ情報を読めませんでした。ファイルが"
+                     "壊れている可能性があります。", "warning")
+        else:
+            self.log(f"VRM: {meta['title'] or destination.name} / "
+                     f"作者: {meta['author'] or '（不明）'} / "
+                     f"{meta['specVersion']}"
+                     + (f" / バージョン: {meta['version']}"
+                        if meta["version"] else ""), "ok")
+            license_text = meta["license"] or meta["licenseUrl"]
+            if license_text:
+                self.log(f"ライセンス表記: {license_text}", "warning")
+            if meta["commercialUsage"] or meta["avatarPermission"]:
+                self.log(f"利用条件: 商用利用={meta['commercialUsage'] or '不明'}"
+                         f" / 利用者区分={meta['avatarPermission'] or '不明'}",
+                         "warning")
+            self.log("利用条件（商用利用・改変・再配布など）はモデル"
+                     "ごとのライセンス表記に従ってください。", "warning")
+        # 揺れもの
+        spring_chains = self._vrm_spring_bones(destination)
+        self.set_value((target, "springBones"),
+                       {"enabled": True, "unitScale": 100.0,
+                        "chains": spring_chains},
+                       record_history=False)
+        if spring_chains:
+            bone_count = sum(len(chain["bones"])
+                             for chain in spring_chains)
+            self.log(f"揺れもの: {len(spring_chains)}チェーン / "
+                     f"{bone_count}ボーンを読み取りました。", "ok")
+        else:
+            self.log("このVRMには揺れもの設定がありませんでした。")
+        # 大きさ・足元・向き（変換前はcm単位前提の仮値）
+        bounds = self._vrm_bounds(destination)
+        height_m = bounds["height"] if bounds else 1.6
+        min_y_m = bounds["min"][1] if bounds else 0.0
+        if not (0.3 <= height_m <= 4.0):
+            height_m = 1.6
+            min_y_m = 0.0
+        target_height = 1.7 if target == "player" else 2.0
+        scale = target_height / (height_m * 100.0)
+        foot_offset = -min_y_m * 100.0 * scale
+        self._apply_vrm_transform(target, scale, foot_offset)
+        self.set_value((target, "modelSourcePath"), relative,
+                       record_history=False)
+        self.set_value((target, "modelPath"), relative,
+                       record_history=False)
+        # 既存アニメーションは別モデルの骨前提のため外す。
+        # 空欄ならゲーム側は静止ポーズ＋上下動の代替表示になる。
+        cleared = []
+        animations = self.get_value((target, "animations"))
+        for key, value in list(animations.items()):
+            if isinstance(value, dict) and value.get("path"):
+                cleared.append(value["path"])
+                value["path"] = ""
+        self.mark_dirty()
+        self.push_history()
+        self.save_config(create_backup=False)
+        self.select_node(target)
+        self.refresh_inspector()
+        self.update_project_panel(relative, relative)
+        self.draw_preview(force=True)
+        label = "プレイヤー" if target == "player" else "敵"
+        self.log(f"VRMを{label}へ入れて保存しました: {relative} "
+                 f"(身長約{height_m:.2f}m → 高さ{target_height:.1f}m、"
+                 f"scale={scale:.4f}、足元オフセット={foot_offset:.3f}m)",
+                 "ok")
+        self.log("アニメーション: 既存アニメーションは別モデルの骨"
+                 "前提のため外しました"
+                 + (f"（{', '.join(cleared)}）" if cleared else "")
+                 + "。このモデル用のアニメーションを割り当てるまでは、"
+                   "静止ポーズに上下動・前傾を付けた代替表示で"
+                   "待機・移動します。表情は持ち込めません。",
+                 "warning")
+        job = {"target": target, "vrm_path": destination,
+               "relative": relative, "height_m": height_m,
+               "target_height": target_height}
+        self.vrm_job = job
+        if not auto_convert:
+            self._finish_vrm_pon_ire(
+                job, False,
+                "あと足りないもの: Blender＋VRM Add-onでのFBX変換と、"
+                "DxLibModelViewerでのMV1変換です。")
+            return True
+        blender = self.find_blender()
+        if blender is None:
+            self._finish_vrm_pon_ire(
+                job, False,
+                "あと足りないもの: Blender（とVRM Add-on）です。"
+                "入れたらもう一度「VRMを入れる」から同じファイルを"
+                "選ぶと、変換まで自動で進みます。")
+            return True
+        self._set_vrm_status(
+            "BlenderでFBXへ変換中（バックグラウンド）…", 25,
+            running=True)
+        self.log("Blender変換をバックグラウンドで開始します。"
+                 "Blenderの画面やコンソール窓は開きません。"
+                 "出力はこのConsoleへ出ます。")
+        threading.Thread(
+            target=self._vrm_pon_ire_worker, args=(job, blender),
+            daemon=True).start()
+        return True
+
+    def _apply_vrm_transform(self, target, scale, foot_offset):
+        if target == "player":
+            self.set_value(("player", "scale"), round(scale, 6),
+                           record_history=False)
+            offset = dict(self.get_value(("player", "offset")))
+            offset["y"] = round(foot_offset, 4)
+            self.set_value(("player", "offset"), offset,
+                           record_history=False)
+            self.set_value(("player", "yawOffsetDegrees"), 180.0,
+                           record_history=False)
+        else:
+            for key, ratio in (("melee", 1.0), ("shooter", 1.05),
+                               ("heavy", 1.65)):
+                base = ("enemy", "types", key)
+                self.set_value((*base, "scale"),
+                               round(scale * ratio, 6),
+                               record_history=False)
+                offset = dict(self.get_value((*base, "offset")))
+                offset["y"] = round(foot_offset * ratio, 4)
+                self.set_value((*base, "offset"), offset,
+                               record_history=False)
+            self.set_value(("enemy", "yawOffsetDegrees"), 180.0,
+                           record_history=False)
+
+    def _vrm_blender_script(self):
+        return (
+            "import bpy, sys\n"
+            "argv = sys.argv[sys.argv.index('--') + 1:]\n"
+            "source, destination = argv[0], argv[1]\n"
+            "print('VRM_STAGE import', flush=True)\n"
+            "bpy.ops.wm.read_factory_settings(use_empty=True)\n"
+            "try:\n"
+            "    bpy.ops.import_scene.vrm(filepath=source)\n"
+            "except Exception:\n"
+            "    import addon_utils\n"
+            "    enabled = False\n"
+            "    for module in ('io_scene_vrm',\n"
+            "                   'bl_ext.blender_org.vrm',\n"
+            "                   'bl_ext.user_default.vrm'):\n"
+            "        try:\n"
+            "            addon_utils.enable(module, default_set=True)\n"
+            "            enabled = True\n"
+            "            break\n"
+            "        except Exception:\n"
+            "            pass\n"
+            "    if not enabled:\n"
+            "        print('VRM_ADDON_NOT_FOUND', flush=True)\n"
+            "        sys.exit(3)\n"
+            "    bpy.ops.import_scene.vrm(filepath=source)\n"
+            "print('VRM_STAGE export', flush=True)\n"
+            "bpy.ops.export_scene.fbx(filepath=destination,\n"
+            "                         use_selection=False,\n"
+            "                         object_types={'ARMATURE', 'MESH',\n"
+            "                                       'EMPTY'},\n"
+            "                         add_leaf_bones=False,\n"
+            "                         bake_anim=False,\n"
+            "                         path_mode='COPY',\n"
+            "                         axis_forward='-Z', axis_up='Y')\n"
+            "print('VRM_CONVERT_OK', flush=True)\n")
+
+    def _run_blender_vrm_conversion(self, blender, vrm_path, fbx_path,
+                                    timeout_seconds=600):
+        """Blenderを窓なしで実行し、出力をConsoleへ流す。
+
+        戻り値は (成功したか, 失敗理由)。キャンセルとタイムアウトで
+        プロセスを止める。
+        """
+        script_dir = Path(__file__).resolve().parent / "cache"
+        try:
+            script_dir.mkdir(parents=True, exist_ok=True)
+            script_path = script_dir / "convert_vrm_to_fbx.py"
+            script_path.write_text(self._vrm_blender_script(),
+                                   encoding="utf-8")
+        except OSError as error:
+            return False, f"変換スクリプトを書けません: {error}"
+        command = [str(blender), "--background", "--python",
+                   str(script_path), "--", str(vrm_path), str(fbx_path)]
+        self._post_to_ui(self.log, "実行: " + " ".join(command))
+        try:
+            popen_kwargs = self._hidden_process_kwargs()
+            if not sys.platform.startswith("win"):
+                popen_kwargs["start_new_session"] = True
+            process = subprocess.Popen(
+                command, cwd=str(self.repository_root),
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding="utf-8", errors="replace",
+                bufsize=1, **popen_kwargs)
+        except OSError as error:
+            return False, f"Blenderを起動できません: {error}"
+        self.vrm_conversion_process = process
+        self.vrm_conversion_running = True
+        output_lines = []
+        deadline = time.monotonic() + timeout_seconds
+        timed_out = False
+
+        def stop_process():
+            # 子プロセスがパイプを掴んだまま残らないよう、
+            # 止まらなければ強制終了まで行う。
+            try:
+                if sys.platform.startswith("win"):
+                    process.terminate()
+                else:
+                    os.killpg(os.getpgid(process.pid), signal.SIGTERM)
+            except (OSError, ProcessLookupError):
+                pass
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                try:
+                    if sys.platform.startswith("win"):
+                        process.kill()
+                    else:
+                        os.killpg(os.getpgid(process.pid),
+                                  signal.SIGKILL)
+                except (OSError, ProcessLookupError):
+                    pass
+
+        def watchdog():
+            nonlocal timed_out
+            while process.poll() is None:
+                if self.vrm_job_cancelled:
+                    stop_process()
+                    return
+                if time.monotonic() > deadline:
+                    timed_out = True
+                    stop_process()
+                    return
+                time.sleep(0.25)
+
+        threading.Thread(target=watchdog, daemon=True).start()
+        try:
+            for line in process.stdout:
+                line = line.rstrip()
+                if not line:
+                    continue
+                output_lines.append(line)
+                if line == "VRM_STAGE import":
+                    self._post_to_ui(
+                        self._set_vrm_status,
+                        "BlenderでVRMを読み込み中…", 35, True)
+                elif line == "VRM_STAGE export":
+                    self._post_to_ui(
+                        self._set_vrm_status,
+                        "BlenderでFBXを書き出し中…", 55, True)
+                elif line not in ("VRM_CONVERT_OK",
+                                  "VRM_ADDON_NOT_FOUND"):
+                    self._post_to_ui(self.log, f"[Blender] {line}")
+            return_code = process.wait()
+        finally:
+            self.vrm_conversion_process = None
+            self.vrm_conversion_running = False
+        if self.vrm_job_cancelled:
+            return False, "キャンセルしました。"
+        if timed_out:
+            return False, (f"Blender変換が{timeout_seconds}秒で"
+                           "終わらなかったため止めました。")
+        joined = "\n".join(output_lines)
+        if "VRM_ADDON_NOT_FOUND" in joined:
+            return False, ("BlenderにVRM Add-onが入っていません。"
+                           "extensions.blender.org から VRM Add-on を"
+                           "入れてください。")
+        if return_code == 0 and fbx_path.exists() and \
+                fbx_path.stat().st_size > 0:
+            return True, ""
+        tail = output_lines[-1] if output_lines else ""
+        return False, (f"Blender変換に失敗しました"
+                       f"（終了コード {return_code}）"
+                       + (f": {tail}" if tail else ""))
+
+    def _vrm_pon_ire_worker(self, job, blender):
+        vrm_path = job["vrm_path"]
+        fbx_path = vrm_path.with_suffix(".fbx")
+        mv1_path = vrm_path.with_suffix(".mv1")
+        success, reason = self._run_blender_vrm_conversion(
+            blender, vrm_path, fbx_path)
+        if not success:
+            self._post_to_ui(
+                self._finish_vrm_pon_ire, job, False,
+                f"あと足りないもの: FBX変換です。{reason}")
+            return
+        self._post_to_ui(self.log,
+                         f"FBXへ変換しました: "
+                         f"{self.to_relative_path(fbx_path)}", "ok")
+        if self.vrm_job_cancelled:
+            self._post_to_ui(self._finish_vrm_pon_ire, job, False,
+                             "キャンセルしました。")
+            return
+        viewer = self.find_model_viewer()
+        if viewer is None:
+            self._post_to_ui(
+                self._finish_vrm_pon_ire, job, False,
+                "あと足りないもの: DxLibModelViewerです。"
+                "DxLib公式のモデルビューアを用意して、もう一度"
+                "「VRMを入れる」から同じファイルを選んでください。")
+            return
+        self._post_to_ui(
+            self._set_vrm_status,
+            "DxLibModelViewerでMV1へ変換中…", 70, True)
+        success, reason = self._convert_fbx_to_mv1(viewer, fbx_path,
+                                                   mv1_path)
+        if not success:
+            self._post_to_ui(
+                self._finish_vrm_pon_ire, job, False,
+                f"あと足りないもの: MV1変換です。{reason}")
+            return
+        self._post_to_ui(self._assign_vrm_mv1, job, mv1_path)
+
+    def _convert_fbx_to_mv1(self, viewer, fbx_path, mv1_path,
+                            timeout_seconds=300):
+        """DxLibModelViewerでFBXをMV1へ変換する。
+
+        ビューアにコマンドライン変換が無いため、FBXを開いて
+        保存操作を自動送信し、.mv1 が書かれるのを待つ。
+        自動送信が効かない環境では、ビューアの画面で
+        Ctrl+S を押して同名 .mv1 で保存すれば、そのまま
+        検知して続きへ進む。
+        """
+        before = mv1_path.stat().st_mtime if mv1_path.exists() else 0
+        try:
+            process = subprocess.Popen(
+                [str(viewer), str(fbx_path)],
+                cwd=str(self.repository_root))
+        except OSError as error:
+            return False, f"DxLibModelViewerを起動できません: {error}"
+        self.vrm_conversion_process = process
+        self._post_to_ui(
+            self.log,
+            "DxLibModelViewerを開きました。保存操作を自動送信します。"
+            "進まない場合はビューア画面で Ctrl+S を押し、"
+            f"{mv1_path.name} として保存してください。"
+            "保存を検知したら自動で続きへ進みます。", "warning")
+        deadline = time.monotonic() + timeout_seconds
+        sent_at = 0.0
+        try:
+            while time.monotonic() < deadline:
+                if self.vrm_job_cancelled:
+                    process.terminate()
+                    return False, "キャンセルしました。"
+                if mv1_path.exists() and \
+                        mv1_path.stat().st_mtime > before and \
+                        mv1_path.stat().st_size > 0:
+                    # 書き込み完了を少し待ってから使う。
+                    size = mv1_path.stat().st_size
+                    time.sleep(0.5)
+                    if mv1_path.stat().st_size == size:
+                        process.terminate()
+                        return True, ""
+                if process.poll() is not None:
+                    if mv1_path.exists() and \
+                            mv1_path.stat().st_mtime > before:
+                        return True, ""
+                    return False, ("DxLibModelViewerが保存前に"
+                                   "閉じられました。")
+                if time.monotonic() - sent_at > 5.0:
+                    sent_at = time.monotonic()
+                    self._send_model_viewer_save(process.pid)
+                time.sleep(0.25)
+        finally:
+            self.vrm_conversion_process = None
+        process.terminate()
+        return False, (f"{timeout_seconds}秒待っても .mv1 が"
+                       "保存されませんでした。ビューアで Ctrl+S を"
+                       "押して保存してから、もう一度「VRMを入れる」"
+                       "から同じファイルを選んでください。")
+
+    @staticmethod
+    def _send_model_viewer_save(process_id):
+        """ビューアのウィンドウへ Ctrl+S と Enter を送る（Windowsのみ）。"""
+        if not sys.platform.startswith("win"):
+            return
+        try:
+            import ctypes
+            from ctypes import wintypes
+            user32 = ctypes.windll.user32
+            handles = []
+
+            @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND,
+                                wintypes.LPARAM)
+            def collect(handle, _param):
+                owner = wintypes.DWORD()
+                user32.GetWindowThreadProcessId(
+                    handle, ctypes.byref(owner))
+                if owner.value == process_id and \
+                        user32.IsWindowVisible(handle):
+                    handles.append(handle)
+                return True
+
+            user32.EnumWindows(collect, 0)
+            wm_keydown, wm_keyup, wm_char = 0x0100, 0x0101, 0x0102
+            vk_control, vk_s, vk_return = 0x11, 0x53, 0x0D
+            for handle in handles:
+                user32.PostMessageW(handle, wm_keydown, vk_control, 0)
+                user32.PostMessageW(handle, wm_keydown, vk_s, 0)
+                user32.PostMessageW(handle, wm_char, 0x13, 0)
+                user32.PostMessageW(handle, wm_keyup, vk_s, 0)
+                user32.PostMessageW(handle, wm_keyup, vk_control, 0)
+                time.sleep(0.4)
+                user32.PostMessageW(handle, wm_keydown, vk_return, 0)
+                user32.PostMessageW(handle, wm_keyup, vk_return, 0)
+        except Exception:
+            pass
+
+    def _assign_vrm_mv1(self, job, mv1_path):
+        target = job["target"]
+        relative = self.to_relative_path(mv1_path)
+        self.set_value((target, "modelPath"), relative,
+                       record_history=False)
+        # 変換後モデルの実測で大きさと足元を直す。
+        bounds = self._measure_mv1_bounds(mv1_path)
+        if bounds is not None and bounds["height"] > 0:
+            scale = job["target_height"] / bounds["height"]
+            foot_offset = -bounds["min_y"] * scale
+            self._apply_vrm_transform(target, scale, foot_offset)
+            self.log(f"変換後モデルを実測して合わせました: "
+                     f"高さ{bounds['height']:.1f}単位 → "
+                     f"scale={scale:.4f}、"
+                     f"足元オフセット={foot_offset:.3f}m", "ok")
+        else:
+            self.log("変換後モデルの実測ができなかったため、"
+                     "VRMの身長からの仮の大きさのままです。"
+                     "大きさが合わない場合はInspectorのScaleで"
+                     "調整してください。", "warning")
+        self.mark_dirty()
+        self.push_history()
+        self.save_config(create_backup=False)
+        self.refresh_inspector()
+        self.update_project_panel(relative, job["relative"])
+        self.draw_preview(force=True)
+        self._finish_vrm_pon_ire(job, True, "")
+
+    def _measure_mv1_bounds(self, mv1_path):
+        executable = self.find_game_executable(prompt=False)
+        if executable is None:
+            return None
+        output = (Path(__file__).resolve().parent / "cache" /
+                  "vrm_measure.json")
+        try:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            process = subprocess.Popen(
+                [str(executable), "--export-model-mesh",
+                 str(mv1_path), str(output)],
+                cwd=str(self.repository_root),
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                **self._hidden_process_kwargs())
+            process.wait(timeout=60)
+            data = json.loads(output.read_text(encoding="utf-8"))
+            bounds = data["bounds"]
+            return {"height": float(bounds["max"][1])
+                    - float(bounds["min"][1]),
+                    "min_y": float(bounds["min"][1])}
+        except (OSError, ValueError, KeyError, IndexError,
+                subprocess.TimeoutExpired):
+            return None
+
+    def _finish_vrm_pon_ire(self, job, success, message):
+        self.vrm_job = None
+        self.vrm_conversion_running = False
+        label = "プレイヤー" if job["target"] == "player" else "敵"
+        if success:
+            self._set_vrm_status(
+                f"完了: {label}として使えます。"
+                "「プレビューで確認」から見てください", 100,
+                finished=True)
+            self.log(f"VRMポン入れ完了: {label}モデルとして"
+                     "割り当て・保存済みです。"
+                     "「プレビューで確認」で見てください。向きが逆なら"
+                     "「向きを180°反転」を押してください。", "ok")
+        else:
+            self._set_vrm_status(
+                f"取り込みと保存は完了。{message}", 100,
+                finished=True)
+            self.log(f"VRMの取り込み・割り当て・保存は完了しています"
+                     f"（Sceneには静止メッシュ表示）。"
+                     f"{message}", "warning")
+            self.log("この状態でもゲームは落ちません。変換前のモデルは"
+                     "読めないため代替表示になります。", "warning")
+
+    def cancel_vrm_pon_ire(self):
+        # 実際の停止は変換側の監視スレッドが行う。ここで直接止めると
+        # 子プロセスが残って出力パイプを掴み続けることがある。
+        self.vrm_job_cancelled = True
+        self._set_vrm_status("キャンセル中…", running=True)
+        self.log("VRM変換のキャンセルを受け付けました。", "warning")
+
+    def flip_vrm_yaw(self):
+        target = "enemy" if self.selected_node == "enemy" else "player"
+        path = (target, "yawOffsetDegrees")
+        current = float(self.get_value(path) or 0.0)
+        self.set_value(path, (current + 180.0) % 360.0)
+        self.save_config(create_backup=False)
+        self.log(f"{'敵' if target == 'enemy' else 'プレイヤー'}の向きを"
+                 "180°反転して保存しました。", "ok")
+
+    # ------------------------------------------------------------------
     # VRoid（VRM）取込・Blender変換
     # ------------------------------------------------------------------
     def import_vrm(self, model_path, source_path):
@@ -5791,91 +6593,26 @@ class TunerApp:
             self.editor_settings["blenderPath"] = str(blender)
             self.save_editor_settings()
         output_path = vrm_path.with_suffix(".fbx")
-        script = (
-            "import bpy, sys\n"
-            "argv = sys.argv[sys.argv.index('--') + 1:]\n"
-            "source, destination = argv[0], argv[1]\n"
-            "bpy.ops.wm.read_factory_settings(use_empty=True)\n"
-            "try:\n"
-            "    bpy.ops.import_scene.vrm(filepath=source)\n"
-            "except Exception:\n"
-            "    import addon_utils\n"
-            "    enabled = False\n"
-            "    for module in ('io_scene_vrm',\n"
-            "                   'bl_ext.blender_org.vrm',\n"
-            "                   'bl_ext.user_default.vrm'):\n"
-            "        try:\n"
-            "            addon_utils.enable(module, default_set=True)\n"
-            "            enabled = True\n"
-            "            break\n"
-            "        except Exception:\n"
-            "            pass\n"
-            "    if not enabled:\n"
-            "        print('VRM_ADDON_NOT_FOUND')\n"
-            "        sys.exit(3)\n"
-            "    bpy.ops.import_scene.vrm(filepath=source)\n"
-            "bpy.ops.export_scene.fbx(filepath=destination,\n"
-            "                         use_selection=False,\n"
-            "                         add_leaf_bones=False,\n"
-            "                         bake_anim=False)\n"
-            "print('VRM_CONVERT_OK')\n")
-        script_dir = Path(__file__).resolve().parent / "cache"
-        try:
-            script_dir.mkdir(parents=True, exist_ok=True)
-            script_path = script_dir / "convert_vrm_to_fbx.py"
-            script_path.write_text(script, encoding="utf-8")
-        except OSError as error:
-            self.log(f"変換スクリプトを書けません: {error}", "error")
-            return
-        command = [str(blender), "--background", "--python",
-                   str(script_path), "--", str(vrm_path),
-                   str(output_path)]
-        self.log(f"VRM→FBX変換を開始します: {vrm_value}")
-        self.log("実行: " + " ".join(command))
-        self.vrm_conversion_running = True
+        self.log(f"VRM→FBX変換をバックグラウンドで開始します: {vrm_value}")
+        self.log("Blenderの画面やコンソール窓は開きません。"
+                 "出力はこのConsoleへ出ます。")
+        self.vrm_job_cancelled = False
+        self._set_vrm_status("BlenderでFBXへ変換中…", 25, running=True)
 
         def worker():
-            try:
-                process = subprocess.Popen(
-                    command, cwd=str(self.repository_root),
-                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                    text=True, encoding="utf-8", errors="replace")
-                self.vrm_conversion_process = process
-                output_lines = []
-                for line in process.stdout:
-                    line = line.rstrip()
-                    if line:
-                        output_lines.append(line)
-                        self._post_to_ui(
-                            self.log, f"[Blender] {line}")
-                return_code = process.wait()
-            except OSError as error:
-                self._post_to_ui(
-                    self._finish_vrm_conversion, False,
-                    f"Blenderを起動できません: {error}", output_path)
-                return
-            joined = "\n".join(output_lines)
-            if "VRM_ADDON_NOT_FOUND" in joined:
-                self._post_to_ui(
-                    self._finish_vrm_conversion, False,
-                    "BlenderにVRM Add-onが入っていません。"
-                    "extensions.blender.org から VRM Add-on を"
-                    "入れてください。", output_path)
-            elif return_code == 0 and output_path.exists():
-                self._post_to_ui(
-                    self._finish_vrm_conversion, True, "", output_path)
-            else:
-                tail = output_lines[-1] if output_lines else ""
-                self._post_to_ui(
-                    self._finish_vrm_conversion, False,
-                    f"変換に失敗しました（終了コード {return_code}）"
-                    + (f": {tail}" if tail else ""), output_path)
+            success, reason = self._run_blender_vrm_conversion(
+                blender, vrm_path, output_path)
+            self._post_to_ui(self._finish_vrm_conversion, success,
+                             reason, output_path)
 
         threading.Thread(target=worker, daemon=True).start()
 
     def _finish_vrm_conversion(self, success, message, output_path):
         self.vrm_conversion_running = False
         self.vrm_conversion_process = None
+        self._set_vrm_status(
+            "FBX変換が終わりました" if success else
+            f"FBX変換に失敗しました: {message}", 100, finished=success)
         if success:
             self.log(f"FBXへ変換しました: "
                      f"{self.to_relative_path(output_path)}", "ok")
@@ -6276,7 +7013,7 @@ class TunerApp:
 
 
 def main():
-    root = tk.Tk()
+    root = TkinterDnD.Tk() if TkinterDnD is not None else tk.Tk()
     TunerApp(root)
     root.mainloop()
 

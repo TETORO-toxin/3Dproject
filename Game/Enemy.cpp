@@ -402,18 +402,34 @@ void Enemy::Draw() const
     drawPosition.y += typeTuning.offset.y;
     drawPosition = VAdd(drawPosition, VScale(forward, typeTuning.offset.z));
     const float modelScale = typeTuning.scale;
+    const float modelYaw = yaw_ + tuningConfig_->GetValues().enemy
+                                      .yawOffsetDegrees *
+                                  DX_PI_F / 180.0f;
     if (directAnimationModelHandle_ != -1) {
         MV1SetScale(directAnimationModelHandle_,
                     VGet(modelScale, modelScale, modelScale));
         MV1SetPosition(directAnimationModelHandle_, drawPosition);
-        MV1SetRotationXYZ(directAnimationModelHandle_, VGet(0.0f, yaw_, 0.0f));
+        MV1SetRotationXYZ(directAnimationModelHandle_,
+                          VGet(0.0f, modelYaw, 0.0f));
         MV1DrawModel(directAnimationModelHandle_);
         return;
     }
     if (modelHandle_ != -1) {
+        // アニメーションが無いモデル（VRM取込直後など）は、
+        // 静止ポーズのまま滑らないよう上下動と前傾を付ける。
+        float pitch = 0.0f;
+        if (attachedAnimationIndex_ == -1) {
+            const bool isMoving = currentAnimation_ == EnemyAnimation::Move;
+            const float bobSpeed = isMoving ? 9.0f : 2.0f;
+            const float bobAmount = isMoving ? 0.07f : 0.02f;
+            drawPosition.y += std::abs(std::sin(animationTime_ *
+                                                bobSpeed)) * bobAmount;
+            pitch = isMoving ? 0.10f : 0.02f *
+                std::sin(animationTime_ * 2.0f);
+        }
         MV1SetScale(modelHandle_, VGet(modelScale, modelScale, modelScale));
         MV1SetPosition(modelHandle_, drawPosition);
-        MV1SetRotationXYZ(modelHandle_, VGet(0.0f, yaw_, 0.0f));
+        MV1SetRotationXYZ(modelHandle_, VGet(pitch, modelYaw, 0.0f));
         MV1DrawModel(modelHandle_);
         return;
     }

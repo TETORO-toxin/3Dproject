@@ -96,6 +96,7 @@ struct EnemyTypeTuning {
 struct EnemyTuning {
     std::string modelPath = "assets/models/NX.mv1";
     std::string modelSourcePath; ///< 元の .fbx パス。ゲームは読まない。
+    float yawOffsetDegrees = 0.0f; ///< モデルの正面ずれ補正（度）。
     AnimationTuning idle{"assets/models/NX_idle.mv1", 0.0f};
     AnimationTuning move{"assets/models/NX_move2.mv1", 0.0f};
     AnimationTuning attack{"assets/models/NX_attack.mv1", 0.0f};

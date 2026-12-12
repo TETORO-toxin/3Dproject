@@ -51,6 +51,7 @@
   "enemy": {
     "modelPath": "assets/models/NX.mv1",
     "modelSourcePath": "",
+    "yawOffsetDegrees": 0.0,
     "springBones": {
       "enabled": true,
       "unitScale": 100.0,
