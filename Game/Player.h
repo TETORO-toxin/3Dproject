@@ -5,6 +5,7 @@
 
 #include <array>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "DxLib.h"
@@ -152,6 +153,7 @@ private:
     struct AnimationClip {
         int modelHandle = -1; ///< AssetManager所有。解放しない。
         float durationSeconds = 1.0f; ///< 見た目の再生速度に合わせた長さ。
+        std::string path; ///< ログ表示用のアニメーションパス。
     };
 
     /// @brief 下半身／上半身レイヤーごとの再生状態。

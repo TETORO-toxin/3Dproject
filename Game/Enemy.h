@@ -5,6 +5,7 @@
 
 #include <array>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "DxLib.h"
@@ -109,6 +110,7 @@ private:
     struct AnimationClip {
         int modelHandle = -1; ///< AssetManager所有。解放しない。
         float playbackSpeed = 1.0f;
+        std::string path; ///< ログ表示用のアニメーションパス。
     };
 
     void LoadAnimations(AssetManager& assetManager);

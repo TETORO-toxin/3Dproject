@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "../Sys/DebugLog.h"
 #include "../Sys/TuningConfig.h"
 #include "CameraRig.h"
 
@@ -84,6 +85,18 @@ void Player::AttachAnimation(AnimationLayerState& layerState,
     layerState.currentTimeSeconds = 0.0f;
     layerState.currentAttachIndex =
         MV1AttachAnim(baseModelHandle_, 0, clip.modelHandle, FALSE);
+    // アタッチ成否は種別ごとに1回だけ記録する。失敗しても
+    // 静止ポーズ＋代替表示で続行し、落ちない。
+    static bool loggedAttachResult[static_cast<size_t>(
+        PlayerAnimation::Count)] = {};
+    const size_t animationIndex = static_cast<size_t>(animation);
+    if (!loggedAttachResult[animationIndex]) {
+        loggedAttachResult[animationIndex] = true;
+        DebugLog::Write(
+            "Player: アニメーションアタッチ%s path=%s\n",
+            layerState.currentAttachIndex != -1 ? "成功" : "失敗",
+            clip.path.c_str());
+    }
     layerState.currentTotalTime =
         layerState.currentAttachIndex != -1
             ? MV1GetAttachAnimTotalTime(baseModelHandle_, layerState.currentAttachIndex)
