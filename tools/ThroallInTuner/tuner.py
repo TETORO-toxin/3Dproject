@@ -6227,11 +6227,42 @@ def save_texture_image(image, index, texture_dir, stem):
     return filename
 
 
+def image_alpha_range(image):
+    # 縮小コピーでアルファの範囲だけ見る。全画素を読むと重いため。
+    # 戻り値は (最小, 最大)。読めなければ None。
+    try:
+        probe = image.copy()
+        try:
+            probe.scale(64, 64)
+            pixels = list(probe.pixels)
+        finally:
+            bpy.data.images.remove(probe)
+    except Exception:
+        return None
+    alphas = pixels[3::4]
+    if not alphas:
+        return None
+    return min(alphas), max(alphas)
+
+
 def rewire_material(material, image, uv_map):
     # MToon等の専用シェーダーはFBX書き出しで画像参照が
     # 落ちるため、標準のPrincipled BSDFへつなぎ直す。
     if not getattr(material, 'use_nodes', False):
         return
+    # 元の透過方式を控える。不透明マテリアルへ無条件にAlphaを
+    # つなぐと、テクスチャのアルファが0の部分まで消えて
+    # メッシュが抜けて見える（髪の切り抜き等だけが対象）。
+    blend_method = getattr(material, 'blend_method', '')
+    surface_method = getattr(material, 'surface_render_method', '')
+    was_transparent = blend_method in ('BLEND', 'CLIP', 'HASHED') \
+        or surface_method == 'BLENDED'
+    # 髪・スカート等の薄い板ポリゴンは両面表示が前提のため、
+    # 裏面カリングを切っておく。FBX側で落ちてもゲーム側で補う。
+    try:
+        material.use_backface_culling = False
+    except Exception:
+        pass
     node_tree = getattr(material, 'node_tree', None)
     if node_tree is None:
         return
@@ -6260,16 +6291,78 @@ def rewire_material(material, image, uv_map):
                             texture.inputs['Vector'])
     node_tree.links.new(texture.outputs['Color'], base_input)
     alpha_input = principled.inputs.get('Alpha')
-    if alpha_input is not None and 'Alpha' in texture.outputs:
+    alpha_range = image_alpha_range(image) if was_transparent else None
+    # アルファが全て0のテクスチャは、つなぐと全体が消えるため外す。
+    alpha_usable = alpha_range is None or alpha_range[1] > 0.02
+    if was_transparent and alpha_usable and alpha_input is not None \
+            and 'Alpha' in texture.outputs:
         node_tree.links.new(texture.outputs['Alpha'], alpha_input)
         try:
-            material.blend_method = 'BLEND'
+            material.blend_method = blend_method or 'BLEND'
         except Exception:
             pass
+    else:
+        # 不透明として書き出す。切り抜き以外で消えないようにする。
+        try:
+            material.blend_method = 'OPAQUE'
+        except Exception:
+            pass
+        try:
+            material.surface_render_method = 'DITHERED'
+        except Exception:
+            pass
+        if was_transparent and not alpha_usable:
+            print('VRM_ALPHA_SKIPPED ' + str(
+                getattr(material, 'name', '')), flush=True)
     try:
         material.diffuse_color = (1.0, 1.0, 1.0, 1.0)
     except Exception:
         pass
+
+
+def mesh_stats(stage):
+    objects = list(bpy.data.objects)
+    meshes = [obj for obj in objects
+              if getattr(obj, 'type', '') == 'MESH']
+    vertices = 0
+    polygons = 0
+    for obj in meshes:
+        data = getattr(obj, 'data', None)
+        vertices += len(getattr(data, 'vertices', []) or [])
+        polygons += len(getattr(data, 'polygons', []) or [])
+    hidden = sum(1 for obj in objects
+                 if getattr(obj, 'hide_viewport', False)
+                 or getattr(obj, 'hide_render', False))
+    negative = sum(1 for obj in objects
+                   if any(value < 0 for value in
+                          getattr(obj, 'scale', (1, 1, 1))))
+    print('VRM_MESH_STATS %s objects=%d meshes=%d vertices=%d '
+          'polygons=%d hidden=%d negative_scale=%d'
+          % (stage, len(objects), len(meshes), vertices, polygons,
+             hidden, negative), flush=True)
+    return len(meshes), polygons
+
+
+def unhide_all_objects():
+    # 非表示・選択外のまま書き出しから漏れないよう全て出す。
+    # 書き出し自体も use_selection=False で全オブジェクト対象。
+    for obj in list(bpy.data.objects):
+        try:
+            obj.hide_viewport = False
+        except Exception:
+            pass
+        try:
+            obj.hide_render = False
+        except Exception:
+            pass
+        try:
+            obj.hide_set(False)
+        except Exception:
+            pass
+        try:
+            obj.select_set(True)
+        except Exception:
+            pass
 
 
 def export_textures_and_materials():
@@ -6340,11 +6433,14 @@ except Exception as error:
     fail('import', error)
 print('VRM_IMPORTED_OBJECTS ' + str(len(bpy.data.objects)),
       flush=True)
+mesh_stats('imported')
+unhide_all_objects()
 print('VRM_STAGE textures', flush=True)
 try:
     export_textures_and_materials()
 except Exception as error:
     fail('export', error)
+mesh_stats('before_export')
 print('VRM_STAGE export', flush=True)
 try:
     try:
@@ -6479,6 +6575,18 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
                             "モデルが白く表示される場合は、元のVRMに"
                             "テクスチャが含まれているか確認して"
                             "ください。", "warning")
+                elif line.startswith("VRM_MESH_STATS "):
+                    self._post_to_ui(
+                        self.log,
+                        "メッシュ件数: " + line[len("VRM_MESH_STATS "):]
+                        + "（importedとbefore_exportで減っていたら"
+                        "変換側、同じならビューア／描画側の問題）")
+                elif line.startswith("VRM_ALPHA_SKIPPED "):
+                    self._post_to_ui(
+                        self.log,
+                        "アルファが全て0のため透過を外しました: "
+                        + line[len("VRM_ALPHA_SKIPPED "):],
+                        "warning")
                 elif not line.startswith("VRM_CONVERT_OK") and \
                         line != "VRM_ADDON_NOT_FOUND":
                     self._post_to_ui(self.log, f"[Blender] {line}")

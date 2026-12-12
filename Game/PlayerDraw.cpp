@@ -643,7 +643,11 @@ void Player::Draw() const
             VGet(pitch,
                  currentYaw_ + tuning.yawOffsetDegrees * DX_PI_F / 180.0f,
                  0.0f));
+        // 髪・スカート等の薄い板ポリゴンは両面表示が前提のため、
+        // キャラクター描画中だけ裏面カリングを切る。
+        SetUseBackCulling(FALSE);
         MV1DrawModel(baseModelHandle_);
+        SetUseBackCulling(TRUE);
     } else {
         DrawPlaceholder(position_);
     }

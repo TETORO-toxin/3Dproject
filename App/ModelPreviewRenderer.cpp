@@ -207,7 +207,10 @@ int RenderModelPreview(const ModelPreviewRequest& request)
     MV1SetPosition(modelHandle,
                    VGet(-center.x * scale, -minimum.y * scale,
                         -center.z * scale));
+    // 薄い板ポリゴンの両面表示のため裏面カリングを切る。
+    SetUseBackCulling(FALSE);
     MV1DrawModel(modelHandle);
+    SetUseBackCulling(TRUE);
 
     std::error_code error;
     const std::filesystem::path outputPath(request.outputPath);
