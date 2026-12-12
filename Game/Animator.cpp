@@ -150,6 +150,12 @@ const AnimatorStateTuning& StateTuningFor(
         return tuning.aim;
     case AnimatorState::Attack:
         return tuning.attack;
+    case AnimatorState::Shoot:
+        return tuning.shoot;
+    case AnimatorState::CoinThrow:
+        return tuning.coinThrow;
+    case AnimatorState::Reload:
+        return tuning.reload;
     case AnimatorState::Idle:
     case AnimatorState::Count:
     default:
@@ -172,6 +178,12 @@ const char* AnimatorStateName(AnimatorState state)
         return "Aim";
     case AnimatorState::Attack:
         return "Attack";
+    case AnimatorState::Shoot:
+        return "Shoot";
+    case AnimatorState::CoinThrow:
+        return "CoinThrow";
+    case AnimatorState::Reload:
+        return "Reload";
     case AnimatorState::Idle:
     case AnimatorState::Count:
     default:
@@ -231,6 +243,11 @@ AnimatorDecision BehaviorTreeAnimator::Update(
     decision.aimBlendSeconds = aimDecision.aimBlendSeconds;
     decision.aimPlaybackSpeed = aimDecision.aimPlaybackSpeed;
     decision.isAimLooping = aimDecision.isAimLooping;
+    decision.upperState = aimDecision.upperState;
+    decision.isUpperRestart = aimDecision.isUpperRestart;
+    decision.upperBlendSeconds = aimDecision.upperBlendSeconds;
+    decision.upperPlaybackSpeed = aimDecision.upperPlaybackSpeed;
+    decision.isUpperLooping = aimDecision.isUpperLooping;
     return decision;
 }
 
@@ -238,20 +255,39 @@ AnimatorDecision BehaviorTreeAnimator::EvaluateAim(
     const AnimatorParameters& parameters,
     const CharacterAnimatorTuning& tuning) const
 {
-    // 照準は上半身レイヤーとして並行に評価する。射撃・コイン投げの
-    // トリガーで再生し直し、照準を続けている間は構えが切れたら入り直す。
+    // 上半身は全身と並行に評価する。リロード、コイン投げ、射撃は
+    // 構えより優先し、どれも無ければ構えを維持する。
     AnimatorDecision decision;
     decision.state = currentState_;
     decision.previousState = currentState_;
     decision.stateTimeSeconds = stateTimeSeconds_;
-    const AnimatorStateTuning& aimTuning = tuning.aim;
-    decision.isAimRestart =
-        tuning.isAimEnabled &&
-        (parameters.aimTrigger ||
-         (parameters.isAiming && !parameters.isUpperAimActive));
-    decision.aimBlendSeconds = std::max(0.0f, aimTuning.blendSeconds);
-    decision.aimPlaybackSpeed =
-        std::clamp(aimTuning.playbackSpeed, 0.01f, 10.0f);
-    decision.isAimLooping = aimTuning.isLooping;
+    AnimatorState upperState = AnimatorState::Aim;
+    bool isRestart = false;
+    if (parameters.reloadTrigger || parameters.isReloading) {
+        upperState = AnimatorState::Reload;
+        isRestart = parameters.reloadTrigger;
+    } else if (parameters.coinThrowTrigger) {
+        upperState = AnimatorState::CoinThrow;
+        isRestart = true;
+    } else if (parameters.shootTrigger) {
+        upperState = AnimatorState::Shoot;
+        isRestart = true;
+    } else {
+        isRestart = parameters.aimTrigger ||
+                    (parameters.isAiming && !parameters.isUpperAimActive);
+    }
+    const AnimatorStateTuning& upperTuning =
+        StateTuningFor(tuning, upperState);
+    decision.upperState = upperState;
+    decision.isUpperRestart = tuning.isAimEnabled && isRestart;
+    decision.upperBlendSeconds = std::max(0.0f, upperTuning.blendSeconds);
+    decision.upperPlaybackSpeed =
+        std::clamp(upperTuning.playbackSpeed, 0.01f, 10.0f);
+    decision.isUpperLooping = upperTuning.isLooping;
+    // 従来の照準用フィールドも同じ内容で埋める。
+    decision.isAimRestart = decision.isUpperRestart;
+    decision.aimBlendSeconds = decision.upperBlendSeconds;
+    decision.aimPlaybackSpeed = decision.upperPlaybackSpeed;
+    decision.isAimLooping = decision.isUpperLooping;
     return decision;
 }

@@ -160,6 +160,79 @@ VECTOR Player::GetReflectCandidatePosition() const
     return GetCoinPosition();
 }
 
+int Player::GetMagazineCapacity() const
+{
+    return std::max(1, tuningConfig_->GetValues().gun.magazineCapacity);
+}
+
+float Player::GetReloadRate() const
+{
+    if (reloadTimer_ <= 0.0f || reloadDurationSeconds_ <= 0.0f) {
+        return 1.0f;
+    }
+    return std::clamp(1.0f - reloadTimer_ / reloadDurationSeconds_,
+                      0.0f, 1.0f);
+}
+
+void Player::StartReload()
+{
+    if (IsDead() || IsDodging() || IsReloading() ||
+        magazineAmmo_ >= GetMagazineCapacity()) {
+        return;
+    }
+    reloadDurationSeconds_ =
+        std::max(0.05f, tuningConfig_->GetValues().gun.reloadSeconds);
+    reloadTimer_ = reloadDurationSeconds_;
+    if (audioManager_ != nullptr) {
+        audioManager_->Play(SoundEffect::ReloadStart);
+    }
+    RequestUpperAction(AnimatorState::Reload);
+}
+
+void Player::CancelReload()
+{
+    reloadTimer_ = 0.0f;
+}
+
+void Player::UpdateReticleTarget(
+    const std::vector<std::unique_ptr<Enemy>>& enemies)
+{
+    reticleTarget_ = ReticleTarget::None;
+    if (camera_ == nullptr || IsDead()) {
+        return;
+    }
+    const VECTOR origin = camera_->GetPosition();
+    const VECTOR direction = camera_->GetAimDirection();
+    const float obstacleDistance =
+        Arena::RaycastDistance(origin, direction, GameParameters::kShootRange);
+    float bestDistance = GameParameters::kShootRange;
+    for (const Coin& coin : coins_) {
+        if (!coin.isAlive) {
+            continue;
+        }
+        const float distance = RaySphereDistance(
+            origin, direction, coin.position, GameParameters::kCoinHitRadius);
+        if (distance >= 0.0f && distance < bestDistance &&
+            (obstacleDistance < 0.0f || distance <= obstacleDistance + 0.2f)) {
+            bestDistance = distance;
+            reticleTarget_ = ReticleTarget::Coin;
+        }
+    }
+    for (const std::unique_ptr<Enemy>& enemy : enemies) {
+        if (!enemy || enemy->IsDead()) {
+            continue;
+        }
+        const float distance = RaySphereDistance(
+            origin, direction, enemy->GetChestPosition(),
+            enemy->GetHitRadius());
+        if (distance >= 0.0f && distance < bestDistance &&
+            (obstacleDistance < 0.0f || distance <= obstacleDistance + 0.2f)) {
+            bestDistance = distance;
+            reticleTarget_ = ReticleTarget::Enemy;
+        }
+    }
+}
+
 float Player::GetCoinRechargeRate() const
 {
     if (availableCoinCount_ >= GameParameters::kMaxCoinCount) {
@@ -195,22 +268,6 @@ void Player::ClearCoins()
         coin.nextTrailPointIndex = 0;
     }
     coinSlowMotionTimer_ = 0.0f;
-}
-
-VECTOR Player::GetMuzzlePosition() const
-{
-    const GunTuning& gun = tuningConfig_->GetValues().gun;
-    const VECTOR forward = VGet(std::sin(currentYaw_), 0.0f, std::cos(currentYaw_));
-    const VECTOR right = VGet(forward.z, 0.0f, -forward.x);
-    // 銃の基準点から見たマズル位置へ、設定のオフセットを加える。
-    VECTOR muzzle = VAdd(position_, VGet(0.0f, 1.44f, 0.0f));
-    muzzle = VAdd(muzzle, VScale(forward, 0.38f + 0.37f * gun.scale));
-    muzzle = VAdd(muzzle, VScale(right, 0.38f));
-    muzzle.y += 0.01f * gun.scale;
-    muzzle = VAdd(muzzle, VScale(right, gun.offset.x + gun.muzzleOffset.x));
-    muzzle.y += gun.offset.y + gun.muzzleOffset.y;
-    muzzle = VAdd(muzzle, VScale(forward, gun.offset.z + gun.muzzleOffset.z));
-    return muzzle;
 }
 
 void Player::AddStylePoints(float points)
@@ -349,6 +406,7 @@ void Player::ThrowCoin()
         return;
     }
     --availableCoinCount_;
+    coinThrowActionTimer_ = 0.45f;
     coinThrowCooldownTimer_ = GameParameters::kCoinThrowIntervalSeconds;
     coinSlowMotionTimer_ = GameParameters::kCoinSlowMotionSeconds;
 
@@ -356,15 +414,27 @@ void Player::ThrowCoin()
     targetYaw_ = std::atan2(forward.x, forward.z);
     currentYaw_ = targetYaw_;
 
-    // 肩越しカメラで隠れないよう、右肩の外側から投げる。
+    // 左手が見つかれば手元から、無ければ従来の肩越し位置から投げる。
     const VECTOR right = VGet(forward.z, 0.0f, -forward.x);
     const TuningVector3& throwOffset =
         tuningConfig_->GetValues().coin.throwOffset;
     slot->isAlive = true;
     slot->reflectCandidate = nullptr;
-    slot->position = VAdd(position_, VGet(0.0f, throwOffset.y, 0.0f));
-    slot->position = VAdd(slot->position, VScale(forward, throwOffset.z));
-    slot->position = VAdd(slot->position, VScale(right, throwOffset.x));
+    VECTOR handPosition;
+    VECTOR handRight;
+    VECTOR handUp;
+    VECTOR handForward;
+    if (GetHandTransform(false, handPosition, handRight, handUp,
+                         handForward)) {
+        slot->position = VAdd(handPosition, VScale(forward, 0.28f));
+        slot->position.y += 0.10f;
+    } else {
+        slot->position = VAdd(position_, VGet(0.0f, throwOffset.y, 0.0f));
+        slot->position =
+            VAdd(slot->position, VScale(forward, throwOffset.z));
+        slot->position =
+            VAdd(slot->position, VScale(right, throwOffset.x));
+    }
     slot->velocity = VGet(forward.x * GameParameters::kCoinForwardSpeed,
                           GameParameters::kCoinUpwardSpeed,
                           forward.z * GameParameters::kCoinForwardSpeed);
@@ -383,17 +453,27 @@ void Player::ThrowCoin()
         effectManager_->Play(EffectEvent::CoinThrow, slot->position,
                              currentYaw_);
     }
-    RequestAimAnimation();
+    RequestUpperAction(AnimatorState::CoinThrow);
 }
 
 void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
                    Enemy* preferredTarget)
 {
-    if (camera_ == nullptr || shootCooldownTimer_ > 0.0f) {
+    if (camera_ == nullptr || shootCooldownTimer_ > 0.0f ||
+        IsReloading() || magazineAmmo_ <= 0) {
         return;
     }
-    shootCooldownTimer_ = GameParameters::kShootIntervalSeconds;
+    const GunTuning& gunTuning = tuningConfig_->GetValues().gun;
+    shootCooldownTimer_ = std::max(0.01f, gunTuning.fireIntervalSeconds);
     muzzleFlashTimer_ = kMuzzleFlashSeconds;
+    shootActionTimer_ = 0.14f;
+    --magazineAmmo_;
+    reticleSpreadDegrees_ = std::min(
+        12.0f, reticleSpreadDegrees_ +
+                   std::max(0.0f, gunTuning.spreadBloomPerShotDegrees));
+    if (camera_ != nullptr) {
+        camera_->AddRecoil(0.010f * std::max(0.0f, gunTuning.recoilStrength));
+    }
     if (audioManager_ != nullptr) {
         audioManager_->Play(SoundEffect::Shoot);
     }
@@ -404,11 +484,25 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
 
     const VECTOR forward = GetCameraForwardXZ();
     targetYaw_ = std::atan2(forward.x, forward.z);
-    RequestAimAnimation();
+    RequestUpperAction(AnimatorState::Shoot);
 
-    // 照準はカメラ中央。レイはカメラ位置から注視点方向へ飛ばす。
+    // 照準はカメラ中央。レティクルの拡散を実際の弾道へ反映する。
     const VECTOR origin = camera_->GetPosition();
-    const VECTOR direction = camera_->GetAimDirection();
+    VECTOR direction = camera_->GetAimDirection();
+    {
+        const VECTOR aimRight =
+            VNorm(VCross(VGet(0.0f, 1.0f, 0.0f), direction));
+        const VECTOR aimUp = VNorm(VCross(direction, aimRight));
+        const float spreadRadians =
+            reticleSpreadDegrees_ * DX_PI_F / 180.0f;
+        const float angle = RandomUnit(spreadRandomSeed_) * DX_PI_F * 2.0f;
+        const float radius = std::sqrt(RandomUnit(spreadRandomSeed_)) *
+                             std::tan(std::max(0.0f, spreadRadians));
+        direction = VNorm(VAdd(
+            direction,
+            VAdd(VScale(aimRight, std::cos(angle) * radius),
+                 VScale(aimUp, std::sin(angle) * radius))));
+    }
     const VECTOR muzzle = GetMuzzlePosition();
 
     Coin* hitCoin = nullptr;
@@ -503,13 +597,19 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
             AddTracer(coinPosition, missEnd, GetColor(255, 130, 110), 0.12f);
         }
         (void)preferredTarget;
+        if (magazineAmmo_ <= 0) {
+            StartReload();
+        }
         return;
     }
 
     if (hitEnemy != nullptr) {
         AddTracer(muzzle, enemyHitPosition, GetColor(255, 225, 130), 0.08f);
-        ApplyShotHit(*hitEnemy, enemyHitPosition, GameParameters::kDamagePerShot,
+        ApplyShotHit(*hitEnemy, enemyHitPosition, gunTuning.damage,
                      GameParameters::kWeakGainPerShot, false, false);
+        if (magazineAmmo_ <= 0) {
+            StartReload();
+        }
         return;
     }
 
@@ -524,6 +624,9 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
     if (camera_ != nullptr) {
         camera_->AddShake(0.035f);
     }
+    if (magazineAmmo_ <= 0) {
+        StartReload();
+    }
 }
 
 void Player::UpdateCombat(float rawDeltaTime,
@@ -537,6 +640,45 @@ void Player::UpdateCombat(float rawDeltaTime,
     muzzleFlashTimer_ = std::max(0.0f, muzzleFlashTimer_ - rawDeltaTime);
     hitStopTimer_ = std::max(0.0f, hitStopTimer_ - rawDeltaTime);
     justFeedbackTimer_ = std::max(0.0f, justFeedbackTimer_ - rawDeltaTime);
+    shootActionTimer_ = std::max(0.0f, shootActionTimer_ - rawDeltaTime);
+    coinThrowActionTimer_ =
+        std::max(0.0f, coinThrowActionTimer_ - rawDeltaTime);
+    magazineAmmo_ = std::clamp(magazineAmmo_, 0, GetMagazineCapacity());
+    if (reloadTimer_ > 0.0f) {
+        reloadTimer_ -= rawDeltaTime;
+        if (reloadTimer_ <= 0.0f) {
+            reloadTimer_ = 0.0f;
+            magazineAmmo_ = GetMagazineCapacity();
+            if (audioManager_ != nullptr) {
+                audioManager_->Play(SoundEffect::ReloadComplete);
+            }
+        }
+    }
+    {
+        // 構えると収束し、移動と腰撃ちでは開く。静止時は速く収束する。
+        const GunTuning& gunTuning = tuningConfig_->GetValues().gun;
+        const float speed = VSize(horizontalVelocity_);
+        const float speedRate = std::clamp(
+            speed / std::max(0.1f, tuningConfig_->GetValues().player.moveSpeed),
+            0.0f, 1.5f);
+        const float baseSpread =
+            gunTuning.hipSpreadDegrees +
+            (gunTuning.aimMinimumSpreadDegrees -
+             gunTuning.hipSpreadDegrees) *
+                aimBlend_;
+        const float targetSpread =
+            baseSpread + speedRate * gunTuning.moveSpreadDegrees *
+                             (1.0f - 0.55f * aimBlend_) +
+            (isOnGround_ ? 0.0f : 0.8f);
+        const float convergence =
+            std::max(0.0f, gunTuning.spreadConvergencePerSecond) *
+            (speed < 0.5f ? 1.6f : 0.65f);
+        const float rate = 1.0f - std::exp(-convergence * rawDeltaTime);
+        reticleSpreadDegrees_ +=
+            (targetSpread - reticleSpreadDegrees_) * rate;
+        reticleSpreadDegrees_ =
+            std::clamp(reticleSpreadDegrees_, 0.0f, 12.0f);
+    }
     if (comboTimer_ > 0.0f) {
         comboTimer_ -= rawDeltaTime;
         if (comboTimer_ <= 0.0f) {
@@ -589,7 +731,13 @@ void Player::UpdateCombat(float rawDeltaTime,
         return;
     }
 
-    if (input.isCoinThrowPressed && !IsDodging()) {
+    if (input.isReloadPressed && !IsDodging()) {
+        StartReload();
+    }
+    if (input.isCoinThrowPressed && !IsDodging() &&
+        availableCoinCount_ > 0 && coinThrowCooldownTimer_ <= 0.0f) {
+        // コイン投げでリロードをキャンセルできる。
+        CancelReload();
         ThrowCoin();
     }
 
@@ -654,7 +802,20 @@ void Player::UpdateCombat(float rawDeltaTime,
         }
     }
 
-    if (input.isShootHeld && !IsDodging()) {
-        Shoot(enemies, preferredTarget);
+    UpdateReticleTarget(enemies);
+    if (input.isShootHeld && !IsDodging() && shootCooldownTimer_ <= 0.0f) {
+        if (IsReloading()) {
+            if (input.isShootPressed && audioManager_ != nullptr) {
+                audioManager_->Play(SoundEffect::DryFire);
+            }
+        } else if (magazineAmmo_ <= 0) {
+            if (audioManager_ != nullptr) {
+                audioManager_->Play(SoundEffect::DryFire);
+            }
+            shootCooldownTimer_ = 0.22f;
+            StartReload();
+        } else {
+            Shoot(enemies, preferredTarget);
+        }
     }
 }

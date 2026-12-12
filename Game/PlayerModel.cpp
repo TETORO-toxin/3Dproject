@@ -22,6 +22,12 @@ const AnimationTuning& AnimationSourceFor(const PlayerTuning& tuning,
         return tuning.dodge;
     case PlayerAnimation::Aim:
         return tuning.aim;
+    case PlayerAnimation::Shoot:
+        return tuning.shoot;
+    case PlayerAnimation::CoinThrow:
+        return tuning.coinThrow;
+    case PlayerAnimation::Reload:
+        return tuning.reload;
     case PlayerAnimation::Idle:
     case PlayerAnimation::Count:
     default:
@@ -74,6 +80,8 @@ void Player::LoadModelAndAnimations(AssetManager& assetManager)
     constexpr PlayerAnimation kAnimations[] = {
         PlayerAnimation::Idle, PlayerAnimation::Move, PlayerAnimation::Jump,
         PlayerAnimation::Dodge, PlayerAnimation::Aim,
+        PlayerAnimation::Shoot, PlayerAnimation::CoinThrow,
+        PlayerAnimation::Reload,
     };
     for (const PlayerAnimation animation : kAnimations) {
         const AnimationTuning& source = AnimationSourceFor(tuning, animation);

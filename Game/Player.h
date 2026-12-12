@@ -28,6 +28,9 @@ enum class PlayerAnimation {
     Jump,
     Dodge,
     Aim,
+    Shoot,
+    CoinThrow,
+    Reload,
     Count,
 };
 
@@ -99,7 +102,7 @@ public:
         effectManager_ = effectManager;
     }
 
-    /// @brief プレビュー用にアニメーションを切り替える（0=Idle〜4=Aim）。
+    /// @brief プレビュー用にアニメーションを切り替える（0=Idle〜7=Reload）。
     void PreviewPlayAnimation(int animationIndex);
 
     /// @brief プレビュー用にアニメーションだけを進める。
@@ -117,6 +120,12 @@ public:
         float moveInput = 0.0f;
         bool isGrounded = true;
         bool isAiming = false;
+        const char* upperStateName = "Aim";
+        float aimBlend = 0.0f;
+        float reticleSpreadDegrees = 0.0f;
+        int magazineAmmo = 0;
+        int magazineCapacity = 0;
+        bool isReloading = false;
         bool isLooping = true;
         bool hasAnimation = false; ///< 現在ステートにアニメーションが付いているか。
         int matchedBoneCount = 0;  ///< 名前が一致した主要ボーン数。
@@ -160,6 +169,23 @@ public:
     /// @brief 直近に投げた飛行中コインの位置。無ければプレイヤー位置。
     VECTOR GetCoinPosition() const;
     bool HasReflectCandidate() const;
+    /// @brief 構えの入り具合（0=腰撃ち、1=肩越し構え）。
+    float GetAimBlend() const { return aimBlend_; }
+    bool IsAiming() const { return isAimHeld_; }
+    /// @brief 現在のレティクル拡散（度）。実際の弾道にも反映する。
+    float GetReticleSpreadDegrees() const { return reticleSpreadDegrees_; }
+    int GetMagazineAmmo() const { return magazineAmmo_; }
+    int GetMagazineCapacity() const;
+    bool IsReloading() const { return reloadTimer_ > 0.0f; }
+    float GetReloadRate() const;
+    /// @brief レティクル中心が捉えている対象。
+    enum class ReticleTarget { None, Enemy, Coin };
+    ReticleTarget GetReticleTarget() const { return reticleTarget_; }
+    /// @brief 肩越しカメラの注視アンカーと横オフセット。
+    /// @details 頭・肩ボーンから身長と肩幅を推定し、モデルを
+    ///          差し替えても構図が崩れないようにする。
+    VECTOR GetAimAnchor() const;
+    float GetAimSideOffset() const;
     VECTOR GetReflectCandidatePosition() const;
     bool IsJustFeedbackActive() const { return justFeedbackTimer_ > 0.0f; }
     int GetComboCount() const { return comboCount_; }
@@ -220,8 +246,13 @@ private:
     /// @brief アニメーターを評価し、結果をレイヤーへ反映する。
     void UpdateAnimator(float deltaTime,
                         const AnimatorParameters& parameters);
-    /// @brief 射撃・コイン投げで上半身の構えを再生し直す。
+    /// @brief 上半身アクションをアニメーター経由で再生する。
+    void RequestUpperAction(AnimatorState state);
     void RequestAimAnimation();
+    void StartReload();
+    void CancelReload();
+    void UpdateReticleTarget(
+        const std::vector<std::unique_ptr<Enemy>>& enemies);
     void ClearUpperAnimation();
     void UpdateAnimation(float deltaTime);
     void UpdateAnimationLayer(AnimationLayerState& layerState, float deltaTime, bool isUpperLayer);
@@ -295,6 +326,20 @@ private:
                    float duration);
     VECTOR GetMuzzlePosition() const;
     VECTOR GetCameraForwardXZ() const;
+    /// @brief 銃の原点と軸。右手ボーンがあれば手へ追従する。
+    struct GunTransform {
+        VECTOR origin = VGet(0.0f, 0.0f, 0.0f);
+        VECTOR right = VGet(1.0f, 0.0f, 0.0f);
+        VECTOR up = VGet(0.0f, 1.0f, 0.0f);
+        VECTOR forward = VGet(0.0f, 0.0f, 1.0f);
+        bool hasHand = false;
+    };
+    GunTransform GetGunTransform() const;
+    VECTOR GetModelDrawPosition() const;
+    int FindHandFrame(bool isRightHand) const;
+    bool GetHandTransform(bool isRightHand, VECTOR& position,
+                          VECTOR& right, VECTOR& up, VECTOR& forward) const;
+    float EstimateModelHeight() const;
 
     const TuningConfig* tuningConfig_ = nullptr; ///< 借用。所有者はSceneManager。
     CameraRig* camera_ = nullptr; ///< 借用。所有者はSceneManager。
@@ -320,6 +365,11 @@ private:
     int baseModelHandle_ = -1; ///< AssetManager所有。解放しない。
     SpringBoneSystem springBones_; ///< 髪やスカート等の揺れもの。
     int gunModelHandle_ = -1; ///< AssetManager所有。空設定や失敗時は-1。
+    mutable int rightHandFrameIndex_ = -2; ///< -2は未探索、-1は見つからない。
+    mutable int leftHandFrameIndex_ = -2;
+    mutable int headFrameIndex_ = -2;
+    mutable int rightShoulderFrameIndex_ = -2;
+    mutable std::string cachedHandBoneName_;
     std::array<AnimationClip, static_cast<size_t>(PlayerAnimation::Count)> animationClips_{};
     AnimationLayerState lowerAnimation_;
     AnimationLayerState upperAnimation_;
@@ -338,6 +388,17 @@ private:
     float coinThrowCooldownTimer_ = 0.0f;
     float coinSlowMotionTimer_ = 0.0f;
     float shootCooldownTimer_ = 0.0f;
+    bool isAimHeld_ = false;
+    bool wasAimHeld_ = false;
+    float aimBlend_ = 0.0f;
+    float reticleSpreadDegrees_ = 3.2f;
+    ReticleTarget reticleTarget_ = ReticleTarget::None;
+    int magazineAmmo_ = 12;
+    float reloadTimer_ = 0.0f;
+    float reloadDurationSeconds_ = 1.35f;
+    float shootActionTimer_ = 0.0f;
+    float coinThrowActionTimer_ = 0.0f;
+    unsigned int spreadRandomSeed_ = 2463534242u;
     float muzzleFlashTimer_ = 0.0f;
     float hitStopTimer_ = 0.0f;
     float justFeedbackTimer_ = 0.0f;

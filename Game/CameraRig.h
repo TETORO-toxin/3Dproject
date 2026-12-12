@@ -8,6 +8,13 @@
 class TuningConfig;
 struct InputState;
 
+/// @brief 構えカメラへ渡す、モデル由来の肩アンカー。
+struct AimCameraFrame {
+    float blend = 0.0f; ///< 0=通常、1=肩越し構え。
+    VECTOR anchor = VGet(0.0f, 1.45f, 0.0f);
+    float sideOffset = 0.85f;
+};
+
 /// @brief プレイヤーを追うカメラ。
 /// @details 通常はマウス／右スティックのオービットで、コインや敵を
 ///          自由に狙える。ロックオン中は対象を捉える追跡へ切り替わる。
@@ -35,7 +42,8 @@ public:
                 const VECTOR& targetPosition,
                 bool isTrackingTarget,
                 const InputState& input,
-                float deltaTime);
+                float deltaTime,
+                const AimCameraFrame& aimFrame = AimCameraFrame{});
 
     /// @brief プレビュー用にカメラ位置と注視点を直接指定する。
     /// @details 移動方向の基準（GetForwardXZ）も合わせて更新する。
@@ -57,6 +65,11 @@ public:
     /// @param amount 揺れの強さ。0.1前後を想定する。
     void AddShake(float amount);
 
+    /// @brief 射撃反動で照準を跳ね上げる。時間で元の向きへ戻る。
+    void AddRecoil(float amount);
+
+    float GetFieldOfView() const { return fieldOfView_; }
+
 private:
     const TuningConfig* tuningConfig_ = nullptr; ///< 借用。所有者はSceneManager。
     VECTOR position_ = VGet(0.0f, 3.4f, -9.5f);
@@ -76,4 +89,6 @@ private:
     float shakeTimer_ = 0.0f;
     float shakeDuration_ = 0.0f;
     float shakeAmount_ = 0.0f;
+    float recoilOffset_ = 0.0f;
+    float recoilVelocity_ = 0.0f;
 };

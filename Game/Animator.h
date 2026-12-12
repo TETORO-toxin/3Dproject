@@ -14,6 +14,9 @@ enum class AnimatorState {
     Dodge,
     Aim,
     Attack,
+    Shoot,
+    CoinThrow,
+    Reload,
     Count,
 };
 
@@ -29,7 +32,11 @@ struct AnimatorParameters {
     bool isGrounded = true;  ///< 接地しているか。
     bool isAiming = false;   ///< 照準・射撃中か。
     bool isUpperAimActive = false; ///< 上半身の構えが再生中か。
-    bool aimTrigger = false;    ///< 射撃・コイン投げの瞬間。
+    bool aimTrigger = false;    ///< 構え開始の瞬間。
+    bool shootTrigger = false;  ///< 射撃の瞬間。
+    bool coinThrowTrigger = false; ///< コイン投げの瞬間。
+    bool reloadTrigger = false; ///< リロード開始の瞬間。
+    bool isReloading = false;   ///< リロード中か。
     bool jumpTrigger = false;   ///< ジャンプ開始の瞬間。
     bool dodgeTrigger = false;  ///< 回避開始の瞬間。
     bool isDodging = false;     ///< 回避中か。
@@ -54,6 +61,12 @@ struct AnimatorDecision {
     float aimBlendSeconds = 0.0f;
     float aimPlaybackSpeed = 1.0f;
     bool isAimLooping = false;
+    /// @brief 上半身アクション（Aim／Shoot／CoinThrow／Reload）。
+    AnimatorState upperState = AnimatorState::Aim;
+    bool isUpperRestart = false;
+    float upperBlendSeconds = 0.0f;
+    float upperPlaybackSpeed = 1.0f;
+    bool isUpperLooping = false;
 };
 
 /// @brief セレクタ／シーケンス／条件ノードでステートを選ぶアニメーター。
@@ -78,9 +91,10 @@ public:
                             const AnimatorParameters& parameters,
                             const CharacterAnimatorTuning& tuning);
 
-    /// @brief 上半身の照準だけを評価する（全身ステートは変えない）。
-    /// @details 射撃・コイン投げの瞬間に呼ぶ。全身の再評価を挟まないため、
-    ///          プレビューで選んだアニメーションを上書きしない。
+    /// @brief 上半身の照準・射撃・コイン投げ・リロードだけを評価する。
+    /// @details 優先順位はリロード＞コイン投げ＞射撃＞構え。
+    ///          全身の再評価を挟まないため、プレビューで選んだ
+    ///          アニメーションを上書きしない。
     AnimatorDecision EvaluateAim(const AnimatorParameters& parameters,
                                  const CharacterAnimatorTuning& tuning) const;
 

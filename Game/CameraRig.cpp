@@ -47,6 +47,8 @@ void CameraRig::ResetForBattle()
     shakeTimer_ = 0.0f;
     shakeDuration_ = 0.0f;
     shakeAmount_ = 0.0f;
+    recoilOffset_ = 0.0f;
+    recoilVelocity_ = 0.0f;
 }
 
 VECTOR CameraRig::GetAimDirection() const
@@ -65,11 +67,17 @@ void CameraRig::AddShake(float amount)
     shakeTimer_ = shakeDuration_;
 }
 
+void CameraRig::AddRecoil(float amount)
+{
+    recoilVelocity_ -= std::max(0.0f, amount) * 14.0f;
+}
+
 void CameraRig::Update(const VECTOR& playerPosition,
                        const VECTOR& targetPosition,
                        bool isTrackingTarget,
                        const InputState& input,
-                       float deltaTime)
+                       float deltaTime,
+                       const AimCameraFrame& aimFrame)
 {
     SetCameraNearFar(0.1f, 1200.0f);
     const CameraTuning tuning = tuningConfig_ != nullptr
@@ -77,6 +85,24 @@ void CameraRig::Update(const VECTOR& playerPosition,
                                     : CameraTuning{};
 
     VECTOR desiredPosition;
+    const float aimBlend = std::clamp(aimFrame.blend, 0.0f, 1.0f);
+    const float aimRate = aimBlend * aimBlend * (3.0f - 2.0f * aimBlend);
+    const float sensitivityScale =
+        1.0f + (tuning.aimSensitivityScale - 1.0f) * aimRate;
+    // 反動はばねで戻し、照準だけを一時的に跳ね上げる。
+    {
+        const float stiffness = 90.0f;
+        const float damping = 14.0f;
+        recoilVelocity_ +=
+            (-recoilOffset_ * stiffness - recoilVelocity_ * damping) *
+            deltaTime;
+        recoilOffset_ += recoilVelocity_ * deltaTime;
+        recoilOffset_ = std::clamp(recoilOffset_, -0.12f, 0.05f);
+    }
+    const float effectivePitch = pitch_ + recoilOffset_;
+    const float minimumHeightAbovePlayer =
+        kMinimumHeightAbovePlayer +
+        (0.85f - kMinimumHeightAbovePlayer) * aimRate;
 
     if (isTrackingTarget) {
         // 追跡中は対象方向を基準に肩越し位置を決める。
@@ -143,8 +169,10 @@ void CameraRig::Update(const VECTOR& playerPosition,
             desiredPosition = position_;
         } else {
             if (input.isCameraStickActive) {
-                yaw_ += input.cameraStickX * tuning.stickYawSpeed * deltaTime;
-                pitch_ += -input.cameraStickY * tuning.stickPitchSpeed * deltaTime;
+                yaw_ += input.cameraStickX * tuning.stickYawSpeed *
+                        sensitivityScale * deltaTime;
+                pitch_ += -input.cameraStickY * tuning.stickPitchSpeed *
+                          sensitivityScale * deltaTime;
             } else {
                 int screenWidth = 1280;
                 int screenHeight = 720;
@@ -169,8 +197,10 @@ void CameraRig::Update(const VECTOR& playerPosition,
 
                 // 右へ動かすと右を向き、上へ動かすと上を向く。
                 // 画面中央へ戻すことで、端に張り付いて回転が止まるのを防ぐ。
-                yaw_ += static_cast<float>(mouseDeltaX) * tuning.mouseSensitivity;
-                pitch_ += static_cast<float>(mouseDeltaY) * tuning.mouseSensitivity;
+                yaw_ += static_cast<float>(mouseDeltaX) *
+                        tuning.mouseSensitivity * sensitivityScale;
+                pitch_ += static_cast<float>(mouseDeltaY) *
+                          tuning.mouseSensitivity * sensitivityScale;
 
                 SetMousePoint(centerX, centerY);
             }
@@ -179,8 +209,8 @@ void CameraRig::Update(const VECTOR& playerPosition,
                                 DegreesToRadians(tuning.pitchMinimumDegrees),
                                 DegreesToRadians(tuning.pitchMaximumDegrees));
 
-            const float cosPitch = std::cos(pitch_);
-            const float sinPitch = std::sin(pitch_);
+            const float cosPitch = std::cos(effectivePitch);
+            const float sinPitch = std::sin(effectivePitch);
             const float cosYaw = std::cos(yaw_);
             const float sinYaw = std::sin(yaw_);
 
@@ -202,12 +232,47 @@ void CameraRig::Update(const VECTOR& playerPosition,
         }
     }
 
+    if (aimRate > 0.001f && !isFrozenAbovePlayer_) {
+        // 肩越し構え。アンカーは頭・肩ボーン由来で、横オフセットも
+        // モデル寸法から決まるため、差し替えても構図が崩れにくい。
+        VECTOR aimForward;
+        if (isTrackingTarget) {
+            VECTOR toTarget = VSub(targetPosition, playerPosition);
+            const float length = VSize(toTarget);
+            aimForward = length > 0.0001f
+                             ? VScale(toTarget, 1.0f / length)
+                             : VGet(0.0f, 0.0f, 1.0f);
+        } else {
+            aimForward = VGet(-std::cos(effectivePitch) * std::sin(yaw_),
+                              -std::sin(effectivePitch),
+                              -std::cos(effectivePitch) * std::cos(yaw_));
+        }
+        VECTOR aimRight = VCross(VGet(0.0f, 1.0f, 0.0f), aimForward);
+        const float rightLength = VSize(aimRight);
+        aimRight = rightLength > 0.0001f
+                       ? VScale(aimRight, 1.0f / rightLength)
+                       : VGet(1.0f, 0.0f, 0.0f);
+        const VECTOR anchor = aimFrame.anchor;
+        const VECTOR aimDesired = VAdd(
+            VSub(anchor, VScale(aimForward, tuning.aimDistance)),
+            VScale(aimRight, aimFrame.sideOffset));
+        const VECTOR aimTarget =
+            VAdd(anchor, VScale(aimForward, 12.0f));
+        desiredPosition = VAdd(
+            VScale(desiredPosition, 1.0f - aimRate),
+            VScale(aimDesired, aimRate));
+        if (!isTrackingTarget) {
+            targetPosition_ = VAdd(VScale(targetPosition_, 1.0f - aimRate),
+                                   VScale(aimTarget, aimRate));
+        }
+    }
+
     // 目標位置が地面に近すぎる場合は、距離を保ったまま持ち上げる。
     {
         const float playerHeight = playerPosition.y;
         const float desiredHeight = desiredPosition.y;
 
-        if (desiredHeight < playerHeight + kMinimumHeightAbovePlayer) {
+        if (desiredHeight < playerHeight + minimumHeightAbovePlayer) {
             const VECTOR currentDirection = VSub(position_, playerPosition);
             const VECTOR desiredDirection = VSub(desiredPosition, playerPosition);
             const float currentDistance = VSize(currentDirection);
@@ -216,8 +281,8 @@ void CameraRig::Update(const VECTOR& playerPosition,
                 const VECTOR desiredDirectionNormalized = VScale(desiredDirection, 1.0f / desiredDistance);
                 desiredPosition = VAdd(playerPosition, VScale(desiredDirectionNormalized, currentDistance));
                 const float adjustedDesiredHeight = desiredPosition.y;
-                if (adjustedDesiredHeight < playerHeight + kMinimumHeightAbovePlayer) {
-                    const float push = (playerHeight + kMinimumHeightAbovePlayer) - adjustedDesiredHeight;
+                if (adjustedDesiredHeight < playerHeight + minimumHeightAbovePlayer) {
+                    const float push = (playerHeight + minimumHeightAbovePlayer) - adjustedDesiredHeight;
                     desiredPosition.y += push;
                 }
             }
@@ -316,7 +381,7 @@ void CameraRig::Update(const VECTOR& playerPosition,
         const float kSnapThreshold = 0.3f;
 
         if (planeDifferenceDistance < kSnapThreshold) {
-            const float targetHeight = playerHeightAboveGround + kMinimumHeightAbovePlayer;
+            const float targetHeight = playerHeightAboveGround + minimumHeightAbovePlayer;
             position_ = VAdd(playerOnPlane, VGet(0.0f, targetHeight, 0.0f));
 
             const float finalCameraHeight = position_.y;
@@ -348,8 +413,8 @@ void CameraRig::Update(const VECTOR& playerPosition,
 
     const float playerHeight = playerPosition.y;
     if (horizontalDistance < kCloseThreshold) {
-        if (cameraHeight < (playerHeight + kMinimumHeightAbovePlayer)) {
-            const float targetHeight = playerHeight + kMinimumHeightAbovePlayer;
+        if (cameraHeight < (playerHeight + minimumHeightAbovePlayer)) {
+            const float targetHeight = playerHeight + minimumHeightAbovePlayer;
             const float push = targetHeight - cameraHeight;
             const float pushBlendRate = 1.0f - std::pow(0.001f, deltaTime);
             position_.y += push * pushBlendRate;
@@ -378,9 +443,12 @@ void CameraRig::Update(const VECTOR& playerPosition,
     }
 
     wasTrackingTarget_ = isTrackingTarget;
-    const float targetFieldOfView = DegreesToRadians(
+    const float baseFieldOfViewDegrees =
         isTrackingTarget ? tuning.lockOnFieldOfViewDegrees
-                         : tuning.normalFieldOfViewDegrees);
+                         : tuning.normalFieldOfViewDegrees;
+    const float targetFieldOfView = DegreesToRadians(
+        baseFieldOfViewDegrees +
+        (tuning.aimFieldOfViewDegrees - baseFieldOfViewDegrees) * aimRate);
     const float fieldOfViewBlendRate = 1.0f - std::pow(0.001f, deltaTime);
     fieldOfView_ += (targetFieldOfView - fieldOfView_) * fieldOfViewBlendRate;
     SetupCamera_Perspective(fieldOfView_);

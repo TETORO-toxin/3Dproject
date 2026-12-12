@@ -29,6 +29,10 @@ enum class SoundEffect {
     EnemyShoot,
     ProjectilePass,
     StyleRankUp,
+    Aim,
+    DryFire,
+    ReloadStart,
+    ReloadComplete,
     TitleIntroShoot,   ///< 起動アニメーションの銃声。
     TitleIntroReflect, ///< 起動アニメーションのコイン反射。
     TitleLogoLand,     ///< ロゴ着地。

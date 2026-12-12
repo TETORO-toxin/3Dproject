@@ -72,6 +72,9 @@ struct PlayerTuning {
     AnimationTuning jump{"assets/models/mirai_jump.mv1", 0.65f};
     AnimationTuning dodge{"assets/models/mirai_dodge.mv1", 0.45f};
     AnimationTuning aim{"assets/models/mirai_Aim.mv1", 1.0f};
+    AnimationTuning shoot{"", 0.35f};
+    AnimationTuning coinThrow{"", 0.45f};
+    AnimationTuning reload{"", 1.35f};
     float moveSpeed = 9.6f;
     float aimingMoveSpeed = 8.6f;
     float jumpVelocity = 10.5f;
@@ -114,6 +117,21 @@ struct GunTuning {
     TuningVector3 rotationDegrees;
     float scale = 1.0f;
     TuningVector3 muzzleOffset;
+    bool attachToHand = true; ///< 右手ボーンへ追従するか。
+    std::string handBoneName; ///< 空欄なら候補名から自動で探す。
+    TuningVector3 handOffset;
+    TuningVector3 handRotationDegrees;
+    int magazineCapacity = 12;
+    float reloadSeconds = 1.35f;
+    float fireIntervalSeconds = 0.12f;
+    float damage = 14.0f;
+    float hipSpreadDegrees = 3.2f;
+    float aimInitialSpreadDegrees = 1.6f;
+    float aimMinimumSpreadDegrees = 0.12f;
+    float spreadConvergencePerSecond = 2.8f;
+    float spreadBloomPerShotDegrees = 0.55f;
+    float moveSpreadDegrees = 1.4f;
+    float recoilStrength = 1.0f;
 };
 
 /// @brief カメラ距離・視野角・感度の設定。
@@ -132,6 +150,15 @@ struct CameraTuning {
     float stickPitchSpeed = 2.3f;
     float pitchMinimumDegrees = -31.51267873219528f;
     float pitchMaximumDegrees = 54.4309905374282f;
+    float aimDistance = 3.4f;
+    float aimHeightOffset = 0.0f;
+    float aimSideOffset = 0.0f;
+    float aimFieldOfViewDegrees = 50.0f;
+    float aimSensitivityScale = 0.55f;
+    float aimMoveSpeedScale = 0.55f;
+    float aimBlendSeconds = 0.14f;
+    bool aimAutoShoulder = true;
+    float aimShoulderSideScale = 1.0f;
 };
 
 /// @brief コインの見た目と投げ位置の設定。
@@ -169,6 +196,10 @@ struct AudioTuning {
     AudioFileTuning enemyShoot;
     AudioFileTuning projectilePass;
     AudioFileTuning styleRankUp;
+    AudioFileTuning aim;
+    AudioFileTuning dryFire;
+    AudioFileTuning reloadStart;
+    AudioFileTuning reloadComplete;
     AudioFileTuning titleIntroShoot;
     AudioFileTuning titleIntroReflect;
     AudioFileTuning titleLogoLand;
@@ -449,6 +480,9 @@ struct CharacterAnimatorTuning {
     AnimatorStateTuning dodge{0.139f, 1.0f, false};
     AnimatorStateTuning aim{0.139f, 1.0f, false};
     AnimatorStateTuning attack{0.139f, 1.0f, false};
+    AnimatorStateTuning shoot{0.05f, 1.0f, false};
+    AnimatorStateTuning coinThrow{0.08f, 1.0f, false};
+    AnimatorStateTuning reload{0.12f, 1.0f, false};
 };
 
 /// @brief プレイヤーと敵のアニメーター設定。
@@ -463,6 +497,7 @@ struct AnimatorTuning {
         AnimatorStateTuning* enemyStates[] = {
             &enemy.idle, &enemy.move, &enemy.jump,
             &enemy.dodge, &enemy.aim, &enemy.attack,
+            &enemy.shoot, &enemy.coinThrow, &enemy.reload,
         };
         for (AnimatorStateTuning* state : enemyStates) {
             state->blendSeconds = 0.0f;

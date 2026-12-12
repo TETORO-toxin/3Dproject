@@ -80,6 +80,7 @@ InputState InputPoller::Poll()
     const int mouseInput = GetMouseInput();
     const bool isMouseLeftHeld = (mouseInput & MOUSE_INPUT_LEFT) != 0;
     const bool isMouseRightHeld = (mouseInput & MOUSE_INPUT_RIGHT) != 0;
+    const bool isMouseMiddleHeld = (mouseInput & MOUSE_INPUT_MIDDLE) != 0;
 
     const bool isJumpHeld = (padButtons & PAD_INPUT_1) != 0 ||
                             CheckHitKey(KEY_INPUT_SPACE) != 0 ||
@@ -103,18 +104,31 @@ InputState InputPoller::Poll()
                                 padMoveY > 0.55f;
     const bool isCancelHeld = CheckHitKey(KEY_INPUT_X) != 0 ||
                               CheckHitKey(KEY_INPUT_BACK) != 0 ||
-                              (padButtons & PAD_INPUT_2) != 0 ||
-                              isMouseRightHeld;
+                              (padButtons & PAD_INPUT_2) != 0;
     GetMousePoint(&state.mouseX, &state.mouseY);
 
-    // 左クリック／右トリガーが射撃、右クリック／C／Xボタンがコイン投げ。
+    // 右クリック／LTで構え、左クリック／RTで射撃する。
+    // コインはF／中クリック／LB、リロードはR／Xボタンに分け、
+    // 構え・ロックオン・回避・ジャンプと競合させない。
     constexpr int kTriggerThreshold = 30;
+    state.isAimHeld = isMouseRightHeld ||
+                      xinputState.LeftTrigger > kTriggerThreshold;
     state.isShootHeld = isMouseLeftHeld ||
                         xinputState.RightTrigger > kTriggerThreshold;
-    const bool isCoinThrowHeld = (padButtons & PAD_INPUT_3) != 0 ||
-                                 CheckHitKey(KEY_INPUT_C) != 0 || isMouseRightHeld;
+    state.isShootPressed =
+        WasPressed(state.isShootHeld, wasShootHeld_, hasPreviousState_);
+    const bool isCoinThrowHeld = (padButtons & PAD_INPUT_5) != 0 ||
+                                 xinputState.Buttons[8] != 0 ||
+                                 CheckHitKey(KEY_INPUT_F) != 0 ||
+                                 CheckHitKey(KEY_INPUT_C) != 0 ||
+                                 isMouseMiddleHeld;
     state.isCoinThrowPressed =
         WasPressed(isCoinThrowHeld, wasCoinThrowHeld_, hasPreviousState_);
+    const bool isReloadHeld = (padButtons & PAD_INPUT_3) != 0 ||
+                              xinputState.Buttons[12] != 0 ||
+                              CheckHitKey(KEY_INPUT_R) != 0;
+    state.isReloadPressed =
+        WasPressed(isReloadHeld, wasReloadHeld_, hasPreviousState_);
     state.isJumpHeld = isJumpHeld;
     state.isJumpPressed = WasPressed(isJumpHeld, wasJumpHeld_, hasPreviousState_);
     state.isDodgePressed = WasPressed(isDodgeHeld, wasDodgeHeld_, hasPreviousState_);
@@ -128,7 +142,9 @@ InputState InputPoller::Poll()
         WasPressed(isMouseLeftHeld, wasMouseLeftHeld_, hasPreviousState_);
     state.isMutePressed = WasPressed(isMuteHeld, wasMuteHeld_, hasPreviousState_);
 
+    wasShootHeld_ = state.isShootHeld;
     wasCoinThrowHeld_ = isCoinThrowHeld;
+    wasReloadHeld_ = isReloadHeld;
     wasJumpHeld_ = isJumpHeld;
     wasDodgeHeld_ = isDodgeHeld;
     wasLockOnHeld_ = isLockOnHeld;
@@ -145,7 +161,9 @@ InputState InputPoller::Poll()
 
 void InputPoller::Reset()
 {
+    wasShootHeld_ = false;
     wasCoinThrowHeld_ = false;
+    wasReloadHeld_ = false;
     wasJumpHeld_ = false;
     wasDodgeHeld_ = false;
     wasLockOnHeld_ = false;

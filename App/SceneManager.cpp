@@ -861,13 +861,17 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
     const VECTOR playerPosition = player_->GetPosition();
     // コインを撃つにはマウスで狙える必要があるため、通常は自由視点のまま。
     // ロックオン中だけ対象を捉える追跡カメラへ切り替える。
+    AimCameraFrame aimFrame;
+    aimFrame.blend = player_->GetAimBlend();
+    aimFrame.anchor = player_->GetAimAnchor();
+    aimFrame.sideOffset = player_->GetAimSideOffset();
     if (lockOnTarget_ != nullptr) {
         camera_->Update(playerPosition,
                         VAdd(lockOnTarget_->GetPosition(), VGet(0.0f, 1.2f, 0.0f)),
-                        true, input, rawDeltaTime);
+                        true, input, rawDeltaTime, aimFrame);
     } else {
         camera_->Update(playerPosition, VGet(0.0f, 0.0f, 0.0f),
-                        false, input, rawDeltaTime);
+                        false, input, rawDeltaTime, aimFrame);
     }
 
     // カメラを確定してからステージを描く。更新前に描くと前フレームや
@@ -1319,24 +1323,84 @@ void SceneManager::DrawBattleHud() const
         UiDraw::EndElement();
     }
 
-    // 照準。ジャスト中はシアン、反射候補ありは金、ロック中はマゼンタ寄りにする。
+    // レティクル。拡散を画面上の開きへ変換し、対象と弾薬状態で色を変える。
     {
         const bool isJustWindow = player_->IsJustWindow();
+        const bool isReloading = player_->IsReloading();
+        const bool isEmpty = player_->GetMagazineAmmo() <= 0;
         const unsigned int crosshairColor =
             isJustWindow ? UiDraw::ColorCyan()
+            : player_->GetReticleTarget() ==
+                      Player::ReticleTarget::Coin
+                  ? UiDraw::ColorGold()
+            : player_->GetReticleTarget() ==
+                      Player::ReticleTarget::Enemy
+                  ? UiDraw::ColorRed()
+            : isReloading || isEmpty ? UiDraw::ColorMagentaDim()
             : player_->HasReflectCandidate() ? UiDraw::ColorGold()
             : lockOnTarget_ != nullptr ? UiDraw::ColorMagenta()
                                        : UiDraw::ColorText();
-        const int gap = layout.Scale(10.0f) +
-                        (isJustWindow
-                             ? static_cast<int>(3.0f * pulse * scale)
-                             : 0);
+        const float spreadRadians =
+            player_->GetReticleSpreadDegrees() * DX_PI_F / 180.0f;
+        const float fieldOfView = std::max(0.1f, camera_->GetFieldOfView());
+        const float spreadPixels =
+            std::tan(spreadRadians) *
+            static_cast<float>(layout.screenHeight) * 0.5f /
+            std::tan(fieldOfView * 0.5f);
+        const int gap = std::clamp(
+            layout.Scale(7.0f) + static_cast<int>(spreadPixels),
+            layout.Scale(7.0f), layout.Scale(92.0f));
+        const int reticleAlpha =
+            player_->GetAimBlend() > 0.05f ? 245 : 205;
         if (UiDraw::BeginElement(ui.crosshair, centerX, centerY)) {
             UiDraw::DrawCrosshair(centerX, centerY, gap, layout.Scale(15.0f),
                                   crosshairColor,
-                                  std::max(1.8f, 2.4f * scale), 245);
+                                  std::max(1.8f, 2.4f * scale),
+                                  reticleAlpha);
+            if (isReloading) {
+                const int barWidth = layout.Scale(92.0f);
+                const int barX = centerX - barWidth / 2;
+                const int barY = centerY + gap + layout.Scale(24.0f);
+                UiDraw::DrawGauge(barX, barY, barWidth, layout.Scale(5.0f),
+                                player_->GetReloadRate(),
+                                UiDraw::ColorGold(), 235);
+                UiDraw::DrawText(centerX, barY + layout.Scale(9.0f),
+                                 "RELOADING", UiDraw::ColorGold(),
+                                 UiDraw::FontRole::Caption, scale, 240,
+                                 UiDraw::TextAlign::Center);
+            } else if (isEmpty) {
+                UiDraw::DrawText(centerX,
+                                 centerY + gap + layout.Scale(24.0f),
+                                 "RELOAD  R", UiDraw::ColorRed(),
+                                 UiDraw::FontRole::Caption, scale, 245,
+                                 UiDraw::TextAlign::Center);
+            }
         }
         UiDraw::EndElement();
+
+        // 残弾。予備弾は無限のため、マガジン内だけを大きく出す。
+        const int ammoPanelWidth = layout.Scale(176.0f);
+        const int ammoPanelHeight = layout.Scale(62.0f);
+        const int ammoPanelX = layout.screenWidth - margin - ammoPanelWidth;
+        const int ammoPanelY =
+            layout.screenHeight - margin - ammoPanelHeight;
+        const unsigned int ammoColor =
+            isEmpty ? UiDraw::ColorRed()
+            : player_->GetMagazineAmmo() <= 3 ? UiDraw::ColorGold()
+                                              : UiDraw::ColorText();
+        UiDraw::DrawSlantedPanel(ammoPanelX, ammoPanelY, ammoPanelWidth,
+                                 ammoPanelHeight, layout.Scale(10.0f),
+                                 UiDraw::ColorPanel(), 165, ammoColor, 210);
+        UiDraw::DrawTextFormat(
+            ammoPanelX + ammoPanelWidth - layout.Scale(16.0f),
+            ammoPanelY + layout.Scale(6.0f), ammoColor,
+            UiDraw::FontRole::Display, scale, 255, UiDraw::TextAlign::Right,
+            "%d", player_->GetMagazineAmmo());
+        UiDraw::DrawTextFormat(
+            ammoPanelX + layout.Scale(14.0f),
+            ammoPanelY + layout.Scale(12.0f), UiDraw::ColorMuted(),
+            UiDraw::FontRole::Caption, scale, 235, UiDraw::TextAlign::Left,
+            "AMMO / %d INF", player_->GetMagazineCapacity());
         if (UiDraw::BeginElement(ui.justDisplay, centerX, centerY)) {
         if (isJustWindow) {
             // 頂点付近の合図。照準を囲うダイヤと短い表示で知らせる。
@@ -1441,7 +1505,7 @@ void SceneManager::DrawBattleHud() const
                      (kControlHintSeconds - battleTimeSeconds_) / 1.5f),
             0.0f, 1.0f);
         const int alpha = static_cast<int>(225.0f * fadeRate);
-        const int panelWidth = layout.Scale(540.0f);
+        const int panelWidth = layout.Scale(680.0f);
         const int panelHeight = layout.Scale(56.0f);
         const int panelX = centerX - panelWidth / 2;
         const int panelY = layout.screenHeight - margin - panelHeight;
@@ -1450,11 +1514,11 @@ void SceneManager::DrawBattleHud() const
                                  layout.Scale(12.0f), UiDraw::ColorPanel(),
                                  alpha * 2 / 3, UiDraw::ColorCyanDim(), alpha);
         UiDraw::DrawText(centerX, panelY + layout.Scale(8.0f),
-                         "WASD  MOVE    MOUSE  CAMERA    LMB  SHOOT    RMB  COIN",
+                         "WASD MOVE   RMB AIM   LMB SHOOT   F COIN   R RELOAD",
                          UiDraw::ColorText(), UiDraw::FontRole::Caption, scale,
                          alpha, UiDraw::TextAlign::Center);
         UiDraw::DrawText(centerX, panelY + layout.Scale(30.0f),
-                         "Q  LOCK-ON    X  DODGE    SPACE  JUMP    M  MUTE",
+                         "Q LOCK-ON   X DODGE   SPACE JUMP   M MUTE",
                          UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale,
                          alpha, UiDraw::TextAlign::Center);
         }
@@ -1723,7 +1787,7 @@ void SceneManager::UpdatePreview(const InputState& input, float rawDeltaTime)
             CheckHitKey(keyCode) != 0;
     };
 
-    if (isKeyPressed(KEY_INPUT_R)) {
+    if (isKeyPressed(KEY_INPUT_F5)) {
         // 設定・モデル・アニメーション・音声・エフェクト・シェーダーを読み直す。
         tuningConfig_.Load();
         Arena::SetTuningConfig(&tuningConfig_);
@@ -1733,7 +1797,7 @@ void SceneManager::UpdatePreview(const InputState& input, float rawDeltaTime)
         shaderManager_.Reload(tuningConfig_);
         ResetPreview();
     }
-    if (isKeyPressed(KEY_INPUT_F)) {
+    if (isKeyPressed(KEY_INPUT_Y)) {
         shaderManager_.SetPreviewOverride(
             !shaderManager_.IsPreviewOverrideEnabled());
     }
@@ -1789,8 +1853,12 @@ void SceneManager::UpdatePreview(const InputState& input, float rawDeltaTime)
 
     // 戦闘の見た目と音を単体で確認するキー。
     InputState previewInput{};
-    previewInput.isShootHeld = CheckHitKey(KEY_INPUT_Z) != 0;
-    previewInput.isCoinThrowPressed = isKeyPressed(KEY_INPUT_X);
+    previewInput.isAimHeld = input.isAimHeld;
+    previewInput.isShootHeld = input.isShootHeld ||
+                              CheckHitKey(KEY_INPUT_Z) != 0;
+    previewInput.isShootPressed = input.isShootPressed;
+    previewInput.isCoinThrowPressed = input.isCoinThrowPressed;
+    previewInput.isReloadPressed = input.isReloadPressed;
     player_->UpdatePreviewAnimation(rawDeltaTime);
     player_->UpdateCombat(rawDeltaTime, previewInput, enemies_, nullptr);
     for (const std::unique_ptr<Enemy>& enemy : enemies_) {
@@ -1890,14 +1958,14 @@ void SceneManager::UpdatePreview(const InputState& input, float rawDeltaTime)
         UiDraw::ColorText(), UiDraw::FontRole::Caption, scale);
     UiDraw::DrawText(
         panelX + layout.Scale(16.0f), panelY + layout.Scale(84.0f),
-        "Z: shoot  X: coin  C/V/B: coin hit/reflect/just  N/M: hit/kill",
+        "RMB: aim  LMB/Z: shoot  F: coin  R: reload  C/V/B: coin events",
         UiDraw::ColorText(), UiDraw::FontRole::Caption, scale);
     UiDraw::DrawTextFormat(
         panelX + layout.Scale(16.0f), panelY + layout.Scale(106.0f),
         UiDraw::ColorText(), UiDraw::FontRole::Caption, scale, 255,
         UiDraw::TextAlign::Left,
         "H/J/K/L: hurt/dodge/jump/land  Q/W/E/G/T: lock/wave/clear/over/shot"
-        "  F: shader %s  R: reload",
+        "  Y: shader %s  F5: reload config",
         shaderManager_.IsActive() ? "ON" : "OFF");
     UiDraw::DrawTextFormat(panelX + layout.Scale(16.0f),
                            panelY + layout.Scale(128.0f),
@@ -1945,9 +2013,9 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
         return isDown && !wasDown;
     };
 
-    if (isKeyPressed(KEY_INPUT_R)) {
+    if (isKeyPressed(KEY_INPUT_F5)) {
         // 設定・モデル・アニメーションを読み直す。アニメーターの数値だけなら
-        // 保存した時点で実行中へ反映されるため、Rは差し替え確認用。
+        // 保存した時点で実行中へ反映されるため、F5は差し替え確認用。
         tuningConfig_.Load();
         Arena::SetTuningConfig(&tuningConfig_);
         UiDraw::SetTuningConfig(&tuningConfig_);
@@ -1985,12 +2053,12 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
     }
     battleTimeSeconds_ += deltaTime;
 
-    // カメラは右ドラッグで回転、ホイールでズーム、Q/Eでも回せる。
-    // 左クリックは射撃・攻撃に使うため回転には使わない。
+    // カメラは中ドラッグで回転、ホイールでズーム、Q/Eでも回せる。
+    // 左クリックは射撃、右クリックは構えに使うため回転には使わない。
     int mouseX = 0;
     int mouseY = 0;
     GetMousePoint(&mouseX, &mouseY);
-    const bool isDragging = (GetMouseInput() & MOUSE_INPUT_RIGHT) != 0;
+    const bool isDragging = (GetMouseInput() & MOUSE_INPUT_MIDDLE) != 0;
     if (isDragging && previewWasMouseDragging_) {
         previewCameraYaw_ -= (mouseX - previewPreviousMouseX_) * 0.005f;
         previewCameraPitch_ = std::clamp(
@@ -2159,9 +2227,12 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
         UiDraw::DrawTextFormat(
             textX, panelY + layout.Scale(90.0f), UiDraw::ColorText(),
             UiDraw::FontRole::Caption, scale, 255, UiDraw::TextAlign::Left,
-            "speed %.2f m/s  moveInput %.2f  grounded %s  aiming %s",
+            "speed %.2f m/s  moveInput %.2f  grounded %s  aiming %s  "
+            "upper %s  ammo %d/%d%s",
             info.speed, info.moveInput, info.isGrounded ? "YES" : "NO",
-            info.isAiming ? "YES" : "NO");
+            info.isAiming ? "YES" : "NO", info.upperStateName,
+            info.magazineAmmo, info.magazineCapacity,
+            info.isReloading ? " reloading" : "");
         UiDraw::DrawTextFormat(
             textX, panelY + layout.Scale(114.0f), UiDraw::ColorText(),
             UiDraw::FontRole::Caption, scale, 255, UiDraw::TextAlign::Left,
@@ -2183,18 +2254,18 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
             : tuningConfig_.GetConfigPathString().c_str());
     UiDraw::DrawText(
         textX, panelY + layout.Scale(194.0f),
-        "WASD: move  Space: jump  X: dodge  Left click: shoot/aim",
+        "WASD: move  Space: jump  X: dodge  RMB: aim  LMB: shoot",
         UiDraw::ColorText(), UiDraw::FontRole::Caption, scale);
     UiDraw::DrawText(
         textX, panelY + layout.Scale(218.0f),
-        "Right click/C: coin  Tab: player/enemy  Enemy: click/Z attack",
+        "F/middle: coin  R: reload  Tab: player/enemy  Enemy: click/Z",
         UiDraw::ColorText(), UiDraw::FontRole::Caption, scale);
     UiDraw::DrawText(
         textX, panelY + layout.Scale(242.0f),
-        "Right drag/Q/E: camera  Wheel: zoom  P: pause  N: step",
+        "Middle drag/Q/E: camera  Wheel: zoom  P: pause  N: step",
         UiDraw::ColorText(), UiDraw::FontRole::Caption, scale);
     UiDraw::DrawText(
         textX, panelY + layout.Scale(266.0f),
-        "1-4: speed x0.25/x0.5/x1/x2  T: reset pose  R: reload  Esc: exit",
+        "1-4: speed  T: reset pose  F5: reload config  Esc: exit",
         UiDraw::ColorText(), UiDraw::FontRole::Caption, scale);
 }

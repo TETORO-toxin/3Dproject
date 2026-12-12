@@ -914,7 +914,7 @@ void TitleScene::DrawOverlay()
     }
     case State::Controls: {
         const int panelWidth = layout.Scale(660.0f);
-        const int panelHeight = layout.Scale(330.0f);
+        const int panelHeight = layout.Scale(390.0f);
         const int panelX = centerX - panelWidth / 2;
         const int panelY = layout.Scale(300.0f);
         const int alpha =
@@ -925,17 +925,19 @@ void TitleScene::DrawOverlay()
         const char* lines[] = {
             "MOVE            WASD / LEFT STICK",
             "CAMERA          MOUSE / RIGHT STICK",
+            "AIM             RIGHT CLICK / LEFT TRIGGER",
             "SHOOT           LEFT CLICK / RIGHT TRIGGER",
-            "THROW COIN      RIGHT CLICK, C / X BUTTON",
+            "THROW COIN      F, MIDDLE CLICK / LB",
+            "RELOAD          R / X BUTTON",
             "LOCK-ON         Q / Y BUTTON",
             "DODGE           X / B BUTTON",
             "JUMP            SPACE / A BUTTON",
             "SHOOT THE COIN AT ITS PEAK FOR A JUST REFLECT",
         };
-        for (int i = 0; i < 8; ++i) {
+        for (int i = 0; i < 10; ++i) {
             UiDraw::DrawText(panelX + layout.Scale(48.0f),
                              panelY + layout.Scale(26.0f + i * 36.0f), lines[i],
-                             i == 7 ? UiDraw::ColorGold() : UiDraw::ColorText(),
+                             i == 9 ? UiDraw::ColorGold() : UiDraw::ColorText(),
                              UiDraw::FontRole::Body, scale, alpha);
         }
         UiDraw::DrawText(centerX, footerY, "ENTER / X : BACK",
