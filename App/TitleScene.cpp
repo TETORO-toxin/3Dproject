@@ -525,7 +525,7 @@ VECTOR TitleScene::GetCameraPosition() const
 
 VECTOR TitleScene::GetCameraTarget() const
 {
-    return VGet(mouseParallaxX_ * 0.5f, 1.75f - mouseParallaxY_ * 0.25f, 0.0f);
+    return VGet(mouseParallaxX_ * 0.5f, 2.7f - mouseParallaxY_ * 0.25f, -2.0f);
 }
 
 void TitleScene::DrawWorldEffects() const
@@ -538,9 +538,9 @@ void TitleScene::DrawWorldEffects() const
         const float orbitAngle =
             elapsedSeconds_ * 0.85f + coinIndex * (kPi * 2.0f / kCoinCount);
         const VECTOR center = VGet(std::cos(orbitAngle) * 2.7f,
-                                   1.65f + std::sin(elapsedSeconds_ * 1.7f +
-                                                    coinIndex * 2.1f) * 0.35f,
-                                   std::sin(orbitAngle) * 2.7f);
+                                   2.9f + std::sin(elapsedSeconds_ * 1.7f +
+                                                   coinIndex * 2.1f) * 0.35f,
+                                   -5.0f + std::sin(orbitAngle) * 2.7f);
         const float spinAngle = elapsedSeconds_ * 4.2f + coinIndex * 1.3f;
         const VECTOR axisU = VGet(std::cos(spinAngle), 0.0f, std::sin(spinAngle));
         const VECTOR axisV = VGet(0.0f, 1.0f, 0.0f);

@@ -21,6 +21,9 @@ inline constexpr float kHalfSize = 34.0f;
 /// @brief 外部設定を借用する。配置と色は設定変更に追従する。
 void SetTuningConfig(const TuningConfig* tuningConfig);
 
+/// @brief 指定位置の地面高さを返す。台・スロープ・通路の高さを含む。
+float GroundHeight(float x, float z);
+
 /// @brief アリーナ全体を描画する。
 /// @param elapsedSeconds ネオンの明滅に使う経過秒。
 void Draw(float elapsedSeconds);

@@ -69,7 +69,7 @@ VECTOR Player::GetCameraForwardXZ() const
 void Player::ResetForBattle()
 {
     springBones_.RequestReset();
-    position_ = VGet(0.0f, 0.0f, 0.0f);
+    position_ = VGet(0.0f, 0.0f, -16.0f); // 南搬入口から中央基壇を望む開始位置
     horizontalVelocity_ = VGet(0.0f, 0.0f, 0.0f);
     verticalVelocity_ = 0.0f;
     isOnGround_ = true;
@@ -227,6 +227,19 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
     if (position_.z != beforeCollision.z) {
         horizontalVelocity_.z = 0.0f;
     }
+    if (isOnGround_) {
+        // スロープと段差へ追従する。大きく下がる場所では落下へ移る。
+        // 通路の下では地面高さが頭上にあるため、そのまま下を通る。
+        const float groundHeight =
+            Arena::GroundHeight(position_.x, position_.z);
+        if (groundHeight <= position_.y + 0.55f &&
+            groundHeight >= position_.y - 0.9f) {
+            position_.y = groundHeight;
+        } else if (groundHeight < position_.y - 0.9f) {
+            isOnGround_ = false;
+            verticalVelocity_ = 0.0f;
+        }
+    }
 
     const bool isAiming = HasCoinInAir() || input.isShootHeld;
     const VECTOR facingDirection =
@@ -277,9 +290,15 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
     if (!isOnGround_) {
         const float gravity = verticalVelocity_ > 0.0f ? kRisingGravity
                                                        : kFallingGravity;
+        const float previousY = position_.y;
         verticalVelocity_ += gravity * deltaTime;
         position_.y += verticalVelocity_ * deltaTime;
-        if (position_.y <= 0.0f) {
+        const float groundHeight =
+            Arena::GroundHeight(position_.x, position_.z);
+        // 通路の下で跳んだ場合はデッキ上面へ吸い付かず、床へ着地する。
+        const float landingHeight =
+            groundHeight <= previousY + 0.35f ? groundHeight : 0.0f;
+        if (verticalVelocity_ <= 0.0f && position_.y <= landingHeight) {
             // 落下速度が十分なときだけ着地音を出し、小さな段差では鳴らさない。
             if (verticalVelocity_ < -3.0f) {
                 if (audioManager_ != nullptr) {
@@ -290,7 +309,7 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
                                          currentYaw_);
                 }
             }
-            position_.y = 0.0f;
+            position_.y = landingHeight;
             verticalVelocity_ = 0.0f;
             isOnGround_ = true;
         }

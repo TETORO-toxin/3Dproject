@@ -246,6 +246,11 @@ void Enemy::UpdateAnimatorPreview(const AnimatorParameters& parameters,
                                deltaTime;
                 Arena::ResolveCollision(
                     position_, type_ == EnemyType::Heavy ? 0.85f : 0.55f);
+                const float groundHeight =
+                    Arena::GroundHeight(position_.x, position_.z);
+                if (groundHeight <= position_.y + 0.55f) {
+                    position_.y = groundHeight;
+                }
             }
             // モデルの正面が進行方向と180度ずれているためπを足す。
             yaw_ = std::atan2(direction.x, direction.z) + DX_PI_F;
@@ -387,6 +392,14 @@ void Enemy::UpdateAnimation(float deltaTime)
         if (rootDelta.x != 0.0f || rootDelta.y != 0.0f ||
             rootDelta.z != 0.0f) {
             position_ = VAdd(position_, rootDelta);
+            if (!isAirborne_) {
+                const float groundHeight =
+                    Arena::GroundHeight(position_.x, position_.z);
+                if (groundHeight <= position_.y + 0.55f &&
+                    position_.y < groundHeight) {
+                    position_.y = groundHeight;
+                }
+            }
             if (position_.y < 0.0f && !isAirborne_) {
                 position_.y = 0.0f;
             }

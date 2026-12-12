@@ -304,8 +304,22 @@ bool ShaderManager::EnsureBuffers(int width, int height)
     bloomWidth_ = bloomWidth;
     bloomHeight_ = bloomHeight;
     if (screenHandle_ == -1) {
+        // レンダーターゲットを作れない場合は従来描画へ戻す。
+        // 部分的に作れたバッファも残さない。
+        if (!hasLoggedFallback_) {
+            hasLoggedFallback_ = true;
+            DebugLog::Write(
+                "PostProcess: レンダーターゲット作成に失敗したため"
+                "従来描画で進みます %dx%d\n",
+                width, height);
+        }
         ReleaseResources();
         return false;
+    }
+    // ブルーム用だけ失敗した場合は、合成自体は続けてブルームを省く。
+    if (bloomHandle_ == -1 && bloomSmallHandle_ != -1) {
+        DeleteGraph(bloomSmallHandle_);
+        bloomSmallHandle_ = -1;
     }
     // バッファを作り直すとシェーダーも解放されるため読み直す。
     if (tuningConfig_ != nullptr) {
@@ -336,7 +350,15 @@ bool ShaderManager::BeginFrame()
     if (width <= 0 || height <= 0 || !EnsureBuffers(width, height)) {
         return false;
     }
-    SetDrawScreen(screenHandle_);
+    if (SetDrawScreen(screenHandle_) != 0) {
+        SetDrawScreen(DX_SCREEN_BACK);
+        if (!hasLoggedFallback_) {
+            hasLoggedFallback_ = true;
+            DebugLog::Write(
+                "PostProcess: 描画先切替に失敗したため従来描画で進みます\n");
+        }
+        return false;
+    }
     ClearDrawScreen();
     isFrameStarted_ = true;
     return true;
@@ -513,7 +535,17 @@ void ShaderManager::CompositeWorld()
     const int height = screenHeight_;
 
     SetDrawScreen(DX_SCREEN_BACK);
+    if (screenHandle_ == -1 || width <= 0 || height <= 0) {
+        // 合成元が無いのに裏画面を消すと、世界だけが消えて見える。
+        return;
+    }
     ClearDrawScreen();
+    SetFogEnable(FALSE);
+    SetUseBackCulling(TRUE);
+    SetUseZBuffer3D(TRUE);
+    SetWriteZBuffer3D(TRUE);
+    SetDrawBright(255, 255, 255);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
 
     const float slow = slowMotionAmount_ * shader.eventStrength *
                        shader.slowMotionEffectStrength;
@@ -608,6 +640,10 @@ void ShaderManager::CompositeWorld()
               shader.grainEnabled ? shader.grainStrength : 0.0f);
     SetDrawBright(255, 255, 255);
     SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    SetFogEnable(FALSE);
+    SetUseBackCulling(TRUE);
+    SetUseZBuffer3D(TRUE);
+    SetWriteZBuffer3D(TRUE);
 }
 
 void ShaderManager::EndFrame(float elapsedSeconds)

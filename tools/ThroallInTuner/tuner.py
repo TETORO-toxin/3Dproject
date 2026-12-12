@@ -352,22 +352,22 @@ def default_config():
         "effects": {key: _effect() for key, _label in EFFECT_KEYS},
         "arena": {
             "pillars": [
-                {"x": -22.0, "z": 22.0, "halfWidth": 1.6, "halfDepth": 1.6, "height": 10.0},
-                {"x": 22.0, "z": 22.0, "halfWidth": 1.6, "halfDepth": 1.6, "height": 10.0},
-                {"x": -22.0, "z": -22.0, "halfWidth": 1.6, "halfDepth": 1.6, "height": 10.0},
-                {"x": 22.0, "z": -22.0, "halfWidth": 1.6, "halfDepth": 1.6, "height": 10.0},
-                {"x": -15.0, "z": 9.0, "halfWidth": 1.3, "halfDepth": 1.3, "height": 8.0},
-                {"x": 15.0, "z": 9.0, "halfWidth": 1.3, "halfDepth": 1.3, "height": 8.0},
-                {"x": -15.0, "z": -13.0, "halfWidth": 1.3, "halfDepth": 1.3, "height": 8.0},
-                {"x": 15.0, "z": -13.0, "halfWidth": 1.3, "halfDepth": 1.3, "height": 8.0},
+                {"x": -12.0, "z": -20.0, "halfWidth": 1.1, "halfDepth": 1.1, "height": 7},
+                {"x": 12.0, "z": -20.0, "halfWidth": 1.1, "halfDepth": 1.1, "height": 7},
+                {"x": -12.0, "z": 16.0, "halfWidth": 1.1, "halfDepth": 1.1, "height": 7},
+                {"x": 12.0, "z": 16.0, "halfWidth": 1.1, "halfDepth": 1.1, "height": 7},
+                {"x": -18.0, "z": -12.0, "halfWidth": 1, "halfDepth": 1, "height": 6},
+                {"x": 18.0, "z": -12.0, "halfWidth": 1, "halfDepth": 1, "height": 6},
+                {"x": -20.0, "z": 27.0, "halfWidth": 1.1, "halfDepth": 1.1, "height": 7},
+                {"x": 20.0, "z": 27.0, "halfWidth": 1.1, "halfDepth": 1.1, "height": 7},
             ],
             "covers": [
-                {"x": 0.0, "z": 19.0, "halfWidth": 4.5, "halfDepth": 0.8, "height": 1.25},
-                {"x": 0.0, "z": -19.0, "halfWidth": 4.5, "halfDepth": 0.8, "height": 1.25},
-                {"x": -21.0, "z": 0.0, "halfWidth": 0.8, "halfDepth": 4.5, "height": 1.25},
-                {"x": 21.0, "z": 0.0, "halfWidth": 0.8, "halfDepth": 4.5, "height": 1.25},
-                {"x": -9.0, "z": 26.0, "halfWidth": 3.0, "halfDepth": 0.8, "height": 1.1},
-                {"x": 9.0, "z": -26.0, "halfWidth": 3.0, "halfDepth": 0.8, "height": 1.1},
+                {"x": -7.0, "z": -16.0, "halfWidth": 0.7, "halfDepth": 3, "height": 1.15},
+                {"x": 7.0, "z": -16.0, "halfWidth": 0.7, "halfDepth": 3, "height": 1.15},
+                {"x": -15.0, "z": -18.0, "halfWidth": 3, "halfDepth": 0.7, "height": 1.1},
+                {"x": 16.0, "z": 6.0, "halfWidth": 0.7, "halfDepth": 3, "height": 1.1},
+                {"x": -10.0, "z": 20.0, "halfWidth": 2.5, "halfDepth": 0.7, "height": 1.1},
+                {"x": 10.0, "z": 20.0, "halfWidth": 2.5, "halfDepth": 0.7, "height": 1.1},
             ],
             "floorColor": _color(39, 37, 35),
             "wallColor": _color(55, 50, 46),
@@ -387,10 +387,10 @@ def default_config():
             "neonColor": _color(255, 235, 220),
         },
         "spawnPoints": [
-            _vec(0.0, 0.0, 28.0), _vec(-26.0, 0.0, 24.0),
-            _vec(26.0, 0.0, 24.0), _vec(-28.0, 0.0, -6.0),
-            _vec(28.0, 0.0, -6.0), _vec(-24.0, 0.0, -26.0),
-            _vec(24.0, 0.0, -26.0), _vec(0.0, 0.0, -29.0),
+            _vec(0, 0.8, 31), _vec(25.5, 2.4, 14),
+            _vec(-24, 1.6, 4), _vec(30, 0, -28),
+            _vec(-30, 0, -14), _vec(-28, 0, 28),
+            _vec(28, 0, 28), _vec(0, 0.45, -31),
         ],
         "waves": [
             {"meleeCount": 4, "shooterCount": 0, "heavyCount": 0},
@@ -426,7 +426,7 @@ def default_config():
             "stylePointScale": 1.0, "enemyHitPointScale": 1.0,
             "enemyDamageScale": 1.0, "playerDamageScale": 1.0,
             "scorePerDefeat": 1000, "scorePerJust": 500,
-            "scorePerCombo": 100, "showDebugHud": True, "showFps": False,
+            "scorePerCombo": 100, "showDebugHud": False, "showFps": False,
         },
         "animator": {
             # 敵は従来ブレンド無しで切り替えていたため0にする。
@@ -1554,8 +1554,8 @@ class TunerApp:
                          ("gameplay", "scorePerJust"), 0, 100000, 100)
         self._number_row(gameplay, "コンボスコア",
                          ("gameplay", "scorePerCombo"), 0, 100000, 100)
-        for key, label in (("showDebugHud", "デバッグ表示"),
-                           ("showFps", "FPS表示")):
+        for key, label in (("showDebugHud", "デバッグ表示（Debugビルドのみ）"),
+                           ("showFps", "FPS表示（Debugビルドのみ）")):
             variable = tk.BooleanVar(
                 value=bool(self.config["gameplay"][key]))
             ttk.Checkbutton(
@@ -2164,6 +2164,12 @@ class TunerApp:
             self._number_row(body, "高さ", (*base, "height"), 0.05, 30, 0.1)
 
     def _inspector_arena(self, parent):
+        layout = self._section(parent, "固定レイアウト")
+        self._note(layout, "中央基壇・反応炉、東の整備通路、西の搬入ドック、"
+                           "北の炉門、南の搬入口、配管橋とスロープは"
+                           "ゲーム側の固定レイアウトです。Sceneには模式図で"
+                           "表示されます。ここで変えられるのは柱・遮蔽物・"
+                           "色・霧です（スポーン地点はSpawnPoints）。")
         self._obstacle_editor(parent, "柱（Pillars）", "pillars")
         self._obstacle_editor(parent, "遮蔽物（Covers）", "covers")
         colors = self._section(parent, "色と霧")
@@ -5165,6 +5171,35 @@ class TunerApp:
             outline="#%02x%02x%02x" % (wall["red"], wall["green"], wall["blue"]),
             width=3)
 
+        # 固定レイアウトの模式図（編集不可）。高さはラベルで示す。
+        fixed_layout = (
+            (-9, -8, 9, 12, "#4a3a30", "基壇 h1.2"),
+            (-3, 0, 3, 6, "#6e2a20", "反応炉"),
+            (20, -18, 31, 18, "#3d4a4a", "東通路 h2.4"),
+            (-31, -2, -21, 20, "#41483c", "西ドック h1.6"),
+            (-18, 24, 18, 34, "#52302a", "炉前 h0.8"),
+            (-12, -34, 12, -28, "#45403a", "南搬入口"),
+            (-14, 1.8, 14, 3.4, "#5a4a3a", "配管橋"),
+        )
+        for min_x, min_z, max_x, max_z, fill, label in fixed_layout:
+            fx1, fy1 = self._world_to_scene(min_x, max_z)
+            fx2, fy2 = self._world_to_scene(max_x, min_z)
+            canvas.create_rectangle(fx1, fy1, fx2, fy2, fill=fill,
+                                    outline="#8a6a55", width=1)
+            canvas.create_text((fx1 + fx2) / 2, (fy1 + fy2) / 2,
+                               text=label, fill="#e8d8c8",
+                               font=("Yu Gothic UI", 8))
+        for min_x, min_z, max_x, max_z in (
+                (-3.5, -14, 3.5, -8), (-3.5, 12, 3.5, 18),
+                (-15, 0, -9, 6), (9, -4, 15, 2),
+                (22, -25, 29, -18), (22, 18, 29, 25),
+                (-29, -9, -23, -2), (-21, 8, -15, 14),
+                (-5, 18, 5, 24)):
+            fx1, fy1 = self._world_to_scene(min_x, max_z)
+            fx2, fy2 = self._world_to_scene(max_x, min_z)
+            canvas.create_rectangle(fx1, fy1, fx2, fy2, fill="#55483c",
+                                    outline="#a8845f", dash=(3, 2))
+
         for kind, fill in (("pillars", "#7a6758"), ("covers", "#57463c")):
             for index, item in enumerate(arena[kind]):
                 px1, py1 = self._world_to_scene(
@@ -5192,7 +5227,7 @@ class TunerApp:
 
         # プレイヤー、敵3種、銃、コイン、カメラの模式表示。
         player_scale = self.config["player"]["scale"] / 0.04
-        px, py = self._world_to_scene(0, 0)
+        px, py = self._world_to_scene(0, -16)
         radius = max(4.0, 9.0 * player_scale)
         canvas.create_oval(px - radius, py - radius, px + radius, py + radius,
                            fill="#00cdb4", outline="#ffffff")
@@ -5212,13 +5247,13 @@ class TunerApp:
 
         gun_offset = self.config["gun"]["offset"]
         gx, gy = self._world_to_scene(0.38 + gun_offset["x"],
-                                      0.38 + gun_offset["z"])
+                                      -16 + 0.38 + gun_offset["z"])
         canvas.create_rectangle(gx - 5, gy - 5, gx + 5, gy + 5,
                                 fill="#ffd166", outline="#ffffff")
         canvas.create_text(gx + 22, gy, text="Gun", fill="#ffe1a8",
                            font=("Yu Gothic UI", 8))
         throw = self.config["coin"]["throwOffset"]
-        coin_x, coin_y = self._world_to_scene(throw["x"], throw["z"])
+        coin_x, coin_y = self._world_to_scene(throw["x"], -16 + throw["z"])
         coin_radius = max(3.0, self.config["coin"]["radius"] * scale)
         pulse = 1.0 + 0.15 * math.sin(self.preview_phase * 4.0)
         canvas.create_oval(coin_x - coin_radius * pulse,
@@ -5231,7 +5266,7 @@ class TunerApp:
 
         camera_distance = self.config["camera"]["normalDistance"]
         camera_side = self.config["camera"]["normalSideOffset"]
-        cam_x, cam_y = self._world_to_scene(camera_side, -camera_distance)
+        cam_x, cam_y = self._world_to_scene(camera_side, -16 - camera_distance)
         canvas.create_polygon(cam_x, cam_y - 8, cam_x - 7, cam_y + 7,
                               cam_x + 7, cam_y + 7, fill="#7dd87d",
                               outline="#ffffff")
@@ -5241,10 +5276,10 @@ class TunerApp:
 
         # 選択対象のギズモ風マーカー。
         gizmo = {
-            "player": (0, 0), "gun": (0.38 + gun_offset["x"],
-                                       0.38 + gun_offset["z"]),
-            "coin": (throw["x"], throw["z"]),
-            "camera": (camera_side, -camera_distance),
+            "player": (0, -16), "gun": (0.38 + gun_offset["x"],
+                                         -16 + 0.38 + gun_offset["z"]),
+            "coin": (throw["x"], -16 + throw["z"]),
+            "camera": (camera_side, -16 - camera_distance),
         }.get(self.selected_node)
         if gizmo is not None:
             gx, gy = self._world_to_scene(*gizmo)
@@ -5452,11 +5487,12 @@ class TunerApp:
 
     def _player_scene_position(self):
         offset = self.config["player"]["offset"]
-        return (offset["x"], offset["y"], offset["z"])
+        # 開始位置は南搬入口の前（固定レイアウト）。
+        return (offset["x"], offset["y"], -16.0 + offset["z"])
 
     def _enemy_scene_position(self, type_key):
-        bases = {"melee": (6.0, 0.0, 6.0), "shooter": (-6.0, 0.0, 8.0),
-                 "heavy": (0.0, 0.0, 14.0)}
+        bases = {"melee": (5.5, 1.2, -4.0), "shooter": (-5.5, 1.2, 9.0),
+                 "heavy": (0.0, 0.0, 20.0)}
         base = bases[type_key]
         offset = self.config["enemy"]["types"][type_key]["offset"]
         return (base[0] + offset["x"], base[1] + offset["y"],
@@ -5629,6 +5665,52 @@ class TunerApp:
             for first, second in zip(corners, corners[1:]):
                 self._add_line_3d(primitives, first, second, color,
                                   basis, width, height, 3)
+
+        # 固定レイアウトの模式図（編集不可）。ゲーム側と同じ配置。
+        fixed_boxes = (
+            ((0, 0.6, 2), (18, 1.2, 20), (96, 74, 60)),      # 中央基壇
+            ((0, 4.7, 3), (6, 7, 6), (120, 52, 40)),         # 反応炉
+            ((25.5, 2.26, 0), (11, 0.28, 36), (70, 96, 96)),  # 東通路
+            ((-26, 0.8, 9), (10, 1.6, 22), (82, 92, 74)),    # 西ドック
+            ((-26.4, 3.4, 14), (4.4, 3.6, 4.4), (104, 96, 84)),  # タンク
+            ((0, 0.4, 29), (36, 0.8, 10), (104, 62, 52)),    # 炉前広場
+            ((-6.5, 3.9, 31.5), (3, 6.2, 5), (96, 74, 60)),  # 炉門柱
+            ((6.5, 3.9, 31.5), (3, 6.2, 5), (96, 74, 60)),
+            ((0, 6.75, 31.5), (16, 1.1, 4.2), (80, 62, 52)),  # 炉門楣
+            ((0, 0.225, -31), (24, 0.45, 6), (88, 80, 72)),   # 南搬入口
+            ((0, 5.93, 2.6), (28, 0.25, 1.6), (104, 84, 64)),  # 配管橋
+            ((-17.5, 1.3, -18.25), (5, 2.6, 3.5), (84, 72, 62)),
+            ((15.5, 1.3, -21.25), (5, 2.6, 3.5), (84, 72, 62)),
+            ((-15.5, 1.4, 21.75), (5, 2.8, 3.5), (84, 72, 62)),
+            ((15.5, 1.4, 21.75), (5, 2.8, 3.5), (84, 72, 62)),
+        )
+        for center, size, color in fixed_boxes:
+            self._add_box_3d(primitives, center, size, color,
+                             basis, width, height)
+        # スロープは斜面として描く。
+        fixed_ramps = (
+            (-3.5, -14, 3.5, -8, 0.0, 1.2, 0), (-3.5, 12, 3.5, 18, 1.2, 0.0, 0),
+            (-15, 0, -9, 6, 0.0, 1.2, 1), (9, -4, 15, 2, 1.2, 0.0, 1),
+            (22, -25, 29, -18, 0.0, 2.4, 0), (22, 18, 29, 25, 2.4, 0.0, 0),
+            (-29, -9, -23, -2, 0.0, 1.6, 0), (-21, 8, -15, 14, 1.6, 0.0, 1),
+            (-5, 18, 5, 24, 0.0, 0.8, 0),
+        )
+        for min_x, min_z, max_x, max_z, h_min, h_max, axis in fixed_ramps:
+            if axis == 0:
+                points = [(min_x, h_min, min_z), (max_x, h_min, min_z),
+                          (max_x, h_max, max_z), (min_x, h_max, max_z)]
+            else:
+                points = [(min_x, h_min, min_z), (max_x, h_max, min_z),
+                          (max_x, h_max, max_z), (min_x, h_min, max_z)]
+            self._add_poly_3d(primitives, points, (112, 92, 72),
+                              basis, width, height)
+        for label, position in (("基壇", (0, 1.8, -6)),
+                                ("東通路", (25.5, 3.4, 0)),
+                                ("西ドック", (-26, 2.6, 4)),
+                                ("炉門", (0, 8.0, 31.5)),
+                                ("配管橋", (0, 7.2, 2.6))):
+            self._add_text_3d(primitives, position, label, (232, 216, 200),
+                              basis, width, height)
 
         # 柱・遮蔽物。
         for kind, color in (("pillars", (92, 108, 136)),

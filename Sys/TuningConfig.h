@@ -222,15 +222,15 @@ struct ObstacleTuning {
 /// @brief アリーナ配置と色、霧の設定。
 struct ArenaTuning {
     std::vector<ObstacleTuning> pillars{
-        {-22.0f, 22.0f, 1.6f, 1.6f, 10.0f}, {22.0f, 22.0f, 1.6f, 1.6f, 10.0f},
-        {-22.0f, -22.0f, 1.6f, 1.6f, 10.0f}, {22.0f, -22.0f, 1.6f, 1.6f, 10.0f},
-        {-15.0f, 9.0f, 1.3f, 1.3f, 8.0f}, {15.0f, 9.0f, 1.3f, 1.3f, 8.0f},
-        {-15.0f, -13.0f, 1.3f, 1.3f, 8.0f}, {15.0f, -13.0f, 1.3f, 1.3f, 8.0f},
+        {-12.0f, -20.0f, 1.1f, 1.1f, 7.0f}, {12.0f, -20.0f, 1.1f, 1.1f, 7.0f},
+        {-12.0f, 16.0f, 1.1f, 1.1f, 7.0f}, {12.0f, 16.0f, 1.1f, 1.1f, 7.0f},
+        {-18.0f, -12.0f, 1.0f, 1.0f, 6.0f}, {18.0f, -12.0f, 1.0f, 1.0f, 6.0f},
+        {-20.0f, 27.0f, 1.1f, 1.1f, 7.0f}, {20.0f, 27.0f, 1.1f, 1.1f, 7.0f},
     };
     std::vector<ObstacleTuning> covers{
-        {0.0f, 19.0f, 4.5f, 0.8f, 1.25f}, {0.0f, -19.0f, 4.5f, 0.8f, 1.25f},
-        {-21.0f, 0.0f, 0.8f, 4.5f, 1.25f}, {21.0f, 0.0f, 0.8f, 4.5f, 1.25f},
-        {-9.0f, 26.0f, 3.0f, 0.8f, 1.1f}, {9.0f, -26.0f, 3.0f, 0.8f, 1.1f},
+        {-7.0f, -16.0f, 0.7f, 3.0f, 1.15f}, {7.0f, -16.0f, 0.7f, 3.0f, 1.15f},
+        {-15.0f, -18.0f, 3.0f, 0.7f, 1.1f}, {16.0f, 6.0f, 0.7f, 3.0f, 1.1f},
+        {-10.0f, 20.0f, 2.5f, 0.7f, 1.1f}, {10.0f, 20.0f, 2.5f, 0.7f, 1.1f},
     };
     TuningColor floorColor{39, 37, 35};
     TuningColor wallColor{55, 50, 46};
@@ -365,7 +365,7 @@ struct GameplayTuning {
     int scorePerDefeat = 1000;
     int scorePerJust = 500;
     int scorePerCombo = 100;
-    bool showDebugHud = true;
+    bool showDebugHud = false; // Debugビルドでのみ表示する
     bool showFps = false;
 };
 
@@ -477,9 +477,9 @@ struct TuningValues {
     ArenaTuning arena;
     LightsTuning lights;
     std::vector<TuningVector3> spawnPoints{
-        {0.0f, 0.0f, 28.0f}, {-26.0f, 0.0f, 24.0f}, {26.0f, 0.0f, 24.0f},
-        {-28.0f, 0.0f, -6.0f}, {28.0f, 0.0f, -6.0f}, {-24.0f, 0.0f, -26.0f},
-        {24.0f, 0.0f, -26.0f}, {0.0f, 0.0f, -29.0f},
+        {0.0f, 0.8f, 31.0f}, {25.5f, 2.4f, 14.0f}, {-24.0f, 1.6f, 4.0f},
+        {30.0f, 0.0f, -28.0f}, {-30.0f, 0.0f, -14.0f}, {-28.0f, 0.0f, 28.0f},
+        {28.0f, 0.0f, 28.0f}, {0.0f, 0.45f, -31.0f},
     };
     std::vector<WaveTuning> waves{{4, 0, 0}, {3, 2, 0}, {3, 2, 1}};
     ShaderTuning shader;

@@ -206,6 +206,10 @@ private:
     std::vector<VECTOR> path_;
     size_t currentPathIndex_ = 0;
     float pathRecalculationTimer_ = 0.0f;
+    VECTOR lastPosition_{};      ///< 詰まり検出用の前回位置。
+    float stuckCheckTimer_ = 0.0f;
+    float detourTimer_ = 0.0f;   ///< 経路が無い／詰まったときの回り込み時間。
+    float detourDirection_ = 1.0f;
 
     float hitPoints_ = 100.0f;
     float maxHitPoints_ = 100.0f;
