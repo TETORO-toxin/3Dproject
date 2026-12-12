@@ -12,8 +12,25 @@
 
 namespace {
 
-/// @brief ブレンド率の変化速度（/秒）。60fpsで1フレーム0.12進む従来値と同等。
-constexpr float kBlendSpeedPerSecond = 7.2f;
+/// @brief アニメーターのステートをプレイヤーのアニメーション種別へ写す。
+PlayerAnimation ToPlayerAnimation(AnimatorState state)
+{
+    switch (state) {
+    case AnimatorState::Move:
+        return PlayerAnimation::Move;
+    case AnimatorState::Jump:
+        return PlayerAnimation::Jump;
+    case AnimatorState::Dodge:
+        return PlayerAnimation::Dodge;
+    case AnimatorState::Aim:
+    case AnimatorState::Attack:
+        return PlayerAnimation::Aim;
+    case AnimatorState::Idle:
+    case AnimatorState::Count:
+    default:
+        return PlayerAnimation::Idle;
+    }
+}
 
 /// @brief 再生時刻をループ／停止の規則に合わせて進める。
 float AdvanceAnimationTime(float timeSeconds,
@@ -31,24 +48,98 @@ float AdvanceAnimationTime(float timeSeconds,
 
 } // namespace
 
-void Player::PlayAnimation(PlayerAnimation animation, bool isLooping, AnimationLayer layer)
+void Player::PlayAnimation(PlayerAnimation animation, bool isLooping,
+                           AnimationLayer layer, float blendSeconds,
+                           float playbackSpeed)
 {
     if (layer == AnimationLayer::Upper) {
-        AttachAnimation(upperAnimation_, animation, isLooping, true);
+        AttachAnimation(upperAnimation_, animation, isLooping, true,
+                        blendSeconds, playbackSpeed);
         return;
     }
     if (layer == AnimationLayer::Full) {
         // 全身モーション中は上半身の構えを残さない。
         ClearUpperAnimation();
     }
-    AttachAnimation(lowerAnimation_, animation, isLooping, false);
+    AttachAnimation(lowerAnimation_, animation, isLooping, false,
+                    blendSeconds, playbackSpeed);
+}
+
+void Player::UpdateAnimator(float deltaTime,
+                            const AnimatorParameters& parameters)
+{
+    lastAnimatorParameters_ = parameters;
+    AnimatorParameters evaluated = parameters;
+    evaluated.isUpperAimActive = upperAnimation_.hasCurrentAnimation;
+    const AnimatorDecision decision = animator_.Update(
+        deltaTime, evaluated, tuningConfig_->GetValues().animator.player);
+    previousAnimatorState_ = decision.previousState;
+    if (decision.isStateChanged) {
+        const bool isFullBody = decision.state == AnimatorState::Jump ||
+                                decision.state == AnimatorState::Dodge;
+        PlayAnimation(ToPlayerAnimation(decision.state), decision.isLooping,
+                      isFullBody ? AnimationLayer::Full
+                                 : AnimationLayer::Lower,
+                      decision.blendSeconds, decision.playbackSpeed);
+    } else {
+        // 設定変更を実行中へ反映するため、再生設定だけ更新する。
+        lowerAnimation_.blendDurationSeconds = decision.blendSeconds;
+        lowerAnimation_.playbackSpeed = decision.playbackSpeed;
+        lowerAnimation_.isCurrentLooping = decision.isLooping;
+    }
+    if (decision.isAimRestart) {
+        PlayAnimation(PlayerAnimation::Aim, decision.isAimLooping,
+                      AnimationLayer::Upper, decision.aimBlendSeconds,
+                      decision.aimPlaybackSpeed);
+    }
+}
+
+void Player::RequestAimAnimation()
+{
+    // 射撃・コイン投げの瞬間に上半身の構えを入れる。全身ステートは
+    // 変えないため、現在のパラメータへトリガーだけ足して評価する。
+    AnimatorParameters parameters = lastAnimatorParameters_;
+    parameters.aimTrigger = true;
+    parameters.isAiming = true;
+    parameters.isUpperAimActive = upperAnimation_.hasCurrentAnimation;
+    const AnimatorDecision decision = animator_.EvaluateAim(
+        parameters, tuningConfig_->GetValues().animator.player);
+    if (decision.isAimRestart) {
+        PlayAnimation(PlayerAnimation::Aim, decision.isAimLooping,
+                      AnimationLayer::Upper, decision.aimBlendSeconds,
+                      decision.aimPlaybackSpeed);
+    }
+}
+
+Player::AnimationPreviewInfo Player::GetAnimationPreviewInfo() const
+{
+    AnimationPreviewInfo info;
+    info.stateName = AnimatorStateName(animator_.GetState());
+    info.previousStateName = AnimatorStateName(previousAnimatorState_);
+    info.stateTimeSeconds = animator_.GetStateTimeSeconds();
+    const AnimationClip& clip =
+        animationClips_[static_cast<size_t>(lowerAnimation_.currentAnimation)];
+    info.clipTimeSeconds = lowerAnimation_.currentTimeSeconds;
+    info.clipDurationSeconds = clip.durationSeconds;
+    info.blendRate = lowerAnimation_.blendRate;
+    info.speed = lastAnimatorParameters_.speed;
+    info.moveInput = lastAnimatorParameters_.moveInput;
+    info.isGrounded = lastAnimatorParameters_.isGrounded;
+    info.isAiming = lastAnimatorParameters_.isAiming ||
+                    upperAnimation_.hasCurrentAnimation;
+    info.isLooping = lowerAnimation_.isCurrentLooping;
+    info.hasAnimation = lowerAnimation_.currentAttachIndex != -1;
+    return info;
 }
 
 void Player::AttachAnimation(AnimationLayerState& layerState,
                              PlayerAnimation animation,
                              bool isLooping,
-                             bool /*isUpperLayer*/)
+                             bool /*isUpperLayer*/,
+                             float blendSeconds,
+                             float playbackSpeed)
 {
+    layerState.blendDurationSeconds = std::max(0.0f, blendSeconds);
     const AnimationClip& clip = animationClips_[static_cast<size_t>(animation)];
     if (clip.modelHandle == -1 || baseModelHandle_ == -1) {
         // アニメーションが無い場合も状態だけ進め、描画側の
@@ -64,6 +155,7 @@ void Player::AttachAnimation(AnimationLayerState& layerState,
         layerState.currentTotalTime = 0.0f;
         layerState.currentTimeSeconds = 0.0f;
         layerState.isCurrentLooping = isLooping;
+        layerState.playbackSpeed = playbackSpeed;
         layerState.blendRate = 1.0f;
         return;
     }
@@ -78,10 +170,12 @@ void Player::AttachAnimation(AnimationLayerState& layerState,
     layerState.previousTotalTime = layerState.currentTotalTime;
     layerState.previousTimeSeconds = layerState.currentTimeSeconds;
     layerState.isPreviousLooping = layerState.isCurrentLooping;
+    layerState.previousPlaybackSpeed = layerState.playbackSpeed;
 
     layerState.currentAnimation = animation;
     layerState.hasCurrentAnimation = true;
     layerState.isCurrentLooping = isLooping;
+    layerState.playbackSpeed = playbackSpeed;
     layerState.currentTimeSeconds = 0.0f;
     layerState.currentAttachIndex =
         MV1AttachAnim(baseModelHandle_, 0, clip.modelHandle, FALSE);
@@ -101,7 +195,11 @@ void Player::AttachAnimation(AnimationLayerState& layerState,
         layerState.currentAttachIndex != -1
             ? MV1GetAttachAnimTotalTime(baseModelHandle_, layerState.currentAttachIndex)
             : 0.0f;
-    layerState.blendRate = layerState.previousAttachIndex == -1 ? 1.0f : 0.0f;
+    layerState.blendRate =
+        layerState.previousAttachIndex == -1 ||
+                layerState.blendDurationSeconds <= 0.0f
+            ? 1.0f
+            : 0.0f;
 }
 
 void Player::ClearUpperAnimation()
@@ -148,12 +246,17 @@ void Player::UpdateAnimationLayer(AnimationLayerState& layerState,
         return;
     }
     layerState.blendRate =
-        std::min(1.0f, layerState.blendRate + kBlendSpeedPerSecond * deltaTime);
+        layerState.blendDurationSeconds <= 0.0f
+            ? 1.0f
+            : std::min(1.0f, layerState.blendRate +
+                                 deltaTime /
+                                     layerState.blendDurationSeconds);
 
     const AnimationClip& clip =
         animationClips_[static_cast<size_t>(layerState.currentAnimation)];
     layerState.currentTimeSeconds = AdvanceAnimationTime(
-        layerState.currentTimeSeconds, deltaTime, clip.durationSeconds,
+        layerState.currentTimeSeconds,
+        deltaTime * layerState.playbackSpeed, clip.durationSeconds,
         layerState.isCurrentLooping);
     if (layerState.currentAttachIndex != -1 && layerState.currentTotalTime > 0.0f) {
         // 見た目用に調整した再生時間を、モデル本来の総時間へ写像する。
@@ -172,8 +275,9 @@ void Player::UpdateAnimationLayer(AnimationLayerState& layerState,
         const AnimationClip& previousClip =
             animationClips_[static_cast<size_t>(layerState.previousAnimation)];
         layerState.previousTimeSeconds = AdvanceAnimationTime(
-            layerState.previousTimeSeconds, deltaTime, previousClip.durationSeconds,
-            layerState.isPreviousLooping);
+            layerState.previousTimeSeconds,
+            deltaTime * layerState.previousPlaybackSpeed,
+            previousClip.durationSeconds, layerState.isPreviousLooping);
         if (layerState.previousTotalTime > 0.0f) {
             const float previousDuration =
                 previousClip.durationSeconds > 0.0f

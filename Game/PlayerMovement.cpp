@@ -109,6 +109,9 @@ void Player::ResetForBattle()
     styleDecayTimer_ = 0.0f;
 
     ClearUpperAnimation();
+    animator_.Reset(AnimatorState::Idle);
+    previousAnimatorState_ = AnimatorState::Idle;
+    lastAnimatorParameters_ = AnimatorParameters{};
     PlayAnimation(PlayerAnimation::Idle, true, AnimationLayer::Lower);
 }
 
@@ -145,6 +148,8 @@ void Player::PreviewPlayAnimation(int animationIndex)
         static_cast<PlayerAnimation>(animationIndex);
     const bool isLooping = animation == PlayerAnimation::Idle ||
                            animation == PlayerAnimation::Move;
+    // タイトル・調整プレビューでもアニメーターの表示と食い違わないよう合わせる。
+    animator_.Reset(static_cast<AnimatorState>(animationIndex));
     PlayAnimation(animation, isLooping, AnimationLayer::Full);
 }
 
@@ -171,6 +176,8 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
         desiredMove = VScale(desiredMove, 1.0f / desiredLength);
     }
     const bool isMoving = desiredLength > 0.0001f;
+    bool dodgeTrigger = false;
+    bool jumpTrigger = false;
 
     if (input.isDodgePressed && !IsDead() && dodgeCooldownTimer_ <= 0.0f &&
         dodgeTimer_ <= 0.0f) {
@@ -183,7 +190,7 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
         if (effectManager_ != nullptr) {
             effectManager_->Play(EffectEvent::Dodge, position_, currentYaw_);
         }
-        PlayAnimation(PlayerAnimation::Dodge, false, AnimationLayer::Full);
+        dodgeTrigger = true;
     }
 
     if (IsDodging()) {
@@ -233,15 +240,6 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
                           : currentYaw_ + (difference > 0.0f ? maxStep : -maxStep);
     }
 
-    if (isOnGround_ && !IsDodging() &&
-        lowerAnimation_.currentAnimation != PlayerAnimation::Jump) {
-        if (isMoving && lowerAnimation_.currentAnimation != PlayerAnimation::Move) {
-            PlayAnimation(PlayerAnimation::Move, true, AnimationLayer::Lower);
-        } else if (!isMoving && lowerAnimation_.currentAnimation != PlayerAnimation::Idle) {
-            PlayAnimation(PlayerAnimation::Idle, true, AnimationLayer::Lower);
-        }
-    }
-
     // 着地直前・離陸直後の入力を取りこぼさないよう、短い猶予を持たせる。
     coyoteTimer_ = isOnGround_ ? kCoyoteSeconds
                                 : std::max(0.0f, coyoteTimer_ - deltaTime);
@@ -260,7 +258,7 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
         if (effectManager_ != nullptr) {
             effectManager_->Play(EffectEvent::Jump, position_, currentYaw_);
         }
-        PlayAnimation(PlayerAnimation::Jump, false, AnimationLayer::Full);
+        jumpTrigger = true;
     }
     if (!input.isJumpHeld && verticalVelocity_ > 0.0f) {
         // ボタンを離したら上昇速度に上限を掛け、小ジャンプを使い分ける。
@@ -287,12 +285,20 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
             position_.y = 0.0f;
             verticalVelocity_ = 0.0f;
             isOnGround_ = true;
-            if (!IsDodging()) {
-                PlayAnimation(isMoving ? PlayerAnimation::Move : PlayerAnimation::Idle,
-                              true, AnimationLayer::Lower);
-            }
         }
     }
 
+    // ステート選択はアニメーターへ任せる。着地したフレームでは
+    // 接地として評価されるため、移動／待機へそのまま戻る。
+    AnimatorParameters parameters;
+    parameters.speed = std::sqrt(horizontalVelocity_.x * horizontalVelocity_.x +
+                                 horizontalVelocity_.z * horizontalVelocity_.z);
+    parameters.moveInput = std::min(1.0f, desiredLength);
+    parameters.isGrounded = isOnGround_;
+    parameters.isAiming = input.isShootHeld;
+    parameters.dodgeTrigger = dodgeTrigger;
+    parameters.isDodging = IsDodging();
+    parameters.jumpTrigger = jumpTrigger;
+    UpdateAnimator(deltaTime, parameters);
     UpdateAnimation(deltaTime);
 }

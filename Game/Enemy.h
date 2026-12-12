@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "Animator.h"
 #include "DxLib.h"
 #include "SpringBone.h"
 
@@ -62,6 +63,38 @@ public:
     /// @param animationIndex 0=Idle、1=Move、2=Attack。-1なら現在のまま進める。
     void UpdatePreviewAnimation(int animationIndex, float deltaTime);
 
+    /// @brief アニメーションプレビュー用に操作パラメータで更新する。
+    /// @details 移動入力で位置と向きを進め、攻撃トリガーで攻撃する。
+    ///          ステート選択は本編と同じアニメーター評価を使う。
+    void UpdateAnimatorPreview(const AnimatorParameters& parameters,
+                               float deltaTime);
+
+    /// @brief アニメーションプレビュー表示用の状態。
+    struct AnimationPreviewInfo {
+        const char* stateName = "Idle";
+        const char* previousStateName = "Idle";
+        float stateTimeSeconds = 0.0f;
+        float clipTimeSeconds = 0.0f;
+        float clipDurationSeconds = 0.0f;
+        float blendRate = 1.0f;
+        float speed = 0.0f;
+        float moveInput = 0.0f;
+        bool isGrounded = true;
+        bool isAttacking = false;
+        bool isLooping = true;
+        bool hasAnimation = false;
+    };
+
+    /// @brief 現在のアニメーター状態をプレビュー表示用に返す。
+    AnimationPreviewInfo GetAnimationPreviewInfo() const;
+
+    /// @brief プレビュー用に位置と向きを設定する。
+    void SetPreviewPose(const VECTOR& position, float yawRadians)
+    {
+        position_ = position;
+        yaw_ = yawRadians;
+    }
+
     VECTOR GetPosition() const { return position_; }
     float GetHitPoints() const { return hitPoints_; }
     float GetMaxHitPoints() const { return maxHitPoints_; }
@@ -114,7 +147,12 @@ private:
     };
 
     void LoadAnimations(AssetManager& assetManager);
-    void PlayAnimation(EnemyAnimation animation, bool isLooping);
+    void PlayAnimation(EnemyAnimation animation, bool isLooping,
+                       float blendSeconds = 0.0f,
+                       float playbackSpeedScale = 1.0f);
+    /// @brief アニメーターを評価し、結果を反映する。
+    void UpdateAnimator(float deltaTime,
+                        const AnimatorParameters& parameters);
     void UpdateAnimation(float deltaTime);
     void RequestPathTo(const VECTOR& goal);
     bool HasLineOfSight(const VECTOR& from, const VECTOR& to) const;
@@ -131,10 +169,21 @@ private:
     std::array<AnimationClip, static_cast<size_t>(EnemyAnimation::Count)> animationClips_{};
     EnemyAnimation currentAnimation_ = EnemyAnimation::Idle;
     int attachedAnimationIndex_ = -1;
+    int previousAttachedAnimationIndex_ = -1; ///< ブレンド用に残す直前分。
+    float previousAttachedAnimationTotalTime_ = 0.0f;
+    float previousAnimationTime_ = 0.0f;
+    bool isPreviousAnimationLooping_ = true;
+    float previousPlaybackSpeed_ = 1.0f;
+    float blendRate_ = 1.0f;
+    float blendDurationSeconds_ = 0.0f;
+    float playbackSpeedScale_ = 1.0f; ///< アニメーター設定の再生速度倍率。
     int directAnimationModelHandle_ = -1; ///< アタッチ失敗時の代替描画用（借用）。
     float attachedAnimationTotalTime_ = 0.0f;
     float animationTime_ = 0.0f;
     bool isAnimationLooping_ = true;
+    BehaviorTreeAnimator animator_; ///< ステート選択はツリー評価に任せる。
+    AnimatorParameters lastAnimatorParameters_{}; ///< プレビュー表示用。
+    AnimatorState previousAnimatorState_ = AnimatorState::Idle;
 
     const NavMesh* navMesh_ = nullptr;
     VECTOR targetPosition_{};

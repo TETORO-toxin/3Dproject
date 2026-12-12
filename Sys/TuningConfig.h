@@ -386,6 +386,54 @@ struct LoadingTuning {
     float absoluteTimeoutSeconds = 15.0f;
 };
 
+/// @brief アニメーターのステート1つ分の再生設定。
+struct AnimatorStateTuning {
+    /// @brief 遷移ブレンド時間（秒）。0なら即座に切り替える。
+    /// @details 既定値は従来のブレンド速度（7.2/秒）と同等。
+    float blendSeconds = 0.139f;
+    float playbackSpeed = 1.0f; ///< 再生速度倍率。
+    bool isLooping = true;      ///< ループ再生するか。
+};
+
+/// @brief キャラクター1体分のアニメーター設定。
+/// @details ビヘイビアツリーの優先順位は
+///          回避＞ジャンプ＞攻撃＞空中保持＞移動＞待機で固定し、
+///          ここでは遷移条件のしきい値・有効無効と再生設定を変える。
+///          照準（Aim）は上半身レイヤーとして並行に評価する。
+struct CharacterAnimatorTuning {
+    float moveInputThreshold = 0.01f; ///< 移動ステートへ入る入力の大きさ。
+    bool isDodgeEnabled = true;
+    bool isJumpEnabled = true;
+    bool isAimEnabled = true;
+    bool isAttackEnabled = true;
+    bool isMoveEnabled = true;
+    AnimatorStateTuning idle;
+    AnimatorStateTuning move;
+    AnimatorStateTuning jump{0.139f, 1.0f, false};
+    AnimatorStateTuning dodge{0.139f, 1.0f, false};
+    AnimatorStateTuning aim{0.139f, 1.0f, false};
+    AnimatorStateTuning attack{0.139f, 1.0f, false};
+};
+
+/// @brief プレイヤーと敵のアニメーター設定。
+/// @details 敵は従来ブレンド無しで切り替えていたため、既定の
+///          ブレンド時間は0にして見た目を変えない。
+struct AnimatorTuning {
+    CharacterAnimatorTuning player;
+    CharacterAnimatorTuning enemy;
+
+    AnimatorTuning()
+    {
+        AnimatorStateTuning* enemyStates[] = {
+            &enemy.idle, &enemy.move, &enemy.jump,
+            &enemy.dodge, &enemy.aim, &enemy.attack,
+        };
+        for (AnimatorStateTuning* state : enemyStates) {
+            state->blendSeconds = 0.0f;
+        }
+    }
+};
+
 /// @brief 設定ファイル全体。既定値は従来の見た目・挙動と一致する。
 struct TuningValues {
     PlayerTuning player;
@@ -408,6 +456,7 @@ struct TuningValues {
     TitleTuning title;
     LoadingTuning loading;
     GameplayTuning gameplay;
+    AnimatorTuning animator;
 };
 
 /// @brief `config/tuning.json` の読み込みと実行中の再読み込み。

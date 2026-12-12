@@ -569,6 +569,51 @@ SpringBonesTuning ReadSpringBones(const JsonValue* parent)
     return result;
 }
 
+/// @brief アニメーターのステート1つ分の再生設定を読む。
+AnimatorStateTuning ReadAnimatorState(const JsonValue* parent,
+                                      const char* key,
+                                      const AnimatorStateTuning& fallback)
+{
+    const JsonValue* child = FindChild(parent, key);
+    AnimatorStateTuning result = fallback;
+    result.blendSeconds = ReadNumber(
+        child, "blendSeconds", fallback.blendSeconds, 0.0f, 2.0f);
+    result.playbackSpeed = ReadNumber(
+        child, "playbackSpeed", fallback.playbackSpeed, 0.01f, 10.0f);
+    result.isLooping = ReadBool(child, "loop", fallback.isLooping);
+    return result;
+}
+
+/// @brief キャラクター1体分のアニメーター設定を読む。
+CharacterAnimatorTuning ReadCharacterAnimator(
+    const JsonValue* parent, const char* key,
+    const CharacterAnimatorTuning& fallback)
+{
+    const JsonValue* child = FindChild(parent, key);
+    CharacterAnimatorTuning result = fallback;
+    result.moveInputThreshold = ReadNumber(
+        child, "moveInputThreshold", fallback.moveInputThreshold,
+        0.0f, 1.0f);
+    result.isDodgeEnabled =
+        ReadBool(child, "dodgeEnabled", fallback.isDodgeEnabled);
+    result.isJumpEnabled =
+        ReadBool(child, "jumpEnabled", fallback.isJumpEnabled);
+    result.isAimEnabled =
+        ReadBool(child, "aimEnabled", fallback.isAimEnabled);
+    result.isAttackEnabled =
+        ReadBool(child, "attackEnabled", fallback.isAttackEnabled);
+    result.isMoveEnabled =
+        ReadBool(child, "moveEnabled", fallback.isMoveEnabled);
+    const JsonValue* states = FindChild(child, "states");
+    result.idle = ReadAnimatorState(states, "idle", fallback.idle);
+    result.move = ReadAnimatorState(states, "move", fallback.move);
+    result.jump = ReadAnimatorState(states, "jump", fallback.jump);
+    result.dodge = ReadAnimatorState(states, "dodge", fallback.dodge);
+    result.aim = ReadAnimatorState(states, "aim", fallback.aim);
+    result.attack = ReadAnimatorState(states, "attack", fallback.attack);
+    return result;
+}
+
 /// @brief JSONの木から設定値を取り出す。欠けた項目は既定値のままにする。
 TuningValues ValuesFromJson(const JsonValue& root)
 {
@@ -1034,6 +1079,12 @@ TuningValues ValuesFromJson(const JsonValue& root)
         ReadNumber(shader, "vignette", values.shader.vignette, 0.0f, 2.0f);
     values.shader.tintColor =
         ReadColor(shader, "tintColor", values.shader.tintColor);
+
+    const JsonValue* animator = FindChild(&root, "animator");
+    values.animator.player = ReadCharacterAnimator(
+        animator, "player", values.animator.player);
+    values.animator.enemy = ReadCharacterAnimator(
+        animator, "enemy", values.animator.enemy);
     return values;
 }
 

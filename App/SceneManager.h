@@ -36,7 +36,9 @@ public:
 
     /// @brief 各オブジェクトを生成し、タイトル画面から開始できる状態にする。
     /// @param isTuningPreview 外部ツール用のプレビューモードで起動するか。
-    void Initialize(bool isTuningPreview = false);
+    /// @param isAnimationPreview 操作でアニメーションを確認するモードか。
+    void Initialize(bool isTuningPreview = false,
+                    bool isAnimationPreview = false);
 
     /// @brief 1フレーム分の更新と描画を行う。
     void Update();
@@ -52,6 +54,8 @@ private:
     void ResetBattle();
     void ResetPreview();
     void UpdatePreview(const InputState& input, float rawDeltaTime);
+    void ResetAnimationPreview();
+    void UpdateAnimationPreview(const InputState& input, float rawDeltaTime);
     int WaveCount() const;
     int TotalEnemyCount() const;
     void UpdateTitle(const InputState& input, float deltaTime);
@@ -100,6 +104,10 @@ private:
     unsigned int previousTimeMilliseconds_ = 0;
     bool isInitialized_ = false;
     bool isTuningPreview_ = false;
+    bool isAnimationPreview_ = false;
+    bool isAnimationPreviewEnemyTarget_ = false; ///< 操作対象が敵か。
+    bool isAnimationPreviewPaused_ = false;
+    float animationPreviewSpeedScale_ = 1.0f;
     float previewCameraYaw_ = 0.6f;
     float previewCameraPitch_ = 0.35f;
     float previewCameraDistance_ = 18.0f;

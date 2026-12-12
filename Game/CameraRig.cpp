@@ -420,3 +420,15 @@ VECTOR CameraRig::GetForwardXZ() const
     }
     return VGet(forward.x / length, 0.0f, forward.z / length);
 }
+
+void CameraRig::SetOrbitView(const VECTOR& position, const VECTOR& target)
+{
+    position_ = position;
+    targetPosition_ = target;
+    const VECTOR forward = VSub(target, position);
+    const float length =
+        std::sqrt(forward.x * forward.x + forward.z * forward.z);
+    if (length > 0.0001f) {
+        lastForwardXZ_ = VGet(forward.x / length, 0.0f, forward.z / length);
+    }
+}

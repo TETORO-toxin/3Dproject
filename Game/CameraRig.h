@@ -37,6 +37,10 @@ public:
                 const InputState& input,
                 float deltaTime);
 
+    /// @brief プレビュー用にカメラ位置と注視点を直接指定する。
+    /// @details 移動方向の基準（GetForwardXZ）も合わせて更新する。
+    void SetOrbitView(const VECTOR& position, const VECTOR& target);
+
     /// @brief カメラの前方をXZ平面へ投影して正規化したベクトル。
     VECTOR GetForwardXZ() const;
 
