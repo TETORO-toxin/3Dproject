@@ -160,21 +160,21 @@
   "audio": {
     "bgm": {
       "title": {
-        "path": "assets/Audio/Glacial brilliance.wav",
+        "path": "",
         "volume": 1.0
       },
       "battle": {
-        "path": "assets/Audio/銃火器・拳銃13.mp3",
+        "path": "",
         "volume": 1.0
       }
     },
     "effects": {
       "shoot": {
-        "path": "assets/Audio/audio_effects_shoot.mp3",
+        "path": "",
         "volume": 1.0
       },
       "coinThrow": {
-        "path": "assets/Audio/freesound_community-coin-flip-88793.mp3",
+        "path": "",
         "volume": 1.0
       },
       "coinHit": {
@@ -246,15 +246,15 @@
         "volume": 1.0
       },
       "titleIntroShoot": {
-        "path": "assets/Audio/銃火器・拳銃10.mp3",
+        "path": "",
         "volume": 1.0
       },
       "titleIntroReflect": {
-        "path": "assets/Audio/freesound_community-coin-flip-88793.mp3",
+        "path": "",
         "volume": 1.0
       },
       "titleLogoLand": {
-        "path": "assets/Audio/audio_effects_titleLogoLand.mp3",
+        "path": "",
         "volume": 1.0
       },
       "menuMove": {
@@ -1029,7 +1029,7 @@
     }
   },
   "title": {
-    "logoPath": "assets/THROALL`IN ロゴ.png",
+    "logoPath": "",
     "logoOffsetX": 0.0,
     "logoOffsetY": 0.0,
     "logoScale": 1.0,
