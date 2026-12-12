@@ -57,17 +57,11 @@ void Draw(const Enemy& enemy, bool isLockedOn)
     const VECTOR screenPosition = ConvWorldPosToScreenPos(headPosition);
     const int centerX = static_cast<int>(screenPosition.x);
     const int centerY = static_cast<int>(screenPosition.y);
-    // パネル全体が画面内に収まる場合だけ描く。画面外やカメラ後方の
-    // 投影結果を端へ寄せて表示しない。
-    const float panelHalfWidth =
-        static_cast<float>(layout.Scale(enemy.GetType() == EnemyType::Heavy
-                                            ? 118.0f
-                                            : 90.0f));
-    if (!ScreenProjection::IsVisible(
-            1.0f, screenPosition.x, screenPosition.y, screenPosition.z,
-            layout.screenWidth, layout.screenHeight, panelHalfWidth,
-            static_cast<float>(layout.Scale(72.0f)),
-            static_cast<float>(layout.Scale(24.0f)))) {
+    // 画面外やカメラ後方だけを弾く。呼び出し側で前方深度を確認済みのため、
+    // ここでは投影中心が画面内かだけを見る。画面端ではパネルを寄せて出す。
+    if (!ScreenProjection::IsVisible(1.0f, screenPosition.x,
+                                     screenPosition.y, layout.screenWidth,
+                                     layout.screenHeight)) {
         return;
     }
 
@@ -76,10 +70,17 @@ void Draw(const Enemy& enemy, bool isLockedOn)
     const int padding = layout.Scale(7.0f);
     const int panelWidth = barWidth + padding * 2;
     const int panelHeight = layout.Scale(40.0f);
-    const int panelX = centerX - panelWidth / 2;
+    const int panelMargin = layout.Scale(4.0f);
+    const int panelX = std::clamp(centerX - panelWidth / 2, panelMargin,
+                                  std::max(panelMargin, layout.screenWidth -
+                                                            panelWidth -
+                                                            panelMargin));
     // パネルは頭の少し上に浮かせ、モデルと重ならないようにする。
     const int panelBottom = centerY - layout.Scale(16.0f);
-    const int panelY = panelBottom - panelHeight;
+    const int panelY = std::clamp(
+        panelBottom - panelHeight, panelMargin,
+        std::max(panelMargin,
+                 layout.screenHeight - panelHeight - panelMargin));
 
     // 明滅は実時間で刻み、スローモーション中も警告として読めるようにする。
     const float pulse =
@@ -165,7 +166,9 @@ void Draw(const Enemy& enemy, bool isLockedOn)
         // 予備動作の警告。大きさと濃さを揺らし、視界の端でも気付けるようにする。
         const int warningSize =
             layout.Scale(13.0f) + static_cast<int>(3.0f * pulse * scale);
-        const int warningY = panelY - layout.Scale(isLockedOn ? 34.0f : 20.0f);
+        const int warningY = std::max(
+            layout.Scale(16.0f),
+            panelY - layout.Scale(isLockedOn ? 34.0f : 20.0f));
         UiDraw::DrawWarningMarker(centerX, warningY, warningSize,
                                   200 + static_cast<int>(55.0f * pulse));
     }

@@ -230,8 +230,8 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
     if (isOnGround_) {
         // スロープと段差へ追従する。大きく下がる場所では落下へ移る。
         // 通路の下では地面高さが頭上にあるため、そのまま下を通る。
-        const float groundHeight =
-            Arena::GroundHeight(position_.x, position_.z);
+        const float groundHeight = Arena::SupportHeight(
+            position_.x, position_.z, position_.y);
         if (groundHeight <= position_.y + 0.55f &&
             groundHeight >= position_.y - 0.9f) {
             position_.y = groundHeight;
@@ -293,11 +293,9 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
         const float previousY = position_.y;
         verticalVelocity_ += gravity * deltaTime;
         position_.y += verticalVelocity_ * deltaTime;
-        const float groundHeight =
-            Arena::GroundHeight(position_.x, position_.z);
         // 通路の下で跳んだ場合はデッキ上面へ吸い付かず、床へ着地する。
-        const float landingHeight =
-            groundHeight <= previousY + 0.35f ? groundHeight : 0.0f;
+        const float landingHeight = Arena::SupportHeight(
+            position_.x, position_.z, previousY);
         if (verticalVelocity_ <= 0.0f && position_.y <= landingHeight) {
             // 落下速度が十分なときだけ着地音を出し、小さな段差では鳴らさない。
             if (verticalVelocity_ < -3.0f) {

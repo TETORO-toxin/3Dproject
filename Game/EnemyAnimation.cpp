@@ -246,8 +246,8 @@ void Enemy::UpdateAnimatorPreview(const AnimatorParameters& parameters,
                                deltaTime;
                 Arena::ResolveCollision(
                     position_, type_ == EnemyType::Heavy ? 0.85f : 0.55f);
-                const float groundHeight =
-                    Arena::GroundHeight(position_.x, position_.z);
+                const float groundHeight = Arena::SupportHeight(
+                    position_.x, position_.z, position_.y);
                 if (groundHeight <= position_.y + 0.55f) {
                     position_.y = groundHeight;
                 }
@@ -393,8 +393,8 @@ void Enemy::UpdateAnimation(float deltaTime)
             rootDelta.z != 0.0f) {
             position_ = VAdd(position_, rootDelta);
             if (!isAirborne_) {
-                const float groundHeight =
-                    Arena::GroundHeight(position_.x, position_.z);
+                const float groundHeight = Arena::SupportHeight(
+                    position_.x, position_.z, position_.y);
                 if (groundHeight <= position_.y + 0.55f &&
                     position_.y < groundHeight) {
                     position_.y = groundHeight;

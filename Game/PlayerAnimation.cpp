@@ -275,8 +275,8 @@ void Player::UpdateAnimation(float deltaTime)
             rootDelta.z != 0.0f) {
             position_ = VAdd(position_, rootDelta);
             if (isOnGround_) {
-                const float groundHeight =
-                    Arena::GroundHeight(position_.x, position_.z);
+                const float groundHeight = Arena::SupportHeight(
+                    position_.x, position_.z, position_.y);
                 if (groundHeight <= position_.y + 0.55f) {
                     position_.y = std::max(position_.y, groundHeight);
                 }

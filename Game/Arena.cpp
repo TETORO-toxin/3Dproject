@@ -206,6 +206,35 @@ float GroundHeightAt(float x, float z)
     return ground;
 }
 
+/// @brief 現在の高さを基準にした足場高さ。
+/// @details スロープと固体台は常に対象にする。下を通れるデッキだけは、
+///          上面近くにいる場合に限るため、デッキ下の移動や着地で
+///          上面へ吸い付かない。
+float SupportHeightAt(float x, float z, float referenceY)
+{
+    float ground = 0.0f;
+    for (const Platform& platform : kPlatforms) {
+        if (!platform.isSolid && referenceY < platform.height - 0.55f) {
+            continue;
+        }
+        const bool isOn = (&platform == &kPlatforms[0])
+                              ? IsOnCentralDais(x, z)
+                              : IsInsideRect(x, z, platform.minimumX,
+                                             platform.maximumX,
+                                             platform.minimumZ,
+                                             platform.maximumZ);
+        if (isOn) {
+            ground = std::max(ground, platform.height);
+        }
+    }
+    for (const Ramp& ramp : kRamps) {
+        if (IsInRamp(x, z, ramp)) {
+            ground = std::max(ground, RampHeight(ramp, x, z));
+        }
+    }
+    return ground;
+}
+
 /// @brief 軸平行の判定から円柱を水平方向へ押し出す。
 void PushOutOfRect(VECTOR& position, float radius, float minimumX,
                    float maximumX, float minimumZ, float maximumZ)
@@ -3296,6 +3325,11 @@ float GroundHeight(float x, float z)
     return GroundHeightAt(x, z);
 }
 
+float SupportHeight(float x, float z, float referenceY)
+{
+    return SupportHeightAt(x, z, referenceY);
+}
+
 void Draw(float elapsedSeconds)
 {
     // 毎フレームの確保を避けるため、用途別のジオメトリ用バッファを使い回す。
@@ -3426,7 +3460,8 @@ void DrawContactShadow(const VECTOR& position, float radius)
     if (strength <= 0.01f || radius <= 0.0f) {
         return;
     }
-    const float ground = GroundHeightAt(position.x, position.z);
+    const float ground =
+        SupportHeightAt(position.x, position.z, position.y);
     const float heightAboveGround = std::max(position.y - ground, 0.0f);
     // 高く跳ぶほど影は薄く広がる。打ち上げ中も位置が読み取れる。
     const float spread = radius * (1.0f + heightAboveGround * 0.16f);
@@ -3479,6 +3514,40 @@ void ResolveCollision(VECTOR& position, float radius)
             PushOutOfRect(position, radius, platform.minimumX,
                           platform.maximumX, platform.minimumZ,
                           platform.maximumZ);
+        }
+    }
+
+    // スロープの側面。登り方向の面は足場だが、横と裏は固体として塞ぐ。
+    // 上面近くまで上がっていれば乗り移れるため、上面にいる移動や
+    // スロープ上からの落下は妨げない。低い入口付近は段差として登れる。
+    for (const Ramp& ramp : kRamps) {
+        if (position.x < ramp.minimumX - radius ||
+            position.x > ramp.maximumX + radius ||
+            position.z < ramp.minimumZ - radius ||
+            position.z > ramp.maximumZ + radius) {
+            continue;
+        }
+        const float clampedX =
+            std::clamp(position.x, ramp.minimumX, ramp.maximumX);
+        const float clampedZ =
+            std::clamp(position.z, ramp.minimumZ, ramp.maximumZ);
+        const float surfaceHeight = RampHeight(ramp, clampedX, clampedZ);
+        if (surfaceHeight <= 0.35f ||
+            position.y >= surfaceHeight - 0.35f) {
+            continue;
+        }
+        if (ramp.axis == 0) {
+            // Z方向へ登るスロープは、X方向の両側面から押し出す。
+            const float pushLeft = position.x - (ramp.minimumX - radius);
+            const float pushRight = (ramp.maximumX + radius) - position.x;
+            position.x = pushLeft < pushRight ? ramp.minimumX - radius
+                                              : ramp.maximumX + radius;
+        } else {
+            // X方向へ登るスロープは、Z方向の両側面から押し出す。
+            const float pushBack = position.z - (ramp.minimumZ - radius);
+            const float pushForward = (ramp.maximumZ + radius) - position.z;
+            position.z = pushBack < pushForward ? ramp.minimumZ - radius
+                                                : ramp.maximumZ + radius;
         }
     }
 
@@ -3581,7 +3650,12 @@ float RaycastDistance(const VECTOR& origin, const VECTOR& direction,
 
 bool IsPositionBlocked(float x, float z, float margin)
 {
-    const float ground = GroundHeightAt(x, z);
+    return IsPositionBlockedAtHeight(x, z, margin, GroundHeightAt(x, z));
+}
+
+bool IsPositionBlockedAtHeight(float x, float z, float margin,
+                               float ground)
+{
     for (const Obstacle& obstacle : Obstacles()) {
         if (obstacle.height > ground + 0.6f &&
             std::abs(x - obstacle.centerX) <= obstacle.halfWidth + margin &&
@@ -3621,7 +3695,9 @@ void ResolveCameraCollision(VECTOR& cameraPosition, const VECTOR& targetPosition
     }
     cameraPosition.y = std::max(
         cameraPosition.y,
-        GroundHeightAt(cameraPosition.x, cameraPosition.z) + 0.8f);
+        SupportHeightAt(cameraPosition.x, cameraPosition.z,
+                        cameraPosition.y) +
+            0.8f);
 }
 
 } // namespace Arena
