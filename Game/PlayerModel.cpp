@@ -60,12 +60,16 @@ Player::~Player()
 void Player::LoadModelAndAnimations(AssetManager& assetManager)
 {
     const PlayerTuning& tuning = tuningConfig_->GetValues().player;
-    baseModelHandle_ = assetManager.LoadModel(tuning.modelPath);
+    baseModelHandle_ = assetManager.LoadModel(
+        tuningConfig_->ResolveAssetPath(tuning.modelPath));
 
     // 銃モデルは任意。空欄や読み込み失敗時はコード描画の銃へ戻す。
     const std::string& gunModelPath = tuningConfig_->GetValues().gun.modelPath;
     gunModelHandle_ =
-        gunModelPath.empty() ? -1 : assetManager.LoadModel(gunModelPath);
+        gunModelPath.empty()
+            ? -1
+            : assetManager.LoadModel(
+                  tuningConfig_->ResolveAssetPath(gunModelPath));
 
     constexpr PlayerAnimation kAnimations[] = {
         PlayerAnimation::Idle, PlayerAnimation::Move, PlayerAnimation::Jump,
@@ -78,7 +82,8 @@ void Player::LoadModelAndAnimations(AssetManager& assetManager)
             // 空欄は「アニメーション無し」の明示指定（VRM取込時など）。
             continue;
         }
-        const int modelHandle = assetManager.LoadModel(source.path);
+        const int modelHandle = assetManager.LoadModel(
+            tuningConfig_->ResolveAssetPath(source.path));
         if (modelHandle == -1 || MV1GetAnimNum(modelHandle) == 0) {
             DebugLog::Write("Player: アニメーションを使えない path=%s\n",
                             source.path.c_str());

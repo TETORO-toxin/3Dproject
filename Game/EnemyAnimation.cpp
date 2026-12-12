@@ -63,7 +63,8 @@ void Enemy::LoadAnimations(AssetManager& assetManager)
                                ? -1
                                : assetManager.LoadFirstAvailableModel(
                                      std::vector<std::string>{
-                                         animationTuning.path,
+                                         tuningConfig_->ResolveAssetPath(
+                                             animationTuning.path),
                                          source.fallbackPath,
                                          source.variantPath});
         clip.playbackSpeed = source.playbackSpeed;

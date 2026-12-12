@@ -4,6 +4,9 @@
 #include "AssetManager.h"
 
 
+#include <filesystem>
+#include <system_error>
+
 #include "DebugLog.h"
 #include "DxLib.h"
 
@@ -23,7 +26,43 @@ int AssetManager::LoadModel(const std::string& path)
         return cached->second;
     }
 
-    const int handle = MV1LoadModel(path.c_str());
+    // MV1が参照するテクスチャは、モデルと同じフォルダか
+    // カレントディレクトリ基準で探されることがある。実行フォルダが
+    // 違っても読めるよう、絶対パス化し、読み込み中だけ
+    // モデルのフォルダへ移動する（ビューアでは見えるのに
+    // ゲームでは白くなる問題への対策）。
+    std::string loadPath = path;
+    std::filesystem::path previousDirectory;
+    bool directoryChanged = false;
+    try {
+        const std::filesystem::path modelPath =
+            std::filesystem::absolute(std::filesystem::u8path(path));
+        if (std::filesystem::is_regular_file(modelPath)) {
+            loadPath = modelPath.string();
+            std::error_code error;
+            previousDirectory = std::filesystem::current_path(error);
+            if (!error && modelPath.has_parent_path()) {
+                std::filesystem::current_path(modelPath.parent_path(),
+                                              error);
+                directoryChanged = !error;
+            }
+        }
+    } catch (...) {
+        // 変換できないパスでも終了させず、元のパスで試す。
+        loadPath = path;
+    }
+    const int handle = MV1LoadModel(loadPath.c_str());
+    if (directoryChanged) {
+        std::error_code error;
+        std::filesystem::current_path(previousDirectory, error);
+    }
+    if (handle != -1) {
+        DebugLog::Write(
+            "AssetManager: モデル読み込み path=%s materials=%d "
+            "textures=%d\n",
+            loadPath.c_str(), MV1GetMaterialNum(handle),
+            MV1GetTextureNum(handle));
+    }
     if (handle == -1) {
         // 失敗もキャッシュする。候補パスを毎回読み直して
         // ディスクI/Oとログを繰り返さないためである。
