@@ -65,8 +65,8 @@
             "J_Sec_L_SkirtBack2_end_01",
             "J_Sec_L_SkirtBack2_end_01_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
+          "stiffness": 0.6890756302521008,
+          "dragPower": 0.12373949579831933,
           "gravityPower": 0.0,
           "gravityDirection": {
             "x": 0.0,
@@ -140,8 +140,8 @@
             "J_Sec_L_SkirtFront2_end_01",
             "J_Sec_L_SkirtFront2_end_01_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
+          "stiffness": 0.5882352941176471,
+          "dragPower": 0.08382352941176471,
           "gravityPower": 0.0,
           "gravityDirection": {
             "x": 0.0,
@@ -215,8 +215,8 @@
             "J_Sec_L_SkirtSide2_end_01",
             "J_Sec_L_SkirtSide2_end_01_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
+          "stiffness": 0.6050420168067226,
+          "dragPower": 0.09579831932773109,
           "gravityPower": 0.0,
           "gravityDirection": {
             "x": 0.0,
@@ -290,8 +290,8 @@
             "J_Sec_R_SkirtBack2_end_01",
             "J_Sec_R_SkirtBack2_end_01_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
+          "stiffness": 0.5882352941176471,
+          "dragPower": 0.08382352941176471,
           "gravityPower": 0.0,
           "gravityDirection": {
             "x": 0.0,
@@ -365,8 +365,8 @@
             "J_Sec_R_SkirtFront2_end_01",
             "J_Sec_R_SkirtFront2_end_01_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
+          "stiffness": 0.6050420168067226,
+          "dragPower": 0.08382352941176471,
           "gravityPower": 0.0,
           "gravityDirection": {
             "x": 0.0,
@@ -440,8 +440,8 @@
             "J_Sec_R_SkirtSide2_end_01",
             "J_Sec_R_SkirtSide2_end_01_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
+          "stiffness": 0.6722689075630253,
+          "dragPower": 0.08382352941176471,
           "gravityPower": 0.0,
           "gravityDirection": {
             "x": 0.0,
@@ -515,8 +515,8 @@
             "J_Sec_L_SkirtBack2_end_02",
             "J_Sec_L_SkirtBack2_end_02_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
+          "stiffness": 0.6554621848739496,
+          "dragPower": 0.07184873949579831,
           "gravityPower": 0.0,
           "gravityDirection": {
             "x": 0.0,
@@ -590,8 +590,8 @@
             "J_Sec_L_SkirtFront2_end_02",
             "J_Sec_L_SkirtFront2_end_02_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
+          "stiffness": 0.6554621848739496,
+          "dragPower": 0.09579831932773109,
           "gravityPower": 0.0,
           "gravityDirection": {
             "x": 0.0,
@@ -665,8 +665,8 @@
             "J_Sec_L_SkirtSide2_end_02",
             "J_Sec_L_SkirtSide2_end_02_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
+          "stiffness": 0.5714285714285714,
+          "dragPower": 0.09579831932773109,
           "gravityPower": 0.0,
           "gravityDirection": {
             "x": 0.0,
@@ -740,8 +740,8 @@
             "J_Sec_R_SkirtBack2_end_02",
             "J_Sec_R_SkirtBack2_end_02_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
+          "stiffness": 0.6890756302521008,
+          "dragPower": 0.06785714285714285,
           "gravityPower": 0.0,
           "gravityDirection": {
             "x": 0.0,
@@ -815,8 +815,8 @@
             "J_Sec_R_SkirtFront2_end_02",
             "J_Sec_R_SkirtFront2_end_02_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
+          "stiffness": 0.7058823529411765,
+          "dragPower": 0.08382352941176471,
           "gravityPower": 0.0,
           "gravityDirection": {
             "x": 0.0,
@@ -890,8 +890,8 @@
             "J_Sec_R_SkirtSide2_end_02",
             "J_Sec_R_SkirtSide2_end_02_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
+          "stiffness": 0.6890756302521008,
+          "dragPower": 0.07983193277310925,
           "gravityPower": 0.0,
           "gravityDirection": {
             "x": 0.0,
@@ -965,8 +965,8 @@
             "J_Sec_L_SkirtBack2_end_03",
             "J_Sec_L_SkirtBack2_end_03_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
+          "stiffness": 0.6722689075630253,
+          "dragPower": 0.09180672268907562,
           "gravityPower": 0.0,
           "gravityDirection": {
             "x": 0.0,
@@ -1040,8 +1040,8 @@
             "J_Sec_L_SkirtFront2_end_03",
             "J_Sec_L_SkirtFront2_end_03_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
+          "stiffness": 0.7563025210084033,
+          "dragPower": 0.10378151260504201,
           "gravityPower": 0.0,
           "gravityDirection": {
             "x": 0.0,
@@ -1115,8 +1115,8 @@
             "J_Sec_L_SkirtSide2_end_03",
             "J_Sec_L_SkirtSide2_end_03_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
+          "stiffness": 0.6890756302521008,
+          "dragPower": 0.11974789915966386,
           "gravityPower": 0.0,
           "gravityDirection": {
             "x": 0.0,
@@ -1190,8 +1190,8 @@
             "J_Sec_R_SkirtBack2_end_03",
             "J_Sec_R_SkirtBack2_end_03_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
+          "stiffness": 0.8067226890756303,
+          "dragPower": 0.1357142857142857,
           "gravityPower": 0.0,
           "gravityDirection": {
             "x": 0.0,
@@ -1265,8 +1265,8 @@
             "J_Sec_R_SkirtFront2_end_03",
             "J_Sec_R_SkirtFront2_end_03_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
+          "stiffness": 0.7058823529411765,
+          "dragPower": 0.08781512605042018,
           "gravityPower": 0.0,
           "gravityDirection": {
             "x": 0.0,
@@ -1340,8 +1340,8 @@
             "J_Sec_R_SkirtSide2_end_03",
             "J_Sec_R_SkirtSide2_end_03_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
+          "stiffness": 0.773109243697479,
+          "dragPower": 0.12773109243697478,
           "gravityPower": 0.0,
           "gravityDirection": {
             "x": 0.0,
@@ -1415,8 +1415,8 @@
             "J_Sec_L_SkirtBack2_end_04",
             "J_Sec_L_SkirtBack2_end_04_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
+          "stiffness": 0.7394957983193278,
+          "dragPower": 0.09978991596638655,
           "gravityPower": 0.0,
           "gravityDirection": {
             "x": 0.0,
@@ -1490,8 +1490,8 @@
             "J_Sec_L_SkirtFront2_end_04",
             "J_Sec_L_SkirtFront2_end_04_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
+          "stiffness": 0.6554621848739496,
+          "dragPower": 0.09579831932773109,
           "gravityPower": 0.0,
           "gravityDirection": {
             "x": 0.0,
@@ -1565,8 +1565,8 @@
             "J_Sec_L_SkirtSide2_end_04",
             "J_Sec_L_SkirtSide2_end_04_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
+          "stiffness": 0.6890756302521008,
+          "dragPower": 0.07983193277310925,
           "gravityPower": 0.0,
           "gravityDirection": {
             "x": 0.0,
@@ -1640,8 +1640,8 @@
             "J_Sec_R_SkirtBack2_end_04",
             "J_Sec_R_SkirtBack2_end_04_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
+          "stiffness": 0.6722689075630253,
+          "dragPower": 0.06386554621848739,
           "gravityPower": 0.0,
           "gravityDirection": {
             "x": 0.0,
@@ -1715,8 +1715,8 @@
             "J_Sec_R_SkirtFront2_end_04",
             "J_Sec_R_SkirtFront2_end_04_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
+          "stiffness": 0.8067226890756303,
+          "dragPower": 0.11974789915966386,
           "gravityPower": 0.0,
           "gravityDirection": {
             "x": 0.0,
@@ -1790,8 +1790,8 @@
             "J_Sec_R_SkirtSide2_end_04",
             "J_Sec_R_SkirtSide2_end_04_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
+          "stiffness": 0.6722689075630253,
+          "dragPower": 0.09180672268907562,
           "gravityPower": 0.0,
           "gravityDirection": {
             "x": 0.0,
@@ -1865,7 +1865,7 @@
             "J_Sec_Hair3_04",
             "J_Sec_Hair3_04_end"
           ],
-          "stiffness": 0.825,
+          "stiffness": 1.0084033613445378,
           "dragPower": 0.4,
           "gravityPower": 0.0,
           "gravityDirection": {
@@ -2030,7 +2030,7 @@
             "J_Sec_Hair3_03",
             "J_Sec_Hair3_03_end"
           ],
-          "stiffness": 0.8208333,
+          "stiffness": 1.2436974789915967,
           "dragPower": 0.4,
           "gravityPower": 0.0,
           "gravityDirection": {
@@ -2195,7 +2195,7 @@
             "J_Sec_Hair3_02",
             "J_Sec_Hair3_02_end"
           ],
-          "stiffness": 0.825,
+          "stiffness": 1.3781512605042017,
           "dragPower": 0.4,
           "gravityPower": 0.0,
           "gravityDirection": {
@@ -2360,7 +2360,7 @@
             "J_Sec_Hair3_01",
             "J_Sec_Hair3_01_end"
           ],
-          "stiffness": 0.7083333,
+          "stiffness": 1.2773109243697478,
           "dragPower": 0.4,
           "gravityPower": 0.0,
           "gravityDirection": {
@@ -2525,7 +2525,7 @@
             "J_Sec_Hair3_05",
             "J_Sec_Hair3_05_end"
           ],
-          "stiffness": 0.7416667,
+          "stiffness": 1.1932773109243697,
           "dragPower": 0.4,
           "gravityPower": 0.0,
           "gravityDirection": {
@@ -2692,7 +2692,7 @@
             "J_Sec_Hair5_06",
             "J_Sec_Hair5_06_end"
           ],
-          "stiffness": 0.6041667,
+          "stiffness": 1.1932773109243697,
           "dragPower": 0.4,
           "gravityPower": 0.0,
           "gravityDirection": {
@@ -3517,14 +3517,14 @@
     },
     "animations": {
       "idle": {
-        "path": "assets/Animation/Dwarf Idle.mv1",
-        "durationSeconds": 2.0,
-        "sourcePath": "assets/models/imported/Dwarf Idle/Dwarf Idle.fbx"
+        "path": "assets/models/imported/player_animations/Dwarf_Idle_idle.mv1",
+        "durationSeconds": 6.667,
+        "sourcePath": "assets/models/imported/player_animations/Dwarf_Idle_mixamo.fbx"
       },
       "move": {
-        "path": "assets/models/mirai_move2.mv1",
-        "durationSeconds": 2.0,
-        "sourcePath": ""
+        "path": "assets/models/imported/player_animations/Walking_move.mv1",
+        "durationSeconds": 0.967,
+        "sourcePath": "assets/models/imported/player_animations/Walking_mixamo.fbx"
       },
       "jump": {
         "path": "assets/models/mirai_jump.mv1",
