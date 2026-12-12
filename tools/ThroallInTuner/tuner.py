@@ -6108,40 +6108,77 @@ class TunerApp:
                            record_history=False)
 
     def _vrm_blender_script(self):
-        return (
-            "import bpy, sys\n"
-            "argv = sys.argv[sys.argv.index('--') + 1:]\n"
-            "source, destination = argv[0], argv[1]\n"
-            "print('VRM_STAGE import', flush=True)\n"
-            "bpy.ops.wm.read_factory_settings(use_empty=True)\n"
-            "try:\n"
-            "    bpy.ops.import_scene.vrm(filepath=source)\n"
-            "except Exception:\n"
-            "    import addon_utils\n"
-            "    enabled = False\n"
-            "    for module in ('io_scene_vrm',\n"
-            "                   'bl_ext.blender_org.vrm',\n"
-            "                   'bl_ext.user_default.vrm'):\n"
-            "        try:\n"
-            "            addon_utils.enable(module, default_set=True)\n"
-            "            enabled = True\n"
-            "            break\n"
-            "        except Exception:\n"
-            "            pass\n"
-            "    if not enabled:\n"
-            "        print('VRM_ADDON_NOT_FOUND', flush=True)\n"
-            "        sys.exit(3)\n"
-            "    bpy.ops.import_scene.vrm(filepath=source)\n"
-            "print('VRM_STAGE export', flush=True)\n"
-            "bpy.ops.export_scene.fbx(filepath=destination,\n"
-            "                         use_selection=False,\n"
-            "                         object_types={'ARMATURE', 'MESH',\n"
-            "                                       'EMPTY'},\n"
-            "                         add_leaf_bones=False,\n"
-            "                         bake_anim=False,\n"
-            "                         path_mode='COPY',\n"
-            "                         axis_forward='-Z', axis_up='Y')\n"
-            "print('VRM_CONVERT_OK', flush=True)\n")
+        # 工場出荷設定へ戻すと、入れた拡張機能の有効化状態まで
+        # 落ちてしまうため使わない。既存オブジェクトの削除で空にする。
+        return """import addon_utils
+import bpy
+import os
+import sys
+import traceback
+
+argv = sys.argv[sys.argv.index('--') + 1:]
+source, destination = argv[0], argv[1]
+
+
+def fail(stage, error):
+    print('VRM_ERROR ' + stage + ': ' + repr(error), flush=True)
+    traceback.print_exc()
+    sys.exit(4 if stage == 'import' else 5)
+
+
+def vrm_operator():
+    try:
+        operator = bpy.ops.import_scene.vrm
+        operator.get_rna_type()
+        return operator
+    except Exception:
+        return None
+
+
+print('VRM_STAGE import', flush=True)
+for obj in list(bpy.data.objects):
+    bpy.data.objects.remove(obj, do_unlink=True)
+
+if vrm_operator() is None:
+    candidates = []
+    for module in addon_utils.modules():
+        name = module.__name__
+        if name == 'io_scene_vrm' or name.endswith('.vrm'):
+            candidates.append(name)
+    print('VRM_ADDON_CANDIDATES ' + ','.join(candidates), flush=True)
+    for name in candidates:
+        try:
+            addon_utils.enable(name, default_set=True)
+            print('VRM_ADDON_ENABLED ' + name, flush=True)
+        except Exception as error:
+            print('VRM_ADDON_ENABLE_FAILED ' + name + ': '
+                  + repr(error), flush=True)
+        if vrm_operator() is not None:
+            break
+if vrm_operator() is None:
+    print('VRM_ADDON_NOT_FOUND', flush=True)
+    sys.exit(3)
+try:
+    bpy.ops.import_scene.vrm(filepath=source)
+except Exception as error:
+    fail('import', error)
+print('VRM_IMPORTED_OBJECTS ' + str(len(bpy.data.objects)),
+      flush=True)
+print('VRM_STAGE export', flush=True)
+try:
+    bpy.ops.export_scene.fbx(
+        filepath=destination, use_selection=False,
+        object_types={'ARMATURE', 'MESH', 'EMPTY'},
+        add_leaf_bones=False, bake_anim=False, path_mode='COPY',
+        axis_forward='-Z', axis_up='Y')
+except Exception as error:
+    fail('export', error)
+if not os.path.isfile(destination) or os.path.getsize(destination) == 0:
+    fail('export', RuntimeError('FBXが書かれませんでした: '
+                                 + destination))
+print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
+      flush=True)
+"""
 
     def _run_blender_vrm_conversion(self, blender, vrm_path, fbx_path,
                                     timeout_seconds=600):
@@ -6227,8 +6264,8 @@ class TunerApp:
                     self._post_to_ui(
                         self._set_vrm_status,
                         "BlenderでFBXを書き出し中…", 55, True)
-                elif line not in ("VRM_CONVERT_OK",
-                                  "VRM_ADDON_NOT_FOUND"):
+                elif not line.startswith("VRM_CONVERT_OK") and \
+                        line != "VRM_ADDON_NOT_FOUND":
                     self._post_to_ui(self.log, f"[Blender] {line}")
             return_code = process.wait()
         finally:
@@ -6241,9 +6278,15 @@ class TunerApp:
                            "終わらなかったため止めました。")
         joined = "\n".join(output_lines)
         if "VRM_ADDON_NOT_FOUND" in joined:
-            return False, ("BlenderにVRM Add-onが入っていません。"
-                           "extensions.blender.org から VRM Add-on を"
-                           "入れてください。")
+            return False, ("BlenderでVRMアドオンが見つかりませんでした。"
+                           "Blenderの Preferences > Extensions で"
+                           "「VRM format」が入って有効になっているか"
+                           "確認してください。")
+        errors = [line for line in output_lines
+                  if line.startswith("VRM_ERROR ")]
+        if errors:
+            return False, ("Blender変換に失敗しました: "
+                           + errors[-1][len("VRM_ERROR "):])
         if return_code == 0 and fbx_path.exists() and \
                 fbx_path.stat().st_size > 0:
             return True, ""
