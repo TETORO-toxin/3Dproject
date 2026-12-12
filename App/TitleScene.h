@@ -156,6 +156,9 @@ private:
 
     bool introCoinSoundPlayed_ = false;
     bool introSlamSoundPlayed_ = false;
+    // 起動演出の音は、状態が戻ってもプロセス内で一度だけ鳴らす。
+    bool hasPlayedIntroCoinSound_ = false;
+    bool hasPlayedIntroSlamSound_ = false;
     float shakeSeconds_ = 0.0f;
     float mouseParallaxX_ = 0.0f;
     float mouseParallaxY_ = 0.0f;

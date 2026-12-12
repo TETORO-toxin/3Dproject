@@ -81,6 +81,9 @@ public:
     /// @param volumeScale 個別の音量倍率（0.0〜1.0）。
     void Play(SoundEffect effect, float volumeScale = 1.0f);
 
+    /// @brief BGMと効果音を全て停止する。ゲーム終了時に呼ぶ。
+    void StopAll();
+
     /// @brief ミュートを切り替える。
     void ToggleMute() { isMuted_ = !isMuted_; }
     bool IsMuted() const { return isMuted_; }
@@ -99,6 +102,8 @@ private:
         float baseVolume = 0.5f;
         float minimumIntervalSeconds = 0.0f;
         float lastPlayedSeconds = -10.0f;
+        float lastLoggedSeconds = -10.0f;
+        int suppressedLogCount = 0;
     };
 
     void LoadMusic();

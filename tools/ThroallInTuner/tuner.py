@@ -546,6 +546,7 @@ class TunerApp:
     def __init__(self, root):
         self.root = root
         self.root.title("THROALL`IN Editor")
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.root.geometry("1440x900")
         self.root.configure(bg=COLORS["window"])
         self.repository_root = find_repository_root()
@@ -2281,6 +2282,10 @@ class TunerApp:
 
     def _audio_rows(self, parent, label, path):
         body = self._section(parent, f"AudioSource: {label}")
+        if len(path) >= 2 and path[1] == "bgm":
+            self._note(body, "BGMはループ再生されます。短い効果音ファイル"
+                             "を入れると定期的に鳴り続けるため、"
+                             "効果音は下のSE欄へ入れてください。")
         self._path_row(body, "音声ファイル（空欄で合成音）", (*path, "path"),
                        [("音声", "*.wav *.mp3 *.ogg"),
                         ("すべてのファイル", "*.*")],
@@ -6089,8 +6094,23 @@ class TunerApp:
         if not file_path.exists():
             self.log(f"音声ファイルが見つかりません: {value}", "warning")
             return
+        if len(path) >= 2 and path[1] == "bgm" and \
+                file_path.suffix.lower() == ".wav":
+            try:
+                with wave.open(str(file_path), "rb") as wav_file:
+                    duration = (wav_file.getnframes() /
+                                max(1, wav_file.getframerate()))
+                if duration < 4.0:
+                    self.log(f"警告: BGM欄の音声が{duration:.2f}秒しか"
+                             "ありません。ループ再生で定期的に鳴ります。"
+                             "効果音ならSE欄へ入れてください。",
+                             "warning")
+            except (OSError, wave.Error):
+                pass
         try:
             if winsound is not None and file_path.suffix.lower() == ".wav":
+                # 前の試聴を止めてから、ループなしで1回だけ鳴らす。
+                winsound.PlaySound(None, winsound.SND_PURGE)
                 winsound.PlaySound(str(file_path),
                                    winsound.SND_FILENAME | winsound.SND_ASYNC)
             elif hasattr(os, "startfile"):
@@ -8728,7 +8748,57 @@ print('MIXAMO_OK ' + str(os.path.getsize(destination)), flush=True)
         else:
             self.launch_game(preview=True)
 
-    def stop_game(self):
+    def _kill_process_tree(self, process):
+        """ゲーム本体と子プロセスをまとめて止める。音も一緒に止まる。"""
+        if process is None or process.poll() is not None:
+            return
+        if sys.platform.startswith("win"):
+            try:
+                subprocess.run(
+                    ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    timeout=5, **self._hidden_subprocess_kwargs())
+                return
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        try:
+            process.kill()
+        except OSError:
+            pass
+
+    def _untracked_game_pids(self, executable_name):
+        """前回のエディタ等から残ったゲームプロセスのPID一覧。"""
+        if not sys.platform.startswith("win"):
+            return []
+        tracked_pid = (self.game_process.pid
+                       if self.game_process is not None else None)
+        try:
+            result = subprocess.run(
+                ["tasklist", "/FI", f"IMAGENAME eq {executable_name}",
+                 "/FO", "CSV", "/NH"],
+                capture_output=True, text=True, timeout=5,
+                **self._hidden_subprocess_kwargs())
+        except (OSError, subprocess.TimeoutExpired):
+            return []
+        pids = []
+        for line in result.stdout.splitlines():
+            parts = [part.strip().strip('"') for part in line.split('","')]
+            if len(parts) < 2 or parts[0].lower() != executable_name.lower():
+                continue
+            try:
+                pid = int(parts[1].strip('"'))
+            except ValueError:
+                continue
+            if pid != tracked_pid:
+                pids.append(pid)
+        return pids
+
+    def stop_game(self, wait=False):
+        if winsound is not None:
+            try:
+                winsound.PlaySound(None, winsound.SND_PURGE)
+            except RuntimeError:
+                pass
         if not self._is_game_running():
             self._poll_game_process()
             self._update_play_button()
@@ -8742,17 +8812,32 @@ print('MIXAMO_OK ' + str(os.path.getsize(destination)), flush=True)
             self.log(f"停止できません: {error}", "error")
             return
 
+        if wait:
+            try:
+                process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self._kill_process_tree(process)
+                try:
+                    process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    pass
+            self._poll_game_process()
+            self._update_play_button()
+            return
+
         def force_kill_if_needed():
             try:
-                process.wait(timeout=3)
+                process.wait(timeout=2)
             except subprocess.TimeoutExpired:
-                try:
-                    process.kill()
-                except OSError:
-                    pass
+                self._kill_process_tree(process)
 
         threading.Thread(target=force_kill_if_needed, daemon=True).start()
         # 終了確認とボタン復帰は _poll_game_process が行う。
+
+    def _on_close(self):
+        # エディタだけ閉じてゲームが残ると、次回起動時に音が重なる。
+        self.stop_game(wait=True)
+        self.root.destroy()
 
     def launch_game(self, preview=False, animation_preview=False):
         self._poll_game_process()
@@ -8796,6 +8881,31 @@ print('MIXAMO_OK ' + str(os.path.getsize(destination)), flush=True)
                 return False
             self.log("古い実行ファイルのまま起動します。表示モードが"
                      "効かない場合は再ビルドしてください。", "warning")
+        leftover_pids = self._untracked_game_pids(executable.name)
+        if leftover_pids:
+            self.log("前回のゲームプロセスが残っています: "
+                     + ", ".join(str(pid) for pid in leftover_pids)
+                     + "。音が重なるため、止めてから起動します。",
+                     "warning")
+            if not messagebox.askyesno(
+                    "残っているゲームプロセス",
+                    "前回のゲームが残っています（PID: "
+                    + ", ".join(str(pid) for pid in leftover_pids)
+                    + "）。\n音が重なるため、止めてから起動しますか？"):
+                self.log("起動を取り消しました。タスクマネージャーで"
+                         f"{executable.name}を終了してください。",
+                         "warning")
+                return False
+            for pid in leftover_pids:
+                try:
+                    subprocess.run(
+                        ["taskkill", "/PID", str(pid), "/T", "/F"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL, timeout=5,
+                        **self._hidden_subprocess_kwargs())
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+            time.sleep(0.3)
         arguments = [str(executable)]
         if animation_preview:
             arguments.append("--animation-preview")

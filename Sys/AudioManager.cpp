@@ -7,6 +7,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <fstream>
+#include <string>
 #include <vector>
 
 #include "DebugLog.h"
@@ -768,6 +770,179 @@ const AudioFileTuning& AudioTuningFor(const AudioTuning& audio,
     }
 }
 
+
+/// @brief ログ用の効果音名。
+const char* SoundEffectName(SoundEffect effect)
+{
+    switch (effect) {
+    case SoundEffect::Shoot: return "Shoot";
+    case SoundEffect::CoinThrow: return "CoinThrow";
+    case SoundEffect::CoinHit: return "CoinHit";
+    case SoundEffect::Reflect: return "Reflect";
+    case SoundEffect::JustReflect: return "JustReflect";
+    case SoundEffect::EnemyHit: return "EnemyHit";
+    case SoundEffect::EnemyKill: return "EnemyKill";
+    case SoundEffect::PlayerHurt: return "PlayerHurt";
+    case SoundEffect::Dodge: return "Dodge";
+    case SoundEffect::Jump: return "Jump";
+    case SoundEffect::Land: return "Land";
+    case SoundEffect::LockOn: return "LockOn";
+    case SoundEffect::WaveStart: return "WaveStart";
+    case SoundEffect::MissionClear: return "MissionClear";
+    case SoundEffect::GameOver: return "GameOver";
+    case SoundEffect::UiConfirm: return "UiConfirm";
+    case SoundEffect::EnemyShoot: return "EnemyShoot";
+    case SoundEffect::ProjectilePass: return "ProjectilePass";
+    case SoundEffect::StyleRankUp: return "StyleRankUp";
+    case SoundEffect::TitleIntroShoot: return "TitleIntroShoot";
+    case SoundEffect::TitleIntroReflect: return "TitleIntroReflect";
+    case SoundEffect::TitleLogoLand: return "TitleLogoLand";
+    case SoundEffect::MenuMove: return "MenuMove";
+    case SoundEffect::MenuConfirm: return "MenuConfirm";
+    case SoundEffect::MenuCancel: return "MenuCancel";
+    case SoundEffect::ModeSelect: return "ModeSelect";
+    case SoundEffect::LoadingStart: return "LoadingStart";
+    case SoundEffect::LoadingComplete: return "LoadingComplete";
+    case SoundEffect::BattleStart: return "BattleStart";
+    case SoundEffect::Count: return "Count";
+    }
+    return "Unknown";
+}
+
+/// @brief 同じ効果音を鳴らし直せる最短間隔。
+/// @details 起動・ロゴ・モード決定などの単発SEは、状態遷移が
+///          繰り返されても短時間に何度も鳴らないよう長めに取る。
+///          射撃など戦闘中の音は従来の間隔を維持する。
+float MinimumIntervalSeconds(SoundEffect effect, float synthesizedInterval)
+{
+    switch (effect) {
+    case SoundEffect::TitleIntroShoot:
+    case SoundEffect::TitleIntroReflect:
+    case SoundEffect::TitleLogoLand:
+    case SoundEffect::ModeSelect:
+    case SoundEffect::LoadingStart:
+    case SoundEffect::LoadingComplete:
+    case SoundEffect::BattleStart:
+        return std::max(synthesizedInterval, 1.0f);
+    case SoundEffect::WaveStart:
+    case SoundEffect::MissionClear:
+    case SoundEffect::GameOver:
+        return std::max(synthesizedInterval, 0.75f);
+    case SoundEffect::MenuConfirm:
+    case SoundEffect::MenuCancel:
+    case SoundEffect::UiConfirm:
+        return std::max(synthesizedInterval, 0.25f);
+    case SoundEffect::MenuMove:
+        return std::max(synthesizedInterval, 0.12f);
+    default:
+        return synthesizedInterval;
+    }
+}
+
+/// @brief 単発SEかどうか。重ねて鳴らさず1ボイスだけ使う。
+bool IsOneShotEffect(SoundEffect effect)
+{
+    return effect >= SoundEffect::TitleIntroShoot &&
+           effect < SoundEffect::Count;
+}
+
+/// @brief パス比較用に区切り文字と大小文字をそろえる。
+std::string NormalizePathForCompare(const std::string& path)
+{
+    std::string normalized;
+    normalized.reserve(path.size());
+    for (char character : path) {
+        if (character == '\\') {
+            character = '/';
+        }
+        if (character >= 'A' && character <= 'Z') {
+            character = static_cast<char>(character - 'A' + 'a');
+        }
+        normalized.push_back(character);
+    }
+    while (normalized.rfind("./", 0) == 0) {
+        normalized.erase(0, 2);
+    }
+    return normalized;
+}
+
+/// @brief BGM欄のファイルが、効果音欄のどれかと同じでないか調べる。
+/// @details 効果音ファイルがBGM欄へ入ると、短い音がループ再生され
+///          定期的に鳴り続ける。その場合は合成BGMへ戻す。
+bool IsEffectSoundPath(const AudioTuning& audio, const std::string& path,
+                       const char*& matchedEffectName)
+{
+    matchedEffectName = nullptr;
+    if (path.empty()) {
+        return false;
+    }
+    const std::string normalized = NormalizePathForCompare(path);
+    for (int i = 0; i < static_cast<int>(SoundEffect::Count); ++i) {
+        const SoundEffect effect = static_cast<SoundEffect>(i);
+        const std::string& effectPath =
+            AudioTuningFor(audio, effect).path;
+        if (!effectPath.empty() &&
+            NormalizePathForCompare(effectPath) == normalized) {
+            matchedEffectName = SoundEffectName(effect);
+            return true;
+        }
+    }
+    return false;
+}
+
+/// @brief WAVファイルの長さ（秒）を求める。WAV以外や壊れた場合は-1。
+float WavDurationSeconds(const std::string& path)
+{
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+        return -1.0f;
+    }
+    char header[12] = {};
+    if (!file.read(header, sizeof(header)) ||
+        std::memcmp(header, "RIFF", 4) != 0 ||
+        std::memcmp(header + 8, "WAVE", 4) != 0) {
+        return -1.0f;
+    }
+    std::uint32_t byteRate = 0;
+    std::uint32_t dataSize = 0;
+    while (file) {
+        char chunkHeader[8] = {};
+        if (!file.read(chunkHeader, sizeof(chunkHeader))) {
+            break;
+        }
+        const auto chunkSize = static_cast<std::uint32_t>(
+            static_cast<unsigned char>(chunkHeader[4]) |
+            (static_cast<unsigned char>(chunkHeader[5]) << 8) |
+            (static_cast<unsigned char>(chunkHeader[6]) << 16) |
+            (static_cast<unsigned char>(chunkHeader[7]) << 24));
+        if (std::memcmp(chunkHeader, "fmt ", 4) == 0 && chunkSize >= 16) {
+            char format[16] = {};
+            if (!file.read(format, sizeof(format))) {
+                return -1.0f;
+            }
+            byteRate = static_cast<std::uint32_t>(
+                static_cast<unsigned char>(format[8]) |
+                (static_cast<unsigned char>(format[9]) << 8) |
+                (static_cast<unsigned char>(format[10]) << 16) |
+                (static_cast<unsigned char>(format[11]) << 24));
+            file.seekg(static_cast<std::streamoff>(chunkSize - 16 +
+                                                  (chunkSize % 2)),
+                       std::ios::cur);
+        } else if (std::memcmp(chunkHeader, "data", 4) == 0) {
+            dataSize = chunkSize;
+            break;
+        } else {
+            file.seekg(static_cast<std::streamoff>(chunkSize +
+                                                  (chunkSize % 2)),
+                       std::ios::cur);
+        }
+    }
+    if (byteRate == 0 || dataSize == 0) {
+        return -1.0f;
+    }
+    return static_cast<float>(dataSize) / static_cast<float>(byteRate);
+}
+
 /// @brief 設定ファイルの音声を読み込む。空欄や失敗時は-1を返す。
 /// @details 相対パスは設定ファイルの場所基準でも探す。読めない場合は
 ///          ログへ残し、呼び出し側で合成音へ戻す。
@@ -828,15 +1003,45 @@ void AudioManager::Reload(const TuningConfig& tuningConfig)
 void AudioManager::LoadMusic()
 {
     const AudioTuning& audio = tuningConfig_->GetValues().audio;
-    titleMusicHandle_ = LoadConfiguredSound(audio.titleMusic, tuningConfig_);
-    if (titleMusicHandle_ == -1) {
-        titleMusicHandle_ = LoadPcmAsSound(SynthesizeMusic(true));
-    }
-    battleMusicHandle_ =
-        LoadConfiguredSound(audio.battleMusic, tuningConfig_);
-    if (battleMusicHandle_ == -1) {
-        battleMusicHandle_ = LoadPcmAsSound(SynthesizeMusic(false));
-    }
+    const auto loadMusic = [this, &audio](const char* label,
+                                          const AudioFileTuning& tuning,
+                                          bool isThin) {
+        if (!tuning.path.empty()) {
+            const char* matchedEffectName = nullptr;
+            if (IsEffectSoundPath(audio, tuning.path, matchedEffectName)) {
+                DebugLog::Write(
+                    "Audio: %s BGMに効果音ファイルが指定されているため"
+                    "合成BGMを使う path=%s effect=%s\n",
+                    label, tuning.path.c_str(),
+                    matchedEffectName != nullptr ? matchedEffectName : "?");
+            } else {
+                const std::string resolvedPath =
+                    tuningConfig_->ResolveAssetPath(tuning.path);
+                const float duration = WavDurationSeconds(resolvedPath);
+                if (duration > 0.0f && duration < 4.0f) {
+                    DebugLog::Write(
+                        "Audio: %s BGMが短すぎるため合成BGMを使う "
+                        "path=%s duration=%.2fs\n",
+                        label, tuning.path.c_str(), duration);
+                } else {
+                    const int handle =
+                        LoadConfiguredSound(tuning, tuningConfig_);
+                    if (handle != -1) {
+                        DebugLog::Write(
+                            "Audio: %s BGMをループ再生 path=%s "
+                            "duration=%.2fs\n",
+                            label, tuning.path.c_str(), duration);
+                        return handle;
+                    }
+                }
+            }
+        } else {
+            DebugLog::Write("Audio: %s BGMは合成音をループ再生\n", label);
+        }
+        return LoadPcmAsSound(SynthesizeMusic(isThin));
+    };
+    titleMusicHandle_ = loadMusic("title", audio.titleMusic, true);
+    battleMusicHandle_ = loadMusic("battle", audio.battleMusic, false);
 
     // 両方を同時にループさせ、音量だけで切り替えて拍をずらさない。
     if (titleMusicHandle_ != -1) {
@@ -856,14 +1061,29 @@ void AudioManager::LoadEffects()
             SynthesizeEffect(static_cast<SoundEffect>(i));
         EffectVoicePool& pool = effectPools_[i];
         pool.baseVolume = synthesized.baseVolume;
-        pool.minimumIntervalSeconds = synthesized.minimumIntervalSeconds;
+        pool.minimumIntervalSeconds = MinimumIntervalSeconds(
+            static_cast<SoundEffect>(i),
+            synthesized.minimumIntervalSeconds);
         pool.voiceCount = std::clamp(synthesized.voiceCount, 1,
                                      EffectVoicePool::kMaxVoices);
+        if (IsOneShotEffect(static_cast<SoundEffect>(i))) {
+            pool.voiceCount = 1;
+        }
+        pool.nextVoiceIndex = 0;
+        pool.lastPlayedSeconds = -10.0f;
+        pool.lastLoggedSeconds = -10.0f;
+        pool.suppressedLogCount = 0;
 
-        int originalHandle = LoadConfiguredSound(
-            AudioTuningFor(tuningConfig_->GetValues().audio,
-                           static_cast<SoundEffect>(i)),
-            tuningConfig_);
+        const AudioFileTuning& effectTuning = AudioTuningFor(
+            tuningConfig_->GetValues().audio,
+            static_cast<SoundEffect>(i));
+        if (!effectTuning.path.empty()) {
+            DebugLog::Write("Audio: SEファイル effect=%s path=%s\n",
+                            SoundEffectName(static_cast<SoundEffect>(i)),
+                            effectTuning.path.c_str());
+        }
+        int originalHandle =
+            LoadConfiguredSound(effectTuning, tuningConfig_);
         if (originalHandle == -1) {
             originalHandle = LoadPcmAsSound(synthesized.pcm);
         }
@@ -961,6 +1181,7 @@ void AudioManager::Play(SoundEffect effect, float volumeScale)
         pool.voiceCount;
     if (elapsedSeconds_ - pool.lastPlayedSeconds <
         pool.minimumIntervalSeconds) {
+        ++pool.suppressedLogCount;
         return;
     }
 
@@ -991,8 +1212,24 @@ void AudioManager::Play(SoundEffect effect, float volumeScale)
     const float volume = pool.baseVolume * masterVolume_ * configuredVolume *
                          std::clamp(volumeScale, 0.0f, 1.0f);
     ChangeVolumeSoundMem(ToDxLibVolume(volume), handle);
+    // 前回の再生状態やループ指定が残っていても、必ず頭から1回だけ鳴らす。
+    StopSoundMem(handle);
     PlaySoundMem(handle, DX_PLAYTYPE_BACK, TRUE);
     pool.lastPlayedSeconds = elapsedSeconds_;
+    if (elapsedSeconds_ - pool.lastLoggedSeconds >= 2.0f) {
+        DebugLog::Write(
+            "Audio: SE再生 effect=%s time=%.2fs suppressed=%d path=%s\n",
+            SoundEffectName(effect), elapsedSeconds_,
+            pool.suppressedLogCount,
+            tuningConfig_ != nullptr
+                ? AudioTuningFor(tuningConfig_->GetValues().audio, effect)
+                      .path.c_str()
+                : "");
+        pool.lastLoggedSeconds = elapsedSeconds_;
+        pool.suppressedLogCount = 0;
+    } else {
+        ++pool.suppressedLogCount;
+    }
 }
 
 void AudioManager::SetMasterVolume(float volume)
@@ -1001,22 +1238,43 @@ void AudioManager::SetMasterVolume(float volume)
     ApplyMusicVolumes();
 }
 
+void AudioManager::StopAll()
+{
+    titleMusicVolume_ = 0.0f;
+    battleMusicVolume_ = 0.0f;
+    if (titleMusicHandle_ != -1) {
+        ChangeVolumeSoundMem(0, titleMusicHandle_);
+        StopSoundMem(titleMusicHandle_);
+    }
+    if (battleMusicHandle_ != -1) {
+        ChangeVolumeSoundMem(0, battleMusicHandle_);
+        StopSoundMem(battleMusicHandle_);
+    }
+    for (EffectVoicePool& pool : effectPools_) {
+        for (int handle : pool.handles) {
+            if (handle != -1) {
+                StopSoundMem(handle);
+            }
+        }
+    }
+    DebugLog::Write("Audio: 全ての音声を停止 time=%.2fs\n",
+                    elapsedSeconds_);
+}
+
 void AudioManager::ReleaseAll()
 {
+    StopAll();
     if (titleMusicHandle_ != -1) {
-        StopSoundMem(titleMusicHandle_);
         DeleteSoundMem(titleMusicHandle_);
         titleMusicHandle_ = -1;
     }
     if (battleMusicHandle_ != -1) {
-        StopSoundMem(battleMusicHandle_);
         DeleteSoundMem(battleMusicHandle_);
         battleMusicHandle_ = -1;
     }
     for (EffectVoicePool& pool : effectPools_) {
         for (int& handle : pool.handles) {
             if (handle != -1) {
-                StopSoundMem(handle);
                 DeleteSoundMem(handle);
                 handle = -1;
             }
