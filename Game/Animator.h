@@ -45,6 +45,9 @@ struct AnimatorDecision {
     float blendSeconds = 0.0f;   ///< 遷移ブレンド時間。
     float playbackSpeed = 1.0f;  ///< 再生速度倍率。
     bool isLooping = true;       ///< ループ再生するか。
+    bool isRootMotionEnabled = false; ///< ルートモーションを使うか。
+    float rootMotionScale = 1.0f;     ///< ルート移動量の倍率。
+    bool isRootMotionVertical = false; ///< 上下動も位置へ反映するか。
     float stateTimeSeconds = 0.0f; ///< 現在ステートに入ってからの時間。
     /// @brief 上半身の構え（Aim）を再生し直すか。
     bool isAimRestart = false;
