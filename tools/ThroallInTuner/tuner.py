@@ -632,7 +632,24 @@ class TunerApp:
         self.redo_stack.clear()
         self._update_history_buttons()
 
+    def _on_undo_key(self, event):
+        # シェーダー編集などのテキスト欄では、その欄自身のUndoを優先する。
+        if event.widget.winfo_class() == "Text":
+            return None
+        self.undo()
+        return "break"
+
+    def _on_redo_key(self, event):
+        if event.widget.winfo_class() == "Text":
+            return None
+        self.redo()
+        return "break"
+
     def undo(self):
+        # 直近の変更が履歴へ入る前でも、まず確定してから戻す。
+        if self._history_timer is not None:
+            self.root.after_cancel(self._history_timer)
+            self.push_history()
         if len(self.undo_stack) < 2:
             return
         self.redo_stack.append(self.undo_stack.pop())
@@ -665,6 +682,12 @@ class TunerApp:
     # レイアウト
     # ------------------------------------------------------------------
     def _build_layout(self):
+        self.root.bind_all("<Control-z>", self._on_undo_key)
+        self.root.bind_all("<Control-Z>", self._on_undo_key)
+        self.root.bind_all("<Control-y>", self._on_redo_key)
+        self.root.bind_all("<Control-Y>", self._on_redo_key)
+        self.root.bind_all("<Control-Shift-z>", self._on_redo_key)
+        self.root.bind_all("<Control-Shift-Z>", self._on_redo_key)
         toolbar = ttk.Frame(self.root)
         toolbar.pack(side=tk.TOP, fill=tk.X, padx=4, pady=4)
         self.play_button = ttk.Button(
@@ -677,9 +700,9 @@ class TunerApp:
         ttk.Separator(toolbar, orient=tk.VERTICAL).pack(
             side=tk.LEFT, fill=tk.Y, padx=6)
         ttk.Button(toolbar, text="保存", command=self.save_config).pack(side=tk.LEFT)
-        self.undo_button = ttk.Button(toolbar, text="Undo", command=self.undo)
+        self.undo_button = ttk.Button(toolbar, text="Undo (Ctrl+Z)", command=self.undo)
         self.undo_button.pack(side=tk.LEFT, padx=2)
-        self.redo_button = ttk.Button(toolbar, text="Redo", command=self.redo)
+        self.redo_button = ttk.Button(toolbar, text="Redo (Ctrl+Y)", command=self.redo)
         self.redo_button.pack(side=tk.LEFT)
         ttk.Button(toolbar, text="プリセット保存",
                    command=self.save_preset).pack(side=tk.LEFT, padx=(8, 2))
