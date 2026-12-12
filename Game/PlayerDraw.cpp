@@ -12,10 +12,11 @@
 #include "../Sys/TuningConfig.h"
 #include "CameraRig.h"
 #include "GameParameters.h"
+#include "ScreenProjection.h"
 
 namespace {
 
-constexpr float kModelScale = 0.04f;
+constexpr float kModelScale = 0.024f;
 /// @brief コインの半径（m）。判定半径より小さく、見た目を主張しすぎない。
 constexpr float kCoinRadius = 0.34f;
 /// @brief コインの円周分割数。滑らかさと頂点数の釣り合いを取る。
@@ -34,8 +35,8 @@ int CalculateDrawAlpha(const VECTOR& playerPosition, const CameraRig* camera)
     const float offsetY = cameraPosition.y - playerPosition.y;
     const float offsetZ = cameraPosition.z - playerPosition.z;
 
-    constexpr float kHalfWidth = 0.6f * kModelScale;
-    constexpr float kHeight = 1.6f * kModelScale;
+    constexpr float kHalfWidth = 0.34f;
+    constexpr float kHeight = 1.7f;
     const bool isInsideModel = std::abs(offsetX) <= kHalfWidth * 0.9f &&
                                std::abs(offsetZ) <= kHalfWidth * 0.9f &&
                                offsetY >= 0.0f && offsetY <= kHeight * 1.05f;
@@ -58,8 +59,8 @@ int CalculateDrawAlpha(const VECTOR& playerPosition, const CameraRig* camera)
 /// @brief モデルが無い場合の代替表示として箱を描く。
 void DrawPlaceholder(const VECTOR& position)
 {
-    constexpr float kHalfWidth = 0.6f * kModelScale;
-    constexpr float kHeight = 1.6f * kModelScale;
+    constexpr float kHalfWidth = 0.34f;
+    constexpr float kHeight = 1.7f;
     VECTOR corners[8];
     corners[0] = VAdd(position, VGet(-kHalfWidth, 0.0f, -kHalfWidth));
     corners[1] = VAdd(position, VGet(kHalfWidth, 0.0f, -kHalfWidth));
@@ -1022,13 +1023,29 @@ void Player::DrawCombatEffects() const
         SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
     }
 
+    int screenWidth = 0;
+    int screenHeight = 0;
+    GetDrawScreenSize(&screenWidth, &screenHeight);
+    const VECTOR cameraPosition =
+        camera_ != nullptr ? camera_->GetPosition() : position_;
+    const VECTOR cameraForward =
+        camera_ != nullptr ? camera_->GetForwardVector()
+                           : VGet(0.0f, 0.0f, 1.0f);
+    const float cameraForwardLength = VSize(cameraForward);
+    const VECTOR cameraForwardUnit =
+        cameraForwardLength > 0.000001f
+            ? VScale(cameraForward, 1.0f / cameraForwardLength)
+            : VGet(0.0f, 0.0f, 1.0f);
     for (const DamageNumber& number : damageNumbers_) {
         if (number.timer <= 0.0f) {
             continue;
         }
+        const float depth =
+            VDot(cameraForwardUnit, VSub(number.position, cameraPosition));
         const VECTOR screen = ConvWorldPosToScreenPos(number.position);
-        if (screen.z <= 0.01f || std::abs(screen.x) > 10000.0f ||
-            std::abs(screen.y) > 10000.0f) {
+        if (!ScreenProjection::IsVisible(depth, screen.x, screen.y, screen.z,
+                                         screenWidth, screenHeight, 24.0f,
+                                         24.0f, 24.0f)) {
             continue;
         }
         char text[16];

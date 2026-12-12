@@ -220,7 +220,7 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
     position_.z += horizontalVelocity_.z * deltaTime;
     // 柱・遮蔽物・境界壁へめり込まないよう押し戻す。
     const VECTOR beforeCollision = position_;
-    Arena::ResolveCollision(position_, 0.55f);
+    Arena::ResolveCollision(position_, 0.42f);
     if (position_.x != beforeCollision.x) {
         horizontalVelocity_.x = 0.0f;
     }

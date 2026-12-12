@@ -24,7 +24,7 @@ float DegreesToRadians(float degrees)
 }
 // アリーナは平坦な地面（y=0）を前提とする。
 constexpr float kMinimumHeightAboveGround = 1.0f;
-constexpr float kMinimumHeightAbovePlayer = 2.2f;
+constexpr float kMinimumHeightAbovePlayer = 1.55f;
 } // namespace
 
 void CameraRig::ResetForBattle()
@@ -32,10 +32,10 @@ void CameraRig::ResetForBattle()
     // 敵のいる+Z方向を向く。オービットの中心はプレイヤーの後方に置かれるため、
     // yaw=πでカメラは-Z側に来る。
     yaw_ = DX_PI_F;
-    pitch_ = 0.18f;
-    position_ = VGet(0.0f, 4.6f, -30.0f);
+    pitch_ = 0.12f;
+    position_ = VGet(0.0f, 3.4f, -25.5f);
     velocity_ = VGet(0.0f, 0.0f, 0.0f);
-    targetPosition_ = VGet(0.0f, 1.6f, -16.0f);
+    targetPosition_ = VGet(0.0f, 1.35f, -16.0f);
     lastForwardXZ_ = VGet(0.0f, 0.0f, 1.0f);
     hasMouseCenter_ = false;
     isFrozenAbovePlayer_ = false;
@@ -105,7 +105,7 @@ void CameraRig::Update(const VECTOR& playerPosition,
         // 対象が遠いほど引き、プレイヤーと対象が同時に入る距離に置く。
         const float targetDistance = VSize(playerToTargetXZ);
         const float backDistance = std::clamp(
-            9.0f + targetDistance * 0.18f, tuning.lockOnMinimumDistance,
+            6.0f + targetDistance * 0.14f, tuning.lockOnMinimumDistance,
             tuning.lockOnMaximumDistance);
         const VECTOR cameraOffset =
             VAdd(VScale(forwardXZ, -backDistance),
@@ -114,12 +114,12 @@ void CameraRig::Update(const VECTOR& playerPosition,
         desiredPosition = VAdd(playerPosition, cameraOffset);
         // 対象だけではなく、プレイヤーとの中間寄りを見る。
         VECTOR lookPosition = VAdd(playerPosition, VScale(VSub(targetPosition, playerPosition), 0.52f));
-        lookPosition.y = std::max(lookPosition.y, playerPosition.y + 1.5f);
+        lookPosition.y = std::max(lookPosition.y, playerPosition.y + 1.25f);
         targetPosition_ = lookPosition;
         isFrozenAbovePlayer_ = false;
         // 自由視点へ戻った瞬間に視点が跳ばないよう、オービット状態を同期する。
         yaw_ = std::atan2(-forwardXZ.x, -forwardXZ.z);
-        pitch_ = 0.18f;
+        pitch_ = 0.12f;
     } else {
         if (wasTrackingTarget_) {
             // 追跡解除直後は現在の視線方向をオービット状態として引き継ぐ。
@@ -335,7 +335,7 @@ void CameraRig::Update(const VECTOR& playerPosition,
             velocity_.y *= 0.5f;
             velocity_.z *= 0.8f;
 
-            targetPosition_ = VAdd(playerPosition, VGet(0.0f, 2.0f, 0.0f));
+            targetPosition_ = VAdd(playerPosition, VGet(0.0f, 1.35f, 0.0f));
             isFrozenAbovePlayer_ = false;
         }
     }
@@ -363,7 +363,7 @@ void CameraRig::Update(const VECTOR& playerPosition,
             } else {
                 position_ = VAdd(position_, VGet(0.01f, 0.01f, 0.01f));
             }
-            targetPosition_ = VAdd(playerPosition, VGet(0.0f, 2.2f, 0.0f));
+            targetPosition_ = VAdd(playerPosition, VGet(0.0f, 1.35f, 0.0f));
         }
     }
 

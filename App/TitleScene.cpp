@@ -72,8 +72,8 @@ LogoPose PoseForState(int stateIndex)
 /// @brief 状態ごとのカメラ距離と高さ。
 void CameraForState(int stateIndex, float& radius, float& height)
 {
-    constexpr float kRadii[] = {21.0f, 16.0f, 11.5f, 12.5f, 13.5f, 8.0f};
-    constexpr float kHeights[] = {7.0f, 5.2f, 3.1f, 3.8f, 4.6f, 2.4f};
+    constexpr float kRadii[] = {17.0f, 13.0f, 9.5f, 10.5f, 11.0f, 7.0f};
+    constexpr float kHeights[] = {5.6f, 4.2f, 2.7f, 3.2f, 3.8f, 2.1f};
     const int index = std::clamp(stateIndex, 0, 5);
     radius = kRadii[index];
     height = kHeights[index];
@@ -504,8 +504,8 @@ VECTOR TitleScene::GetCameraPosition() const
         const float introRate = EaseInOut(
             stateSeconds_ /
             std::max(0.1f, TitleSettings().introSeconds * (1.4f / 2.2f)));
-        radius = Lerp(24.0f, 16.0f, introRate);
-        height = Lerp(8.5f, 5.2f, introRate);
+        radius = Lerp(20.0f, 13.0f, introRate);
+        height = Lerp(6.8f, 4.2f, introRate);
     }
     radius *= TitleSettings().cameraDistanceScale;
     height *= TitleSettings().cameraHeightScale;
@@ -525,7 +525,7 @@ VECTOR TitleScene::GetCameraPosition() const
 
 VECTOR TitleScene::GetCameraTarget() const
 {
-    return VGet(mouseParallaxX_ * 0.5f, 2.7f - mouseParallaxY_ * 0.25f, -2.0f);
+    return VGet(mouseParallaxX_ * 0.5f, 2.2f - mouseParallaxY_ * 0.25f, -2.0f);
 }
 
 void TitleScene::DrawWorldEffects() const
@@ -537,10 +537,10 @@ void TitleScene::DrawWorldEffects() const
     for (int coinIndex = 0; coinIndex < kCoinCount; ++coinIndex) {
         const float orbitAngle =
             elapsedSeconds_ * 0.85f + coinIndex * (kPi * 2.0f / kCoinCount);
-        const VECTOR center = VGet(std::cos(orbitAngle) * 2.7f,
-                                   2.9f + std::sin(elapsedSeconds_ * 1.7f +
+        const VECTOR center = VGet(std::cos(orbitAngle) * 2.2f,
+                                   2.35f + std::sin(elapsedSeconds_ * 1.7f +
                                                    coinIndex * 2.1f) * 0.35f,
-                                   -5.0f + std::sin(orbitAngle) * 2.7f);
+                                   -5.0f + std::sin(orbitAngle) * 2.2f);
         const float spinAngle = elapsedSeconds_ * 4.2f + coinIndex * 1.3f;
         const VECTOR axisU = VGet(std::cos(spinAngle), 0.0f, std::sin(spinAngle));
         const VECTOR axisV = VGet(0.0f, 1.0f, 0.0f);

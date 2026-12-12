@@ -59,6 +59,7 @@
     <ClInclude Include="Game\CameraRig.h" />
     <ClInclude Include="Game\Enemy.h" />
     <ClInclude Include="Game\EnemyHud.h" />
+    <ClInclude Include="Game\ScreenProjection.h" />
     <ClInclude Include="Game\GameParameters.h" />
     <ClInclude Include="Game\NavMesh.h" />
     <ClInclude Include="Game\Player.h" />

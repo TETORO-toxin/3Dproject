@@ -1135,6 +1135,25 @@ TuningValues ValuesFromJson(const JsonValue& root)
         animator, "player", values.animator.player);
     values.animator.enemy = ReadCharacterAnimator(
         animator, "enemy", values.animator.enemy);
+    // 旧既定値のまま保存された設定だけ、新しいモデル寸法とカメラへ移す。
+    // 1つでも手で変えた値があれば、その設定を尊重して触らない。
+    const bool isLegacyScaleAndCamera =
+        std::abs(values.player.scale - 0.04f) < 0.000001f &&
+        std::abs(values.enemy.melee.scale - 0.04f) < 0.000001f &&
+        std::abs(values.enemy.shooter.scale - 0.042f) < 0.000001f &&
+        std::abs(values.enemy.heavy.scale - 0.066f) < 0.000001f &&
+        std::abs(values.camera.normalDistance - 14.5f) < 0.0001f &&
+        std::abs(values.camera.normalHeight - 1.7f) < 0.0001f &&
+        std::abs(values.camera.lockOnMinimumDistance - 9.5f) < 0.0001f &&
+        std::abs(values.camera.lockOnMaximumDistance - 13.0f) < 0.0001f;
+    if (isLegacyScaleAndCamera) {
+        const TuningValues defaults;
+        values.player.scale = defaults.player.scale;
+        values.enemy.melee.scale = defaults.enemy.melee.scale;
+        values.enemy.shooter.scale = defaults.enemy.shooter.scale;
+        values.enemy.heavy.scale = defaults.enemy.heavy.scale;
+        values.camera = defaults.camera;
+    }
     return values;
 }
 

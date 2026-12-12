@@ -269,7 +269,7 @@ def default_config():
         "player": {
             "modelPath": "assets/models/mirai2.mv1",
             "modelSourcePath": "",
-            "scale": 0.04,
+            "scale": 0.024,
             "offset": _vec(),
             "yawOffsetDegrees": 180.0,
             "moveSpeed": 9.6,
@@ -301,17 +301,17 @@ def default_config():
             },
             "types": {
                 "melee": {
-                    "scale": 0.04, "offset": _vec(), "hitPoints": 70.0,
+                    "scale": 0.024, "offset": _vec(), "hitPoints": 70.0,
                     "moveSpeed": 4.7, "attackDamage": 12.0,
                     "attackCooldownSeconds": 1.35,
                 },
                 "shooter": {
-                    "scale": 0.042, "offset": _vec(), "hitPoints": 85.0,
+                    "scale": 0.025, "offset": _vec(), "hitPoints": 85.0,
                     "moveSpeed": 3.4, "attackDamage": 10.0,
                     "attackCooldownSeconds": 2.2,
                 },
                 "heavy": {
-                    "scale": 0.066, "offset": _vec(), "hitPoints": 280.0,
+                    "scale": 0.037, "offset": _vec(), "hitPoints": 280.0,
                     "moveSpeed": 2.3, "attackDamage": 26.0,
                     "attackCooldownSeconds": 2.0,
                 },
@@ -326,15 +326,15 @@ def default_config():
             "muzzleOffset": _vec(),
         },
         "camera": {
-            "normalDistance": 14.5,
-            "normalHeight": 1.7,
+            "normalDistance": 9.5,
+            "normalHeight": 1.35,
             "normalSideOffset": 0.0,
-            "normalFieldOfViewDegrees": 61.879441874128915,
-            "lockOnMinimumDistance": 9.5,
-            "lockOnMaximumDistance": 13.0,
-            "lockOnHeight": 3.0,
-            "lockOnSideOffset": 1.7,
-            "lockOnFieldOfViewDegrees": 59.58761069360562,
+            "normalFieldOfViewDegrees": 58.0,
+            "lockOnMinimumDistance": 6.5,
+            "lockOnMaximumDistance": 10.0,
+            "lockOnHeight": 2.2,
+            "lockOnSideOffset": 1.1,
+            "lockOnFieldOfViewDegrees": 56.0,
             "mouseSensitivity": 0.0028,
             "stickYawSpeed": 3.0,
             "stickPitchSpeed": 2.3,
@@ -531,6 +531,34 @@ def merge_defaults(loaded, defaults):
     if loaded is None:
         return copy.deepcopy(defaults)
     return loaded
+
+
+def migrate_legacy_scale_and_camera(config):
+    """旧既定値のままの設定だけ、新しい寸法とカメラへ移す。
+
+    1つでも手で変えた値があれば、その設定を尊重して触らない。
+    """
+    try:
+        legacy = (
+            config["player"]["scale"] == 0.04
+            and config["enemy"]["types"]["melee"]["scale"] == 0.04
+            and config["enemy"]["types"]["shooter"]["scale"] == 0.042
+            and config["enemy"]["types"]["heavy"]["scale"] == 0.066
+            and config["camera"]["normalDistance"] == 14.5
+            and config["camera"]["normalHeight"] == 1.7
+            and config["camera"]["lockOnMinimumDistance"] == 9.5
+            and config["camera"]["lockOnMaximumDistance"] == 13.0)
+    except (KeyError, TypeError):
+        return False
+    if not legacy:
+        return False
+    defaults = default_config()
+    config["player"]["scale"] = defaults["player"]["scale"]
+    for key in ("melee", "shooter", "heavy"):
+        config["enemy"]["types"][key]["scale"] = \
+            defaults["enemy"]["types"][key]["scale"]
+    config["camera"] = defaults["camera"]
+    return True
 
 
 def find_repository_root():
@@ -5226,7 +5254,7 @@ class TunerApp:
                                fill="#ffc4b0", font=("Yu Gothic UI", 8))
 
         # プレイヤー、敵3種、銃、コイン、カメラの模式表示。
-        player_scale = self.config["player"]["scale"] / 0.04
+        player_scale = self.config["player"]["scale"] / 0.024
         px, py = self._world_to_scene(0, -16)
         radius = max(4.0, 9.0 * player_scale)
         canvas.create_oval(px - radius, py - radius, px + radius, py + radius,
@@ -5236,9 +5264,11 @@ class TunerApp:
                 ("Melee", 6, 6, "melee"), ("Shooter", -6, 8, "shooter"),
                 ("Heavy", 0, 14, "heavy")):
             ex_px, ez_py = self._world_to_scene(ex, ez)
+            base_scale = {"melee": 0.024, "shooter": 0.025,
+                          "heavy": 0.037}[type_key]
             enemy_radius = max(4.0, 9.0 *
                                self.config["enemy"]["types"][type_key]["scale"]
-                               / 0.04)
+                               / base_scale)
             canvas.create_oval(ex_px - enemy_radius, ez_py - enemy_radius,
                                ex_px + enemy_radius, ez_py + enemy_radius,
                                fill="#ff6b6b", outline="#ffffff")
@@ -5764,28 +5794,30 @@ class TunerApp:
                               basis, width, height)
 
         player = self._player_scene_position()
-        player_ratio = self.config["player"]["scale"] / 0.04
+        player_ratio = self.config["player"]["scale"] / 0.024
         if not self._scene_model_mesh(
-                primitives, "player", player, 1.8 * player_ratio,
+                primitives, "player", player, 1.7 * player_ratio,
                 basis, width, height, ("player",),
                 self._scene_model_budgets["player"]) and \
                 not self._scene_model_billboard(
-                    primitives, "player", player, 1.8 * player_ratio,
+                    primitives, "player", player, 1.7 * player_ratio,
                     basis, width, height, ("player",)):
             self._add_capsule_3d(primitives, player, 0.42 * player_ratio,
-                                 1.8 * player_ratio, (40, 225, 255),
+                                 1.7 * player_ratio, (40, 225, 255),
                                  basis, width, height, ("player",))
         self._add_text_3d(primitives,
                           (player[0], player[1] + 2.15 * player_ratio,
                            player[2]), "Player", (189, 239, 255),
                           basis, width, height)
 
-        enemy_specs = (("melee", "Melee", (255, 95, 130), 1.8),
-                       ("shooter", "Shooter", (80, 220, 255), 1.8),
+        enemy_specs = (("melee", "Melee", (255, 95, 130), 1.85),
+                       ("shooter", "Shooter", (80, 220, 255), 1.85),
                        ("heavy", "Heavy", (255, 150, 60), 2.7))
         for type_key, label, color, body_height in enemy_specs:
             position = self._enemy_scene_position(type_key)
-            ratio = self.config["enemy"]["types"][type_key]["scale"] / 0.04
+            base_scale = {"melee": 0.024, "shooter": 0.025,
+                          "heavy": 0.037}[type_key]
+            ratio = self.config["enemy"]["types"][type_key]["scale"] / base_scale
             if not self._scene_model_mesh(
                     primitives, "enemy", position, body_height * ratio,
                     basis, width, height, ("enemy", type_key),
@@ -6110,7 +6142,7 @@ class TunerApp:
                 x1, y1 = to_side(item["z"] - item["halfDepth"], item["height"])
                 x2, y2 = to_side(item["z"] + item["halfDepth"], 0)
                 canvas.create_rectangle(x1, y1, x2, y2, fill=fill, outline="")
-        px, py = to_side(0, 1.8 * self.config["player"]["scale"] / 0.04)
+        px, py = to_side(0, 1.7 * self.config["player"]["scale"] / 0.024)
         canvas.create_rectangle(px - 5, py, px + 5, ground_y, fill="#00cdb4")
         canvas.create_text(px, py - 8, text="Player", fill="#c8fff2",
                            font=("Yu Gothic UI", 8))
@@ -6804,7 +6836,7 @@ class TunerApp:
         if not (0.3 <= height_m <= 4.0):
             height_m = 1.6
             min_y_m = 0.0
-        target_height = 1.7 if target == "player" else 2.0
+        target_height = 1.7 if target == "player" else 1.85
         scale = target_height / (height_m * 100.0)
         foot_offset = -min_y_m * 100.0 * scale
         self._apply_vrm_transform(target, scale, foot_offset)
@@ -8677,6 +8709,9 @@ print('MIXAMO_OK ' + str(os.path.getsize(destination)), flush=True)
                 loaded = json.loads(
                     self.config_path.read_text(encoding="utf-8-sig"))
                 self.config = merge_defaults(loaded, default_config())
+                if migrate_legacy_scale_and_camera(self.config):
+                    self.log("旧既定値のモデル寸法とカメラを新しい既定値へ"
+                             "移しました。保存すると設定へ残ります。", "ok")
                 self.log(f"設定を読み込みました: {self.config_path}", "ok")
             except (OSError, ValueError) as error:
                 self.config = default_config()

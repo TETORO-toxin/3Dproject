@@ -8,6 +8,7 @@
 
 #include "../Sys/UiDraw.h"
 #include "Enemy.h"
+#include "ScreenProjection.h"
 
 namespace {
 
@@ -56,10 +57,17 @@ void Draw(const Enemy& enemy, bool isLockedOn)
     const VECTOR screenPosition = ConvWorldPosToScreenPos(headPosition);
     const int centerX = static_cast<int>(screenPosition.x);
     const int centerY = static_cast<int>(screenPosition.y);
-    // 画面外の敵まで描くと端に張り付いて見えるため、余白の外は出さない。
-    const int margin = layout.Scale(90.0f);
-    if (centerX < -margin || centerX > layout.screenWidth + margin ||
-        centerY < -margin || centerY > layout.screenHeight + margin) {
+    // パネル全体が画面内に収まる場合だけ描く。画面外やカメラ後方の
+    // 投影結果を端へ寄せて表示しない。
+    const float panelHalfWidth =
+        static_cast<float>(layout.Scale(enemy.GetType() == EnemyType::Heavy
+                                            ? 118.0f
+                                            : 90.0f));
+    if (!ScreenProjection::IsVisible(
+            1.0f, screenPosition.x, screenPosition.y, screenPosition.z,
+            layout.screenWidth, layout.screenHeight, panelHalfWidth,
+            static_cast<float>(layout.Scale(72.0f)),
+            static_cast<float>(layout.Scale(24.0f)))) {
         return;
     }
 
