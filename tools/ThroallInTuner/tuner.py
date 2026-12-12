@@ -6113,6 +6113,7 @@ class TunerApp:
         return """import addon_utils
 import bpy
 import os
+import re
 import sys
 import traceback
 
@@ -6133,6 +6134,181 @@ def vrm_operator():
         return operator
     except Exception:
         return None
+
+
+
+def ascii_stem(name):
+    stem = re.sub(r'[^0-9A-Za-z_-]+', '_', name).strip('_-')
+    return stem or 'model'
+
+
+def collect_image_candidates(node_tree, visited=None):
+    # MToon等のグループ内も含め、画像テクスチャ候補を集める。
+    # メインカラー系の入力へつながるものを優先し、
+    # 法線・陰影・発光などは避ける。
+    candidates = []
+    if node_tree is None:
+        return candidates
+    if visited is None:
+        visited = set()
+    if id(node_tree) in visited:
+        return candidates
+    visited.add(id(node_tree))
+    links = list(getattr(node_tree, 'links', []))
+    for node in list(getattr(node_tree, 'nodes', [])):
+        node_type = getattr(node, 'type', '')
+        if node_type == 'GROUP':
+            candidates.extend(collect_image_candidates(
+                getattr(node, 'node_tree', None), visited))
+            continue
+        if node_type != 'TEX_IMAGE':
+            continue
+        image = getattr(node, 'image', None)
+        if image is None:
+            continue
+        score = 1
+        label = (getattr(node, 'label', '') + ' '
+                 + getattr(node, 'name', '')).lower()
+        if 'main' in label or 'diffuse' in label or 'albedo' in label:
+            score += 10
+        for link in links:
+            if getattr(link, 'from_node', None) is not node:
+                continue
+            socket = getattr(
+                getattr(link, 'to_socket', None), 'name', '').lower()
+            if any(word in socket for word in (
+                    'main tex', 'main texture', 'base color',
+                    'diffuse', 'albedo')):
+                score += 20
+            elif socket == 'color':
+                score += 8
+            elif any(word in socket for word in (
+                    'normal', 'shade', 'emission', 'matcap', 'rim',
+                    'outline', 'alpha', 'bump', 'roughness',
+                    'metallic')):
+                score -= 20
+        uv_map = ''
+        for link in links:
+            if getattr(link, 'to_node', None) is not node:
+                continue
+            if getattr(getattr(link, 'to_socket', None),
+                       'name', '') != 'Vector':
+                continue
+            from_node = getattr(link, 'from_node', None)
+            if getattr(from_node, 'type', '') == 'UVMAP':
+                uv_map = getattr(from_node, 'uv_map', '') or ''
+        candidates.append((score, image, uv_map))
+    return candidates
+
+
+def save_texture_image(image, index, texture_dir, stem):
+    # VRM内蔵テクスチャはパックされたままではFBX/MV1から
+    # 参照できないため、モデルと同じフォルダへPNGで書き出す。
+    # 連番で同名衝突を避け、名前は英数字だけにする。
+    filename = '%s_tex%02d.png' % (stem, index)
+    path = os.path.join(texture_dir, filename)
+    try:
+        image.file_format = 'PNG'
+    except Exception:
+        pass
+    image.filepath_raw = path
+    try:
+        image.save()
+    except Exception:
+        image.save_render(path)
+    if not os.path.isfile(path) or os.path.getsize(path) == 0:
+        raise RuntimeError('テクスチャを書き出せませんでした: ' + path)
+    try:
+        image.filepath = '//' + filename
+        image.reload()
+    except Exception:
+        pass
+    print('VRM_TEXTURE ' + filename, flush=True)
+    return filename
+
+
+def rewire_material(material, image, uv_map):
+    # MToon等の専用シェーダーはFBX書き出しで画像参照が
+    # 落ちるため、標準のPrincipled BSDFへつなぎ直す。
+    if not getattr(material, 'use_nodes', False):
+        return
+    node_tree = getattr(material, 'node_tree', None)
+    if node_tree is None:
+        return
+    diffuse = tuple(getattr(material, 'diffuse_color',
+                            (1.0, 1.0, 1.0, 1.0)))
+    if len(diffuse) < 4:
+        diffuse = diffuse + (1.0,) * (4 - len(diffuse))
+    node_tree.nodes.clear()
+    output = node_tree.nodes.new('ShaderNodeOutputMaterial')
+    principled = node_tree.nodes.new('ShaderNodeBsdfPrincipled')
+    node_tree.links.new(principled.outputs['BSDF'],
+                        output.inputs['Surface'])
+    base_input = principled.inputs['Base Color']
+    roughness = principled.inputs.get('Roughness')
+    if roughness is not None:
+        roughness.default_value = 1.0
+    if image is None:
+        base_input.default_value = diffuse
+        return
+    texture = node_tree.nodes.new('ShaderNodeTexImage')
+    texture.image = image
+    if uv_map:
+        uv_node = node_tree.nodes.new('ShaderNodeUVMap')
+        uv_node.uv_map = uv_map
+        node_tree.links.new(uv_node.outputs['UV'],
+                            texture.inputs['Vector'])
+    node_tree.links.new(texture.outputs['Color'], base_input)
+    alpha_input = principled.inputs.get('Alpha')
+    if alpha_input is not None and 'Alpha' in texture.outputs:
+        node_tree.links.new(texture.outputs['Alpha'], alpha_input)
+        try:
+            material.blend_method = 'BLEND'
+        except Exception:
+            pass
+    try:
+        material.diffuse_color = (1.0, 1.0, 1.0, 1.0)
+    except Exception:
+        pass
+
+
+def export_textures_and_materials():
+    texture_dir = os.path.dirname(os.path.abspath(destination))
+    os.makedirs(texture_dir, exist_ok=True)
+    stem = ascii_stem(os.path.splitext(
+        os.path.basename(destination))[0])
+    materials = []
+    seen_materials = set()
+    for obj in list(bpy.data.objects):
+        data = getattr(obj, 'data', None)
+        for material in list(getattr(data, 'materials', []) or []):
+            if material is not None and id(material) not in seen_materials:
+                seen_materials.add(id(material))
+                materials.append(material)
+    if not materials:
+        materials = list(bpy.data.materials)
+    choices = []
+    for material in materials:
+        candidates = collect_image_candidates(
+            getattr(material, 'node_tree', None))
+        candidates = [item for item in candidates if item[0] > 0]
+        if candidates:
+            candidates.sort(key=lambda item: item[0], reverse=True)
+            choices.append((material, candidates[0][1],
+                            candidates[0][2]))
+        else:
+            choices.append((material, None, ''))
+    saved = {}
+    for _material, image, _uv_map in choices:
+        if image is None or id(image) in saved:
+            continue
+        saved[id(image)] = save_texture_image(
+            image, len(saved) + 1, texture_dir, stem)
+    for material, image, uv_map in choices:
+        rewire_material(material, image, uv_map)
+    print('VRM_TEXTURES %d %s' % (len(saved), texture_dir),
+          flush=True)
+    return len(saved)
 
 
 print('VRM_STAGE import', flush=True)
@@ -6164,13 +6340,28 @@ except Exception as error:
     fail('import', error)
 print('VRM_IMPORTED_OBJECTS ' + str(len(bpy.data.objects)),
       flush=True)
+print('VRM_STAGE textures', flush=True)
+try:
+    export_textures_and_materials()
+except Exception as error:
+    fail('export', error)
 print('VRM_STAGE export', flush=True)
 try:
-    bpy.ops.export_scene.fbx(
-        filepath=destination, use_selection=False,
-        object_types={'ARMATURE', 'MESH', 'EMPTY'},
-        add_leaf_bones=False, bake_anim=False, path_mode='COPY',
-        axis_forward='-Z', axis_up='Y')
+    try:
+        bpy.ops.export_scene.fbx(
+            filepath=destination, use_selection=False,
+            object_types={'ARMATURE', 'MESH', 'EMPTY'},
+            add_leaf_bones=False, bake_anim=False, path_mode='COPY',
+            embed_textures=True,
+            axis_forward='-Z', axis_up='Y')
+    except TypeError:
+        # 古いBlenderでは埋め込み指定が無いため、外部ファイル
+        # 参照（モデルと同じフォルダのPNG）だけで書き出す。
+        bpy.ops.export_scene.fbx(
+            filepath=destination, use_selection=False,
+            object_types={'ARMATURE', 'MESH', 'EMPTY'},
+            add_leaf_bones=False, bake_anim=False, path_mode='COPY',
+            axis_forward='-Z', axis_up='Y')
 except Exception as error:
     fail('export', error)
 if not os.path.isfile(destination) or os.path.getsize(destination) == 0:
@@ -6260,10 +6451,34 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
                     self._post_to_ui(
                         self._set_vrm_status,
                         "BlenderでVRMを読み込み中…", 35, True)
+                elif line == "VRM_STAGE textures":
+                    self._post_to_ui(
+                        self._set_vrm_status,
+                        "テクスチャを書き出し中…", 48, True)
                 elif line == "VRM_STAGE export":
                     self._post_to_ui(
                         self._set_vrm_status,
                         "BlenderでFBXを書き出し中…", 55, True)
+                elif line.startswith("VRM_TEXTURES "):
+                    parts = line.split(" ", 2)
+                    try:
+                        texture_count = int(parts[1])
+                    except (IndexError, ValueError):
+                        texture_count = 0
+                    texture_dir = parts[2] if len(parts) > 2 else ""
+                    if texture_count > 0:
+                        self._post_to_ui(
+                            self.log,
+                            f"テクスチャを{texture_count}件、モデルと"
+                            f"同じフォルダへ書き出しました: "
+                            f"{texture_dir}", "ok")
+                    else:
+                        self._post_to_ui(
+                            self.log,
+                            "警告: 書き出せたテクスチャが0件です。"
+                            "モデルが白く表示される場合は、元のVRMに"
+                            "テクスチャが含まれているか確認して"
+                            "ください。", "warning")
                 elif not line.startswith("VRM_CONVERT_OK") and \
                         line != "VRM_ADDON_NOT_FOUND":
                     self._post_to_ui(self.log, f"[Blender] {line}")
