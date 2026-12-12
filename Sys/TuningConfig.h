@@ -263,13 +263,35 @@ struct WaveTuning {
 /// @details DxLibが読み込むのはコンパイル済み .pso で、.hlsl は編集用ソース。
 ///          既定では無効で、読み込みに失敗しても従来描画へ戻る。
 struct ShaderTuning {
-    bool isEnabled = false;
+    bool isEnabled = true;
     std::string path = "shaders/postprocess.pso";
     std::string sourcePath = "shaders/postprocess.hlsl";
-    float strength = 0.35f;
-    float threshold = 0.75f;
+    float strength = 1.0f; ///< ポストプロセス全体の強さ。
+    float threshold = 0.62f; ///< ブルームへ入れる明るさのしきい値。
     float vignette = 0.45f;
     TuningColor tintColor{255, 255, 255};
+    int quality = 1; ///< 0=軽量、1=標準、2=高品質。
+    float resolutionScale = 0.5f; ///< ブルーム用バッファの解像度倍率。
+    bool autoQuality = true; ///< FPS低下時にブルーム段数を落とす。
+    bool bloomEnabled = true;
+    float bloomStrength = 0.55f;
+    bool chromaticEnabled = true;
+    float chromaticStrength = 0.35f; ///< 色収差のずれ量（ピクセル換算）。
+    bool vignetteEnabled = true;
+    bool gradeEnabled = true;
+    float saturation = 1.12f;
+    float contrast = 1.06f;
+    float temperature = 0.06f; ///< 正で暖色、負で寒色へ寄せる。
+    bool grainEnabled = true;
+    float grainStrength = 0.035f;
+    bool distortionEnabled = true;
+    float distortionStrength = 0.35f; ///< 演出時の放射歪みの強さ。
+    float eventStrength = 1.0f; ///< 演出連動全体の倍率。0で無効。
+    float justEffectStrength = 1.0f;
+    float slowMotionEffectStrength = 1.0f;
+    float damageEffectStrength = 1.0f;
+    float styleEffectStrength = 1.0f;
+    float titleEffectStrength = 1.0f;
 };
 
 /// @brief UI要素1つ分の表示設定。位置は基準解像度でのピクセルオフセット。

@@ -434,13 +434,35 @@ def default_config():
             "enemy": _character_animator(0.0),
         },
         "shader": {
-            "enabled": False,
+            "enabled": True,
             "path": "shaders/postprocess.pso",
             "sourcePath": "shaders/postprocess.hlsl",
-            "strength": 0.35,
-            "threshold": 0.75,
+            "strength": 1.0,
+            "threshold": 0.62,
             "vignette": 0.45,
             "tintColor": _color(255, 255, 255),
+            "quality": 1,
+            "resolutionScale": 0.5,
+            "autoQuality": True,
+            "bloomEnabled": True,
+            "bloomStrength": 0.55,
+            "chromaticEnabled": True,
+            "chromaticStrength": 0.35,
+            "vignetteEnabled": True,
+            "gradeEnabled": True,
+            "saturation": 1.12,
+            "contrast": 1.06,
+            "temperature": 0.06,
+            "grainEnabled": True,
+            "grainStrength": 0.035,
+            "distortionEnabled": True,
+            "distortionStrength": 0.35,
+            "eventStrength": 1.0,
+            "justEffectStrength": 1.0,
+            "slowMotionEffectStrength": 1.0,
+            "damageEffectStrength": 1.0,
+            "styleEffectStrength": 1.0,
+            "titleEffectStrength": 1.0,
         },
     }
 
@@ -546,6 +568,7 @@ class TunerApp:
     def __init__(self, root):
         self.root = root
         self.root.title("THROALL`IN Editor")
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.root.geometry("1440x900")
         self.root.configure(bg=COLORS["window"])
         self.repository_root = find_repository_root()
@@ -2281,6 +2304,10 @@ class TunerApp:
 
     def _audio_rows(self, parent, label, path):
         body = self._section(parent, f"AudioSource: {label}")
+        if len(path) >= 2 and path[1] == "bgm":
+            self._note(body, "BGMはループ再生されます。短い効果音ファイル"
+                             "を入れると定期的に鳴り続けるため、"
+                             "効果音は下のSE欄へ入れてください。")
         self._path_row(body, "音声ファイル（空欄で合成音）", (*path, "path"),
                        [("音声", "*.wav *.mp3 *.ogg"),
                         ("すべてのファイル", "*.*")],
@@ -3061,27 +3088,130 @@ class TunerApp:
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def _apply_postprocess_preset(self, name):
+        presets = {
+            "subtle": {"strength": 0.7, "bloomStrength": 0.3,
+                       "threshold": 0.7, "chromaticStrength": 0.15,
+                       "vignette": 0.3, "saturation": 1.05,
+                       "contrast": 1.03, "temperature": 0.03,
+                       "grainStrength": 0.015, "distortionStrength": 0.2,
+                       "eventStrength": 0.7, "quality": 1},
+            "standard": {"strength": 1.0, "bloomStrength": 0.55,
+                         "threshold": 0.62, "chromaticStrength": 0.35,
+                         "vignette": 0.45, "saturation": 1.12,
+                         "contrast": 1.06, "temperature": 0.06,
+                         "grainStrength": 0.035, "distortionStrength": 0.35,
+                         "eventStrength": 1.0, "quality": 1},
+            "vivid": {"strength": 1.25, "bloomStrength": 0.95,
+                      "threshold": 0.5, "chromaticStrength": 0.8,
+                      "vignette": 0.65, "saturation": 1.28,
+                      "contrast": 1.14, "temperature": 0.1,
+                      "grainStrength": 0.06, "distortionStrength": 0.7,
+                      "eventStrength": 1.4, "quality": 2},
+        }
+        values = presets.get(name)
+        if not values:
+            return
+        for key, value in values.items():
+            self.set_value(("shader", key), value, record_history=False)
+        self.set_value(("shader", "enabled"), True, record_history=False)
+        self.push_history()
+        self.refresh_inspector()
+        self.log("ポストプロセスのプリセットを適用しました。"
+                 "保存すると実行中のゲームへ反映されます。")
+
     def _inspector_shaders(self, parent):
-        body = self._section(parent, "PostProcess Shader")
+        body = self._section(parent, "ポストプロセス")
         enabled = tk.BooleanVar(value=bool(self.config["shader"]["enabled"]))
         ttk.Checkbutton(
             body, text="有効にする", variable=enabled,
             command=lambda: self.set_value(("shader", "enabled"),
                                            bool(enabled.get()))).pack(anchor=tk.W)
-        self._path_row(body, "コンパイル済み（.pso）", ("shader", "path"),
+        self._note(body, "ブルームはシェーダーのコンパイル無しで効きます。"
+                         "色収差・色調補正・グレイン・歪みは .pso があれば"
+                         "シェーダーで、無ければ近似描画で出ます。"
+                         "保存すると実行中のゲームへ反映されます。"
+                         "プレビューではFキーでオン／オフ比較ができます。")
+
+        preset_row = ttk.Frame(body, style="Panel.TFrame")
+        preset_row.pack(fill=tk.X, pady=2)
+        ttk.Label(preset_row, text="プリセット", width=16).pack(side=tk.LEFT)
+        for label, preset in (("控えめ", "subtle"), ("標準", "standard"),
+                              ("派手", "vivid")):
+            ttk.Button(
+                preset_row, text=label,
+                command=lambda name=preset: self._apply_postprocess_preset(
+                    name)).pack(side=tk.LEFT, padx=2)
+
+        self._number_row(body, "全体の強さ", ("shader", "strength"), 0, 2, 0.05)
+        self._number_row(body, "品質（0軽量/1標準/2高）",
+                         ("shader", "quality"), 0, 2, 1)
+        self._number_row(body, "ブルーム解像度倍率",
+                         ("shader", "resolutionScale"), 0.125, 1, 0.125)
+        auto_quality = tk.BooleanVar(
+            value=bool(self.config["shader"]["autoQuality"]))
+        ttk.Checkbutton(
+            body, text="FPS低下時に自動で軽くする", variable=auto_quality,
+            command=lambda: self.set_value(("shader", "autoQuality"),
+                                           bool(auto_quality.get()))
+            ).pack(anchor=tk.W)
+
+        effects = self._section(parent, "効果")
+        for label, key in (("ブルーム", "bloomEnabled"),
+                           ("色収差", "chromaticEnabled"),
+                           ("ビネット", "vignetteEnabled"),
+                           ("色調補正", "gradeEnabled"),
+                           ("フィルムグレイン", "grainEnabled"),
+                           ("画面歪み", "distortionEnabled")):
+            variable = tk.BooleanVar(value=bool(self.config["shader"][key]))
+            ttk.Checkbutton(
+                effects, text=label, variable=variable,
+                command=lambda k=key, v=variable: self.set_value(
+                    ("shader", k), bool(v.get()))).pack(anchor=tk.W)
+        self._number_row(effects, "ブルームの強さ",
+                         ("shader", "bloomStrength"), 0, 2, 0.05)
+        self._number_row(effects, "ブルームのしきい値",
+                         ("shader", "threshold"), 0, 1, 0.01)
+        self._number_row(effects, "色収差の強さ",
+                         ("shader", "chromaticStrength"), 0, 4, 0.05)
+        self._number_row(effects, "ビネットの強さ",
+                         ("shader", "vignette"), 0, 2, 0.05)
+        self._number_row(effects, "彩度", ("shader", "saturation"), 0, 2, 0.01)
+        self._number_row(effects, "コントラスト",
+                         ("shader", "contrast"), 0.5, 2, 0.01)
+        self._number_row(effects, "色温度（正で暖色）",
+                         ("shader", "temperature"), -1, 1, 0.01)
+        self._number_row(effects, "グレインの強さ",
+                         ("shader", "grainStrength"), 0, 0.5, 0.005)
+        self._number_row(effects, "歪みの強さ",
+                         ("shader", "distortionStrength"), 0, 2, 0.05)
+        self._color_row(effects, "色補正の色", ("shader", "tintColor"))
+
+        events = self._section(parent, "演出連動")
+        self._note(events, "0にするとその演出は出ません。")
+        self._number_row(events, "演出全体の倍率",
+                         ("shader", "eventStrength"), 0, 2, 0.05)
+        self._number_row(events, "ジャスト反射",
+                         ("shader", "justEffectStrength"), 0, 2, 0.05)
+        self._number_row(events, "スローモーション",
+                         ("shader", "slowMotionEffectStrength"), 0, 2, 0.05)
+        self._number_row(events, "被弾",
+                         ("shader", "damageEffectStrength"), 0, 2, 0.05)
+        self._number_row(events, "スタイルランク上昇",
+                         ("shader", "styleEffectStrength"), 0, 2, 0.05)
+        self._number_row(events, "ロゴ着地・モード決定",
+                         ("shader", "titleEffectStrength"), 0, 2, 0.05)
+
+        files = self._section(parent, "シェーダーファイル")
+        self._path_row(files, "コンパイル済み（.pso）", ("shader", "path"),
                        [("ピクセルシェーダー", "*.pso"),
                         ("すべてのファイル", "*.*")])
-        self._path_row(body, "ソース（.hlsl）", ("shader", "sourcePath"),
+        self._path_row(files, "ソース（.hlsl）", ("shader", "sourcePath"),
                        [("HLSL", "*.hlsl"), ("すべてのファイル", "*.*")])
-        self._number_row(body, "強さ", ("shader", "strength"), 0, 2, 0.05)
-        self._number_row(body, "しきい値", ("shader", "threshold"), 0, 1, 0.01)
-        self._number_row(body, "ビネット", ("shader", "vignette"), 0, 2, 0.05)
-        self._color_row(body, "色補正の色", ("shader", "tintColor"))
-        self._note(body, "DxLibが読み込むのはコンパイル済み .pso です。"
-                         ".hlsl はそのままでは読めないため、Windows SDKの "
-                         "fxc で .pso へ変換してください。読み込み失敗時は"
-                         "従来描画へ戻ります。プレビューではFキーで"
-                         "オン／オフ比較ができます。")
+        self._note(files, "DxLibが読み込むのはコンパイル済み .pso です。"
+                          ".hlsl はそのままでは読めないため、Windows SDKの "
+                          "fxc で .pso へ変換してください。変換しなくても"
+                          "近似描画で効果は出ます。")
 
         editor = self._section(parent, "シェーダーコード")
         self.shader_text = tk.Text(
@@ -6089,8 +6219,23 @@ class TunerApp:
         if not file_path.exists():
             self.log(f"音声ファイルが見つかりません: {value}", "warning")
             return
+        if len(path) >= 2 and path[1] == "bgm" and \
+                file_path.suffix.lower() == ".wav":
+            try:
+                with wave.open(str(file_path), "rb") as wav_file:
+                    duration = (wav_file.getnframes() /
+                                max(1, wav_file.getframerate()))
+                if duration < 4.0:
+                    self.log(f"警告: BGM欄の音声が{duration:.2f}秒しか"
+                             "ありません。ループ再生で定期的に鳴ります。"
+                             "効果音ならSE欄へ入れてください。",
+                             "warning")
+            except (OSError, wave.Error):
+                pass
         try:
             if winsound is not None and file_path.suffix.lower() == ".wav":
+                # 前の試聴を止めてから、ループなしで1回だけ鳴らす。
+                winsound.PlaySound(None, winsound.SND_PURGE)
                 winsound.PlaySound(str(file_path),
                                    winsound.SND_FILENAME | winsound.SND_ASYNC)
             elif hasattr(os, "startfile"):
@@ -8728,7 +8873,57 @@ print('MIXAMO_OK ' + str(os.path.getsize(destination)), flush=True)
         else:
             self.launch_game(preview=True)
 
-    def stop_game(self):
+    def _kill_process_tree(self, process):
+        """ゲーム本体と子プロセスをまとめて止める。音も一緒に止まる。"""
+        if process is None or process.poll() is not None:
+            return
+        if sys.platform.startswith("win"):
+            try:
+                subprocess.run(
+                    ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    timeout=5, **self._hidden_subprocess_kwargs())
+                return
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        try:
+            process.kill()
+        except OSError:
+            pass
+
+    def _untracked_game_pids(self, executable_name):
+        """前回のエディタ等から残ったゲームプロセスのPID一覧。"""
+        if not sys.platform.startswith("win"):
+            return []
+        tracked_pid = (self.game_process.pid
+                       if self.game_process is not None else None)
+        try:
+            result = subprocess.run(
+                ["tasklist", "/FI", f"IMAGENAME eq {executable_name}",
+                 "/FO", "CSV", "/NH"],
+                capture_output=True, text=True, timeout=5,
+                **self._hidden_subprocess_kwargs())
+        except (OSError, subprocess.TimeoutExpired):
+            return []
+        pids = []
+        for line in result.stdout.splitlines():
+            parts = [part.strip().strip('"') for part in line.split('","')]
+            if len(parts) < 2 or parts[0].lower() != executable_name.lower():
+                continue
+            try:
+                pid = int(parts[1].strip('"'))
+            except ValueError:
+                continue
+            if pid != tracked_pid:
+                pids.append(pid)
+        return pids
+
+    def stop_game(self, wait=False):
+        if winsound is not None:
+            try:
+                winsound.PlaySound(None, winsound.SND_PURGE)
+            except RuntimeError:
+                pass
         if not self._is_game_running():
             self._poll_game_process()
             self._update_play_button()
@@ -8742,17 +8937,32 @@ print('MIXAMO_OK ' + str(os.path.getsize(destination)), flush=True)
             self.log(f"停止できません: {error}", "error")
             return
 
+        if wait:
+            try:
+                process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self._kill_process_tree(process)
+                try:
+                    process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    pass
+            self._poll_game_process()
+            self._update_play_button()
+            return
+
         def force_kill_if_needed():
             try:
-                process.wait(timeout=3)
+                process.wait(timeout=2)
             except subprocess.TimeoutExpired:
-                try:
-                    process.kill()
-                except OSError:
-                    pass
+                self._kill_process_tree(process)
 
         threading.Thread(target=force_kill_if_needed, daemon=True).start()
         # 終了確認とボタン復帰は _poll_game_process が行う。
+
+    def _on_close(self):
+        # エディタだけ閉じてゲームが残ると、次回起動時に音が重なる。
+        self.stop_game(wait=True)
+        self.root.destroy()
 
     def launch_game(self, preview=False, animation_preview=False):
         self._poll_game_process()
@@ -8796,6 +9006,31 @@ print('MIXAMO_OK ' + str(os.path.getsize(destination)), flush=True)
                 return False
             self.log("古い実行ファイルのまま起動します。表示モードが"
                      "効かない場合は再ビルドしてください。", "warning")
+        leftover_pids = self._untracked_game_pids(executable.name)
+        if leftover_pids:
+            self.log("前回のゲームプロセスが残っています: "
+                     + ", ".join(str(pid) for pid in leftover_pids)
+                     + "。音が重なるため、止めてから起動します。",
+                     "warning")
+            if not messagebox.askyesno(
+                    "残っているゲームプロセス",
+                    "前回のゲームが残っています（PID: "
+                    + ", ".join(str(pid) for pid in leftover_pids)
+                    + "）。\n音が重なるため、止めてから起動しますか？"):
+                self.log("起動を取り消しました。タスクマネージャーで"
+                         f"{executable.name}を終了してください。",
+                         "warning")
+                return False
+            for pid in leftover_pids:
+                try:
+                    subprocess.run(
+                        ["taskkill", "/PID", str(pid), "/T", "/F"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL, timeout=5,
+                        **self._hidden_subprocess_kwargs())
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+            time.sleep(0.3)
         arguments = [str(executable)]
         if animation_preview:
             arguments.append("--animation-preview")

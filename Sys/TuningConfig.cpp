@@ -1085,6 +1085,50 @@ TuningValues ValuesFromJson(const JsonValue& root)
         ReadNumber(shader, "vignette", values.shader.vignette, 0.0f, 2.0f);
     values.shader.tintColor =
         ReadColor(shader, "tintColor", values.shader.tintColor);
+    values.shader.quality = static_cast<int>(ReadNumber(
+        shader, "quality", static_cast<float>(values.shader.quality), 0.0f, 2.0f));
+    values.shader.resolutionScale =
+        ReadNumber(shader, "resolutionScale", values.shader.resolutionScale, 0.125f, 1.0f);
+    values.shader.autoQuality =
+        ReadBool(shader, "autoQuality", values.shader.autoQuality);
+    values.shader.bloomEnabled =
+        ReadBool(shader, "bloomEnabled", values.shader.bloomEnabled);
+    values.shader.chromaticEnabled =
+        ReadBool(shader, "chromaticEnabled", values.shader.chromaticEnabled);
+    values.shader.vignetteEnabled =
+        ReadBool(shader, "vignetteEnabled", values.shader.vignetteEnabled);
+    values.shader.gradeEnabled =
+        ReadBool(shader, "gradeEnabled", values.shader.gradeEnabled);
+    values.shader.grainEnabled =
+        ReadBool(shader, "grainEnabled", values.shader.grainEnabled);
+    values.shader.distortionEnabled =
+        ReadBool(shader, "distortionEnabled", values.shader.distortionEnabled);
+    values.shader.bloomStrength =
+        ReadNumber(shader, "bloomStrength", values.shader.bloomStrength, 0.0f, 2.0f);
+    values.shader.chromaticStrength =
+        ReadNumber(shader, "chromaticStrength", values.shader.chromaticStrength, 0.0f, 4.0f);
+    values.shader.saturation =
+        ReadNumber(shader, "saturation", values.shader.saturation, 0.0f, 2.0f);
+    values.shader.contrast =
+        ReadNumber(shader, "contrast", values.shader.contrast, 0.5f, 2.0f);
+    values.shader.temperature =
+        ReadNumber(shader, "temperature", values.shader.temperature, -1.0f, 1.0f);
+    values.shader.grainStrength =
+        ReadNumber(shader, "grainStrength", values.shader.grainStrength, 0.0f, 0.5f);
+    values.shader.distortionStrength =
+        ReadNumber(shader, "distortionStrength", values.shader.distortionStrength, 0.0f, 2.0f);
+    values.shader.eventStrength =
+        ReadNumber(shader, "eventStrength", values.shader.eventStrength, 0.0f, 2.0f);
+    values.shader.justEffectStrength =
+        ReadNumber(shader, "justEffectStrength", values.shader.justEffectStrength, 0.0f, 2.0f);
+    values.shader.slowMotionEffectStrength =
+        ReadNumber(shader, "slowMotionEffectStrength", values.shader.slowMotionEffectStrength, 0.0f, 2.0f);
+    values.shader.damageEffectStrength =
+        ReadNumber(shader, "damageEffectStrength", values.shader.damageEffectStrength, 0.0f, 2.0f);
+    values.shader.styleEffectStrength =
+        ReadNumber(shader, "styleEffectStrength", values.shader.styleEffectStrength, 0.0f, 2.0f);
+    values.shader.titleEffectStrength =
+        ReadNumber(shader, "titleEffectStrength", values.shader.titleEffectStrength, 0.0f, 2.0f);
 
     const JsonValue* animator = FindChild(&root, "animator");
     values.animator.player = ReadCharacterAnimator(

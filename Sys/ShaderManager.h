@@ -1,15 +1,17 @@
 ﻿/// @file ShaderManager.h
-/// @brief ポストプロセス用ピクセルシェーダーの読み込みと適用。
+/// @brief ポストプロセス（ブルーム、色収差、色調補正など）の描画と演出連動。
 
 #pragma once
 
 class TuningConfig;
 
-/// @brief 画面全体へピクセルシェーダーを掛ける入口。
-/// @details DxLibが読み込むのはコンパイル済み .pso バイナリで、
-///          .hlsl ソースはそのままでは読み込めない。設定が .hlsl を
-///          指している場合は同名の .pso を探す。無効・読み込み失敗時は
-///          従来描画のまま進み、ゲームを止めない。
+/// @brief 画面全体へのポストプロセスを担う。
+/// @details 3D世界を一度レンダーターゲットへ描き、合成して裏画面へ出す。
+///          UIは合成の後に描くため、文字やロゴは効果の影響を受けない。
+///          ブルームは縮小バッファとガウスフィルタと加算合成で作るため、
+///          コンパイル済みシェーダーが無くても効く。色収差・色調補正・
+///          グレイン・歪みは .pso がある場合はピクセルシェーダーで、
+///          無い場合は近似描画で出す。失敗時は従来描画へ戻し、落とさない。
 class ShaderManager {
 public:
     ShaderManager() = default;
@@ -28,25 +30,72 @@ public:
     void SetPreviewOverride(bool isEnabled) { isPreviewOverride_ = isEnabled; }
     bool IsPreviewOverrideEnabled() const { return isPreviewOverride_; }
 
-    /// @brief 描画開始。シェーダーを使う場合はオフスクリーンへ切り替える。
-    /// @return オフスクリーン描画を開始したら true。
+    /// @brief 演出量の減衰とスローモーション量の追従を進める。
+    /// @param deltaTime 実時間の経過秒。
+    /// @param slowMotionAmount 0.0〜1.0。コインのスローモーション中に上げる。
+    void UpdateEffects(float deltaTime, float slowMotionAmount);
+
+    /// @brief ジャスト反射の演出。色収差とブルーム増強とフラッシュ。
+    void TriggerJustEffect();
+    /// @brief 被弾の演出。赤い周辺フラッシュ。
+    /// @param damageRatio 最大HPに対するダメージ割合。
+    void TriggerDamageEffect(float damageRatio);
+    /// @brief スタイルランク上昇の演出。短い発光。
+    void TriggerStyleRankEffect();
+    /// @brief ロゴ着地やモード決定の演出。金色の発光と軽い歪み。
+    void TriggerTitleAccentEffect();
+
+    /// @brief 世界描画の開始。ポストプロセスを使う場合はレンダーターゲットへ切り替える。
+    /// @return レンダーターゲット描画を開始したら true。
     bool BeginFrame();
 
-    /// @brief 描画終了。オフスクリーンをシェーダー付きで画面へ出す。
+    /// @brief 世界描画を合成して裏画面へ出す。以後のUI描画は効果を受けない。
+    /// @details 既に合成済み、または開始していない場合は何もしない。
+    void CompositeWorld();
+
+    /// @brief フレーム終了。未合成ならここで合成する（UIも効果を受ける従来経路）。
     void EndFrame(float elapsedSeconds);
 
-    /// @brief シェーダーが実際に使える状態か。
+    /// @brief ポストプロセスが実際に使える状態か。
     bool IsActive() const;
+
+    /// @brief コンパイル済みシェーダーが読み込めているか。切り分け表示用。
+    bool IsShaderLoaded() const { return pixelShaderHandle_ != -1; }
 
 private:
     void ReleaseResources();
+    bool EnsureBuffers(int width, int height);
+    void DrawBloom(int width, int height, float strength);
+    void DrawFallbackGrade(int width, int height);
+    void DrawVignetteAndFlash(int width, int height);
+    void DrawGrain(int width, int height, float strength);
 
     const TuningConfig* tuningConfig_ = nullptr; ///< 借用。所有者はSceneManager。
     int pixelShaderHandle_ = -1;
     int constantBufferHandle_ = -1;
     int screenHandle_ = -1;
+    int bloomHandle_ = -1;
+    int bloomSmallHandle_ = -1;
     int screenWidth_ = 0;
     int screenHeight_ = 0;
+    int bloomWidth_ = 0;
+    int bloomHeight_ = 0;
     bool isFrameStarted_ = false;
+    bool isComposited_ = false;
     bool isPreviewOverride_ = true;
+    bool hasLoggedFallback_ = false;
+
+    // 演出量。いずれも0で無効、時間で減衰する。
+    float elapsedSeconds_ = 0.0f;
+    float chromaticPulse_ = 0.0f;
+    float bloomPulse_ = 0.0f;
+    float flashAmount_ = 0.0f;
+    float flashRed_ = 1.0f;
+    float flashGreen_ = 0.95f;
+    float flashBlue_ = 0.8f;
+    float damageAmount_ = 0.0f;
+    float distortionPulse_ = 0.0f;
+    float slowMotionAmount_ = 0.0f;
+    float smoothedFrameRate_ = 0.0f;
+    int autoQualityLevel_ = 2; ///< 自動軽量化で落とす段数。2が上限。
 };

@@ -107,7 +107,15 @@ void FormatBattleTime(char* buffer, size_t bufferSize, float seconds)
 } // namespace
 
 SceneManager::SceneManager() = default;
-SceneManager::~SceneManager() = default;
+SceneManager::~SceneManager()
+{
+    Shutdown();
+}
+
+void SceneManager::Shutdown()
+{
+    audioManager_.StopAll();
+}
 
 int SceneManager::WaveCount() const
 {
@@ -342,6 +350,38 @@ void SceneManager::Update()
     audioManager_.Update(rawDeltaTime, musicMode,
                          isCoinSlowMotion ? 1.0f : 0.0f);
 
+    // ポストプロセスの演出量を進め、発生イベントを検知する。
+    shaderManager_.UpdateEffects(rawDeltaTime,
+                                 isCoinSlowMotion ? 1.0f : 0.0f);
+    if (player_ != nullptr) {
+        if (player_->GetJustCount() > previousJustCount_) {
+            shaderManager_.TriggerJustEffect();
+        }
+        previousJustCount_ = player_->GetJustCount();
+        const float hitPoints = player_->GetHitPoints();
+        if (previousHitPoints_ >= 0.0f &&
+            hitPoints < previousHitPoints_ - 0.01f &&
+            player_->GetMaxHitPoints() > 0.0f) {
+            shaderManager_.TriggerDamageEffect(
+                (previousHitPoints_ - hitPoints) /
+                player_->GetMaxHitPoints());
+        }
+        previousHitPoints_ = hitPoints;
+        const float stylePoints = player_->GetStylePoints();
+        const int styleRank = stylePoints >= 1200.0f   ? 4
+                              : stylePoints >= 700.0f  ? 3
+                              : stylePoints >= 350.0f  ? 2
+                              : stylePoints >= 150.0f  ? 1
+                                                       : 0;
+        if (styleRank > previousStyleRank_ && currentScene_ == Scene::Battle) {
+            shaderManager_.TriggerStyleRankEffect();
+        }
+        previousStyleRank_ = styleRank;
+    }
+    if (titleScene_ != nullptr && titleScene_->ConsumeAccentEvent()) {
+        shaderManager_.TriggerTitleAccentEffect();
+    }
+
     if (isAnimationPreview_) {
         shaderManager_.BeginFrame();
         UpdateAnimationPreview(input, rawDeltaTime);
@@ -447,6 +487,8 @@ void SceneManager::UpdateTitle(const InputState& input, float deltaTime)
     titleScene_->DrawWorldEffects();
     effectManager_.Update();
     effectManager_.Draw();
+    // ロゴとメニューはポストプロセスの後に描き、読みやすさを保つ。
+    shaderManager_.CompositeWorld();
     titleScene_->DrawOverlay();
 
     if (isBattleTransition_ && titleScene_->IsBattleTransitionFinished()) {
@@ -909,6 +951,8 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
     DrawEnemyProjectiles();
     effectManager_.Update();
     effectManager_.Draw();
+    // HUDはポストプロセスの後に描き、文字の読みやすさを保つ。
+    shaderManager_.CompositeWorld();
     // 敵HUDはモデル描画の後に出し、頭上表示が体に隠れないようにする。
     for (size_t i = 0; i < enemyDrawCount; ++i) {
         const EnemyDrawInfo& info = enemyDrawInfos[i];
@@ -1448,6 +1492,8 @@ void SceneManager::DrawBattleHud() const
 
 void SceneManager::DrawResult() const
 {
+    // リザルトUIはポストプロセスの後に描く。
+    const_cast<ShaderManager&>(shaderManager_).CompositeWorld();
     const UiDraw::Layout layout = UiDraw::GetLayout();
     const float scale = layout.scale;
     const int centerX = layout.screenWidth / 2;
@@ -1783,6 +1829,7 @@ void SceneManager::UpdatePreview(const InputState& input, float rawDeltaTime)
     player_->DrawCombatEffects();
     effectManager_.Update();
     effectManager_.Draw();
+    shaderManager_.CompositeWorld();
 
     const UiDraw::Layout layout = UiDraw::GetLayout();
     const float scale = layout.scale;
@@ -1992,6 +2039,7 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
     player_->DrawCombatEffects();
     effectManager_.Update();
     effectManager_.Draw();
+    shaderManager_.CompositeWorld();
 
     // 現在のステートとパラメータを表示する。
     const UiDraw::Layout layout = UiDraw::GetLayout();
