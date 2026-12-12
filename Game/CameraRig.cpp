@@ -33,9 +33,9 @@ void CameraRig::ResetForBattle()
     // yaw=πでカメラは-Z側に来る。
     yaw_ = DX_PI_F;
     pitch_ = 0.18f;
-    position_ = VGet(0.0f, 4.6f, -14.0f);
+    position_ = VGet(0.0f, 4.6f, -30.0f);
     velocity_ = VGet(0.0f, 0.0f, 0.0f);
-    targetPosition_ = VGet(0.0f, 1.6f, 0.0f);
+    targetPosition_ = VGet(0.0f, 1.6f, -16.0f);
     lastForwardXZ_ = VGet(0.0f, 0.0f, 1.0f);
     hasMouseCenter_ = false;
     isFrozenAbovePlayer_ = false;

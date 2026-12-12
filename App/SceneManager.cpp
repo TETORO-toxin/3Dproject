@@ -201,13 +201,17 @@ void SceneManager::Initialize(bool isTuningPreview, bool isAnimationPreview)
     player_->SetEffectManager(&effectManager_);
 
     navMesh_.Initialize(100, 100, 1.0f, VGet(-50.0f, 0.0f, -50.0f));
-    // 柱と遮蔽物のセルを通行不可にし、敵が造形を抜けて追跡しないようにする。
+    // 固定レイアウトの高さと構造物をNavMeshへ写す。高さ差の大きいセル間は
+    // 崖として通れないため、敵はスロープ経由で高台へ上がる。
     for (int cellZ = 0; cellZ < 100; ++cellZ) {
         for (int cellX = 0; cellX < 100; ++cellX) {
             const VECTOR cellCenter = navMesh_.CellToWorld(cellX, cellZ);
-            if (std::abs(cellCenter.x) > Arena::kHalfSize ||
-                std::abs(cellCenter.z) > Arena::kHalfSize ||
-                Arena::IsPositionBlocked(cellCenter.x, cellCenter.z, 0.55f)) {
+            navMesh_.SetGroundHeight(
+                cellX, cellZ,
+                Arena::GroundHeight(cellCenter.x, cellCenter.z));
+            if (std::abs(cellCenter.x) > Arena::kHalfSize - 0.5f ||
+                std::abs(cellCenter.z) > Arena::kHalfSize - 0.5f ||
+                Arena::IsPositionBlocked(cellCenter.x, cellCenter.z, 0.45f)) {
                 navMesh_.SetBlocked(cellX, cellZ, true);
             }
         }
@@ -270,7 +274,10 @@ void SceneManager::SpawnWave(int wave, bool playStartSound)
     // 出現地点はプレイヤーから遠い順に使い、出現直後の即攻撃を避ける。
     std::vector<VECTOR> spawnPoints;
     for (const TuningVector3& point : tuning.spawnPoints) {
-        spawnPoints.push_back(VGet(point.x, point.y, point.z));
+        // 高台のスポーン地点でも地面へ合わせる。
+        spawnPoints.push_back(VGet(point.x,
+                                   Arena::GroundHeight(point.x, point.z),
+                                   point.z));
     }
     if (spawnPoints.empty()) {
         spawnPoints.push_back(VGet(0.0f, 0.0f, 28.0f));
@@ -430,7 +437,7 @@ void SceneManager::UpdateTitle(const InputState& input, float deltaTime)
         // 背景用にプレイヤーを中央へ置き、待機モーションを再生する。
         titleBackdropReady_ = true;
         camera_->ResetForBattle();
-        player_->SetPreviewPose(VGet(0.0f, 0.0f, 0.0f), 0.0f);
+        player_->SetPreviewPose(VGet(0.0f, 0.0f, -16.0f), 0.0f);
         player_->PreviewPlayAnimation(0);
         for (const std::unique_ptr<Enemy>& enemy : enemies_) {
             enemy->UpdatePreviewAnimation(0, 0.0f);
@@ -476,7 +483,7 @@ void SceneManager::UpdateTitle(const InputState& input, float deltaTime)
                                       titleScene_->GetCameraTarget());
     Arena::Draw(titleElapsedSeconds_);
     player_->SetPreviewPose(
-        VGet(0.0f, 0.0f, 0.0f),
+        VGet(0.0f, 1.2f, -5.0f), // 中央基壇の南側、反応炉の前
         std::sin(titleElapsedSeconds_ * 0.35f) * 0.45f);
     player_->UpdatePreviewAnimation(deltaTime);
     for (const std::unique_ptr<Enemy>& enemy : enemies_) {
@@ -838,8 +845,6 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
         }
     }
 
-    Arena::Draw(battleTimeSeconds_);
-
     if (input.isLockOnPressed) {
         lockOnTarget_ = lockOnTarget_ != nullptr ? nullptr : FindLockOnCandidate();
         if (lockOnTarget_ != nullptr) {
@@ -860,6 +865,10 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
         camera_->Update(playerPosition, VGet(0.0f, 0.0f, 0.0f),
                         false, input, rawDeltaTime);
     }
+
+    // カメラを確定してからステージを描く。更新前に描くと前フレームや
+    // タイトルのカメラで描かれ、戦闘でステージだけ消えたように見える。
+    Arena::Draw(battleTimeSeconds_);
 
     for (const std::unique_ptr<Enemy>& enemy : enemies_) {
         enemy->SetTargetPosition(playerPosition);
@@ -1427,6 +1436,8 @@ void SceneManager::DrawBattleHud() const
         UiDraw::EndElement();
     }
 
+#ifdef _DEBUG
+    // FPSとデバッグ数値はDebugビルドだけ。Releaseでは設定が有効でも出さない。
     if (tuningConfig_.GetValues().gameplay.showFps) {
         UiDraw::DrawTextFormat(layout.screenWidth - margin, margin,
                                UiDraw::ColorCyan(),
@@ -1434,7 +1445,6 @@ void SceneManager::DrawBattleHud() const
                                UiDraw::TextAlign::Right, "FPS %.0f",
                                smoothedFrameRate_);
     }
-    // デバッグ数値は設定で切り替えられる。既定ではDebugビルド相当の表示。
     if (tuningConfig_.GetValues().gameplay.showDebugHud) {
         const int panelWidth = layout.Scale(258.0f);
         const int panelHeight = layout.Scale(124.0f);
@@ -1488,6 +1498,7 @@ void SceneManager::DrawBattleHud() const
                                playerPosition.x, playerPosition.y,
                                playerPosition.z);
     }
+#endif
 }
 
 void SceneManager::DrawResult() const
@@ -1644,7 +1655,7 @@ void SceneManager::ResetPreview()
     player_->SetAudioManager(&audioManager_);
     player_->SetEffectManager(&effectManager_);
     player_->ResetForBattle();
-    player_->SetPreviewPose(VGet(0.0f, 0.0f, 0.0f), 0.0f);
+    player_->SetPreviewPose(VGet(0.0f, 0.0f, -16.0f), 0.0f);
 
     enemies_.clear();
     enemyProjectiles_.clear();
@@ -1653,9 +1664,9 @@ void SceneManager::ResetPreview()
         EnemyType type;
         VECTOR position;
     } previewEnemies[] = {
-        {EnemyType::Melee, VGet(6.0f, 0.0f, 6.0f)},
-        {EnemyType::Shooter, VGet(-6.0f, 0.0f, 8.0f)},
-        {EnemyType::Heavy, VGet(0.0f, 0.0f, 14.0f)},
+        {EnemyType::Melee, VGet(5.5f, 1.2f, -4.0f)},
+        {EnemyType::Shooter, VGet(-5.5f, 1.2f, 9.0f)},
+        {EnemyType::Heavy, VGet(0.0f, 0.0f, 20.0f)},
     };
     for (const auto& previewEnemy : previewEnemies) {
         auto enemy = std::make_unique<Enemy>(assetManager_,
@@ -1808,7 +1819,7 @@ void SceneManager::UpdatePreview(const InputState& input, float rawDeltaTime)
 
     // プレビュー用カメラ。設定のFOVを使う。
     const TuningValues& tuning = tuningConfig_.GetValues();
-    const VECTOR target = VGet(0.0f, 1.5f, 4.0f);
+    const VECTOR target = VGet(0.0f, 2.2f, -8.0f);
     const float horizontalDistance =
         previewCameraDistance_ * std::cos(previewCameraPitch_);
     const VECTOR cameraPosition = VGet(
@@ -1880,12 +1891,12 @@ void SceneManager::ResetAnimationPreview()
     player_->SetAudioManager(&audioManager_);
     player_->SetEffectManager(&effectManager_);
     player_->ResetForBattle();
-    player_->SetPreviewPose(VGet(0.0f, 0.0f, 0.0f), 0.0f);
+    player_->SetPreviewPose(VGet(0.0f, 0.0f, -16.0f), 0.0f);
 
     enemies_.clear();
     enemyProjectiles_.clear();
     lockOnTarget_ = nullptr;
-    auto enemy = std::make_unique<Enemy>(assetManager_, VGet(4.0f, 0.0f, 4.0f),
+    auto enemy = std::make_unique<Enemy>(assetManager_, VGet(4.5f, 0.0f, -12.0f),
                                          EnemyType::Melee, tuningConfig_);
     enemy->SetNavMesh(&navMesh_);
     enemies_.push_back(std::move(enemy));
@@ -1922,9 +1933,9 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
     }
     if (isKeyPressed(KEY_INPUT_T)) {
         // ルートモーションでアリーナ端まで行ったときの戻し用。
-        player_->SetPreviewPose(VGet(0.0f, 0.0f, 0.0f), 0.0f);
+        player_->SetPreviewPose(VGet(0.0f, 0.0f, -16.0f), 0.0f);
         if (!enemies_.empty()) {
-            enemies_.front()->SetPreviewPose(VGet(4.0f, 0.0f, 4.0f), 0.0f);
+            enemies_.front()->SetPreviewPose(VGet(4.5f, 0.0f, -12.0f), 0.0f);
         }
     }
     if (isKeyPressed(KEY_INPUT_P)) {
