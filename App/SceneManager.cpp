@@ -483,6 +483,7 @@ void SceneManager::UpdateTitle(const InputState& input, float deltaTime)
     SetCameraPositionAndTarget_UpVecY(titleScene_->GetCameraPosition(),
                                       titleScene_->GetCameraTarget());
     Arena::Draw(titleElapsedSeconds_);
+    Arena::DrawContactShadow(VGet(0.0f, 1.2f, -5.0f), 0.55f);
     player_->SetPreviewPose(
         VGet(0.0f, 1.2f, -5.0f), // 中央基壇の南側、反応炉の前
         std::sin(titleElapsedSeconds_ * 0.35f) * 0.45f);
@@ -946,6 +947,14 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
                 72.0f, 24.0f);
         }
     }
+
+    // 接地影はモデルより先に描く。打ち上げ中も落下位置が読み取れる。
+    for (const std::unique_ptr<Enemy>& enemy : enemies_) {
+        Arena::DrawContactShadow(
+            enemy->GetPosition(),
+            enemy->GetType() == EnemyType::Heavy ? 1.05f : 0.68f);
+    }
+    Arena::DrawContactShadow(playerPosition, 0.55f);
 
     const float playerDepth =
         VDot(cameraForward, VSub(playerPosition, cameraPosition));

@@ -2441,6 +2441,829 @@ void BuildAtmosphere(float elapsedSeconds, const Palette& palette,
                  ScaleColor(palette.magenta, 0.05f));
 }
 
+
+/// @brief 材質テクスチャの種類。生成順と描画バッファの順を兼ねる。
+enum class MaterialKind {
+    Concrete,
+    FloorPlate,
+    RustMetal,
+    DarkMetal,
+    Grate,
+    Hazard,
+    Count,
+};
+
+constexpr int kMaterialCount = static_cast<int>(MaterialKind::Count);
+constexpr int kTextureSize = 256;
+
+/// @brief 周期を持つ値ノイズ。境界で値が一致するためタイル可能。
+float PeriodicNoise(float u, float v, int period, std::uint32_t seed)
+{
+    const float x = u * static_cast<float>(period);
+    const float y = v * static_cast<float>(period);
+    const int ix = static_cast<int>(std::floor(x));
+    const int iy = static_cast<int>(std::floor(y));
+    const auto smooth = [](float rate) {
+        return rate * rate * (3.0f - 2.0f * rate);
+    };
+    const float fx = smooth(x - static_cast<float>(ix));
+    const float fy = smooth(y - static_cast<float>(iy));
+    const auto lattice = [period, seed](int latticeX, int latticeY) {
+        const int wrappedX = ((latticeX % period) + period) % period;
+        const int wrappedY = ((latticeY % period) + period) % period;
+        return Hash01(seed + static_cast<std::uint32_t>(wrappedX) * 374761393u +
+                      static_cast<std::uint32_t>(wrappedY) * 668265263u);
+    };
+    const float top = lattice(ix, iy) * (1.0f - fx) + lattice(ix + 1, iy) * fx;
+    const float bottom =
+        lattice(ix, iy + 1) * (1.0f - fx) + lattice(ix + 1, iy + 1) * fx;
+    return top * (1.0f - fy) + bottom * fy;
+}
+
+/// @brief 複数周期を重ねたノイズ。stretchYが小さいと縦方向へ伸びる。
+float FractalNoise(float u, float v, std::uint32_t seed, float stretchY = 1.0f)
+{
+    float total = 0.0f;
+    float weight = 0.0f;
+    float amplitude = 0.55f;
+    for (int period : {4, 8, 16, 32, 64}) {
+        total += amplitude * PeriodicNoise(u, v * stretchY, period,
+                                           seed + static_cast<std::uint32_t>(period) * 131u);
+        weight += amplitude;
+        amplitude *= 0.55f;
+    }
+    return total / weight;
+}
+
+struct MaterialColor {
+    float red;
+    float green;
+    float blue;
+};
+
+MaterialColor MixMaterialColor(const MaterialColor& first,
+                               const MaterialColor& second, float rate)
+{
+    const float clamped = std::clamp(rate, 0.0f, 1.0f);
+    return {first.red + (second.red - first.red) * clamped,
+            first.green + (second.green - first.green) * clamped,
+            first.blue + (second.blue - first.blue) * clamped};
+}
+
+/// @brief タイル境界のパネル継ぎ目。境界で対称なので繰り返しても目立たない。
+float PanelSeam(float u, float v, float width = 0.012f)
+{
+    const float du = std::min(u, 1.0f - u);
+    const float dv = std::min(v, 1.0f - v);
+    return std::max(0.0f, 1.0f - std::min(du, dv) / width);
+}
+
+/// @brief 四隅のボルト。四隅はタイルで1つに集まる。
+float CornerBolt(float u, float v)
+{
+    const float du = std::min(u, 1.0f - u) - 0.055f;
+    const float dv = std::min(v, 1.0f - v) - 0.055f;
+    return std::max(0.0f, 1.0f - std::sqrt(du * du + dv * dv) / 0.028f);
+}
+
+/// @brief 材質テクスチャ1画素分の色。tools/generate_arena_textures.py と同じ考え方。
+MaterialColor MaterialPixel(MaterialKind kind, float u, float v)
+{
+    const float grain = FractalNoise(u, v, 101u);
+    const float fine = PeriodicNoise(u, v, 128, 777u);
+    const float blotch = FractalNoise(u, v, 202u);
+    MaterialColor color{0.0f, 0.0f, 0.0f};
+    switch (kind) {
+    case MaterialKind::Concrete: {
+        color = MixMaterialColor({92, 86, 78}, {138, 130, 118}, grain);
+        color = MixMaterialColor(color, {70, 64, 58},
+                                 std::max(0.0f, blotch - 0.58f) * 1.5f);
+        color = MixMaterialColor(
+            color, {118, 92, 66},
+            std::max(0.0f, FractalNoise(u, v, 303u) - 0.62f) * 1.2f);
+        color = MixMaterialColor(color, {52, 48, 44},
+                                 std::max(0.0f, fine - 0.78f) * 2.2f);
+        const float ridge = 1.0f - std::abs(2.0f * FractalNoise(u, v, 404u) - 1.0f);
+        color = MixMaterialColor(color, {58, 54, 50},
+                                 std::max(0.0f, ridge - 0.965f) * 9.0f);
+        color = MixMaterialColor(color, {48, 45, 42}, PanelSeam(u, v) * 0.55f);
+        break;
+    }
+    case MaterialKind::FloorPlate: {
+        color = MixMaterialColor({58, 60, 62}, {96, 98, 100}, grain);
+        const float tread =
+            std::abs(std::fmod(u * 8.0f + v * 8.0f, 1.0f) - 0.5f) +
+            std::abs(std::fmod(u * 8.0f - v * 8.0f + 8.0f, 1.0f) - 0.5f);
+        color = MixMaterialColor(color, {126, 128, 130},
+                                 std::max(0.0f, 0.42f - tread) * 1.1f);
+        color = MixMaterialColor(color, {112, 74, 48},
+                                 std::max(0.0f, blotch - 0.60f) * 1.35f);
+        color = MixMaterialColor(color, {34, 34, 36},
+                                 PanelSeam(u, v, 0.016f) * 0.8f);
+        color = MixMaterialColor(color, {150, 152, 154}, CornerBolt(u, v) * 0.75f);
+        color = MixMaterialColor(color, {40, 40, 42},
+                                 std::max(0.0f, fine - 0.82f) * 1.8f);
+        break;
+    }
+    case MaterialKind::RustMetal: {
+        color = MixMaterialColor({74, 66, 60}, {112, 100, 90}, grain);
+        const float rust = FractalNoise(u, v, 505u);
+        color = MixMaterialColor(color, {128, 70, 38},
+                                 std::max(0.0f, rust - 0.48f) * 1.7f);
+        color = MixMaterialColor(color, {86, 44, 26},
+                                 std::max(0.0f, rust - 0.68f) * 2.0f);
+        const float streak = FractalNoise(u, v, 606u, 0.18f);
+        color = MixMaterialColor(color, {66, 40, 28},
+                                 std::max(0.0f, streak - 0.60f) * 1.1f);
+        color = MixMaterialColor(color, {44, 38, 34},
+                                 std::max(0.0f, fine - 0.80f) * 2.0f);
+        color = MixMaterialColor(color, {40, 36, 33}, PanelSeam(u, v) * 0.45f);
+        color = MixMaterialColor(color, {140, 132, 122}, CornerBolt(u, v) * 0.45f);
+        break;
+    }
+    case MaterialKind::DarkMetal: {
+        const float brushed = PeriodicNoise(u * 0.06f, v, 64, 707u);
+        color = MixMaterialColor({54, 56, 58}, {94, 97, 100},
+                                 0.35f * grain + 0.65f * brushed);
+        color = MixMaterialColor(color, {96, 70, 50},
+                                 std::max(0.0f, blotch - 0.66f) * 1.1f);
+        color = MixMaterialColor(color, {30, 34, 40},
+                                 PanelSeam(u, v, 0.014f) * 0.75f);
+        color = MixMaterialColor(color, {148, 156, 164}, CornerBolt(u, v) * 0.7f);
+        const float scratch =
+            1.0f - std::abs(2.0f * PeriodicNoise(u * 0.05f, v, 32, 808u) - 1.0f);
+        color = MixMaterialColor(color, {130, 138, 146},
+                                 std::max(0.0f, scratch - 0.96f) * 8.0f);
+        break;
+    }
+    case MaterialKind::Grate: {
+        color = MixMaterialColor({46, 50, 52}, {86, 92, 94}, grain);
+        const float cellU = std::fmod(u * 6.0f, 1.0f);
+        const float cellV = std::fmod(v * 6.0f, 1.0f);
+        if (cellU > 0.18f && cellU < 0.82f && cellV > 0.18f && cellV < 0.82f) {
+            color = MixMaterialColor({12, 13, 14}, {30, 32, 34}, fine);
+        } else {
+            const float edge = std::min(std::min(cellU, 1.0f - cellU),
+                                        std::min(cellV, 1.0f - cellV));
+            color = MixMaterialColor(color, {138, 144, 146},
+                                     std::max(0.0f, 0.10f - edge) * 3.0f);
+            color = MixMaterialColor(color, {104, 68, 42},
+                                     std::max(0.0f, blotch - 0.62f) * 1.2f);
+        }
+        break;
+    }
+    case MaterialKind::Hazard: {
+        const float stripe = std::fmod((u + v) * 4.0f, 1.0f);
+        color = stripe < 0.5f ? MaterialColor{146, 108, 30}
+                              : MaterialColor{40, 38, 36};
+        color = MixMaterialColor(color, {96, 88, 78},
+                                 std::max(0.0f, grain - 0.52f) * 1.35f);
+        color = MixMaterialColor(color, {70, 48, 34},
+                                 std::max(0.0f, blotch - 0.62f) * 1.3f);
+        color = MixMaterialColor(color, {52, 50, 48},
+                                 std::max(0.0f, fine - 0.84f) * 2.4f);
+        break;
+    }
+    case MaterialKind::Count:
+        break;
+    }
+    const float shade = 0.92f + 0.16f * fine;
+    return {color.red * shade, color.green * shade, color.blue * shade};
+}
+
+/// @brief 材質テクスチャをBMPとしてメモリ上で組み立て、画像ハンドルにする。
+/// @details 画像ファイルを置かなくても動くよう、起動時に一度だけ生成する。
+///          失敗した材質があれば全体を無効にし、頂点色描画へ戻す。
+const std::array<int, kMaterialCount>& MaterialTextures()
+{
+    static std::array<int, kMaterialCount> handles{};
+    static bool attempted = false;
+    if (attempted) {
+        return handles;
+    }
+    attempted = true;
+    handles.fill(-1);
+    constexpr int kHeaderSize = 54;
+    constexpr int kRowBytes = kTextureSize * 3;
+    std::vector<unsigned char> bmp(
+        static_cast<std::size_t>(kHeaderSize + kRowBytes * kTextureSize), 0);
+    const auto write16 = [&bmp](int offset, int value) {
+        bmp[static_cast<std::size_t>(offset)] =
+            static_cast<unsigned char>(value & 0xFF);
+        bmp[static_cast<std::size_t>(offset + 1)] =
+            static_cast<unsigned char>((value >> 8) & 0xFF);
+    };
+    const auto write32 = [&bmp](int offset, int value) {
+        for (int i = 0; i < 4; ++i) {
+            bmp[static_cast<std::size_t>(offset + i)] =
+                static_cast<unsigned char>((value >> (i * 8)) & 0xFF);
+        }
+    };
+    bmp[0] = 'B';
+    bmp[1] = 'M';
+    write32(2, static_cast<int>(bmp.size()));
+    write32(10, kHeaderSize);
+    write32(14, 40);
+    write32(18, kTextureSize);
+    write32(22, kTextureSize);
+    write16(26, 1);
+    write16(28, 24);
+    write32(34, kRowBytes * kTextureSize);
+    for (int material = 0; material < kMaterialCount; ++material) {
+        const MaterialKind kind = static_cast<MaterialKind>(material);
+        for (int y = 0; y < kTextureSize; ++y) {
+            // BMPは下の行から書く。UVの向きと合わせるため反転して入れる。
+            const int sourceY = kTextureSize - 1 - y;
+            unsigned char* row = bmp.data() + kHeaderSize + y * kRowBytes;
+            for (int x = 0; x < kTextureSize; ++x) {
+                const MaterialColor color = MaterialPixel(
+                    kind, static_cast<float>(x) / kTextureSize,
+                    static_cast<float>(sourceY) / kTextureSize);
+                row[x * 3 + 0] = static_cast<unsigned char>(
+                    std::clamp(static_cast<int>(color.blue), 0, 255));
+                row[x * 3 + 1] = static_cast<unsigned char>(
+                    std::clamp(static_cast<int>(color.green), 0, 255));
+                row[x * 3 + 2] = static_cast<unsigned char>(
+                    std::clamp(static_cast<int>(color.red), 0, 255));
+            }
+        }
+        handles[static_cast<std::size_t>(material)] =
+            CreateGraphFromMem(bmp.data(), static_cast<int>(bmp.size()));
+        if (handles[static_cast<std::size_t>(material)] == -1) {
+            for (int& handle : handles) {
+                if (handle != -1) {
+                    DeleteGraph(handle);
+                }
+                handle = -1;
+            }
+            break;
+        }
+    }
+    return handles;
+}
+
+/// @brief 材質面の組み立てに使う設定とバッファ。
+struct MaterialContext {
+    const Palette& palette;
+    const TuningValues& tuning;
+    float elapsedSeconds;
+    std::array<std::vector<VERTEX3D>, kMaterialCount>& surfaces;
+    std::vector<VERTEX3D>& shadow;
+    std::vector<VERTEX3D>& glow;
+};
+
+/// @brief 面の向きと設定から、頂点色として掛ける光の色と明るさを求める。
+/// @details DxLibのライティングはモデル全体へ影響するため使わず、
+///          方向光と環境光の近似を頂点色へ焼き込む。
+COLOR_U8 SurfaceLightColor(const MaterialContext& context, const VECTOR& normal,
+                           float heightRate)
+{
+    const LightsTuning& lights = context.tuning.lights;
+    const float yaw = lights.directionalYawDegrees * DX_PI_F / 180.0f;
+    const float pitch = lights.directionalPitchDegrees * DX_PI_F / 180.0f;
+    const VECTOR toLight = VGet(std::sin(yaw) * std::cos(pitch),
+                                std::sin(pitch),
+                                std::cos(yaw) * std::cos(pitch));
+    const float diffuse = std::max(VDot(normal, toLight), 0.0f);
+    float shade = 0.42f * lights.ambientIntensity +
+                  0.62f * lights.directionalIntensity * diffuse;
+    // 足元ほど暗くし、壁際や段差の接地感を出す。
+    shade *= 0.72f + 0.28f * std::clamp(heightRate, 0.0f, 1.0f);
+    shade = std::clamp(shade, 0.18f, 1.12f);
+    const float alpha = context.tuning.arena.textureStrength * 255.0f;
+    return GetColorU8(
+        std::clamp(static_cast<int>(255.0f * shade *
+                                    (0.55f + 0.45f * lights.directionalColor.red / 255.0f)),
+                   0, 255),
+        std::clamp(static_cast<int>(255.0f * shade *
+                                    (0.55f + 0.45f * lights.directionalColor.green / 255.0f)),
+                   0, 255),
+        std::clamp(static_cast<int>(255.0f * shade *
+                                    (0.55f + 0.45f * lights.directionalColor.blue / 255.0f)),
+                   0, 255),
+        std::clamp(static_cast<int>(alpha), 0, 255));
+}
+
+/// @brief UV付き四角形を材質バッファへ追加する。
+void AddTexturedQuad(MaterialContext& context, MaterialKind kind,
+                     const VECTOR& position0, const VECTOR& position1,
+                     const VECTOR& position2, const VECTOR& position3,
+                     const VECTOR& normal, float u0, float v0, float u1,
+                     float v1, float heightRate0, float heightRate1)
+{
+    if (!context.tuning.arena.texturesEnabled ||
+        context.tuning.arena.textureStrength <= 0.01f) {
+        return;
+    }
+    std::vector<VERTEX3D>& geometry =
+        context.surfaces[static_cast<std::size_t>(kind)];
+    const VECTOR positions[4] = {position0, position1, position2, position3};
+    const float us[4] = {u0, u1, u1, u0};
+    const float vs[4] = {v1, v1, v0, v0};
+    const float rates[4] = {heightRate0, heightRate0, heightRate1, heightRate1};
+    const int indices[6] = {0, 1, 2, 0, 2, 3};
+    for (int index : indices) {
+        VERTEX3D vertex{};
+        vertex.pos = positions[index];
+        vertex.norm = normal;
+        vertex.dif = SurfaceLightColor(context, normal, rates[index]);
+        vertex.spc = GetColorU8(0, 0, 0, 0);
+        vertex.u = us[index];
+        vertex.v = vs[index];
+        vertex.su = vertex.sv = 0.0f;
+        geometry.push_back(vertex);
+    }
+}
+
+/// @brief 平面を実寸のタイルで割って材質を貼る。UVは0〜1の範囲に収める。
+void AddTexturedPlane(MaterialContext& context, MaterialKind kind,
+                      const VECTOR& origin, const VECTOR& right,
+                      const VECTOR& up, float width, float height,
+                      float tileSize)
+{
+    VECTOR normal = VCross(right, up);
+    const float normalLength = VSize(normal);
+    if (normalLength < 0.001f || width <= 0.0f || height <= 0.0f) {
+        return;
+    }
+    normal = VScale(normal, 1.0f / normalLength);
+    const int columns = std::max(1, static_cast<int>(std::ceil(width / tileSize)));
+    const int rows = std::max(1, static_cast<int>(std::ceil(height / tileSize)));
+    for (int row = 0; row < rows; ++row) {
+        const float y0 = height * row / rows;
+        const float y1 = height * (row + 1) / rows;
+        for (int column = 0; column < columns; ++column) {
+            const float x0 = width * column / columns;
+            const float x1 = width * (column + 1) / columns;
+            const auto point = [&](float x, float y) {
+                return VAdd(origin, VAdd(VScale(right, x), VScale(up, y)));
+            };
+            AddTexturedQuad(context, kind, point(x0, y0), point(x1, y0),
+                            point(x1, y1), point(x0, y1), normal, 0.0f, 0.0f,
+                            (x1 - x0) / tileSize, (y1 - y0) / tileSize,
+                            y0 / height, y1 / height);
+        }
+    }
+}
+
+/// @brief 床面へ材質を貼る。台やスロープの下は貼らない指定もできる。
+void AddTexturedFloor(MaterialContext& context, MaterialKind kind,
+                      float minimumX, float maximumX, float minimumZ,
+                      float maximumZ, float y, float tileSize,
+                      bool skipCovered)
+{
+    const int columns = std::max(
+        1, static_cast<int>(std::ceil((maximumX - minimumX) / tileSize)));
+    const int rows = std::max(
+        1, static_cast<int>(std::ceil((maximumZ - minimumZ) / tileSize)));
+    for (int row = 0; row < rows; ++row) {
+        const float z0 = minimumZ + (maximumZ - minimumZ) * row / rows;
+        const float z1 = minimumZ + (maximumZ - minimumZ) * (row + 1) / rows;
+        for (int column = 0; column < columns; ++column) {
+            const float x0 = minimumX + (maximumX - minimumX) * column / columns;
+            const float x1 =
+                minimumX + (maximumX - minimumX) * (column + 1) / columns;
+            if (skipCovered) {
+                const float centerX = (x0 + x1) * 0.5f;
+                const float centerZ = (z0 + z1) * 0.5f;
+                bool covered = false;
+                for (const Platform& platform : kPlatforms) {
+                    if (platform.isSolid &&
+                        IsInsideRect(centerX, centerZ, platform.minimumX,
+                                     platform.maximumX, platform.minimumZ,
+                                     platform.maximumZ)) {
+                        covered = true;
+                    }
+                }
+                for (const Ramp& ramp : kRamps) {
+                    if (IsInRamp(centerX, centerZ, ramp)) {
+                        covered = true;
+                    }
+                }
+                if (covered) {
+                    continue;
+                }
+            }
+            AddTexturedQuad(context, kind, VGet(x0, y, z0), VGet(x1, y, z0),
+                            VGet(x1, y, z1), VGet(x0, y, z1),
+                            VGet(0.0f, 1.0f, 0.0f), 0.0f, 0.0f,
+                            (x1 - x0) / tileSize, (z1 - z0) / tileSize, 1.0f,
+                            1.0f);
+        }
+    }
+}
+
+/// @brief 箱の側面と上面へ材質を貼る。
+void AddTexturedBox(MaterialContext& context, MaterialKind sideKind,
+                    MaterialKind topKind, const VECTOR& minimum,
+                    const VECTOR& maximum, float tileSize)
+{
+    constexpr float kOffset = 0.02f;
+    const float width = maximum.x - minimum.x;
+    const float depth = maximum.z - minimum.z;
+    const float height = maximum.y - minimum.y;
+    AddTexturedPlane(context, sideKind,
+                     VGet(minimum.x, minimum.y, minimum.z - kOffset),
+                     VGet(1.0f, 0.0f, 0.0f), VGet(0.0f, 1.0f, 0.0f), width,
+                     height, tileSize);
+    AddTexturedPlane(context, sideKind,
+                     VGet(maximum.x, minimum.y, maximum.z + kOffset),
+                     VGet(-1.0f, 0.0f, 0.0f), VGet(0.0f, 1.0f, 0.0f), width,
+                     height, tileSize);
+    AddTexturedPlane(context, sideKind,
+                     VGet(maximum.x + kOffset, minimum.y, minimum.z),
+                     VGet(0.0f, 0.0f, 1.0f), VGet(0.0f, 1.0f, 0.0f), depth,
+                     height, tileSize);
+    AddTexturedPlane(context, sideKind,
+                     VGet(minimum.x - kOffset, minimum.y, maximum.z),
+                     VGet(0.0f, 0.0f, -1.0f), VGet(0.0f, 1.0f, 0.0f), depth,
+                     height, tileSize);
+    AddTexturedFloor(context, topKind, minimum.x, maximum.x, minimum.z,
+                     maximum.z, maximum.y + kOffset, tileSize, false);
+}
+
+/// @brief 配管やタンクへ材質を貼る。円周方向は1タイル、長さ方向は実寸で割る。
+void AddTexturedCylinder(MaterialContext& context, MaterialKind kind,
+                         const VECTOR& from, const VECTOR& to, float radius)
+{
+    VECTOR axis = VSub(to, from);
+    const float length = VSize(axis);
+    if (length < 0.01f) {
+        return;
+    }
+    axis = VScale(axis, 1.0f / length);
+    VECTOR side = VCross(axis, VGet(0.0f, 1.0f, 0.0f));
+    if (VSize(side) < 0.01f) {
+        side = VCross(axis, VGet(1.0f, 0.0f, 0.0f));
+    }
+    side = VScale(side, 1.0f / VSize(side));
+    const VECTOR up = VCross(side, axis);
+    constexpr int kSegments = 14;
+    const int bands = std::max(1, static_cast<int>(std::ceil(length / 2.0f)));
+    const auto point = [&](float along, float angle) {
+        const VECTOR radial =
+            VAdd(VScale(side, std::cos(angle)), VScale(up, std::sin(angle)));
+        return VAdd(VAdd(from, VScale(axis, along)), VScale(radial, radius));
+    };
+    for (int band = 0; band < bands; ++band) {
+        const float along0 = length * band / bands;
+        const float along1 = length * (band + 1) / bands;
+        for (int segment = 0; segment < kSegments; ++segment) {
+            const float angle0 = DX_PI_F * 2.0f * segment / kSegments;
+            const float angle1 = DX_PI_F * 2.0f * (segment + 1) / kSegments;
+            const float midAngle = (angle0 + angle1) * 0.5f;
+            const VECTOR normal =
+                VAdd(VScale(side, std::cos(midAngle)),
+                     VScale(up, std::sin(midAngle)));
+            AddTexturedQuad(context, kind, point(along0, angle0),
+                            point(along0, angle1), point(along1, angle1),
+                            point(along1, angle0), normal,
+                            static_cast<float>(segment) / kSegments, 0.0f,
+                            static_cast<float>(segment + 1) / kSegments,
+                            (along1 - along0) / 2.0f, 0.6f, 1.0f);
+        }
+    }
+}
+
+/// @brief アルファ付きの暗がり四角形。壁際や台の足元のAOに使う。
+void AddShadowQuad(std::vector<VERTEX3D>& geometry, const VECTOR& position0,
+                   const VECTOR& position1, const VECTOR& position2,
+                   const VECTOR& position3, int alpha0, int alpha1)
+{
+    const VECTOR positions[4] = {position0, position1, position2, position3};
+    const int alphas[4] = {alpha0, alpha0, alpha1, alpha1};
+    const int indices[6] = {0, 1, 2, 0, 2, 3};
+    for (int index : indices) {
+        VERTEX3D vertex{};
+        vertex.pos = positions[index];
+        vertex.norm = VGet(0.0f, 1.0f, 0.0f);
+        vertex.dif = GetColorU8(8, 6, 5, std::clamp(alphas[index], 0, 255));
+        vertex.spc = GetColorU8(0, 0, 0, 0);
+        vertex.u = vertex.v = vertex.su = vertex.sv = 0.0f;
+        geometry.push_back(vertex);
+    }
+}
+
+/// @brief 床の暗がり円盤。接地感と油だまりに使う。
+void AddShadowDisc(std::vector<VERTEX3D>& geometry, float centerX, float y,
+                   float centerZ, float radius, int centerAlpha)
+{
+    constexpr int kSegments = 20;
+    for (int i = 0; i < kSegments; ++i) {
+        const float angle0 = DX_PI_F * 2.0f * i / kSegments;
+        const float angle1 = DX_PI_F * 2.0f * (i + 1) / kSegments;
+        const VECTOR center = VGet(centerX, y, centerZ);
+        const VECTOR point0 = VGet(centerX + std::cos(angle0) * radius, y,
+                                   centerZ + std::sin(angle0) * radius);
+        const VECTOR point1 = VGet(centerX + std::cos(angle1) * radius, y,
+                                   centerZ + std::sin(angle1) * radius);
+        const VECTOR positions[3] = {center, point0, point1};
+        const int alphas[3] = {centerAlpha, 0, 0};
+        for (int index = 0; index < 3; ++index) {
+            VERTEX3D vertex{};
+            vertex.pos = positions[index];
+            vertex.norm = VGet(0.0f, 1.0f, 0.0f);
+            vertex.dif = GetColorU8(8, 6, 5, std::clamp(alphas[index], 0, 255));
+            vertex.spc = GetColorU8(0, 0, 0, 0);
+            vertex.u = vertex.v = vertex.su = vertex.sv = 0.0f;
+            geometry.push_back(vertex);
+        }
+    }
+}
+
+/// @brief 材質面・光だまり・暗がりを組み立てる。
+void BuildMaterialSurfaces(MaterialContext& context)
+{
+    const Palette& palette = context.palette;
+    const float pulse = 0.85f + 0.15f * std::sin(context.elapsedSeconds * 2.4f);
+    const float emergency = context.tuning.lights.emergencyLightIntensity;
+    const float shadowStrength = context.tuning.lights.contactShadowStrength;
+    const float wetness = context.tuning.arena.wetness;
+    const int aoAlpha = static_cast<int>(105.0f * shadowStrength);
+
+    // 床。区画で材質を変え、西の排水帯は格子にする。
+    AddTexturedFloor(context, MaterialKind::FloorPlate, -Arena::kHalfSize,
+                     Arena::kHalfSize, -Arena::kHalfSize, Arena::kHalfSize,
+                     0.012f, 2.125f, true);
+    AddTexturedFloor(context, MaterialKind::Grate, -17.8f, -12.2f, -23.5f,
+                     23.5f, 0.032f, 1.4f, false);
+    AddTexturedFloor(context, MaterialKind::Concrete, -Arena::kHalfSize,
+                     -18.0f, -Arena::kHalfSize, Arena::kHalfSize, 0.02f,
+                     2.125f, true);
+
+    // 台の上面とスロープ。
+    AddTexturedFloor(context, MaterialKind::DarkMetal, -7.6f, 7.6f, -6.6f,
+                     10.6f, 1.215f, 1.9f, false);
+    AddTexturedFloor(context, MaterialKind::Grate, 20.1f, 30.9f, -17.9f,
+                     17.9f, 2.42f, 1.8f, false);
+    AddTexturedFloor(context, MaterialKind::RustMetal, -30.4f, -21.6f, -1.4f,
+                     19.4f, 1.615f, 2.0f, false);
+    AddTexturedFloor(context, MaterialKind::Concrete, -17.4f, 17.4f, 24.6f,
+                     33.4f, 0.815f, 2.125f, false);
+    AddTexturedFloor(context, MaterialKind::FloorPlate, -11.4f, 11.4f, -33.4f,
+                     -28.6f, 0.465f, 1.9f, false);
+    for (const Ramp& ramp : kRamps) {
+        const float width = ramp.maximumX - ramp.minimumX;
+        const float depth = ramp.maximumZ - ramp.minimumZ;
+        const int columns = std::max(1, static_cast<int>(std::ceil(width / 1.75f)));
+        const int rows = std::max(1, static_cast<int>(std::ceil(depth / 1.75f)));
+        for (int row = 0; row < rows; ++row) {
+            const float z0 = ramp.minimumZ + depth * row / rows;
+            const float z1 = ramp.minimumZ + depth * (row + 1) / rows;
+            for (int column = 0; column < columns; ++column) {
+                const float x0 = ramp.minimumX + width * column / columns;
+                const float x1 = ramp.minimumX + width * (column + 1) / columns;
+                const auto corner = [&ramp](float x, float z) {
+                    return VGet(x, RampHeight(ramp, x, z) + 0.02f, z);
+                };
+                VECTOR normal = VGet(0.0f, 1.0f, 0.0f);
+                if (ramp.axis == 0) {
+                    normal = VGet(0.0f, depth,
+                                  -(ramp.heightAtMaximum - ramp.heightAtMinimum));
+                } else {
+                    normal = VGet(-(ramp.heightAtMaximum - ramp.heightAtMinimum),
+                                  width, 0.0f);
+                }
+                normal = VScale(normal, 1.0f / VSize(normal));
+                AddTexturedQuad(context, MaterialKind::DarkMetal, corner(x0, z0),
+                                corner(x1, z0), corner(x1, z1), corner(x0, z1),
+                                normal, 0.0f, 0.0f, (x1 - x0) / 1.75f,
+                                (z1 - z0) / 1.75f, 0.8f, 1.0f);
+            }
+        }
+        // スロープ両縁の危険表示。
+        const bool alongZ = ramp.axis == 0;
+        for (int edge = 0; edge < 2; ++edge) {
+            const float edgeRate = edge == 0 ? 0.04f : 0.96f;
+            const VECTOR from = alongZ
+                ? VGet(ramp.minimumX + width * edgeRate,
+                       RampHeight(ramp, ramp.minimumX, ramp.minimumZ) + 0.035f,
+                       ramp.minimumZ)
+                : VGet(ramp.minimumX,
+                       RampHeight(ramp, ramp.minimumX, ramp.minimumZ) + 0.035f,
+                       ramp.minimumZ + depth * edgeRate);
+            const VECTOR to = alongZ
+                ? VGet(ramp.minimumX + width * edgeRate,
+                       RampHeight(ramp, ramp.maximumX, ramp.maximumZ) + 0.035f,
+                       ramp.maximumZ)
+                : VGet(ramp.maximumX,
+                       RampHeight(ramp, ramp.maximumX, ramp.maximumZ) + 0.035f,
+                       ramp.minimumZ + depth * edgeRate);
+            AddFlatSegment(context.glow, from, to, 0.09f,
+                           ScaleColor(palette.gold, 0.16f),
+                           ScaleColor(palette.gold, 0.16f));
+        }
+    }
+
+    // 境界壁の内側面と足元の危険表示。
+    const float halfSize = Arena::kHalfSize;
+    AddTexturedPlane(context, MaterialKind::Concrete,
+                     VGet(-halfSize, 0.0f, halfSize - 0.02f),
+                     VGet(1.0f, 0.0f, 0.0f), VGet(0.0f, 1.0f, 0.0f),
+                     halfSize * 2.0f, kWallHeight, 2.125f);
+    AddTexturedPlane(context, MaterialKind::Concrete,
+                     VGet(halfSize, 0.0f, -halfSize + 0.02f),
+                     VGet(-1.0f, 0.0f, 0.0f), VGet(0.0f, 1.0f, 0.0f),
+                     halfSize * 2.0f, kWallHeight, 2.125f);
+    AddTexturedPlane(context, MaterialKind::Concrete,
+                     VGet(halfSize - 0.02f, 0.0f, halfSize),
+                     VGet(0.0f, 0.0f, -1.0f), VGet(0.0f, 1.0f, 0.0f),
+                     halfSize * 2.0f, kWallHeight, 2.125f);
+    AddTexturedPlane(context, MaterialKind::Concrete,
+                     VGet(-halfSize + 0.02f, 0.0f, -halfSize),
+                     VGet(0.0f, 0.0f, 1.0f), VGet(0.0f, 1.0f, 0.0f),
+                     halfSize * 2.0f, kWallHeight, 2.125f);
+    AddTexturedPlane(context, MaterialKind::Hazard,
+                     VGet(-halfSize, 0.14f, halfSize - 0.17f),
+                     VGet(1.0f, 0.0f, 0.0f), VGet(0.0f, 1.0f, 0.0f),
+                     halfSize * 2.0f, 0.36f, 0.72f);
+    AddTexturedPlane(context, MaterialKind::Hazard,
+                     VGet(halfSize, 0.14f, -halfSize + 0.17f),
+                     VGet(-1.0f, 0.0f, 0.0f), VGet(0.0f, 1.0f, 0.0f),
+                     halfSize * 2.0f, 0.36f, 0.72f);
+    AddTexturedPlane(context, MaterialKind::Hazard,
+                     VGet(halfSize - 0.17f, 0.14f, halfSize),
+                     VGet(0.0f, 0.0f, -1.0f), VGet(0.0f, 1.0f, 0.0f),
+                     halfSize * 2.0f, 0.36f, 0.72f);
+    AddTexturedPlane(context, MaterialKind::Hazard,
+                     VGet(-halfSize + 0.17f, 0.14f, -halfSize),
+                     VGet(0.0f, 0.0f, 1.0f), VGet(0.0f, 1.0f, 0.0f),
+                     halfSize * 2.0f, 0.36f, 0.72f);
+
+    // 柱・遮蔽物。面取りの内側に収まる幅で貼り、浮いて見せない。
+    for (const Obstacle& obstacle : Obstacles()) {
+        const float ground = GroundHeightAt(obstacle.centerX, obstacle.centerZ);
+        const VECTOR minimum = VGet(obstacle.centerX - obstacle.halfWidth * 0.82f,
+                                    ground, obstacle.centerZ - obstacle.halfDepth * 0.82f);
+        const VECTOR maximum = VGet(obstacle.centerX + obstacle.halfWidth * 0.82f,
+                                    ground + obstacle.height,
+                                    obstacle.centerZ + obstacle.halfDepth * 0.82f);
+        AddTexturedBox(context,
+                       obstacle.isPillar ? MaterialKind::Concrete
+                                         : MaterialKind::RustMetal,
+                       MaterialKind::DarkMetal, minimum, maximum, 1.4f);
+        AddShadowDisc(context.shadow, obstacle.centerX, ground + 0.035f,
+                      obstacle.centerZ,
+                      std::max(obstacle.halfWidth, obstacle.halfDepth) * 1.65f,
+                      aoAlpha);
+    }
+
+    // 固定構造物。
+    AddTexturedBox(context, MaterialKind::DarkMetal, MaterialKind::DarkMetal,
+                   VGet(-2.55f, 1.2f, 0.45f), VGet(2.55f, 5.4f, 5.55f), 1.7f);
+    AddTexturedBox(context, MaterialKind::RustMetal, MaterialKind::DarkMetal,
+                   VGet(-1.95f, 5.4f, 1.05f), VGet(1.95f, 7.4f, 4.95f), 1.5f);
+    AddTexturedCylinder(context, MaterialKind::RustMetal,
+                        VGet(-26.4f, 1.6f, 14.0f), VGet(-26.4f, 5.2f, 14.0f),
+                        2.07f);
+    AddTexturedPlane(context, MaterialKind::DarkMetal,
+                     VGet(-30.9f, 1.75f, 4.8f), VGet(0.0f, 0.0f, 1.0f),
+                     VGet(0.0f, 1.0f, 0.0f), 8.4f, 5.0f, 1.4f);
+    for (float side : {-1.0f, 1.0f}) {
+        AddTexturedBox(context, MaterialKind::Concrete, MaterialKind::Concrete,
+                       VGet(side * 6.5f - 1.25f, 0.8f, 29.2f),
+                       VGet(side * 6.5f + 1.25f, 7.0f, 33.8f), 1.8f);
+        AddTexturedBox(context, MaterialKind::Concrete, MaterialKind::Concrete,
+                       VGet(side * 6.2f - 0.62f, 0.45f, -33.0f),
+                       VGet(side * 6.2f + 0.62f, 5.6f, -31.8f), 1.4f);
+        AddTexturedBox(context, MaterialKind::Concrete, MaterialKind::DarkMetal,
+                       VGet(side * 13.4f - 0.45f, 0.0f, 1.95f),
+                       VGet(side * 13.4f + 0.45f, 6.4f, 3.25f), 1.4f);
+        AddTexturedCylinder(context, MaterialKind::RustMetal,
+                            VGet(side * 11.0f, 0.8f, 32.5f),
+                            VGet(side * 11.0f, 9.5f, 32.5f), 0.77f);
+    }
+    AddTexturedFloor(context, MaterialKind::Grate, -14.0f, 14.0f, 1.85f, 3.35f,
+                     6.07f, 1.4f, false);
+    AddTexturedCylinder(context, MaterialKind::DarkMetal,
+                        VGet(-14.0f, 6.45f, 2.05f), VGet(14.0f, 6.45f, 2.05f),
+                        0.31f);
+    AddTexturedCylinder(context, MaterialKind::RustMetal,
+                        VGet(-14.0f, 6.35f, 3.15f), VGet(14.0f, 6.35f, 3.15f),
+                        0.23f);
+    AddTexturedCylinder(context, MaterialKind::DarkMetal,
+                        VGet(-26.4f, 4.6f, 14.0f), VGet(-21.5f, 2.2f, 14.0f),
+                        0.25f);
+    const struct {
+        float centerX;
+        float centerZ;
+        float halfWidth;
+        float halfDepth;
+        float height;
+    } kContainers[] = {
+        {-17.5f, -18.25f, 2.5f, 1.75f, 2.6f},
+        {15.5f, -21.25f, 2.5f, 1.75f, 2.6f},
+        {-15.5f, 21.75f, 2.5f, 1.75f, 2.8f},
+        {15.5f, 21.75f, 2.5f, 1.75f, 2.8f},
+    };
+    for (const auto& container : kContainers) {
+        AddTexturedBox(context, MaterialKind::RustMetal,
+                       MaterialKind::DarkMetal,
+                       VGet(container.centerX - container.halfWidth * 0.92f, 0.0f,
+                            container.centerZ - container.halfDepth * 0.92f),
+                       VGet(container.centerX + container.halfWidth * 0.92f,
+                            container.height,
+                            container.centerZ + container.halfDepth * 0.92f),
+                       1.6f);
+        AddShadowDisc(context.shadow, container.centerX, 0.035f,
+                      container.centerZ, container.halfWidth * 1.35f, aoAlpha);
+    }
+
+    // 壁際と台の足元の暗がり、通路下の影。
+    AddShadowQuad(context.shadow, VGet(-halfSize, 0.04f, halfSize),
+                  VGet(halfSize, 0.04f, halfSize),
+                  VGet(halfSize, 0.04f, halfSize - 1.5f),
+                  VGet(-halfSize, 0.04f, halfSize - 1.5f), aoAlpha, 0);
+    AddShadowQuad(context.shadow, VGet(halfSize, 0.04f, -halfSize),
+                  VGet(-halfSize, 0.04f, -halfSize),
+                  VGet(-halfSize, 0.04f, -halfSize + 1.5f),
+                  VGet(halfSize, 0.04f, -halfSize + 1.5f), aoAlpha, 0);
+    AddShadowQuad(context.shadow, VGet(halfSize, 0.04f, halfSize),
+                  VGet(halfSize, 0.04f, -halfSize),
+                  VGet(halfSize - 1.5f, 0.04f, -halfSize),
+                  VGet(halfSize - 1.5f, 0.04f, halfSize), aoAlpha, 0);
+    AddShadowQuad(context.shadow, VGet(-halfSize, 0.04f, -halfSize),
+                  VGet(-halfSize, 0.04f, halfSize),
+                  VGet(-halfSize + 1.5f, 0.04f, halfSize),
+                  VGet(-halfSize + 1.5f, 0.04f, -halfSize), aoAlpha, 0);
+    AddShadowQuad(context.shadow, VGet(20.0f, 0.045f, -18.0f),
+                  VGet(31.0f, 0.045f, -18.0f), VGet(31.0f, 0.045f, 18.0f),
+                  VGet(20.0f, 0.045f, 18.0f), aoAlpha, aoAlpha);
+    AddShadowDisc(context.shadow, 0.0f, 0.04f, 2.0f, 12.5f,
+                  static_cast<int>(aoAlpha * 0.55f));
+
+    // 非常灯・端末光・反応炉・炉口の光だまりと、濡れた床の反射の筋。
+    const struct {
+        float x;
+        float z;
+        float y;
+        float radius;
+        COLOR_U8 color;
+    } kLightPools[] = {
+        {0.0f, 2.0f, 1.26f, 7.5f, palette.magenta},
+        {0.0f, 27.0f, 0.86f, 8.0f, MakeColor(255, 82, 24)},
+        {-25.0f, 9.0f, 1.66f, 6.0f, palette.cyan},
+        {25.5f, 0.0f, 2.46f, 6.5f, palette.cyan},
+        {0.0f, -27.0f, 0.06f, 7.0f, palette.magenta},
+        {-20.0f, -20.0f, 0.06f, 5.0f, palette.magenta},
+        {20.0f, -20.0f, 0.06f, 5.0f, palette.cyan},
+        {-20.0f, 24.0f, 0.06f, 5.0f, palette.cyan},
+        {20.0f, 24.0f, 0.06f, 5.0f, palette.magenta},
+    };
+    for (const auto& pool : kLightPools) {
+        AddFlatDisc(context.glow, pool.x, pool.y, pool.z, pool.radius,
+                    ScaleColor(pool.color, 0.16f * emergency * pulse),
+                    MakeColor(0, 0, 0), 28);
+        if (wetness > 0.01f) {
+            // 光源から中央へ伸びる細い反射。濡れた床らしく見せる。
+            const VECTOR from = VGet(pool.x, pool.y + 0.01f, pool.z);
+            const VECTOR to = VGet(pool.x * 0.45f, pool.y + 0.01f,
+                                   pool.z * 0.45f + 1.0f);
+            AddFlatSegment(context.glow, from, to, pool.radius * 0.16f,
+                           ScaleColor(pool.color, 0.20f * wetness * emergency),
+                           MakeColor(0, 0, 0));
+        }
+    }
+    // 油だまり。暗い円盤に端末光の縁を添える。
+    for (int i = 0; i < 14; ++i) {
+        const std::uint32_t seed = 31000u + static_cast<std::uint32_t>(i) * 47u;
+        const float x = HashRange(seed, -30.0f, 30.0f);
+        const float z = HashRange(seed + 1u, -30.0f, 30.0f);
+        if (GroundHeightAt(x, z) > 0.05f) {
+            continue;
+        }
+        const float radius = HashRange(seed + 2u, 0.9f, 2.0f);
+        AddShadowDisc(context.shadow, x, 0.038f, z, radius,
+                      static_cast<int>(120.0f * (0.4f + 0.6f * wetness)));
+        AddFlatRing(context.glow, x, 0.042f, z, radius * 0.82f, radius,
+                    ScaleColor(palette.cyan, 0.05f * wetness),
+                    MakeColor(0, 0, 0), 24);
+    }
+}
+
+/// @brief 材質バッファを分割して描く。失敗した材質は描かず頂点色へ戻す。
+void DrawMaterialSurfaces(
+    std::array<std::vector<VERTEX3D>, kMaterialCount>& surfaces)
+{
+    const std::array<int, kMaterialCount>& textures = MaterialTextures();
+    constexpr std::size_t kMaxTrianglesPerDraw = 4096;
+    for (int material = 0; material < kMaterialCount; ++material) {
+        const int handle = textures[static_cast<std::size_t>(material)];
+        if (handle == -1) {
+            continue;
+        }
+        std::vector<VERTEX3D>& geometry =
+            surfaces[static_cast<std::size_t>(material)];
+        for (std::size_t offset = 0; offset < geometry.size();
+             offset += kMaxTrianglesPerDraw * 3) {
+            const std::size_t chunkVertices =
+                std::min(geometry.size() - offset, kMaxTrianglesPerDraw * 3);
+            DrawPolygon3D(geometry.data() + offset,
+                          static_cast<int>(chunkVertices / 3), handle, FALSE);
+        }
+    }
+}
+
 /// @brief 頂点バッファを安全な大きさへ分けて描く。
 /// @details 大量のポリゴンを1回で送ると、DxLibの内部バッファ上限を超えて
 ///          そのバッファ全体が描かれないことがある。ステージだけが消えて
@@ -2480,10 +3303,22 @@ void Draw(float elapsedSeconds)
     static std::vector<VERTEX3D> skyGlowGeometry;
     static std::vector<VERTEX3D> opaqueGeometry;
     static std::vector<VERTEX3D> glowGeometry;
+    static std::array<std::vector<VERTEX3D>, kMaterialCount> materialGeometry;
+    static std::vector<VERTEX3D> shadowGeometry;
     skyGeometry.clear();
     skyGlowGeometry.clear();
     opaqueGeometry.clear();
     glowGeometry.clear();
+    for (std::vector<VERTEX3D>& geometry : materialGeometry) {
+        geometry.clear();
+        if (geometry.capacity() < 16384) {
+            geometry.reserve(16384);
+        }
+    }
+    shadowGeometry.clear();
+    if (shadowGeometry.capacity() < 8192) {
+        shadowGeometry.reserve(8192);
+    }
     if (skyGeometry.capacity() < 4096) {
         skyGeometry.reserve(4096);
     }
@@ -2532,6 +3367,13 @@ void Draw(float elapsedSeconds)
     BuildObstacles(elapsedSeconds, palette, opaqueGeometry, glowGeometry);
     BuildSkyline(elapsedSeconds, palette, opaqueGeometry, glowGeometry);
     BuildAtmosphere(elapsedSeconds, palette, glowGeometry);
+    {
+        // テクスチャ無効時も、影と光だまりだけは組み立てる。
+        MaterialContext materialContext{palette, tuning, elapsedSeconds,
+                                        materialGeometry, shadowGeometry,
+                                        glowGeometry};
+        BuildMaterialSurfaces(materialContext);
+    }
 
     SetUseBackCulling(FALSE);
     SetUseZBuffer3D(TRUE);
@@ -2555,6 +3397,15 @@ void Draw(float elapsedSeconds)
     SetFogStartEnd(arenaTuning.fogStart, arenaTuning.fogEnd);
     DrawGeometry(opaqueGeometry);
 
+    // 材質面は頂点色の上へ薄く重ね、濃さで質感を調整する。
+    // 生成に失敗した場合は何も描かず、従来の頂点色描画のままになる。
+    SetDrawBlendMode(DX_BLENDMODE_ALPHA, 255);
+    DrawMaterialSurfaces(materialGeometry);
+    SetWriteZBuffer3D(FALSE);
+    DrawGeometry(shadowGeometry);
+    SetWriteZBuffer3D(TRUE);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+
     SetDrawBlendMode(DX_BLENDMODE_ADD, 255);
     SetWriteZBuffer3D(FALSE);
     DrawGeometry(glowGeometry);
@@ -2563,6 +3414,37 @@ void Draw(float elapsedSeconds)
     SetUseZBuffer3D(TRUE);
     SetFogEnable(FALSE);
     SetDrawBright(255, 255, 255);
+    SetUseBackCulling(TRUE);
+}
+
+void DrawContactShadow(const VECTOR& position, float radius)
+{
+    const TuningValues defaults;
+    const TuningValues& tuning =
+        g_tuningConfig != nullptr ? g_tuningConfig->GetValues() : defaults;
+    const float strength = tuning.lights.contactShadowStrength;
+    if (strength <= 0.01f || radius <= 0.0f) {
+        return;
+    }
+    const float ground = GroundHeightAt(position.x, position.z);
+    const float heightAboveGround = std::max(position.y - ground, 0.0f);
+    // 高く跳ぶほど影は薄く広がる。打ち上げ中も位置が読み取れる。
+    const float spread = radius * (1.0f + heightAboveGround * 0.16f);
+    const int alpha = static_cast<int>(
+        150.0f * strength / (1.0f + heightAboveGround * 0.45f));
+    static std::vector<VERTEX3D> shadow;
+    shadow.clear();
+    AddShadowDisc(shadow, position.x, ground + 0.05f, position.z, spread,
+                  alpha);
+    SetUseBackCulling(FALSE);
+    SetUseZBuffer3D(TRUE);
+    SetWriteZBuffer3D(FALSE);
+    SetFogEnable(TRUE);
+    SetDrawBlendMode(DX_BLENDMODE_ALPHA, 255);
+    DrawGeometry(shadow);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    SetWriteZBuffer3D(TRUE);
+    SetFogEnable(FALSE);
     SetUseBackCulling(TRUE);
 }
 

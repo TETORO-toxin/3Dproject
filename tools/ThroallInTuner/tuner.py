@@ -376,6 +376,9 @@ def default_config():
             "fogColor": _color(20, 13, 11),
             "fogStart": 48.0,
             "fogEnd": 150.0,
+            "texturesEnabled": True,
+            "textureStrength": 0.88,
+            "wetness": 0.65,
         },
         "lights": {
             "ambientColor": _color(255, 226, 205),
@@ -385,6 +388,8 @@ def default_config():
             "directionalColor": _color(255, 190, 150),
             "directionalIntensity": 0.98,
             "neonColor": _color(255, 235, 220),
+            "emergencyLightIntensity": 1.0,
+            "contactShadowStrength": 0.72,
         },
         "spawnPoints": [
             _vec(0, 0.8, 31), _vec(25.5, 2.4, 14),
@@ -2209,6 +2214,15 @@ class TunerApp:
         self._color_row(colors, "霧の色", ("arena", "fogColor"))
         self._number_row(colors, "霧の開始距離", ("arena", "fogStart"), 0, 300, 1)
         self._number_row(colors, "霧の終了距離", ("arena", "fogEnd"), 1, 600, 1)
+        material = self._section(parent, "材質と質感")
+        self._checkbox_row(material, "材質テクスチャを使う",
+                           ("arena", "texturesEnabled"))
+        self._number_row(material, "材質の濃さ",
+                         ("arena", "textureStrength"), 0, 1, 0.01)
+        self._number_row(material, "濡れた床の反射",
+                         ("arena", "wetness"), 0, 1, 0.01)
+        self._note(material, "テクスチャは起動時に生成されます。"
+                             "無効にすると頂点色だけの描画へ戻ります。")
         self._note(colors, "配置の変更は保存後、実行中にも反映されます。"
                            "敵の経路探索は再起動時に作り直されます。")
 
@@ -2228,6 +2242,10 @@ class TunerApp:
         neon = self._section(parent, "ネオン")
         self._color_row(neon, "ネオン色（全体へ掛ける）",
                         ("lights", "neonColor"))
+        self._number_row(neon, "非常灯・端末光の光だまり",
+                         ("lights", "emergencyLightIntensity"), 0, 3, 0.05)
+        self._number_row(neon, "接地影と壁際の暗がり",
+                         ("lights", "contactShadowStrength"), 0, 1, 0.01)
 
     def _inspector_spawn(self, parent):
         body = self._section(parent, "SpawnPoints")

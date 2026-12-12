@@ -845,6 +845,12 @@ TuningValues ValuesFromJson(const JsonValue& root)
         ReadNumber(arena, "fogStart", values.arena.fogStart, 0.0f, 1000.0f);
     values.arena.fogEnd = ReadNumber(arena, "fogEnd", values.arena.fogEnd,
                                      values.arena.fogStart + 1.0f, 2000.0f);
+    values.arena.texturesEnabled =
+        ReadBool(arena, "texturesEnabled", values.arena.texturesEnabled);
+    values.arena.textureStrength = ReadNumber(
+        arena, "textureStrength", values.arena.textureStrength, 0.0f, 1.0f);
+    values.arena.wetness =
+        ReadNumber(arena, "wetness", values.arena.wetness, 0.0f, 1.0f);
 
     const JsonValue* lights = FindChild(&root, "lights");
     values.lights.ambientColor =
@@ -864,6 +870,12 @@ TuningValues ValuesFromJson(const JsonValue& root)
         0.0f, 3.0f);
     values.lights.neonColor =
         ReadColor(lights, "neonColor", values.lights.neonColor);
+    values.lights.emergencyLightIntensity = ReadNumber(
+        lights, "emergencyLightIntensity",
+        values.lights.emergencyLightIntensity, 0.0f, 3.0f);
+    values.lights.contactShadowStrength = ReadNumber(
+        lights, "contactShadowStrength",
+        values.lights.contactShadowStrength, 0.0f, 1.0f);
 
     const JsonValue* spawnPoints = FindChild(&root, "spawnPoints");
     if (spawnPoints != nullptr &&

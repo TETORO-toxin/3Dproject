@@ -8,7 +8,7 @@
 class TuningConfig;
 
 /// @brief アリーナの描画と、柱・遮蔽物・境界壁との衝突判定。
-/// @details モデルファイルを使わず、頂点色と加算ポリゴンだけで
+/// @details モデルファイルを使わず、生成テクスチャ・頂点色と加算ポリゴンで
 ///          煤けた空・ビル群・非常灯の反射・配管や格子まで含めた
 ///          工業施設の景観を構成する。
 ///          中央は広く開け、柱と遮蔽物は四隅と中距離へ置くことで、
@@ -23,6 +23,9 @@ void SetTuningConfig(const TuningConfig* tuningConfig);
 
 /// @brief 指定位置の地面高さを返す。台・スロープ・通路の高さを含む。
 float GroundHeight(float x, float z);
+
+/// @brief キャラクターの接地影を描く。高さに応じて薄く広がる。
+void DrawContactShadow(const VECTOR& position, float radius);
 
 /// @brief アリーナ全体を描画する。
 /// @param elapsedSeconds ネオンの明滅に使う経過秒。

@@ -239,6 +239,9 @@ struct ArenaTuning {
     TuningColor fogColor{20, 13, 11};
     float fogStart = 48.0f;
     float fogEnd = 150.0f;
+    bool texturesEnabled = true; ///< 材質テクスチャ描画の有効・無効。
+    float textureStrength = 0.88f; ///< 材質の濃さ。0で頂点色のみに近づく。
+    float wetness = 0.65f; ///< 濡れた床の反射感の強さ。
 };
 
 /// @brief 環境光・方向光・ネオンの色設定。
@@ -250,6 +253,8 @@ struct LightsTuning {
     TuningColor directionalColor{255, 190, 150};
     float directionalIntensity = 0.98f;
     TuningColor neonColor{255, 235, 220};
+    float emergencyLightIntensity = 1.0f; ///< 非常灯・端末光の光だまりの強さ。
+    float contactShadowStrength = 0.72f; ///< 接地影と壁際の暗がりの強さ。
 };
 
 /// @brief ウェーブ1つ分の敵編成。
