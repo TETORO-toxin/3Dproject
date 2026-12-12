@@ -16,4 +16,6 @@ void GameApplication::Run(bool isTuningPreview, bool isAnimationPreview)
         ScreenFlip();
         frameLimiter_.WaitForNextFrame();
     }
+    // DxLib終了より前に、ループ中のBGMと再生中のSEを止める。
+    sceneManager_.Shutdown();
 }

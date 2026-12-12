@@ -107,7 +107,15 @@ void FormatBattleTime(char* buffer, size_t bufferSize, float seconds)
 } // namespace
 
 SceneManager::SceneManager() = default;
-SceneManager::~SceneManager() = default;
+SceneManager::~SceneManager()
+{
+    Shutdown();
+}
+
+void SceneManager::Shutdown()
+{
+    audioManager_.StopAll();
+}
 
 int SceneManager::WaveCount() const
 {
