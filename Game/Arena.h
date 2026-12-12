@@ -55,7 +55,8 @@ bool IsPositionBlockedAtHeight(float x, float z, float margin,
 
 /// @brief カメラが境界壁や柱へ大きくめり込まないよう位置を寄せる。
 /// @param cameraPosition カメラ位置。必要に応じて書き換える。
-/// @param targetPosition カメラの注視点。壁に当たる場合は手前へ寄せる。
+/// @param targetPosition 壁判定の起点（プレイヤー側のピボット）。
+///        前方へ伸ばした注視点を渡すと測る距離がずれるため渡さない。
 void ResolveCameraCollision(VECTOR& cameraPosition, const VECTOR& targetPosition);
 
 } // namespace Arena
