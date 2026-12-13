@@ -64,6 +64,8 @@ struct SpringBonesTuning {
 struct PlayerTuning {
     std::string modelPath = "assets/models/mirai2.mv1";
     std::string modelSourcePath; ///< 元の .fbx パス。ゲームは読まない。
+    /// @brief 後入れテクスチャの相対パス。順にテクスチャ枠へ差し替える。
+    std::vector<std::string> texturePaths;
     float scale = 0.024f;
     TuningVector3 offset;
     float yawOffsetDegrees = 180.0f;

@@ -3678,6 +3678,7 @@
   "gun": {
     "modelPath": "assets/models/imported/low/low.mv1",
     "modelSourcePath": "assets/models/imported/low/low.fbx",
+    "texturePaths": [],
     "offset": {
       "x": 0.0,
       "y": 0.0,

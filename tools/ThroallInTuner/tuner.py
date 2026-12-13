@@ -353,6 +353,7 @@ def default_config():
         "gun": {
             "modelPath": "",
             "modelSourcePath": "",
+            "texturePaths": [],
             "offset": _vec(),
             "rotationDegrees": _vec(),
             "scale": 1.0,
@@ -2294,6 +2295,121 @@ class TunerApp:
                     section, "  上下動も位置へ反映する",
                     (*state_base, "rootMotionVertical"))
 
+
+    def attach_gun_textures(self):
+        """銃モデルへ後からテクスチャ画像を付ける。
+
+        MV1が参照するテクスチャ名が分かる場合は、その名前で
+        モデル横へ置く（ゲームとプレビューの両方で読まれる）。
+        あわせて assets 配下へ取り込んだ相対パスを設定へ保存し、
+        ゲーム側でも同じ順番でテクスチャを差し替える。
+        """
+        try:
+            model_value = str(self.get_value(("gun", "modelPath")) or "")
+            model_path = self.resolve_path(model_value) if model_value else None
+            if model_path is None or not model_path.is_file():
+                self.log("テクスチャ後入れ失敗: 先に銃モデル（.mv1）を"
+                         "選んでください。", "error")
+                messagebox.showerror(
+                    "テクスチャを付ける",
+                    "先に銃モデル（.mv1）を選んでください。")
+                return
+            chosen = filedialog.askopenfilenames(
+                parent=self.root, title="銃へ付けるテクスチャ画像を選ぶ",
+                initialdir=str(model_path.parent),
+                filetypes=[("画像", "*.png *.jpg *.jpeg *.bmp *.tga "
+                            "*.dds *.gif"), ("すべてのファイル", "*.*")])
+            if not chosen:
+                return
+            references = []
+            if model_path.suffix.lower() == ".mv1":
+                references = self._mv1_texture_references(model_path)
+            import_folder = (self.repository_root / "assets" / "models" /
+                             "imported" / "gun_textures")
+            import_folder.mkdir(parents=True, exist_ok=True)
+            attached = []
+            used_references = set()
+            for index, chosen_path in enumerate(chosen):
+                source = Path(chosen_path)
+                if not source.is_file():
+                    self.log(f"テクスチャ後入れ失敗: 見つかりません: "
+                             f"{chosen_path}", "error")
+                    continue
+                # 取り込み名は非ASCIIを英数字化する。
+                safe_stem = re.sub(r"[^A-Za-z0-9_-]+", "_",
+                                   source.stem).strip("_") or \
+                    f"gun_texture_{index + 1}"
+                imported = import_folder / \
+                    f"{safe_stem}{source.suffix.lower()}"
+                if source.resolve() != imported.resolve():
+                    shutil.copy2(source, imported)
+                attached.append(self.to_relative_path(imported))
+                # MV1の参照名へ合わせる。名前が合う参照を優先し、
+                # 無ければ未使用の参照を順に使う。
+                reference = None
+                for candidate in references:
+                    if candidate in used_references:
+                        continue
+                    if Path(candidate.replace("\\", "/")).stem.lower() == \
+                            source.stem.lower():
+                        reference = candidate
+                        break
+                if reference is None:
+                    for candidate in references:
+                        if candidate not in used_references:
+                            reference = candidate
+                            break
+                if reference is not None:
+                    used_references.add(reference)
+                    relative = reference.replace("\\", "/")
+                    if ":" in relative or relative.startswith("/"):
+                        relative = relative.split("/")[-1]
+                    relative = relative.lstrip("./")
+                    if not relative or ".." in relative.split("/"):
+                        relative = Path(relative).name
+                    target = model_path.parent / relative
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    if source.resolve() != target.resolve():
+                        shutil.copy2(source, target)
+                    self.log(f"テクスチャをMV1の参照名で置きました: "
+                             f"{self.to_relative_path(target)}", "ok")
+            if not attached:
+                self.log("テクスチャ後入れ失敗: 付けられる画像が"
+                         "ありませんでした。", "error")
+                return
+            if not references:
+                self.log("注意: MV1の中にテクスチャ参照が見つかり"
+                         "ません。設定へ保存した画像をゲーム側で"
+                         "差し替えますが、マテリアルにテクスチャ枠が"
+                         "無い場合は変換し直しが必要です。", "warning")
+            self.config.setdefault("gun", {})["texturePaths"] = attached
+            self.mark_dirty()
+            self.push_history()
+            if self.save_config(create_backup=False):
+                self.log(f"銃テクスチャを{len(attached)}枚付けて"
+                         f"保存しました: {'、'.join(attached)}。"
+                         "ゲーム再起動かプレビュー再生成で反映されます。",
+                         "ok")
+            else:
+                self.log("銃テクスチャを付けましたが、保存に失敗"
+                         "しました。", "warning")
+            self.refresh_inspector()
+            self.draw_preview(force=True)
+        except Exception as error:  # noqa: BLE001 - 無言失敗を防ぐ
+            self.log(f"テクスチャ後入れ失敗: {error}", "error")
+            messagebox.showerror("テクスチャを付ける",
+                                 f"付けられませんでした。\n{error}")
+
+    def clear_gun_textures(self):
+        """後入れテクスチャの設定を外す（置いた画像自体は残す）。"""
+        self.config.setdefault("gun", {})["texturePaths"] = []
+        self.mark_dirty()
+        self.push_history()
+        self.save_config(create_backup=False)
+        self.log("銃の後入れテクスチャ設定を外しました。"
+                 "モデル横へ置いた画像は残っています。", "ok")
+        self.refresh_inspector()
+
     def _inspector_gun(self, parent):
         self._model_preview_section(parent, "gun")
         model = self._section(parent, "Model")
@@ -2304,6 +2420,18 @@ class TunerApp:
                         ("すべてのファイル", "*.*")],
                        source_path=("gun", "modelSourcePath"), allow_fbx=True,
                        allow_vrm=True)
+        texture_row = ttk.Frame(model, style="Panel.TFrame")
+        texture_row.pack(fill=tk.X, pady=1)
+        ttk.Button(texture_row, text="テクスチャを付ける",
+                   command=self.attach_gun_textures).pack(side=tk.LEFT)
+        ttk.Button(texture_row, text="テクスチャを外す",
+                   command=self.clear_gun_textures).pack(side=tk.LEFT, padx=2)
+        gun_textures = self.config.get("gun", {}).get("texturePaths") or []
+        self._note(model, "後入れテクスチャ: " + (
+            "、".join(gun_textures) if gun_textures else "（なし）") +
+            "。変換後にテクスチャが無くても、画像を選ぶと"
+            "MV1の参照名でモデル横へ置き、設定へも保存します。"
+            "複数選択で複数マテリアルへ順に付けられます。")
         transform = self._section(parent, "Transform")
         self._vector_rows(transform, "Position Offset（X右 Y上 Z前）",
                           ("gun", "offset"), -5, 5, 0.01)

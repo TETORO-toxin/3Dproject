@@ -78,6 +78,39 @@ void Player::LoadModelAndAnimations(AssetManager& assetManager)
             : assetManager.LoadModel(
                   tuningConfig_->ResolveAssetPath(gunModelPath));
 
+    // 後入れテクスチャ: エディタで付けた画像を、順にモデルの
+    // テクスチャ枠へ差し替える。枠が無いモデルでは付けられないため
+    // ログへ残す（モデル横へ参照名で置いた画像が通常経路で読まれる）。
+    if (gunModelHandle_ != -1) {
+        const std::vector<std::string>& texturePaths =
+            tuningConfig_->GetValues().gun.texturePaths;
+        const int textureCount = MV1GetTextureNum(gunModelHandle_);
+        for (size_t i = 0; i < texturePaths.size(); ++i) {
+            const std::string resolved =
+                tuningConfig_->ResolveAssetPath(texturePaths[i]);
+            const int graphHandle = LoadGraph(resolved.c_str());
+            if (graphHandle == -1) {
+                DebugLog::Write(
+                    "Player: 銃テクスチャの読み込みに失敗 path=%s\n",
+                    resolved.c_str());
+                continue;
+            }
+            if (static_cast<int>(i) < textureCount) {
+                MV1SetTextureGraphHandle(gunModelHandle_,
+                                         static_cast<int>(i),
+                                         graphHandle, FALSE);
+                DebugLog::Write(
+                    "Player: 銃テクスチャを差し替え slot=%d path=%s\n",
+                    static_cast<int>(i), resolved.c_str());
+            } else {
+                DebugLog::Write(
+                    "Player: 銃モデルにテクスチャ枠がありません "
+                    "slot=%d textures=%d path=%s\n",
+                    static_cast<int>(i), textureCount, resolved.c_str());
+            }
+        }
+    }
+
     constexpr PlayerAnimation kAnimations[] = {
         PlayerAnimation::Idle, PlayerAnimation::Move, PlayerAnimation::Jump,
         PlayerAnimation::Dodge, PlayerAnimation::Aim,
