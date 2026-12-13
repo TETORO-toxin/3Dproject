@@ -3603,8 +3603,8 @@
     "yawOffsetDegrees": 0.0,
     "meleeAttackTokenLimit": 2,
     "shooterAttackTokenLimit": 2,
-    "playerSeparationGap": 0.35,
-    "enemySeparationGap": 0.35,
+    "playerSeparationGap": 0.67,
+    "enemySeparationGap": 0.5,
     "springBones": {
       "enabled": true,
       "unitScale": 100.0,
@@ -3639,9 +3639,9 @@
         "moveSpeed": 4.7,
         "attackDamage": 12.0,
         "attackCooldownSeconds": 1.35,
-        "capsuleRadius": 0.45,
-        "capsuleHeight": 1.85,
-        "capsuleAutoFit": true
+        "capsuleRadius": 0.9,
+        "capsuleHeight": 3.8,
+        "capsuleAutoFit": false
       },
       "shooter": {
         "scale": 0.025,
@@ -3654,9 +3654,9 @@
         "moveSpeed": 3.4,
         "attackDamage": 10.0,
         "attackCooldownSeconds": 2.2,
-        "capsuleRadius": 0.45,
-        "capsuleHeight": 1.85,
-        "capsuleAutoFit": true
+        "capsuleRadius": 0.9,
+        "capsuleHeight": 3.8,
+        "capsuleAutoFit": false
       },
       "heavy": {
         "scale": 0.037,
@@ -3669,8 +3669,8 @@
         "moveSpeed": 2.3,
         "attackDamage": 26.0,
         "attackCooldownSeconds": 2.0,
-        "capsuleRadius": 0.75,
-        "capsuleHeight": 2.7,
+        "capsuleRadius": 1.2,
+        "capsuleHeight": 5.0,
         "capsuleAutoFit": true
       }
     }
@@ -4332,7 +4332,7 @@
       "green": 226,
       "blue": 205
     },
-    "ambientIntensity": 0.3125,
+    "ambientIntensity": 0.62,
     "directionalYawDegrees": -35.0,
     "directionalPitchDegrees": 50.0,
     "directionalColor": {
@@ -4340,7 +4340,7 @@
       "green": 190,
       "blue": 150
     },
-    "directionalIntensity": 0.5,
+    "directionalIntensity": 0.8,
     "neonColor": {
       "red": 255,
       "green": 235,
@@ -4354,9 +4354,9 @@
     "shadowAreaSize": 64.0,
     "pointLightIntensity": 0.85,
     "pointLightRange": 30.0,
-    "brightness": 1.0,
-    "shadowStrength": 0.09375,
-    "modelRimLightStrength": 0.35,
+    "brightness": 1.15,
+    "shadowStrength": 0.3,
+    "modelRimLightStrength": 0.8958333333333333,
     "textureFilterEnabled": true
   },
   "spawnPoints": [
@@ -4791,7 +4791,7 @@
         },
         "move": {
           "blendSeconds": 0.139,
-          "playbackSpeed": 1.0,
+          "playbackSpeed": 2.0,
           "loop": true,
           "rootMotion": false,
           "rootMotionScale": 1.0,
@@ -4799,7 +4799,7 @@
         },
         "jump": {
           "blendSeconds": 0.139,
-          "playbackSpeed": 1.0,
+          "playbackSpeed": 2.0,
           "loop": false,
           "rootMotion": false,
           "rootMotionScale": 1.0,
@@ -4807,9 +4807,9 @@
         },
         "dodge": {
           "blendSeconds": 0.139,
-          "playbackSpeed": 1.0,
+          "playbackSpeed": 2.0,
           "loop": false,
-          "rootMotion": false,
+          "rootMotion": true,
           "rootMotionScale": 1.0,
           "rootMotionVertical": false
         },
@@ -4831,7 +4831,7 @@
         },
         "shoot": {
           "blendSeconds": 0.05,
-          "playbackSpeed": 1.0,
+          "playbackSpeed": 2.0,
           "loop": false,
           "rootMotion": false,
           "rootMotionScale": 1.0,
@@ -4839,7 +4839,7 @@
         },
         "coinThrow": {
           "blendSeconds": 0.08,
-          "playbackSpeed": 1.0,
+          "playbackSpeed": 2.0,
           "loop": false,
           "rootMotion": false,
           "rootMotionScale": 1.0,
@@ -4847,7 +4847,7 @@
         },
         "reload": {
           "blendSeconds": 0.12,
-          "playbackSpeed": 1.0,
+          "playbackSpeed": 2.0,
           "loop": false,
           "rootMotion": false,
           "rootMotionScale": 1.0,
