@@ -804,11 +804,21 @@ void Player::DrawCoins() const
                            ScaleColor(paleGlow, 0.75f));
             }
         } else {
-            // 通常時も背景から浮くよう、ごく薄い金色の輪だけ添える。
-            AddAnnulus(overlayBuffer, coin.position, basis,
-                       0.372f * coinRadiusScale, 0.398f * coinRadiusScale, 0.0f,
-                       kCoinSegments, ScaleColor(goldGlow, 0.13f),
-                       ScaleColor(goldGlow, 0.05f));
+            // 予兆リング：頂点へ近づくほどコインへ収束し、過ぎると広がって消える。
+            const float apexRate = std::clamp(
+                1.0f - coin.velocity.y / GameParameters::kCoinUpwardSpeed,
+                0.0f, 2.0f);
+            const float ringRadius =
+                apexRate <= 1.0f
+                    ? (1.05f - 0.58f * apexRate) * coinRadiusScale
+                    : (0.47f + 0.45f * (apexRate - 1.0f)) * coinRadiusScale;
+            const float ringAlpha =
+                apexRate <= 1.0f ? 0.18f + 0.55f * apexRate
+                                 : std::max(0.0f, 0.73f - 0.9f * (apexRate - 1.0f));
+            AddAnnulus(overlayBuffer, coin.position, basis, ringRadius,
+                       ringRadius + 0.028f * coinRadiusScale, 0.0f,
+                       kCoinSegments, ScaleColor(paleGlow, ringAlpha),
+                       ScaleColor(goldGlow, ringAlpha * 0.55f));
         }
     }
 
@@ -1374,6 +1384,41 @@ void Player::DrawCombatEffects() const
         SetUseBackCulling(TRUE);
     }
 
+    {
+        // 連鎖跳弾の太い光のラインは帯ポリゴンで描く。
+        static PolygonBuffer tracerBuffer;
+        tracerBuffer.Clear();
+        const VECTOR tracerCameraPosition =
+            camera_ != nullptr ? camera_->GetPosition() : position_;
+        for (const Tracer& tracer : tracers_) {
+            if (tracer.timer <= 0.0f || tracer.width <= 0.0f) {
+                continue;
+            }
+            const float rate = tracer.duration > 0.0f
+                                   ? tracer.timer / tracer.duration
+                                   : 0.0f;
+            const COLOR_U8 core = MakeColor(
+                static_cast<int>((tracer.color >> 16) & 0xFFu),
+                static_cast<int>((tracer.color >> 8) & 0xFFu),
+                static_cast<int>(tracer.color & 0xFFu));
+            AddRibbonSegment(tracerBuffer, tracer.from, tracer.to,
+                             tracer.width * rate, tracer.width * rate,
+                             tracerCameraPosition,
+                             ScaleColor(core, 0.85f * rate),
+                             ScaleColor(core, 0.85f * rate));
+            AddRibbonSegment(tracerBuffer, tracer.from, tracer.to,
+                             tracer.width * 0.45f * rate,
+                             tracer.width * 0.45f * rate,
+                             tracerCameraPosition,
+                             ScaleColor(MakeColor(255, 250, 230), rate),
+                             ScaleColor(MakeColor(255, 250, 230), rate));
+        }
+        SetUseBackCulling(FALSE);
+        SetDrawBlendMode(DX_BLENDMODE_ADD, 255);
+        tracerBuffer.Draw();
+        SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+        SetUseBackCulling(TRUE);
+    }
     for (const Tracer& tracer : tracers_) {
         if (tracer.timer <= 0.0f) {
             continue;
@@ -1383,8 +1428,11 @@ void Player::DrawCombatEffects() const
                                : 0.0f;
         SetDrawBlendMode(DX_BLENDMODE_ADD,
                          static_cast<int>(230.0f * rate));
-        DrawLine3D(tracer.from, tracer.to, tracer.color);
-        DrawSphere3D(tracer.to, 0.10f, 8, tracer.color, tracer.color, TRUE);
+        if (tracer.width <= 0.0f) {
+            DrawLine3D(tracer.from, tracer.to, tracer.color);
+        }
+        DrawSphere3D(tracer.to, tracer.width > 0.0f ? 0.14f : 0.10f, 8,
+                     tracer.color, tracer.color, TRUE);
         SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
     }
 

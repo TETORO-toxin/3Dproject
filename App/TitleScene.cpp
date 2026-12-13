@@ -927,17 +927,18 @@ void TitleScene::DrawOverlay()
             "CAMERA          MOUSE / RIGHT STICK",
             "AIM             RIGHT CLICK / LEFT TRIGGER",
             "SHOOT           LEFT CLICK / RIGHT TRIGGER",
-            "THROW COIN      F, MIDDLE CLICK / LB",
+            "THROW COIN      F xN, MIDDLE CLICK xN / LB xN",
             "RELOAD          R / X BUTTON",
+            "COIN RELOAD     G / RB",
             "LOCK-ON         Q / Y BUTTON",
             "DODGE           X / B BUTTON",
             "JUMP            SPACE / A BUTTON",
             "SHOOT THE COIN AT ITS PEAK FOR A JUST REFLECT",
         };
-        for (int i = 0; i < 10; ++i) {
+        for (int i = 0; i < 11; ++i) {
             UiDraw::DrawText(panelX + layout.Scale(48.0f),
-                             panelY + layout.Scale(26.0f + i * 36.0f), lines[i],
-                             i == 9 ? UiDraw::ColorGold() : UiDraw::ColorText(),
+                             panelY + layout.Scale(18.0f + i * 33.0f), lines[i],
+                             i == 10 ? UiDraw::ColorGold() : UiDraw::ColorText(),
                              UiDraw::FontRole::Body, scale, alpha);
         }
         UiDraw::DrawText(centerX, footerY, "ENTER / X : BACK",

@@ -129,6 +129,12 @@ InputState InputPoller::Poll()
                               CheckHitKey(KEY_INPUT_R) != 0;
     state.isReloadPressed =
         WasPressed(isReloadHeld, wasReloadHeld_, hasPreviousState_);
+    // コイン専用リロードはG／RB。銃のリロード（R／X）と分ける。
+    const bool isCoinReloadHeld = (padButtons & PAD_INPUT_6) != 0 ||
+                                  xinputState.Buttons[9] != 0 ||
+                                  CheckHitKey(KEY_INPUT_G) != 0;
+    state.isCoinReloadPressed =
+        WasPressed(isCoinReloadHeld, wasCoinReloadHeld_, hasPreviousState_);
     state.isJumpHeld = isJumpHeld;
     state.isJumpPressed = WasPressed(isJumpHeld, wasJumpHeld_, hasPreviousState_);
     state.isDodgePressed = WasPressed(isDodgeHeld, wasDodgeHeld_, hasPreviousState_);
@@ -145,6 +151,7 @@ InputState InputPoller::Poll()
     wasShootHeld_ = state.isShootHeld;
     wasCoinThrowHeld_ = isCoinThrowHeld;
     wasReloadHeld_ = isReloadHeld;
+    wasCoinReloadHeld_ = isCoinReloadHeld;
     wasJumpHeld_ = isJumpHeld;
     wasDodgeHeld_ = isDodgeHeld;
     wasLockOnHeld_ = isLockOnHeld;
@@ -164,6 +171,7 @@ void InputPoller::Reset()
     wasShootHeld_ = false;
     wasCoinThrowHeld_ = false;
     wasReloadHeld_ = false;
+    wasCoinReloadHeld_ = false;
     wasJumpHeld_ = false;
     wasDodgeHeld_ = false;
     wasLockOnHeld_ = false;

@@ -462,6 +462,25 @@ SynthesizedEffect SynthesizeEffect(SoundEffect effect)
         result.minimumIntervalSeconds = 0.08f;
         break;
     }
+    case SoundEffect::CoinOmen1:
+    case SoundEffect::CoinOmen2:
+    case SoundEffect::CoinOmen3:
+    case SoundEffect::CoinOmen4:
+    case SoundEffect::CoinOmen5: {
+        // 頂点へ向けてピッチが上がる予兆音。枚数分だけ順に鳴らす。
+        const int step = static_cast<int>(effect) -
+                         static_cast<int>(SoundEffect::CoinOmen1);
+        const float baseFrequency = 1568.0f * std::pow(1.1892f, static_cast<float>(step));
+        result.pcm = MakeBuffer(0.22f);
+        AddMetallic(result.pcm, 0.0f, 0.20f, baseFrequency * 2.0f, 0.22f, 0.0f);
+        AddTone(result.pcm, 0.0f, 0.18f, baseFrequency, baseFrequency * 1.5f,
+                0.16f, Waveform::Sine, 0.0f, 0.004f, 2.2f);
+        result.targetPeak = 0.44f;
+        result.baseVolume = 0.70f;
+        result.voiceCount = 2;
+        result.minimumIntervalSeconds = 0.03f;
+        break;
+    }
     case SoundEffect::EnemyHit: {
         result.pcm = MakeBuffer(0.14f);
         AddNoise(result.pcm, 0.0f, 0.09f, 0.55f, 0.42f, 0.25f, 0.0f, noiseState,
@@ -807,6 +826,11 @@ const AudioFileTuning& AudioTuningFor(const AudioTuning& audio,
     case SoundEffect::DryFire: return audio.dryFire;
     case SoundEffect::ReloadStart: return audio.reloadStart;
     case SoundEffect::ReloadComplete: return audio.reloadComplete;
+    case SoundEffect::CoinOmen1: return audio.coinOmen1;
+    case SoundEffect::CoinOmen2: return audio.coinOmen2;
+    case SoundEffect::CoinOmen3: return audio.coinOmen3;
+    case SoundEffect::CoinOmen4: return audio.coinOmen4;
+    case SoundEffect::CoinOmen5: return audio.coinOmen5;
     case SoundEffect::TitleIntroShoot: return audio.titleIntroShoot;
     case SoundEffect::TitleIntroReflect: return audio.titleIntroReflect;
     case SoundEffect::TitleLogoLand: return audio.titleLogoLand;
@@ -851,6 +875,11 @@ const char* SoundEffectName(SoundEffect effect)
     case SoundEffect::DryFire: return "DryFire";
     case SoundEffect::ReloadStart: return "ReloadStart";
     case SoundEffect::ReloadComplete: return "ReloadComplete";
+    case SoundEffect::CoinOmen1: return "CoinOmen1";
+    case SoundEffect::CoinOmen2: return "CoinOmen2";
+    case SoundEffect::CoinOmen3: return "CoinOmen3";
+    case SoundEffect::CoinOmen4: return "CoinOmen4";
+    case SoundEffect::CoinOmen5: return "CoinOmen5";
     case SoundEffect::TitleIntroShoot: return "TitleIntroShoot";
     case SoundEffect::TitleIntroReflect: return "TitleIntroReflect";
     case SoundEffect::TitleLogoLand: return "TitleLogoLand";

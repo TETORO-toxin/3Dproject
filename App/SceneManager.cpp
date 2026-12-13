@@ -1154,13 +1154,13 @@ void SceneManager::DrawBattleHud() const
         const int availableCoinCount = player_->GetAvailableCoinCount();
         for (int i = 0; i < GameParameters::kMaxCoinCount; ++i) {
             const int coinCenterX =
-                innerX + layout.Scale(72.0f) + i * layout.Scale(48.0f);
+                innerX + layout.Scale(66.0f) + i * layout.Scale(38.0f);
             const int coinCenterY = panelY + layout.Scale(76.0f);
             const bool isAvailable = i < availableCoinCount;
-            const bool isRecharging = i == availableCoinCount;
+            const bool isRecharging = false;
             // ジャスト判定中は所持コインをわずかに膨らませ、撃つ合図に重ねる。
             const int coinRadius =
-                layout.Scale(16.0f) +
+                layout.Scale(14.0f) +
                 (isAvailable && player_->IsJustWindow()
                      ? static_cast<int>(2.0f * pulse * scale)
                      : 0);
@@ -1168,21 +1168,74 @@ void SceneManager::DrawBattleHud() const
                                  isAvailable, isRecharging,
                                  player_->GetCoinRechargeRate(), 255);
         }
-        if (availableCoinCount >= GameParameters::kMaxCoinCount) {
-            UiDraw::DrawText(panelX + panelWidth - layout.Scale(18.0f),
-                             panelY + layout.Scale(66.0f), "READY",
-                             UiDraw::ColorCyan(), UiDraw::FontRole::Caption,
-                             scale, 230, UiDraw::TextAlign::Right);
-        } else {
+        UiDraw::DrawTextFormat(
+            panelX + panelWidth - layout.Scale(18.0f),
+            panelY + layout.Scale(66.0f),
+            availableCoinCount >= GameParameters::kMaxCoinCount
+                ? UiDraw::ColorCyan()
+                : UiDraw::ColorGold(),
+            UiDraw::FontRole::Caption, scale, 230,
+            UiDraw::TextAlign::Right, "%d / %d  G RELOAD",
+            availableCoinCount, GameParameters::kMaxCoinCount);
+        if (player_->GetPendingCoinThrowCount() > 0) {
             UiDraw::DrawTextFormat(
                 panelX + panelWidth - layout.Scale(18.0f),
-                panelY + layout.Scale(66.0f), UiDraw::ColorGold(),
-                UiDraw::FontRole::Caption, scale, 230,
-                UiDraw::TextAlign::Right, "CHARGING %d%%",
-                static_cast<int>(player_->GetCoinRechargeRate() * 100.0f));
+                panelY + layout.Scale(86.0f), UiDraw::ColorGold(),
+                UiDraw::FontRole::Caption, scale, 255,
+                UiDraw::TextAlign::Right, "THROW x%d",
+                player_->GetPendingCoinThrowCount());
         }
         }
         UiDraw::EndElement();
+    }
+
+    // コイン専用アクティブリロード：自機付近を想定し画面下中央へ出す。
+    {
+        bool isReloadSuccess = false;
+        const bool isResultActive =
+            player_->IsCoinReloadResultActive(isReloadSuccess);
+        if (player_->IsCoinReloadActive() || isResultActive) {
+            const CoinTuning& coinTuning =
+                tuningConfig_.GetValues().coin;
+            const int barWidth = layout.Scale(380.0f);
+            const int barHeight = layout.Scale(18.0f);
+            const int barX = centerX - barWidth / 2;
+            const int barY = layout.screenHeight - layout.Scale(150.0f);
+            UiDraw::DrawText(centerX, barY - layout.Scale(26.0f),
+                             isResultActive
+                                 ? (isReloadSuccess ? "COIN RELOAD JUST!"
+                                                    : "COIN RELOAD +1")
+                                 : "COIN RELOAD - G",
+                             isResultActive && isReloadSuccess
+                                 ? UiDraw::ColorCyan()
+                                 : UiDraw::ColorGold(),
+                             UiDraw::FontRole::Caption, scale, 255,
+                             UiDraw::TextAlign::Center);
+            UiDraw::DrawGauge(barX, barY, barWidth, barHeight, 0.0f,
+                              UiDraw::ColorGold(), 240, 5);
+            const float justCenter = std::clamp(
+                coinTuning.activeReloadJustCenter, 0.0f, 1.0f);
+            const float justHalfWidth = std::clamp(
+                coinTuning.activeReloadJustHalfWidth, 0.01f, 0.5f);
+            const int justX = barX + static_cast<int>(
+                barWidth * std::clamp(justCenter - justHalfWidth, 0.0f, 1.0f));
+            const int justWidth = std::max(
+                layout.Scale(6.0f),
+                static_cast<int>(barWidth * justHalfWidth * 2.0f));
+            UiDraw::DrawSlantedQuad(justX, barY, justWidth, barHeight,
+                                    layout.Scale(4.0f),
+                                    UiDraw::ColorCyan(), 220);
+            if (player_->IsCoinReloadActive()) {
+                const int cursorX = barX + static_cast<int>(
+                    barWidth * player_->GetCoinReloadBarPosition());
+                UiDraw::DrawSlantedQuad(cursorX - layout.Scale(3.0f),
+                                        barY - layout.Scale(4.0f),
+                                        layout.Scale(6.0f),
+                                        barHeight + layout.Scale(8.0f),
+                                        layout.Scale(2.0f),
+                                        UiDraw::ColorGold(), 255);
+            }
+        }
     }
 
     // 上中央パネル：ウェーブと残り敵数。
@@ -1521,7 +1574,7 @@ void SceneManager::DrawBattleHud() const
                                  layout.Scale(12.0f), UiDraw::ColorPanel(),
                                  alpha * 2 / 3, UiDraw::ColorCyanDim(), alpha);
         UiDraw::DrawText(centerX, panelY + layout.Scale(8.0f),
-                         "WASD MOVE   RMB AIM   LMB SHOOT   F COIN   R RELOAD",
+                         "WASD MOVE  RMB AIM  LMB SHOOT  F COIN xN  R RELOAD  G COIN RELOAD",
                          UiDraw::ColorText(), UiDraw::FontRole::Caption, scale,
                          alpha, UiDraw::TextAlign::Center);
         UiDraw::DrawText(centerX, panelY + layout.Scale(30.0f),
@@ -1867,6 +1920,7 @@ void SceneManager::UpdatePreview(const InputState& input, float rawDeltaTime)
         input.isShootPressed || isKeyPressed(KEY_INPUT_Z);
     previewInput.isCoinThrowPressed = input.isCoinThrowPressed;
     previewInput.isReloadPressed = input.isReloadPressed;
+    previewInput.isCoinReloadPressed = input.isCoinReloadPressed;
     player_->UpdatePreviewAnimation(rawDeltaTime);
     player_->UpdateCombat(rawDeltaTime, previewInput, enemies_, nullptr);
     for (const std::unique_ptr<Enemy>& enemy : enemies_) {

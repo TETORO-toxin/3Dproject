@@ -30,6 +30,8 @@ struct InputState {
     bool isCoinThrowPressed = false;
     /// @brief リロード入力がこのフレームで押されたか。
     bool isReloadPressed = false;
+    /// @brief コイン専用アクティブリロード入力がこのフレームで押されたか。
+    bool isCoinReloadPressed = false;
 
     /// @brief ジャンプ入力が押されているか。
     bool isJumpHeld = false;
@@ -73,6 +75,7 @@ private:
     bool wasShootHeld_ = false;
     bool wasCoinThrowHeld_ = false;
     bool wasReloadHeld_ = false;
+    bool wasCoinReloadHeld_ = false;
     bool wasJumpHeld_ = false;
     bool wasDodgeHeld_ = false;
     bool wasLockOnHeld_ = false;
