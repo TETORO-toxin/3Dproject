@@ -33,6 +33,11 @@ enum class SoundEffect {
     DryFire,
     ReloadStart,
     ReloadComplete,
+    CoinOmen1, ///< ジャスト予兆音（1音目）。
+    CoinOmen2, ///< ジャスト予兆音（2音目）。
+    CoinOmen3, ///< ジャスト予兆音（3音目）。
+    CoinOmen4, ///< ジャスト予兆音（4音目）。
+    CoinOmen5, ///< ジャスト予兆音（5音目）。
     TitleIntroShoot,   ///< 起動アニメーションの銃声。
     TitleIntroReflect, ///< 起動アニメーションのコイン反射。
     TitleLogoLand,     ///< ロゴ着地。

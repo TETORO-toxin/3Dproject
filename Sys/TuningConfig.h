@@ -163,10 +163,26 @@ struct CameraTuning {
     float aimShoulderSideScale = 1.0f;
 };
 
-/// @brief コインの見た目と投げ位置の設定。
+/// @brief コインの見た目、投げ位置、連打入力とアクティブリロードの設定。
 struct CoinTuning {
     float radius = 0.34f;
     TuningVector3 throwOffset{0.55f, 1.55f, 1.2f};
+    /// @brief 連打の受付時間（秒）。押すたびにこの時間だけ受付が延びる。
+    float throwInputWindowSeconds = 0.28f;
+    /// @brief まとめて投げたときの横方向の散らし幅（m/s、1枚ごとの段差）。
+    float throwSpreadSpeed = 0.55f;
+    /// @brief 投射角度の小さなランダム誤差（m/s）。
+    float throwRandomSpreadSpeed = 0.12f;
+    /// @brief 連鎖1枚ごとに増えるダメージ倍率の加算分。
+    float chainDamageScalePerCoin = 0.35f;
+    /// @brief アクティブリロードのバーが片道を進む時間（秒）。
+    float activeReloadSeconds = 0.90f;
+    /// @brief アクティブリロードのジャストエリア中心（0.0〜1.0）。
+    float activeReloadJustCenter = 0.72f;
+    /// @brief アクティブリロードのジャストエリア半幅（0.0〜0.5）。
+    float activeReloadJustHalfWidth = 0.07f;
+    /// @brief アクティブリロード失敗時に回復する枚数。
+    int activeReloadFailRecovery = 1;
 };
 
 /// @brief 音声ファイル1つ分の設定。空欄ならコード合成音を使う。
@@ -202,6 +218,11 @@ struct AudioTuning {
     AudioFileTuning dryFire;
     AudioFileTuning reloadStart;
     AudioFileTuning reloadComplete;
+    AudioFileTuning coinOmen1;
+    AudioFileTuning coinOmen2;
+    AudioFileTuning coinOmen3;
+    AudioFileTuning coinOmen4;
+    AudioFileTuning coinOmen5;
     AudioFileTuning titleIntroShoot;
     AudioFileTuning titleIntroReflect;
     AudioFileTuning titleLogoLand;

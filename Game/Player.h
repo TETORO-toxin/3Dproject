@@ -158,12 +158,15 @@ public:
     bool IsInvulnerable() const { return IsDodging() || hurtInvulnerableTimer_ > 0.0f; }
     /// @brief 空中にコインがあるか。照準カメラと移動速度の判定に使う。
     bool HasCoinInAir() const;
-    /// @brief コイン投げ直後のスローモーション中か。
-    bool IsCoinSlowMotionActive() const { return coinSlowMotionTimer_ > 0.0f; }
+    /// @brief コインが空中にあるときに構えている間のスローモーション中か。
+    bool IsCoinSlowMotionActive() const
+    {
+        return isAimHeld_ && HasCoinInAir();
+    }
     /// @brief 命中時のヒットストップ中か。敵側の時間を止める判定に使う。
     bool IsHitStopActive() const { return hitStopTimer_ > 0.0f; }
 
-    /// @brief いずれかのコインが頂点付近にあり、ジャスト判定になるか。
+    /// @brief 空中の全コインが頂点付近にあり、ジャスト判定になるか。
     bool IsJustWindow() const;
 
     /// @brief 直近に投げた飛行中コインの位置。無ければプレイヤー位置。
@@ -194,7 +197,23 @@ public:
 
     /// @brief 現在所持しているコインの枚数。
     int GetAvailableCoinCount() const { return availableCoinCount_; }
+    /// @brief コインストックの上限枚数。
+    int GetMaxCoinCount() const;
+    /// @brief 連打受付中で、まとめて投げる予定の枚数（0なら受付なし）。
+    int GetPendingCoinThrowCount() const { return pendingCoinThrowCount_; }
+    /// @brief コイン専用アクティブリロードのバーが動いているか。
+    bool IsCoinReloadActive() const { return isCoinReloadActive_; }
+    /// @brief アクティブリロードのバー位置（0.0〜1.0）。
+    float GetCoinReloadBarPosition() const { return coinReloadBarPosition_; }
+    /// @brief アクティブリロードの結果表示中か。成功ならtrueを返す。
+    bool IsCoinReloadResultActive(bool& isSuccess) const
+    {
+        isSuccess = coinReloadResultSuccess_;
+        return coinReloadResultTimer_ > 0.0f;
+    }
     /// @brief 次のコインが回復するまでの進み具合（0.0〜1.0）。
+    /// @details 回復はアクティブリロードで行うため、満タンなら1.0、
+    ///          それ以外は0.0を返す互換用アクセサ。
     float GetCoinRechargeRate() const;
     /// @brief スタイルポイント。時間経過で減っていく。
     float GetStylePoints() const { return stylePoints_; }
@@ -266,6 +285,7 @@ private:
         };
 
         bool isAlive = false;
+        int throwOrder = 0; ///< まとめて投げたときの順番（連鎖の順序）。
         VECTOR position = VGet(0.0f, 0.0f, 0.0f);
         VECTOR velocity = VGet(0.0f, 0.0f, 0.0f);
         Enemy* reflectCandidate = nullptr; ///< 借用。毎フレーム選び直す。
@@ -292,6 +312,7 @@ private:
         unsigned int color = 0;
         float timer = 0.0f;
         float duration = 0.1f;
+        float width = 0.0f; ///< 0なら細線、正なら太い光の帯として描く。
     };
 
     /// @brief 破片や光の粒1つ。
@@ -314,7 +335,12 @@ private:
     };
 
     void ClearCoins();
-    void ThrowCoin();
+    /// @brief 連打で数えた枚数をまとめて投げる。
+    void ThrowCoins(int count);
+    /// @brief コイン専用アクティブリロードを開始／判定する。
+    void ToggleCoinReload();
+    /// @brief アクティブリロードを終了し、成否に応じてストックを回復する。
+    void FinishCoinReload(bool isSuccess);
     void Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
                Enemy* preferredTarget);
     void ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
@@ -323,7 +349,7 @@ private:
     void SpawnParticles(const VECTOR& position, unsigned int color, int count,
                         float speed, float size);
     void AddTracer(const VECTOR& from, const VECTOR& to, unsigned int color,
-                   float duration);
+                   float duration, float width = 0.0f);
     VECTOR GetMuzzlePosition() const;
     VECTOR GetCameraForwardXZ() const;
     /// @brief 銃の原点と軸。右手ボーンがあれば手へ追従する。
@@ -382,11 +408,22 @@ private:
     bool isRootMotionVertical_ = false;
     float rootMotionScale_ = 1.0f;
 
-    std::array<Coin, 3> coins_{};
-    int availableCoinCount_ = 3;
-    float coinRechargeTimer_ = 0.0f;
+    std::array<Coin, 5> coins_{};
+    int availableCoinCount_ = 5;
     float coinThrowCooldownTimer_ = 0.0f;
-    float coinSlowMotionTimer_ = 0.0f;
+    int pendingCoinThrowCount_ = 0;   ///< 連打受付中の予定枚数。
+    int nextCoinThrowOrder_ = 0;      ///< 連鎖順序を決める通し番号。
+    float pendingCoinThrowTimer_ = 0.0f; ///< 受付終了までの残り秒。
+    bool isCoinReloadActive_ = false;
+    float coinReloadBarPosition_ = 0.0f; ///< 往復バーの位置（0.0〜1.0）。
+    float coinReloadBarDirection_ = 1.0f;
+    int coinReloadTripCount_ = 0; ///< バーが端まで進んだ回数。
+    float coinReloadResultTimer_ = 0.0f;
+    bool coinReloadResultSuccess_ = false;
+    int omenSoundCount_ = 0;      ///< 予兆音を鳴らす総数（投げた枚数）。
+    int omenSoundPlayedCount_ = 0;
+    float omenSoundTimer_ = 0.0f; ///< 次の予兆音までの残り秒。
+    float omenSoundInterval_ = 0.0f;
     float shootCooldownTimer_ = 0.0f;
     float shootBufferTimer_ = 0.0f; ///< 押し直しを射撃間隔まで保持する先行入力。
     bool isAimHeld_ = false;

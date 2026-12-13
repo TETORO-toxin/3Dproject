@@ -14,11 +14,13 @@ inline constexpr float kCoinTimescale = 0.65f;
 /// @brief スローモーションへ移行する速度（倍率/秒）。
 inline constexpr float kSlowMotionTransitionSpeed = 5.0f;
 /// @brief コインを投げた直後にスローモーションが続く時間（秒）。
+/// @details 現在は「空中コイン＋構え」でスローに入るため未使用に近いが、
+///          旧設定との互換のため定数自体は残す。
 inline constexpr float kCoinSlowMotionSeconds = 0.60f;
 
 /// @brief 同時に所持できるコインの最大枚数。
-inline constexpr int kMaxCoinCount = 3;
-/// @brief コインが1枚回復するまでの時間（秒）。
+inline constexpr int kMaxCoinCount = 5;
+/// @brief 旧仕様のコイン時間回復（秒）。現在はアクティブリロードで回復する。
 inline constexpr float kCoinRechargeSeconds = 1.2f;
 /// @brief コインを連続で投げられる間隔（秒）。
 inline constexpr float kCoinThrowIntervalSeconds = 0.18f;

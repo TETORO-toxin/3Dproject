@@ -208,7 +208,15 @@
       "x": 0.55,
       "y": 1.55,
       "z": 1.2
-    }
+    },
+    "throwInputWindowSeconds": 0.28,
+    "throwSpreadSpeed": 0.55,
+    "throwRandomSpreadSpeed": 0.12,
+    "chainDamageScalePerCoin": 0.35,
+    "activeReloadSeconds": 0.9,
+    "activeReloadJustCenter": 0.72,
+    "activeReloadJustHalfWidth": 0.07,
+    "activeReloadFailRecovery": 1
   },
   "audio": {
     "bgm": {
@@ -311,6 +319,26 @@
         "volume": 1.0
       },
       "reloadComplete": {
+        "path": "",
+        "volume": 1.0
+      },
+      "coinOmen1": {
+        "path": "",
+        "volume": 1.0
+      },
+      "coinOmen2": {
+        "path": "",
+        "volume": 1.0
+      },
+      "coinOmen3": {
+        "path": "",
+        "volume": 1.0
+      },
+      "coinOmen4": {
+        "path": "",
+        "volume": 1.0
+      },
+      "coinOmen5": {
         "path": "",
         "volume": 1.0
       },

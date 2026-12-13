@@ -811,6 +811,30 @@ TuningValues ValuesFromJson(const JsonValue& root)
         ReadNumber(coin, "radius", values.coin.radius, 0.02f, 2.0f);
     values.coin.throwOffset =
         ReadVector(coin, "throwOffset", values.coin.throwOffset, 10.0f);
+    values.coin.throwInputWindowSeconds = ReadNumber(
+        coin, "throwInputWindowSeconds",
+        values.coin.throwInputWindowSeconds, 0.05f, 1.0f);
+    values.coin.throwSpreadSpeed = ReadNumber(
+        coin, "throwSpreadSpeed", values.coin.throwSpreadSpeed, 0.0f, 3.0f);
+    values.coin.throwRandomSpreadSpeed = ReadNumber(
+        coin, "throwRandomSpreadSpeed", values.coin.throwRandomSpreadSpeed,
+        0.0f, 1.0f);
+    values.coin.chainDamageScalePerCoin = ReadNumber(
+        coin, "chainDamageScalePerCoin",
+        values.coin.chainDamageScalePerCoin, 0.0f, 2.0f);
+    values.coin.activeReloadSeconds = ReadNumber(
+        coin, "activeReloadSeconds", values.coin.activeReloadSeconds,
+        0.2f, 3.0f);
+    values.coin.activeReloadJustCenter = ReadNumber(
+        coin, "activeReloadJustCenter", values.coin.activeReloadJustCenter,
+        0.0f, 1.0f);
+    values.coin.activeReloadJustHalfWidth = ReadNumber(
+        coin, "activeReloadJustHalfWidth",
+        values.coin.activeReloadJustHalfWidth, 0.01f, 0.5f);
+    values.coin.activeReloadFailRecovery = static_cast<int>(ReadNumber(
+        coin, "activeReloadFailRecovery",
+        static_cast<float>(values.coin.activeReloadFailRecovery), 0.0f,
+        5.0f));
 
     const JsonValue* audio = FindChild(&root, "audio");
     const JsonValue* bgm = FindChild(audio, "bgm");
@@ -860,6 +884,16 @@ TuningValues ValuesFromJson(const JsonValue& root)
         audioEffects, "reloadStart", values.audio.reloadStart);
     values.audio.reloadComplete = ReadAudioFile(
         audioEffects, "reloadComplete", values.audio.reloadComplete);
+    values.audio.coinOmen1 =
+        ReadAudioFile(audioEffects, "coinOmen1", values.audio.coinOmen1);
+    values.audio.coinOmen2 =
+        ReadAudioFile(audioEffects, "coinOmen2", values.audio.coinOmen2);
+    values.audio.coinOmen3 =
+        ReadAudioFile(audioEffects, "coinOmen3", values.audio.coinOmen3);
+    values.audio.coinOmen4 =
+        ReadAudioFile(audioEffects, "coinOmen4", values.audio.coinOmen4);
+    values.audio.coinOmen5 =
+        ReadAudioFile(audioEffects, "coinOmen5", values.audio.coinOmen5);
     values.audio.titleIntroShoot = ReadAudioFile(
         audioEffects, "titleIntroShoot", values.audio.titleIntroShoot);
     values.audio.titleIntroReflect = ReadAudioFile(

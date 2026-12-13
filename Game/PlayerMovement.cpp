@@ -84,8 +84,7 @@ void Player::ResetForBattle()
     hurtInvulnerableTimer_ = 0.0f;
 
     ClearCoins();
-    availableCoinCount_ = 3;
-    coinRechargeTimer_ = 0.0f;
+    availableCoinCount_ = 5;
     coinThrowCooldownTimer_ = 0.0f;
     shootCooldownTimer_ = 0.0f;
     shootBufferTimer_ = 0.0f;

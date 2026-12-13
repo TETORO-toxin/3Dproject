@@ -94,6 +94,11 @@ AUDIO_EFFECT_KEYS = [
     ("dryFire", "空撃ち"),
     ("reloadStart", "リロード開始"),
     ("reloadComplete", "リロード完了"),
+    ("coinOmen1", "コイン予兆音1"),
+    ("coinOmen2", "コイン予兆音2"),
+    ("coinOmen3", "コイン予兆音3"),
+    ("coinOmen4", "コイン予兆音4"),
+    ("coinOmen5", "コイン予兆音5"),
     ("titleIntroShoot", "タイトル：起動アニメーションの銃声"),
     ("titleIntroReflect", "タイトル：コイン反射"),
     ("titleLogoLand", "タイトル：ロゴ着地"),
@@ -384,6 +389,14 @@ def default_config():
         "coin": {
             "radius": 0.34,
             "throwOffset": _vec(0.55, 1.55, 1.2),
+            "throwInputWindowSeconds": 0.28,
+            "throwSpreadSpeed": 0.55,
+            "throwRandomSpreadSpeed": 0.12,
+            "chainDamageScalePerCoin": 0.35,
+            "activeReloadSeconds": 0.9,
+            "activeReloadJustCenter": 0.72,
+            "activeReloadJustHalfWidth": 0.07,
+            "activeReloadFailRecovery": 1,
         },
         "audio": {
             "bgm": {"title": _audio(), "battle": _audio()},
@@ -2281,6 +2294,25 @@ class TunerApp:
                           ("coin", "throwOffset"), -5, 5, 0.01)
         self._note(body, "左手ボーンが見つかる場合は手元から投げ、"
                          "このオフセットは見つからない場合に使います。")
+        self._number_row(body, "連打受付時間（秒）",
+                         ("coin", "throwInputWindowSeconds"), 0.05, 1.0, 0.01)
+        self._number_row(body, "横方向の散らし幅",
+                         ("coin", "throwSpreadSpeed"), 0, 3, 0.01)
+        self._number_row(body, "ランダム誤差",
+                         ("coin", "throwRandomSpreadSpeed"), 0, 1, 0.01)
+        self._number_row(body, "連鎖1枚ごとの威力加算",
+                         ("coin", "chainDamageScalePerCoin"), 0, 2, 0.01)
+        self._number_row(body, "アクティブリロード片道秒",
+                         ("coin", "activeReloadSeconds"), 0.2, 3, 0.01)
+        self._number_row(body, "ジャストエリア中心",
+                         ("coin", "activeReloadJustCenter"), 0, 1, 0.01)
+        self._number_row(body, "ジャストエリア半幅",
+                         ("coin", "activeReloadJustHalfWidth"), 0.01, 0.5, 0.01)
+        self._number_row(body, "失敗時回復枚数",
+                         ("coin", "activeReloadFailRecovery"), 0, 5, 1)
+        self._note(body, "コインは連打した枚数をまとめて投げ、"
+                         "空中にあるときに構えるとスローになります。"
+                         "ストック回復はG／RBのアクティブリロードです。")
 
     def _obstacle_editor(self, parent, title, key):
         body = self._section(parent, title)
