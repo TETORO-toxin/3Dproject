@@ -10,6 +10,7 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 
 #include "../Game/Arena.h"
 #include "../Game/CameraRig.h"
@@ -129,11 +130,14 @@ int SceneManager::WaveCount() const
 }
 
 void SceneManager::WaveComposition(int wave, int& meleeCount,
-                                   int& shooterCount, int& heavyCount) const
+                                   int& shooterCount, int& heavyCount,
+                                   int& shieldCount, int& bossCount) const
 {
     meleeCount = 0;
     shooterCount = 0;
     heavyCount = 0;
+    shieldCount = 0;
+    bossCount = 0;
     const std::vector<WaveTuning>& waves = tuningConfig_.GetValues().waves;
     if (waves.empty() || wave < 1) {
         return;
@@ -163,6 +167,16 @@ void SceneManager::WaveComposition(int wave, int& meleeCount,
         shooterCount = std::min(shooterCount, 5);
         heavyCount = std::min(heavyCount, 2);
     }
+    // 盾持ちは2ウェーブ目から、ボスは最終ウェーブに1体だけ出す。
+    // 総数を膨らませないよう、近接型と入れ替える形にする。
+    if (wave >= 2) {
+        shieldCount = wave >= 3 ? 2 : 1;
+        meleeCount = std::max(0, meleeCount - shieldCount);
+    }
+    if (wave >= WaveCount() && WaveCount() > 0) {
+        bossCount = 1;
+        heavyCount = std::max(0, heavyCount - 1);
+    }
 }
 
 int SceneManager::TotalEnemyCount() const
@@ -172,8 +186,12 @@ int SceneManager::TotalEnemyCount() const
         int meleeCount = 0;
         int shooterCount = 0;
         int heavyCount = 0;
-        WaveComposition(wave, meleeCount, shooterCount, heavyCount);
-        total += meleeCount + shooterCount + heavyCount;
+        int shieldCount = 0;
+        int bossCount = 0;
+        WaveComposition(wave, meleeCount, shooterCount, heavyCount,
+                        shieldCount, bossCount);
+        total += meleeCount + shooterCount + heavyCount + shieldCount +
+                 bossCount;
     }
     return total;
 }
@@ -190,6 +208,7 @@ void SceneManager::Initialize(bool isTuningPreview, bool isAnimationPreview)
     SetUseLighting(FALSE);
 
     tuningConfig_.Load();
+    LoadHighScores();
     Arena::SetTuningConfig(&tuningConfig_);
     UiDraw::SetTuningConfig(&tuningConfig_);
     audioManager_.Initialize(tuningConfig_);
@@ -225,6 +244,7 @@ void SceneManager::Initialize(bool isTuningPreview, bool isAnimationPreview)
     titleScene_->SetTuningConfig(&tuningConfig_);
     titleScene_->SetAudioManager(&audioManager_);
     titleScene_->Initialize();
+    titleScene_->SetHighScores(normalHighScore_, rushHighScore_);
 
     previousTimeMilliseconds_ = GetNowCount();
     if (isAnimationPreview_) {
@@ -261,15 +281,26 @@ void SceneManager::SpawnWave(int wave, bool playStartSound)
     int meleeCount = 0;
     int shooterCount = 0;
     int heavyCount = 0;
-    WaveComposition(wave, meleeCount, shooterCount, heavyCount);
+    int shieldCount = 0;
+    int bossCount = 0;
+    WaveComposition(wave, meleeCount, shooterCount, heavyCount, shieldCount,
+                    bossCount);
     // 設定値が壊れていても、負数をsize_tへ変換して大量確保しない。
     meleeCount = std::clamp(meleeCount, 0, 16);
     shooterCount = std::clamp(shooterCount, 0, 16);
     heavyCount = std::clamp(heavyCount, 0, 16);
-    DebugLog::Write("Battle: SpawnWave wave=%d melee=%d shooter=%d heavy=%d\n",
-                    wave, meleeCount, shooterCount, heavyCount);
+    shieldCount = std::clamp(shieldCount, 0, 16);
+    bossCount = std::clamp(bossCount, 0, 1);
+    DebugLog::Write(
+        "Battle: SpawnWave wave=%d melee=%d shooter=%d heavy=%d shield=%d "
+        "boss=%d\n",
+        wave, meleeCount, shooterCount, heavyCount, shieldCount, bossCount);
+    composition.insert(composition.end(), static_cast<size_t>(bossCount),
+                       EnemyType::Boss);
     composition.insert(composition.end(), static_cast<size_t>(heavyCount),
                        EnemyType::Heavy);
+    composition.insert(composition.end(), static_cast<size_t>(shieldCount),
+                       EnemyType::Shield);
     composition.insert(composition.end(), static_cast<size_t>(meleeCount),
                        EnemyType::Melee);
     composition.insert(composition.end(), static_cast<size_t>(shooterCount),
@@ -321,6 +352,7 @@ void SceneManager::ResetBattle()
     camera_->ResetForBattle();
     DebugLog::Write("Battle: カメラをリセット\n");
     defeatedCount_ = 0;
+    isNewHighScore_ = false;
     battleTimeSeconds_ = 0.0f;
     isResultClear_ = false;
     isTimeUp_ = false;
@@ -757,6 +789,22 @@ void SceneManager::EnterResult(bool isClear, bool isTimeUp)
     isResultClear_ = isClear;
     isTimeUp_ = isTimeUp;
     currentScene_ = Scene::Result;
+    // スコアを確定し、モード別ハイスコアを超えたら保存する。
+    // プレビューでは保存しない。
+    if (!isTuningPreview_ && !isAnimationPreview_) {
+        const int score = CurrentScore();
+        int& highScore =
+            gameMode_ == GameMode::Rush ? rushHighScore_ : normalHighScore_;
+        isNewHighScore_ = score > highScore;
+        if (isNewHighScore_) {
+            highScore = score;
+            SaveHighScores();
+            if (titleScene_ != nullptr) {
+                titleScene_->SetHighScores(normalHighScore_,
+                                           rushHighScore_);
+            }
+        }
+    }
     audioManager_.Play(isClear ? SoundEffect::MissionClear
                                : SoundEffect::GameOver);
     effectManager_.Play(isClear ? EffectEvent::MissionClear
@@ -855,8 +903,45 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
                    GameParameters::kPlayerSlowMotionTimescale)
         : timescaleManager_.GetCurrentTimescale();
     player_->UpdateLogic(rawDeltaTime * playerTimescale, input);
+    // 敵弾の写しを渡し、コイン連鎖で反射された分を引き取る。
+    {
+        std::vector<Player::EnemyBulletSnapshot> bulletSnapshot;
+        bulletSnapshot.reserve(enemyProjectiles_.size());
+        for (size_t i = 0; i < enemyProjectiles_.size(); ++i) {
+            const EnemyProjectile& projectile = enemyProjectiles_[i];
+            if (!projectile.isReflected) {
+                bulletSnapshot.push_back({static_cast<int>(i),
+                                          projectile.position,
+                                          projectile.damage});
+            }
+        }
+        player_->SetEnemyBulletSnapshot(bulletSnapshot);
+    }
     // コインは内部で専用倍率を一度だけ適用するため、実時間を渡す。
     player_->UpdateCombat(rawDeltaTime, input, enemies_, lockOnTarget_);
+    {
+        const std::vector<Player::ReflectedBullet> reflectedBullets =
+            player_->ConsumeReflectedBullets();
+        // 元の敵弾を後ろから消し、反射弾として入れ直す。
+        std::vector<int> sourceIndices;
+        for (const Player::ReflectedBullet& reflected : reflectedBullets) {
+            sourceIndices.push_back(reflected.sourceIndex);
+        }
+        std::sort(sourceIndices.begin(), sourceIndices.end(),
+                  [](int left, int right) { return left > right; });
+        for (const int sourceIndex : sourceIndices) {
+            if (sourceIndex >= 0 &&
+                sourceIndex < static_cast<int>(enemyProjectiles_.size())) {
+                enemyProjectiles_.erase(enemyProjectiles_.begin() +
+                                        sourceIndex);
+            }
+        }
+        for (const Player::ReflectedBullet& reflected : reflectedBullets) {
+            enemyProjectiles_.push_back({reflected.position,
+                                        reflected.velocity, 3.0f, true,
+                                        reflected.damage, true});
+        }
+    }
     // 命中直後は敵側だけほぼ止め、ヒットストップの手応えを作る。
     const float enemyDeltaTime =
         player_->IsHitStopActive() ? worldDeltaTime * 0.05f : worldDeltaTime;
@@ -938,11 +1023,14 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
 
     for (const std::unique_ptr<Enemy>& enemy : enemies_) {
         enemy->SetTargetPosition(playerPosition);
-        enemy->Update(enemyDeltaTime, enemies_, playerPosition);
+        enemy->Update(enemyDeltaTime, enemies_, playerPosition,
+                      player_->GetCapsuleRadius());
         if (enemy->ConsumeShotRequest()) {
             // 予備動作の後に、プレイヤーの胸元へ向けて見える弾を撃つ。
             const VECTOR origin = enemy->GetChestPosition();
-            const VECTOR target = VAdd(playerPosition, VGet(0.0f, 1.2f, 0.0f));
+            const VECTOR target = VAdd(
+                playerPosition,
+                VGet(0.0f, player_->GetModelTopOffset() * 0.65f, 0.0f));
             VECTOR direction = VSub(target, origin);
             const float length = VSize(direction);
             if (length > 0.001f) {
@@ -959,7 +1047,9 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
             const float horizontalDistance =
                 std::sqrt(difference.x * difference.x + difference.z * difference.z);
             const float hitRange =
-                enemy->GetType() == EnemyType::Heavy ? 3.7f : 2.7f;
+                enemy->GetType() == EnemyType::Boss
+                    ? 4.4f
+                    : (enemy->GetType() == EnemyType::Heavy ? 3.7f : 2.7f);
             if (horizontalDistance <= hitRange &&
                 std::abs(difference.y) < 1.1f) {
                 player_->TakeDamage(enemy->GetAttackDamage());
@@ -995,7 +1085,7 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
         info.enemy = enemy.get();
         info.depth = VDot(cameraForward, VSub(enemy->GetPosition(), cameraPosition));
 
-        const VECTOR headPosition = VAdd(enemy->GetPosition(), VGet(0.0f, enemy->GetHeight(), 0.0f));
+        const VECTOR headPosition = enemy->GetOverheadPosition();
         info.depth =
             VDot(cameraForward, VSub(headPosition, cameraPosition));
         // 表示可否はポストプロセス合成後、最終描画先の大きさで判定する。
@@ -1004,11 +1094,11 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
 
     // 接地影はモデルより先に描く。打ち上げ中も落下位置が読み取れる。
     for (const std::unique_ptr<Enemy>& enemy : enemies_) {
-        Arena::DrawContactShadow(
-            enemy->GetPosition(),
-            enemy->GetType() == EnemyType::Heavy ? 1.05f : 0.68f);
+        Arena::DrawContactShadow(enemy->GetPosition(),
+                                 enemy->GetCapsuleRadius() + 0.28f);
     }
-    Arena::DrawContactShadow(playerPosition, 0.55f);
+    Arena::DrawContactShadow(playerPosition,
+                             player_->GetCapsuleRadius() + 0.18f);
 
     const float playerDepth =
         VDot(cameraForward, VSub(playerPosition, cameraPosition));
@@ -1053,9 +1143,7 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
             if (!info.isHudVisible) {
                 continue;
             }
-            const VECTOR headPosition =
-                VAdd(info.enemy->GetPosition(),
-                     VGet(0.0f, info.enemy->GetHeight(), 0.0f));
+            const VECTOR headPosition = info.enemy->GetOverheadPosition();
             const VECTOR screenPosition =
                 ConvWorldPosToScreenPos(headPosition);
             if (ScreenProjection::IsVisible(info.depth, screenPosition.x,
@@ -1064,6 +1152,9 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
                 EnemyHud::Draw(*info.enemy, info.enemy == lockOnTarget_);
             }
         }
+    }
+    for (const std::unique_ptr<Enemy>& enemy : enemies_) {
+        EnemyHud::DrawBossBar(*enemy);
     }
     DrawBattleHud();
 
@@ -1076,7 +1167,9 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
 
 void SceneManager::UpdateEnemyProjectiles(float deltaTime)
 {
-    const VECTOR playerCenter = VAdd(player_->GetPosition(), VGet(0.0f, 1.1f, 0.0f));
+    const VECTOR playerCenter = VAdd(
+        player_->GetPosition(),
+        VGet(0.0f, player_->GetModelTopOffset() * 0.6f, 0.0f));
     for (auto iterator = enemyProjectiles_.begin();
          iterator != enemyProjectiles_.end();) {
         EnemyProjectile& projectile = *iterator;
@@ -1106,13 +1199,36 @@ void SceneManager::UpdateEnemyProjectiles(float deltaTime)
             }
         }
         const bool hitsPlayer =
+            !projectile.isReflected &&
             VDot(toPlayer, toPlayer) <=
-            (kEnemyProjectileRadius + 0.75f) * (kEnemyProjectileRadius + 0.75f);
+                (kEnemyProjectileRadius + player_->GetCapsuleRadius() +
+                 0.3f) *
+                    (kEnemyProjectileRadius + player_->GetCapsuleRadius() +
+                     0.3f);
         if (hitsPlayer && !player_->IsDead()) {
             player_->TakeDamage(projectile.damage);
         }
+        // 反射弾は敵のカプセルへ当たるとダメージを与える。
+        bool hitsEnemy = false;
+        if (projectile.isReflected) {
+            for (const std::unique_ptr<Enemy>& enemy : enemies_) {
+                if (!enemy || enemy->IsDead()) {
+                    continue;
+                }
+                const VECTOR toChest =
+                    VSub(enemy->GetChestPosition(), projectile.position);
+                const float hitRadius =
+                    enemy->GetCapsuleRadius() + kEnemyProjectileRadius;
+                if (VDot(toChest, toChest) <= hitRadius * hitRadius) {
+                    enemy->ApplyHit(projectile.damage, 20.0f);
+                    audioManager_.Play(SoundEffect::EnemyHit);
+                    hitsEnemy = true;
+                    break;
+                }
+            }
+        }
         if (projectile.timer <= 0.0f || hitsObstacle || hitsPlayer ||
-            projectile.position.y < 0.0f) {
+            hitsEnemy || projectile.position.y < 0.0f) {
             iterator = enemyProjectiles_.erase(iterator);
         } else {
             ++iterator;
@@ -1125,10 +1241,14 @@ void SceneManager::DrawEnemyProjectiles() const
     for (const EnemyProjectile& projectile : enemyProjectiles_) {
         const VECTOR tail = VSub(projectile.position,
                                  VScale(projectile.velocity, 0.055f));
-        DrawLine3D(tail, projectile.position, GetColor(255, 92, 42));
+        DrawLine3D(tail, projectile.position,
+                   projectile.isReflected ? GetColor(90, 220, 255)
+                                          : GetColor(255, 92, 42));
         SetDrawBlendMode(DX_BLENDMODE_ADD, 190);
         DrawSphere3D(projectile.position, kEnemyProjectileRadius, 12,
-                     GetColor(255, 126, 54), GetColor(255, 226, 190), TRUE);
+                     projectile.isReflected ? GetColor(90, 220, 255)
+                                            : GetColor(255, 126, 54),
+                     GetColor(255, 226, 190), TRUE);
         SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
     }
 }
@@ -1749,7 +1869,7 @@ void SceneManager::DrawResult() const
                          34);
 
     const int panelWidth = layout.Scale(688.0f);
-    const int panelHeight = layout.Scale(448.0f);
+    const int panelHeight = layout.Scale(492.0f);
     const int panelX = centerX - panelWidth / 2;
     const int panelY = centerY - panelHeight / 2;
 
@@ -1822,18 +1942,13 @@ void SceneManager::DrawResult() const
     std::snprintf(valueBuffer, sizeof(valueBuffer), "%d / %d", currentWave_,
                   WaveCount());
     drawStatRow("WAVE", valueBuffer);
-    const GameplayTuning& gameplay = tuningConfig_.GetValues().gameplay;
-    const float scoreMultiplier =
-        gameMode_ == GameMode::Rush
-            ? tuningConfig_.GetValues().title.rushScoreScale
-            : 1.0f;
-    const int score = static_cast<int>(
-        (defeatedCount_ * gameplay.scorePerDefeat +
-         player_->GetJustCount() * gameplay.scorePerJust +
-         player_->GetMaxComboCount() * gameplay.scorePerCombo) *
-        scoreMultiplier);
-    std::snprintf(valueBuffer, sizeof(valueBuffer), "%d", score);
+    std::snprintf(valueBuffer, sizeof(valueBuffer), "%d", CurrentScore());
     drawStatRow("SCORE", valueBuffer);
+    const int highScore =
+        gameMode_ == GameMode::Rush ? rushHighScore_ : normalHighScore_;
+    std::snprintf(valueBuffer, sizeof(valueBuffer), "%d%s", highScore,
+                  isNewHighScore_ ? "  NEW!" : "");
+    drawStatRow("HIGH SCORE", valueBuffer);
 
     // 右側は到達スタイルランクを大きく見せる。
     const float maxStylePoints = player_->GetMaxStylePoints();
@@ -1873,6 +1988,119 @@ void SceneManager::DrawResult() const
                      140 + static_cast<int>(115.0f * blink),
                      UiDraw::TextAlign::Center);
     UiDraw::EndElement();
+}
+
+int SceneManager::CurrentScore() const
+{
+    const GameplayTuning& gameplay = tuningConfig_.GetValues().gameplay;
+    const float scoreMultiplier =
+        gameMode_ == GameMode::Rush
+            ? tuningConfig_.GetValues().title.rushScoreScale
+            : 1.0f;
+    return static_cast<int>(
+        (defeatedCount_ * gameplay.scorePerDefeat +
+         player_->GetJustCount() * gameplay.scorePerJust +
+         player_->GetMaxComboCount() * gameplay.scorePerCombo) *
+        scoreMultiplier);
+}
+
+namespace {
+
+/// @brief セーブファイルの候補パス。設定ファイルと同じフォルダを優先する。
+std::vector<std::filesystem::path> SaveFileCandidates(
+    const TuningConfig& tuningConfig)
+{
+    std::vector<std::filesystem::path> candidates;
+    const std::string configPath = tuningConfig.GetConfigPathString();
+    if (!configPath.empty()) {
+        candidates.push_back(
+            std::filesystem::path(configPath).parent_path() / "save.json");
+    }
+    candidates.push_back(std::filesystem::path("config") / "save.json");
+    return candidates;
+}
+
+/// @brief JSON文字列から整数値を1件取り出す。無ければ0。
+int ReadJsonInt(const std::string& text, const char* key)
+{
+    const size_t keyPosition = text.find(key);
+    if (keyPosition == std::string::npos) {
+        return 0;
+    }
+    const size_t colonPosition = text.find(':', keyPosition);
+    if (colonPosition == std::string::npos) {
+        return 0;
+    }
+    size_t position = colonPosition + 1;
+    while (position < text.size() &&
+           (text[position] == ' ' || text[position] == '\t')) {
+        ++position;
+    }
+    long long value = 0;
+    bool hasDigit = false;
+    while (position < text.size() && text[position] >= '0' &&
+           text[position] <= '9') {
+        value = value * 10 + (text[position] - '0');
+        hasDigit = true;
+        ++position;
+        if (value > 1000000000LL) {
+            break;
+        }
+    }
+    return hasDigit ? static_cast<int>(value) : 0;
+}
+
+} // namespace
+
+void SceneManager::LoadHighScores()
+{
+    // 読み込み失敗は初回起動として扱い、0のまま続行する。
+    try {
+        for (const std::filesystem::path& candidate :
+             SaveFileCandidates(tuningConfig_)) {
+            std::ifstream stream(candidate);
+            if (!stream) {
+                continue;
+            }
+            std::ostringstream buffer;
+            buffer << stream.rdbuf();
+            const std::string text = buffer.str();
+            normalHighScore_ =
+                std::max(0, ReadJsonInt(text, "normalHighScore"));
+            rushHighScore_ = std::max(0, ReadJsonInt(text, "rushHighScore"));
+            return;
+        }
+    } catch (const std::exception&) {
+        normalHighScore_ = 0;
+        rushHighScore_ = 0;
+    }
+}
+
+void SceneManager::SaveHighScores() const
+{
+    // 保存失敗でゲームを止めない。書ける候補へ順に試す。
+    try {
+        for (const std::filesystem::path& candidate :
+             SaveFileCandidates(tuningConfig_)) {
+            std::error_code error;
+            const std::filesystem::path directory = candidate.parent_path();
+            if (!directory.empty()) {
+                std::filesystem::create_directories(directory, error);
+            }
+            std::ofstream stream(candidate, std::ios::trunc);
+            if (!stream) {
+                continue;
+            }
+            stream << "{\n  \"normalHighScore\": " << normalHighScore_
+                   << ",\n  \"rushHighScore\": " << rushHighScore_
+                   << "\n}\n";
+            if (stream.good()) {
+                return;
+            }
+        }
+    } catch (const std::exception&) {
+        // 保存できなくてもリザルト表示は続ける。
+    }
 }
 
 void SceneManager::ResetPreview()
