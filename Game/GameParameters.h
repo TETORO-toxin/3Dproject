@@ -10,7 +10,7 @@ inline constexpr float kSlowMotionTimescale = 0.30f;
 /// @brief スローモーション中のプレイヤー側の時間倍率。世界より速く動ける。
 inline constexpr float kPlayerSlowMotionTimescale = 0.80f;
 /// @brief コイン自体の時間倍率。世界側の倍率とは別に一度だけ適用する。
-inline constexpr float kCoinTimescale = 0.65f;
+inline constexpr float kCoinTimescale = 0.55f;
 /// @brief スローモーションへ移行する速度（倍率/秒）。
 inline constexpr float kSlowMotionTransitionSpeed = 5.0f;
 /// @brief コインを投げた直後にスローモーションが続く時間（秒）。
@@ -20,16 +20,16 @@ inline constexpr float kCoinSlowMotionSeconds = 0.60f;
 
 /// @brief 同時に所持できるコインの最大枚数。
 inline constexpr int kMaxCoinCount = 5;
-/// @brief 旧仕様のコイン時間回復（秒）。現在はアクティブリロードで回復する。
-inline constexpr float kCoinRechargeSeconds = 1.2f;
+/// @brief コインストックの自動回復（秒/枚）。設定が無い場合の既定値。
+inline constexpr float kCoinRechargeSeconds = 2.5f;
 /// @brief コインを連続で投げられる間隔（秒）。
 inline constexpr float kCoinThrowIntervalSeconds = 0.18f;
 /// @brief コインの前方初速（m/s）。
-inline constexpr float kCoinForwardSpeed = 5.2f;
+inline constexpr float kCoinForwardSpeed = 4.2f;
 /// @brief コインの上向き初速（m/s）。
-inline constexpr float kCoinUpwardSpeed = 8.6f;
+inline constexpr float kCoinUpwardSpeed = 7.5f;
 /// @brief コインにかかる重力加速度（m/s^2）。
-inline constexpr float kCoinGravity = 22.0f;
+inline constexpr float kCoinGravity = 9.5f;
 /// @brief コインから反射先として選べる最大距離（m）。
 inline constexpr float kCoinReflectRange = 16.0f;
 /// @brief 射撃レイがコインに当たる判定半径（m）。見た目より甘くする。
@@ -47,7 +47,7 @@ inline constexpr float kDamagePerShot = 14.0f;
 inline constexpr float kWeakGainPerShot = 12.0f;
 
 /// @brief ジャスト判定になるコインの垂直速度の絶対値上限（m/s）。
-inline constexpr float kJustCoinVerticalSpeedThreshold = 2.2f;
+inline constexpr float kJustCoinVerticalSpeedThreshold = 1.2f;
 /// @brief コイン反射1回のダメージ。
 inline constexpr float kDamagePerCoin = 38.0f;
 /// @brief ジャスト反射時のダメージ倍率。

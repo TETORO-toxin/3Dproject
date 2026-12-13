@@ -397,6 +397,15 @@ def default_config():
             "activeReloadJustCenter": 0.72,
             "activeReloadJustHalfWidth": 0.07,
             "activeReloadFailRecovery": 1,
+            "forwardSpeed": 4.2,
+            "upwardSpeed": 7.5,
+            "gravity": 9.5,
+            "timescale": 0.55,
+            "aimSlowTimescaleScale": 0.55,
+            "justVerticalSpeedThreshold": 1.2,
+            "autoRecoverySeconds": 2.5,
+            "autoZoomFieldOfViewDegrees": 10.0,
+            "autoZoomDistance": 1.2,
         },
         "audio": {
             "bgm": {"title": _audio(), "battle": _audio()},
@@ -2310,9 +2319,28 @@ class TunerApp:
                          ("coin", "activeReloadJustHalfWidth"), 0.01, 0.5, 0.01)
         self._number_row(body, "失敗時回復枚数",
                          ("coin", "activeReloadFailRecovery"), 0, 5, 1)
+        self._number_row(body, "前方初速",
+                         ("coin", "forwardSpeed"), 0, 20, 0.1)
+        self._number_row(body, "上向き初速",
+                         ("coin", "upwardSpeed"), 1, 20, 0.1)
+        self._number_row(body, "コイン重力（小さいほど長く滞空）",
+                         ("coin", "gravity"), 1, 40, 0.1)
+        self._number_row(body, "コイン時間倍率",
+                         ("coin", "timescale"), 0.05, 2, 0.01)
+        self._number_row(body, "構えスロー中の追加倍率",
+                         ("coin", "aimSlowTimescaleScale"), 0.05, 1, 0.01)
+        self._number_row(body, "ジャスト判定の垂直速度上限",
+                         ("coin", "justVerticalSpeedThreshold"), 0.1, 6, 0.1)
+        self._number_row(body, "自動回復（秒／枚、0で無効）",
+                         ("coin", "autoRecoverySeconds"), 0, 30, 0.1)
+        self._number_row(body, "自動ズームアウト画角上限（度）",
+                         ("coin", "autoZoomFieldOfViewDegrees"), 0, 30, 0.5)
+        self._number_row(body, "自動ズームアウト距離上限（m）",
+                         ("coin", "autoZoomDistance"), 0, 5, 0.1)
         self._note(body, "コインは連打した枚数をまとめて投げ、"
                          "空中にあるときに構えるとスローになります。"
-                         "ストック回復はG／RBのアクティブリロードです。")
+                         "ストックは自動回復し、G／RBの"
+                         "アクティブリロード成功で全回復します。")
 
     def _obstacle_editor(self, parent, title, key):
         body = self._section(parent, title)

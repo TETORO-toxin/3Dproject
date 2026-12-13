@@ -5,6 +5,8 @@
 
 #include "DxLib.h"
 
+#include <vector>
+
 class TuningConfig;
 struct InputState;
 
@@ -13,6 +15,14 @@ struct AimCameraFrame {
     float blend = 0.0f; ///< 0=通常、1=肩越し構え。
     VECTOR anchor = VGet(0.0f, 1.45f, 0.0f);
     float sideOffset = 0.85f;
+    float coinZoomRate = 0.0f; ///< 空中コインの広がり。画角と距離を広げる。
+};
+
+/// @brief カメラ衝突に使う敵カプセル。壁と敵に挟まれても暴走させない。
+struct CameraObstacleCapsule {
+    VECTOR bottom = VGet(0.0f, 0.0f, 0.0f);
+    VECTOR top = VGet(0.0f, 1.0f, 0.0f);
+    float radius = 0.45f;
 };
 
 /// @brief プレイヤーを追うカメラ。
@@ -70,6 +80,13 @@ public:
 
     float GetFieldOfView() const { return fieldOfView_; }
 
+    /// @brief 次の更新で使う敵カプセル一覧を渡す。毎フレーム差し替える。
+    void SetObstacleCapsules(
+        const std::vector<CameraObstacleCapsule>& capsules)
+    {
+        obstacleCapsules_ = capsules;
+    }
+
 private:
     const TuningConfig* tuningConfig_ = nullptr; ///< 借用。所有者はSceneManager。
     VECTOR position_ = VGet(0.0f, 3.4f, -9.5f);
@@ -101,4 +118,6 @@ private:
     float smoothedAimAnchorHeight_ = 1.45f;
     float smoothedAimSideOffset_ = 0.85f;
     bool hasSmoothedAim_ = false;
+    float smoothedCoinZoomRate_ = 0.0f;
+    std::vector<CameraObstacleCapsule> obstacleCapsules_;
 };

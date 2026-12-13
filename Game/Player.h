@@ -86,6 +86,8 @@ public:
 
     /// @brief 飛行中のコインと反射ガイドを描画する。
     void DrawCoins() const;
+    /// @brief 空中コインの画面マーカー。画面外は端へ寄せて方向を示す。
+    void DrawCoinMarkers() const;
 
     /// @brief 銃、弾道、マズルフラッシュ、破片、ダメージ表示を描画する。
     void DrawCombatEffects() const;
@@ -211,10 +213,10 @@ public:
         isSuccess = coinReloadResultSuccess_;
         return coinReloadResultTimer_ > 0.0f;
     }
-    /// @brief 次のコインが回復するまでの進み具合（0.0〜1.0）。
-    /// @details 回復はアクティブリロードで行うため、満タンなら1.0、
-    ///          それ以外は0.0を返す互換用アクセサ。
+    /// @brief 次の1枚が自動回復するまでの進み具合（0.0〜1.0）。
     float GetCoinRechargeRate() const;
+    /// @brief 空中コインの広がり（0.0〜1.0）。構えカメラの自動調整に使う。
+    float GetCoinZoomRate() const;
     /// @brief スタイルポイント。時間経過で減っていく。
     float GetStylePoints() const { return stylePoints_; }
     /// @brief 戦闘中に到達した最大スタイルポイント。
@@ -419,6 +421,7 @@ private:
     float coinReloadBarDirection_ = 1.0f;
     int coinReloadTripCount_ = 0; ///< バーが端まで進んだ回数。
     float coinReloadResultTimer_ = 0.0f;
+    float coinAutoRecoveryTimer_ = 0.0f; ///< 次の1枚までの残り秒。
     bool coinReloadResultSuccess_ = false;
     int omenSoundCount_ = 0;      ///< 予兆音を鳴らす総数（投げた枚数）。
     int omenSoundPlayedCount_ = 0;

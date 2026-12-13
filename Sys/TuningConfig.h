@@ -183,6 +183,24 @@ struct CoinTuning {
     float activeReloadJustHalfWidth = 0.07f;
     /// @brief アクティブリロード失敗時に回復する枚数。
     int activeReloadFailRecovery = 1;
+    /// @brief コインの前方初速（m/s）。小さいほど手前に留まる。
+    float forwardSpeed = 4.2f;
+    /// @brief コインの上向き初速（m/s）。全枚そろえて頂点を一致させる。
+    float upwardSpeed = 7.5f;
+    /// @brief コイン専用の重力加速度（m/s^2）。小さいほど滞空が長い。
+    float gravity = 9.5f;
+    /// @brief コイン自体の時間倍率。小さいほどゆっくり落ちる。
+    float timescale = 0.55f;
+    /// @brief 構えスロー中にコインへ追加で掛ける倍率。
+    float aimSlowTimescaleScale = 0.55f;
+    /// @brief ジャスト判定になる垂直速度の絶対値上限（m/s）。
+    float justVerticalSpeedThreshold = 1.2f;
+    /// @brief ストックが1枚自動回復するまでの秒数。0で無効。
+    float autoRecoverySeconds = 2.5f;
+    /// @brief 空中コインを収めるため構え中に広げる画角（度）の上限。
+    float autoZoomFieldOfViewDegrees = 10.0f;
+    /// @brief 空中コインを収めるため構え中に引く距離（m）の上限。
+    float autoZoomDistance = 1.2f;
 };
 
 /// @brief 音声ファイル1つ分の設定。空欄ならコード合成音を使う。

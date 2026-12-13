@@ -682,7 +682,8 @@ void Player::DrawCoins() const
         }
         const bool isJust =
             std::abs(coin.velocity.y) <=
-            GameParameters::kJustCoinVerticalSpeedThreshold;
+            std::max(0.05f, tuningConfig_->GetValues()
+                                .coin.justVerticalSpeedThreshold);
         const float pulse =
             0.5f + 0.5f * std::sin(coin.ageSeconds * 26.0f);
         const float coinScale =
@@ -708,9 +709,9 @@ void Player::DrawCoins() const
             if (hasPreviousPosition) {
                 AddRibbonSegment(
                     trailBuffer, previousPosition, trailPoint.position,
-                    0.010f + 0.034f * rate, 0.014f + 0.034f * rate,
-                    cameraPosition, ScaleColor(goldGlow, 0.04f + 0.20f * rate),
-                    ScaleColor(goldGlow, 0.08f + 0.26f * rate));
+                    0.018f + 0.055f * rate, 0.022f + 0.055f * rate,
+                    cameraPosition, ScaleColor(goldGlow, 0.08f + 0.34f * rate),
+                    ScaleColor(goldGlow, 0.14f + 0.42f * rate));
             }
             if (i % 3 == 0) {
                 const CoinBasis trailBasis = MakeCoinBasis(
@@ -780,6 +781,23 @@ void Player::DrawCoins() const
                                         isJust ? 0.95f : 0.70f));
         }
 
+        // 細い光の柱と接地リングで、遠くてもコインの位置を読めるようにする。
+        AddRibbonSegment(
+            overlayBuffer, VGet(coin.position.x, 0.05f, coin.position.z),
+            coin.position, 0.035f, 0.05f, cameraPosition,
+            ScaleColor(goldGlow, isJust ? 0.30f : 0.16f),
+            ScaleColor(paleGlow, isJust ? 0.42f : 0.24f));
+        {
+            CoinBasis groundBasis;
+            groundBasis.axisU = VGet(1.0f, 0.0f, 0.0f);
+            groundBasis.axisV = VGet(0.0f, 0.0f, 1.0f);
+            groundBasis.normal = VGet(0.0f, 1.0f, 0.0f);
+            AddAnnulus(overlayBuffer,
+                       VGet(coin.position.x, 0.06f, coin.position.z),
+                       groundBasis, 0.42f, 0.50f, 0.0f, kCoinSegments,
+                       ScaleColor(goldGlow, isJust ? 0.55f : 0.32f),
+                       ScaleColor(paleGlow, isJust ? 0.40f : 0.22f));
+        }
         AddCoinBody(coinBuffer, coin.position, basis, coinScale, palette);
 
         if (isJust) {
@@ -806,7 +824,9 @@ void Player::DrawCoins() const
         } else {
             // 予兆リング：頂点へ近づくほどコインへ収束し、過ぎると広がって消える。
             const float apexRate = std::clamp(
-                1.0f - coin.velocity.y / GameParameters::kCoinUpwardSpeed,
+                1.0f - coin.velocity.y /
+                        std::max(0.5f, tuningConfig_->GetValues()
+                                           .coin.upwardSpeed),
                 0.0f, 2.0f);
             const float ringRadius =
                 apexRate <= 1.0f
@@ -841,7 +861,8 @@ void Player::DrawCoins() const
         }
         const bool isJust =
             std::abs(coin.velocity.y) <=
-            GameParameters::kJustCoinVerticalSpeedThreshold;
+            std::max(0.05f, tuningConfig_->GetValues()
+                                .coin.justVerticalSpeedThreshold);
         const unsigned int debugColor =
             isJust ? GetColor(0, 255, 255) : GetColor(255, 220, 90);
         DrawSphere3D(coin.position, GameParameters::kCoinHitRadius, 12, debugColor,
@@ -862,6 +883,89 @@ void Player::DrawCoins() const
 #endif
 }
 
+
+void Player::DrawCoinMarkers() const
+{
+    // 空中コインの位置を画面マーカーで示す。画面外やカメラ後方では
+    // 画面端へ寄せ、コインのある方向だけが分かるようにする。
+    if (!HasCoinInAir()) {
+        return;
+    }
+    int screenWidth = 0;
+    int screenHeight = 0;
+    GetDrawScreenSize(&screenWidth, &screenHeight);
+    if (screenWidth <= 0 || screenHeight <= 0 || camera_ == nullptr) {
+        return;
+    }
+    const VECTOR cameraPosition = camera_->GetPosition();
+    const VECTOR cameraForward = camera_->GetAimDirection();
+    const VECTOR cameraRight =
+        VNorm(VCross(VGet(0.0f, 1.0f, 0.0f), cameraForward));
+    const VECTOR cameraUp = VNorm(VCross(cameraForward, cameraRight));
+    const bool isJustWindow = IsJustWindow();
+    const unsigned int markerColor =
+        isJustWindow ? GetColor(140, 245, 255) : GetColor(255, 205, 80);
+    const float margin = 46.0f;
+    for (const Coin& coin : coins_) {
+        if (!coin.isAlive) {
+            continue;
+        }
+        const VECTOR toCoin = VSub(coin.position, cameraPosition);
+        const float depth = VDot(cameraForward, toCoin);
+        float screenX = 0.0f;
+        float screenY = 0.0f;
+        bool isOnScreen = false;
+        if (depth > 0.35f) {
+            const VECTOR projected = ConvWorldPosToScreenPos(coin.position);
+            screenX = projected.x;
+            screenY = projected.y;
+            isOnScreen = screenX >= margin &&
+                         screenX <= screenWidth - margin &&
+                         screenY >= margin &&
+                         screenY <= screenHeight - margin;
+        }
+        if (!isOnScreen) {
+            // カメラ基準の左右・上下成分から方向を求め、端へ貼り付ける。
+            float directionX = VDot(cameraRight, toCoin);
+            float directionY = -VDot(cameraUp, toCoin);
+            if (depth <= 0.35f) {
+                // 後方にある場合は左右を反転し、振り向く方向を示す。
+                directionX = -directionX;
+                directionY = std::max(directionY, 0.35f);
+            }
+            const float length =
+                std::sqrt(directionX * directionX + directionY * directionY);
+            if (length < 0.0001f) {
+                continue;
+            }
+            directionX /= length;
+            directionY /= length;
+            const float halfWidth = screenWidth * 0.5f - margin;
+            const float halfHeight = screenHeight * 0.5f - margin;
+            const float scale = std::min(
+                std::abs(directionX) > 0.0001f
+                    ? halfWidth / std::abs(directionX)
+                    : halfHeight,
+                std::abs(directionY) > 0.0001f
+                    ? halfHeight / std::abs(directionY)
+                    : halfWidth);
+            screenX = screenWidth * 0.5f + directionX * scale;
+            screenY = screenHeight * 0.5f + directionY * scale;
+        }
+        const int x = static_cast<int>(screenX);
+        const int y = static_cast<int>(screenY);
+        const int radius = isJustWindow ? 15 : 12;
+        SetDrawBlendMode(DX_BLENDMODE_ADD, isOnScreen ? 190 : 235);
+        DrawCircle(x, y, radius, markerColor, FALSE, 2);
+        DrawCircle(x, y, 3, markerColor, TRUE);
+        // 菱形の四隅でコインらしい形にする。
+        DrawLine(x, y - radius - 6, x + 6, y - radius + 2, markerColor, 2);
+        DrawLine(x + 6, y - radius + 2, x, y - radius + 10, markerColor, 2);
+        DrawLine(x, y - radius + 10, x - 6, y - radius + 2, markerColor, 2);
+        DrawLine(x - 6, y - radius + 2, x, y - radius - 6, markerColor, 2);
+        SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    }
+}
 
 VECTOR Player::GetModelDrawPosition() const
 {

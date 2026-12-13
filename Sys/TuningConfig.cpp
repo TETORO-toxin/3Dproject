@@ -831,6 +831,28 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.coin.activeReloadJustHalfWidth = ReadNumber(
         coin, "activeReloadJustHalfWidth",
         values.coin.activeReloadJustHalfWidth, 0.01f, 0.5f);
+    values.coin.forwardSpeed = ReadNumber(
+        coin, "forwardSpeed", values.coin.forwardSpeed, 0.0f, 20.0f);
+    values.coin.upwardSpeed = ReadNumber(
+        coin, "upwardSpeed", values.coin.upwardSpeed, 1.0f, 20.0f);
+    values.coin.gravity = ReadNumber(
+        coin, "gravity", values.coin.gravity, 1.0f, 40.0f);
+    values.coin.timescale = ReadNumber(
+        coin, "timescale", values.coin.timescale, 0.05f, 2.0f);
+    values.coin.aimSlowTimescaleScale = ReadNumber(
+        coin, "aimSlowTimescaleScale", values.coin.aimSlowTimescaleScale,
+        0.05f, 1.0f);
+    values.coin.justVerticalSpeedThreshold = ReadNumber(
+        coin, "justVerticalSpeedThreshold",
+        values.coin.justVerticalSpeedThreshold, 0.1f, 6.0f);
+    values.coin.autoRecoverySeconds = ReadNumber(
+        coin, "autoRecoverySeconds", values.coin.autoRecoverySeconds,
+        0.0f, 30.0f);
+    values.coin.autoZoomFieldOfViewDegrees = ReadNumber(
+        coin, "autoZoomFieldOfViewDegrees",
+        values.coin.autoZoomFieldOfViewDegrees, 0.0f, 30.0f);
+    values.coin.autoZoomDistance = ReadNumber(
+        coin, "autoZoomDistance", values.coin.autoZoomDistance, 0.0f, 5.0f);
     values.coin.activeReloadFailRecovery = static_cast<int>(ReadNumber(
         coin, "activeReloadFailRecovery",
         static_cast<float>(values.coin.activeReloadFailRecovery), 0.0f,
