@@ -151,9 +151,18 @@ bool Player::IsJustWindow() const
     return hasCoin;
 }
 
+void Player::TopUpCoinsTo(int count)
+{
+    // ウェーブ開始時の初期ストック補充。上限は超えない。
+    availableCoinCount_ = std::clamp(
+        std::max(availableCoinCount_, count), 0, GetMaxCoinCount());
+}
+
 int Player::GetMaxCoinCount() const
 {
-    return GameParameters::kMaxCoinCount;
+    // 武器ステータスの最大枚数。配列上限5枚を超えないよう2〜5へ収める。
+    return std::clamp(tuningConfig_->GetValues().coin.maxCount, 2,
+                      GameParameters::kMaxCoinCount);
 }
 
 VECTOR Player::GetCoinPosition() const
@@ -261,7 +270,7 @@ void Player::UpdateReticleTarget(
 
 float Player::GetCoinRechargeRate() const
 {
-    if (availableCoinCount_ >= GameParameters::kMaxCoinCount) {
+    if (availableCoinCount_ >= GetMaxCoinCount()) {
         return 1.0f;
     }
     const float interval =
@@ -526,8 +535,7 @@ void Player::ThrowCoins(int count)
 {
     const CoinTuning& coinTuning = tuningConfig_->GetValues().coin;
     count = std::clamp(count, 0,
-                       std::min(availableCoinCount_,
-                                GameParameters::kMaxCoinCount));
+                       std::min(availableCoinCount_, GetMaxCoinCount()));
     if (count <= 0 || coinThrowCooldownTimer_ > 0.0f) {
         return;
     }
@@ -622,6 +630,30 @@ void Player::ThrowCoins(int count)
     omenSoundPlayedCount_ = 0;
     omenSoundInterval_ = apexSeconds / static_cast<float>(thrownCount + 1);
     omenSoundTimer_ = omenSoundInterval_;
+    // テンポ同期: 予兆音をBGM（152BPM）の16分音符グリッドへ寄せる。
+    // 最初の音の位相と間隔の両方を量子化し、最後の音が頂点を
+    // 超えない範囲に収める。設定で切れる。
+    if (audioManager_ != nullptr &&
+        tuningConfig_->GetValues().audio.omenTempoSyncEnabled) {
+        const float grid = audioManager_->SixteenthNoteSeconds();
+        if (grid > 0.0f) {
+            omenSoundInterval_ =
+                std::max(grid, std::round(omenSoundInterval_ / grid) * grid);
+            omenSoundTimer_ =
+                audioManager_->QuantizeDelayToBeat(omenSoundInterval_);
+            // 量子化で最後の音が頂点を超える場合は間隔を詰める。
+            const float lastOmenSeconds =
+                omenSoundTimer_ +
+                omenSoundInterval_ *
+                    static_cast<float>(std::max(0, thrownCount - 1));
+            if (lastOmenSeconds > apexSeconds && thrownCount > 1) {
+                omenSoundInterval_ = std::max(
+                    grid * 0.5f,
+                    (apexSeconds - omenSoundTimer_) /
+                        static_cast<float>(thrownCount - 1));
+            }
+        }
+    }
     RequestUpperAction(AnimatorState::CoinThrow);
 }
 
@@ -631,7 +663,7 @@ void Player::ToggleCoinReload()
         return;
     }
     if (!isCoinReloadActive_) {
-        if (availableCoinCount_ >= GameParameters::kMaxCoinCount) {
+        if (availableCoinCount_ >= GetMaxCoinCount()) {
             return;
         }
         isCoinReloadActive_ = true;
@@ -658,12 +690,12 @@ void Player::FinishCoinReload(bool isSuccess)
     coinReloadResultSuccess_ = isSuccess;
     coinReloadResultTimer_ = 0.9f;
     if (isSuccess) {
-        availableCoinCount_ = GameParameters::kMaxCoinCount;
+        availableCoinCount_ = GetMaxCoinCount();
     } else {
         const int recovery = std::clamp(
             tuningConfig_->GetValues().coin.activeReloadFailRecovery, 0,
             GameParameters::kMaxCoinCount);
-        availableCoinCount_ = std::min(GameParameters::kMaxCoinCount,
+        availableCoinCount_ = std::min(GetMaxCoinCount(),
                                        availableCoinCount_ + recovery);
     }
     if (audioManager_ != nullptr) {
@@ -856,9 +888,12 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
                 1.0f + std::max(0.0f, tuningConfig_->GetValues()
                                            .coin.chainDamageScalePerCoin) *
                            static_cast<float>(chainCount - 1);
-            float damage = GameParameters::kDamagePerCoin * chainScale;
+            float damage =
+                std::max(0.0f, tuningConfig_->GetValues().coin.damage) *
+                chainScale;
             if (isJust) {
-                damage *= GameParameters::kJustDamageMultiplier;
+                damage *= std::max(
+                    0.0f, tuningConfig_->GetValues().coin.justDamageScale);
             }
             const float weakGain =
                 (isJust ? GameParameters::kWeakGainPerJustCoin
@@ -1084,7 +1119,7 @@ void Player::UpdateCombat(float rawDeltaTime,
     {
         const float interval =
             tuningConfig_->GetValues().coin.autoRecoverySeconds;
-        if (availableCoinCount_ >= GameParameters::kMaxCoinCount ||
+        if (availableCoinCount_ >= GetMaxCoinCount() ||
             interval <= 0.0f) {
             coinAutoRecoveryTimer_ = std::max(0.0f, interval);
         } else {
@@ -1198,7 +1233,7 @@ void Player::UpdateCombat(float rawDeltaTime,
     if (input.isCoinThrowPressed && !IsDodging() &&
         coinThrowCooldownTimer_ <= 0.0f) {
         const int maxPending =
-            std::min(availableCoinCount_, GameParameters::kMaxCoinCount);
+            std::min(availableCoinCount_, GetMaxCoinCount());
         if (pendingCoinThrowCount_ < maxPending) {
             ++pendingCoinThrowCount_;
             pendingCoinThrowTimer_ = std::max(

@@ -399,6 +399,10 @@ def default_config():
             "aimShoulderSideScale": 1.0,
         },
         "coin": {
+            "maxCount": 5,
+            "damage": 38.0,
+            "justDamageScale": 2.0,
+            "slowTimescale": 0.3,
             "radius": 0.34,
             "throwOffset": _vec(0.55, 1.55, 1.2),
             "throwInputWindowSeconds": 0.28,
@@ -423,6 +427,7 @@ def default_config():
             "bgm": {"title": _audio(), "battle": _audio()},
             "effects": {key: _audio() for key, _label in AUDIO_EFFECT_KEYS},
             "slowLowPassStrength": 1.0,
+            "omenTempoSyncEnabled": True,
         },
         "effects": {key: _effect() for key, _label in EFFECT_KEYS},
         "arena": {
@@ -2392,6 +2397,16 @@ class TunerApp:
 
     def _inspector_coin(self, parent):
         body = self._section(parent, "Coin")
+        self._note(body, "武器ステータス（パラメータシート）: "
+                         "威力・最大枚数・スロー倍率はここでまとめて調整します。")
+        self._number_row(body, "最大枚数（2〜5）",
+                         ("coin", "maxCount"), 2, 5, 1)
+        self._number_row(body, "コイン反射の威力",
+                         ("coin", "damage"), 0, 500, 1)
+        self._number_row(body, "ジャスト威力倍率",
+                         ("coin", "justDamageScale"), 0, 10, 0.1)
+        self._number_row(body, "スロー倍率（世界時間）",
+                         ("coin", "slowTimescale"), 0.05, 1, 0.01)
         self._number_row(body, "半径", ("coin", "radius"), 0.05, 2.0, 0.01)
         self._vector_rows(body, "投げ位置オフセット（X右 Y上 Z前）",
                           ("coin", "throwOffset"), -5, 5, 0.01)
@@ -2715,6 +2730,8 @@ class TunerApp:
         self._audio_rows(parent, "BGM（戦闘）", ("audio", "bgm", "battle"))
         self._number_row(parent, "スロー時のBGMローパス",
                          ("audio", "slowLowPassStrength"), 0, 2, 0.05)
+        self._checkbox_row(parent, "予兆音をBGMビートへ同期（152BPM）",
+                           ("audio", "omenTempoSyncEnabled"))
         for key, label in AUDIO_EFFECT_KEYS:
             self._audio_rows(parent, label, ("audio", "effects", key))
 

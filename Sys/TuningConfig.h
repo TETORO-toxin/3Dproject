@@ -173,6 +173,12 @@ struct CameraTuning {
 
 /// @brief コインの見た目、投げ位置、連打入力とアクティブリロードの設定。
 struct CoinTuning {
+    // 武器ステータス（パラメータシート）。威力・最大枚数・スロー倍率は
+    // ここに集約し、エディタのCoinインスペクタ先頭でまとめて調整する。
+    int maxCount = 5;               ///< コインストック上限（2〜5枚）。
+    float damage = 38.0f;           ///< コイン反射1回の基本ダメージ。
+    float justDamageScale = 2.0f;   ///< ジャスト反射時のダメージ倍率。
+    float slowTimescale = 0.30f;    ///< 空中コイン＋構え時の世界時間倍率。
     float radius = 0.34f;
     TuningVector3 throwOffset{0.55f, 1.55f, 1.2f};
     /// @brief 連打の受付時間（秒）。押すたびにこの時間だけ受付が延びる。
@@ -262,6 +268,7 @@ struct AudioTuning {
     AudioFileTuning justShot; ///< ジャスト発射音（重低音＋金属貫通）。
     AudioFileTuning coinReloadSuccess; ///< コイン専用リロード成功音。
     float slowLowPassStrength = 1.0f; ///< スロー時のBGMローパス近似の強さ。0で無効。
+    bool omenTempoSyncEnabled = true; ///< 予兆音をBGMのビートへ量子化するか。
 };
 
 /// @brief Effekseerエフェクト1つ分の設定。空欄ならコード描画を使う。

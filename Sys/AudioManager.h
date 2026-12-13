@@ -92,6 +92,15 @@ public:
     /// @param volumeScale 個別の音量倍率（0.0〜1.0）。
     void Play(SoundEffect effect, float volumeScale = 1.0f);
 
+    /// @brief 希望する遅延を、BGM（152BPM）の16分音符グリッドへ寄せた
+    ///        遅延へ量子化する。予兆音のテンポ同期に使う。
+    /// @param desiredDelaySeconds 本来鳴らしたいまでの秒数。
+    /// @return グリッド上の時刻までの秒数（0以上）。
+    float QuantizeDelayToBeat(float desiredDelaySeconds) const;
+
+    /// @brief 16分音符1つ分の秒数。予兆音の間隔の量子化に使う。
+    float SixteenthNoteSeconds() const;
+
     /// @brief BGMと効果音を全て停止する。ゲーム終了時に呼ぶ。
     void StopAll();
 
@@ -134,6 +143,7 @@ private:
     float titleMusicVolume_ = 0.0f;
     float battleMusicVolume_ = 0.0f;
     float slowLowPassAmount_ = 0.0f; ///< スロー時の籠り具合（0〜1）。
+    float musicElapsedSeconds_ = 0.0f; ///< BGM開始からの経過。ビート位相用。
     int titleMusicBaseFrequency_ = 0;
     int battleMusicBaseFrequency_ = 0;
 

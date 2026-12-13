@@ -235,6 +235,8 @@ public:
     int GetAvailableCoinCount() const { return availableCoinCount_; }
     /// @brief コインストックの上限枚数。
     int GetMaxCoinCount() const;
+    /// @brief ストックを指定枚数まで補充する（減らすことはしない）。
+    void TopUpCoinsTo(int count);
     /// @brief 連打受付中で、まとめて投げる予定の枚数（0なら受付なし）。
     int GetPendingCoinThrowCount() const { return pendingCoinThrowCount_; }
     /// @brief コイン専用アクティブリロードのバーが動いているか。

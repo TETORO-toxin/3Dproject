@@ -160,6 +160,10 @@ private:
     int normalHighScore_ = 0; ///< 通常モードのハイスコア。
     int rushHighScore_ = 0;   ///< ラッシュモードのハイスコア。
     bool isNewHighScore_ = false; ///< 今回のリザルトで更新したか。
+    /// @brief コイン上限アンロック段階（0〜2）。ウェーブ開始時の
+    ///        初期ストック補充枚数が 3+段階 になる（上限5枚は不変）。
+    int coinUnlockLevel_ = 0;
+    bool isNewCoinUnlock_ = false; ///< 今回のリザルトで解放したか。
     int currentWave_ = 1;
     float waveBannerTimer_ = 0.0f;
     float battleTimeSeconds_ = 0.0f;

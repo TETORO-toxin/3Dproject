@@ -906,7 +906,9 @@ void TitleScene::DrawOverlay()
             const int highScore = modeMenuIndex_ == 1 ? rushHighScore_
                                                       : normalHighScore_;
             std::snprintf(highScoreBuffer, sizeof(highScoreBuffer),
-                          "HIGH SCORE  %d", highScore);
+                          "HIGH SCORE  %d    COIN LIMIT Lv.%d (WAVE STOCK %d)",
+                          highScore, coinUnlockLevel_,
+                          3 + coinUnlockLevel_);
             if (modeMenuIndex_ != 2) {
                 UiDraw::DrawText(centerX, layout.Scale(532.0f),
                                  highScoreBuffer, UiDraw::ColorGold(),
@@ -929,32 +931,37 @@ void TitleScene::DrawOverlay()
         break;
     }
     case State::Controls: {
-        const int panelWidth = layout.Scale(660.0f);
-        const int panelHeight = layout.Scale(390.0f);
+        const int panelWidth = layout.Scale(720.0f);
+        const int panelHeight = layout.Scale(540.0f);
         const int panelX = centerX - panelWidth / 2;
-        const int panelY = layout.Scale(300.0f);
+        const int panelY = layout.Scale(190.0f);
         const int alpha =
             static_cast<int>(255.0f * EaseInOut(transitionRate_));
         UiDraw::DrawSlantedPanel(panelX, panelY, panelWidth, panelHeight,
                                  layout.Scale(16.0f), UiDraw::ColorPanel(),
                                  alpha * 210 / 255, UiDraw::ColorGold(), alpha);
         const char* lines[] = {
-            "MOVE            WASD / LEFT STICK",
-            "CAMERA          MOUSE / RIGHT STICK",
-            "AIM             RIGHT CLICK / LEFT TRIGGER",
-            "SHOOT           LEFT CLICK / RIGHT TRIGGER",
-            "THROW COIN      F xN, MIDDLE CLICK xN / LB xN",
-            "RELOAD          R / X BUTTON",
-            "COIN RELOAD     G / RB",
-            "LOCK-ON         Q / Y BUTTON",
-            "DODGE           X / B BUTTON",
-            "JUMP            SPACE / A BUTTON",
-            "SHOOT THE COIN AT ITS PEAK FOR A JUST REFLECT",
+            "MOVE / CAMERA   WASD + MOUSE / STICKS",
+            "AIM / SHOOT     RIGHT CLICK / LEFT CLICK (LT / RT)",
+            "RELOAD          R / X BUTTON     LOCK-ON  Q / Y",
+            "DODGE / JUMP    X / SPACE (B / A)",
+            "",
+            "HOW TO THROALL'IN",
+            "1. TAP F xN: THROW THAT MANY COINS AT ONCE",
+            "2. HOLD AIM WHILE COINS FLY: TIME SLOWS DOWN",
+            "3. SHOOT A COIN AT ITS PEAK: JUST CHAIN TO ENEMY",
+            "4. G / RB: COIN RELOAD - STOP THE BAR IN THE ZONE",
+            "   SUCCESS REFILLS ALL COINS, MISS STILL GIVES ONE",
+            "SHIELD ENEMY: BULLETS BOUNCE BACK - USE COIN CHAIN",
+            "SHOOTER BULLETS: CHAIN THROUGH THEM TO REFLECT",
+            "BOSS: LAND A JUST WHILE IT WINDS UP FOR A BIG DOWN",
+            "S RANK / RUSH CLEAR UNLOCKS MORE WAVE-START COINS",
         };
-        for (int i = 0; i < 11; ++i) {
+        for (int i = 0; i < 15; ++i) {
             UiDraw::DrawText(panelX + layout.Scale(48.0f),
-                             panelY + layout.Scale(18.0f + i * 33.0f), lines[i],
-                             i == 10 ? UiDraw::ColorGold() : UiDraw::ColorText(),
+                             panelY + layout.Scale(18.0f + i * 34.0f), lines[i],
+                             i >= 5 ? UiDraw::ColorGold()
+                                    : UiDraw::ColorText(),
                              UiDraw::FontRole::Body, scale, alpha);
         }
         UiDraw::DrawText(centerX, footerY, "ENTER / X : BACK",
