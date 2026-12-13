@@ -333,6 +333,8 @@ struct LightsTuning {
     float shadowAreaSize = 64.0f; ///< 影を描く範囲の一辺（m）。
     float pointLightIntensity = 0.85f; ///< 非常灯・端末・反応炉の点光源の強さ。
     float pointLightRange = 30.0f; ///< 点光源の有効距離（m）。
+    float brightness = 1.0f; ///< 方向光・環境光・点光源へ掛ける全体の明るさ。
+    float shadowStrength = 0.55f; ///< 影の濃さ。0で薄く、1で濃い。
 };
 
 /// @brief ウェーブ1つ分の敵編成。
@@ -351,7 +353,7 @@ struct ShaderTuning {
     std::string sourcePath = "shaders/postprocess.hlsl";
     float strength = 1.0f; ///< ポストプロセス全体の強さ。
     float threshold = 0.58f; ///< ブルームへ入れる明るさのしきい値。
-    float vignette = 0.52f;
+    float vignette = 0.34f;
     TuningColor tintColor{255, 255, 255};
     int quality = 1; ///< 0=軽量、1=標準、2=高品質。
     float resolutionScale = 0.5f; ///< ブルーム用バッファの解像度倍率。
@@ -363,7 +365,7 @@ struct ShaderTuning {
     bool vignetteEnabled = true;
     bool gradeEnabled = true;
     float saturation = 1.05f;
-    float contrast = 1.12f;
+    float contrast = 1.04f;
     float temperature = 0.14f; ///< 正で暖色、負で寒色へ寄せる。
     bool grainEnabled = true;
     float grainStrength = 0.05f;

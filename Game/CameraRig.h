@@ -55,6 +55,12 @@ public:
                 float deltaTime,
                 const AimCameraFrame& aimFrame = AimCameraFrame{});
 
+    /// @brief 現在のカメラ設定をDxLibへ反映し直す。
+    /// @details SetDrawScreen はカメラ設定をリセットするため、描画先を
+    ///          切り替えた後に投影（敵HUD・コインマーカー等）を行う場合は
+    ///          先にこれを呼ぶこと。
+    void ApplyCamera() const;
+
     /// @brief プレビュー用にカメラ位置と注視点を直接指定する。
     /// @details 移動方向の基準（GetForwardXZ）も合わせて更新する。
     void SetOrbitView(const VECTOR& position, const VECTOR& target);
@@ -92,6 +98,7 @@ private:
     VECTOR position_ = VGet(0.0f, 3.4f, -9.5f);
     VECTOR velocity_ = VGet(0.0f, 0.0f, 0.0f);
     VECTOR targetPosition_ = VGet(0.0f, 1.35f, 0.0f);
+    VECTOR drawPosition_ = VGet(0.0f, 3.4f, -9.5f); ///< 揺れ込みの描画位置。
     VECTOR lastForwardXZ_ = VGet(0.0f, 0.0f, 1.0f);
 
     // オービット状態。yaw=πでカメラが-Z側に置かれ、+Z方向を向く。

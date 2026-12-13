@@ -796,7 +796,9 @@
     "shadowResolution": 2048,
     "shadowAreaSize": 64.0,
     "pointLightIntensity": 0.85,
-    "pointLightRange": 30.0
+    "pointLightRange": 30.0,
+    "brightness": 1.0,
+    "shadowStrength": 0.55
   },
   "spawnPoints": [
     {
@@ -1209,7 +1211,7 @@
     "sourcePath": "shaders/postprocess.hlsl",
     "strength": 1.0,
     "threshold": 0.58,
-    "vignette": 0.52,
+    "vignette": 0.34,
     "tintColor": {
       "red": 255,
       "green": 255,
@@ -1225,7 +1227,7 @@
     "vignetteEnabled": true,
     "gradeEnabled": true,
     "saturation": 1.05,
-    "contrast": 1.12,
+    "contrast": 1.04,
     "temperature": 0.14,
     "grainEnabled": true,
     "grainStrength": 0.05,

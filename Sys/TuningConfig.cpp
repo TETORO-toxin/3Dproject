@@ -1028,6 +1028,10 @@ TuningValues ValuesFromJson(const JsonValue& root)
         0.0f, 3.0f);
     values.lights.pointLightRange = ReadNumber(
         lights, "pointLightRange", values.lights.pointLightRange, 4.0f, 80.0f);
+    values.lights.brightness = ReadNumber(lights, "brightness",
+                                          values.lights.brightness, 0.2f, 3.0f);
+    values.lights.shadowStrength = ReadNumber(
+        lights, "shadowStrength", values.lights.shadowStrength, 0.0f, 1.0f);
 
     const JsonValue* spawnPoints = FindChild(&root, "spawnPoints");
     if (spawnPoints != nullptr &&

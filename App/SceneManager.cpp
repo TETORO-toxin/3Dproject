@@ -1037,6 +1037,10 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
     effectManager_.Draw();
     // HUDはポストプロセスの後に描き、文字の読みやすさを保つ。
     shaderManager_.CompositeWorld();
+    // SetDrawScreen はカメラ設定をリセットするため、合成後に投影する
+    // 敵HUDとコインマーカーのために戦闘カメラを反映し直す。これを
+    // しないと初期カメラで投影され、敵HUDが画面端へ寄ったり消えたりする。
+    camera_->ApplyCamera();
     // 敵HUDはモデル描画の後に出し、頭上表示が体に隠れないようにする。
     {
         int screenWidth = 0;
@@ -1210,7 +1214,7 @@ void SceneManager::DrawBattleHud() const
         const int availableCoinCount = player_->GetAvailableCoinCount();
         for (int i = 0; i < GameParameters::kMaxCoinCount; ++i) {
             const int coinCenterX =
-                innerX + layout.Scale(66.0f) + i * layout.Scale(38.0f);
+                innerX + layout.Scale(62.0f) + i * layout.Scale(34.0f);
             const int coinCenterY = panelY + layout.Scale(76.0f);
             const bool isAvailable = i < availableCoinCount;
             const bool isRecharging = i == availableCoinCount;
@@ -1224,9 +1228,11 @@ void SceneManager::DrawBattleHud() const
                                  isAvailable, isRecharging,
                                  player_->GetCoinRechargeRate(), 255);
         }
+        // 残数とリロード案内はアイコン行と重ならないよう、COINラベルと
+        // 同じ段の右端へ置く。
         UiDraw::DrawTextFormat(
             panelX + panelWidth - layout.Scale(18.0f),
-            panelY + layout.Scale(66.0f),
+            panelY + layout.Scale(54.0f),
             availableCoinCount >= GameParameters::kMaxCoinCount
                 ? UiDraw::ColorCyan()
                 : UiDraw::ColorGold(),
@@ -1235,9 +1241,9 @@ void SceneManager::DrawBattleHud() const
             availableCoinCount, GameParameters::kMaxCoinCount);
         if (availableCoinCount < GameParameters::kMaxCoinCount) {
             // 次の1枚までの自動回復ゲージ。
-            UiDraw::DrawGauge(innerX + layout.Scale(66.0f),
+            UiDraw::DrawGauge(innerX + layout.Scale(62.0f),
                               panelY + layout.Scale(94.0f),
-                              layout.Scale(150.0f), layout.Scale(5.0f),
+                              layout.Scale(140.0f), layout.Scale(5.0f),
                               player_->GetCoinRechargeRate(),
                               UiDraw::ColorGold(), 220, 3);
         }

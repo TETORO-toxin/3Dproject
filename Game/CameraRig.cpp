@@ -714,7 +714,8 @@ void CameraRig::Update(const VECTOR& playerPosition,
             shakeAmount_ = 0.0f;
         }
     }
-    SetCameraPositionAndTarget_UpVecY(drawPosition, targetPosition_);
+    drawPosition_ = drawPosition;
+    ApplyCamera();
 
     VECTOR forward = VSub(targetPosition_, position_);
     forward.y = 0.0f;
@@ -722,6 +723,13 @@ void CameraRig::Update(const VECTOR& playerPosition,
     if (forwardLength > 0.0001f) {
         lastForwardXZ_ = VGet(forward.x / forwardLength, 0.0f, forward.z / forwardLength);
     }
+}
+
+void CameraRig::ApplyCamera() const
+{
+    SetCameraNearFar(0.1f, 1200.0f);
+    SetupCamera_Perspective(fieldOfView_);
+    SetCameraPositionAndTarget_UpVecY(drawPosition_, targetPosition_);
 }
 
 VECTOR CameraRig::GetForwardXZ() const
@@ -739,6 +747,7 @@ VECTOR CameraRig::GetForwardXZ() const
 void CameraRig::SetOrbitView(const VECTOR& position, const VECTOR& target)
 {
     position_ = position;
+    drawPosition_ = position;
     targetPosition_ = target;
     const VECTOR forward = VSub(target, position);
     const float length =
