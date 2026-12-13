@@ -213,6 +213,10 @@
     "aimShoulderSideScale": 1.0
   },
   "coin": {
+    "maxCount": 5,
+    "damage": 38.0,
+    "justDamageScale": 2.0,
+    "slowTimescale": 0.3,
     "radius": 0.34,
     "throwOffset": {
       "x": 0.55,
@@ -410,7 +414,8 @@
         "volume": 1.0
       }
     },
-    "slowLowPassStrength": 1.0
+    "slowLowPassStrength": 1.0,
+    "omenTempoSyncEnabled": true
   },
   "effects": {
     "muzzle": {

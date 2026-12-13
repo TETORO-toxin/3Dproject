@@ -254,6 +254,7 @@ void SceneManager::Initialize(bool isTuningPreview, bool isAnimationPreview)
     titleScene_->SetAudioManager(&audioManager_);
     titleScene_->Initialize();
     titleScene_->SetHighScores(normalHighScore_, rushHighScore_);
+    titleScene_->SetCoinUnlockLevel(coinUnlockLevel_);
 
     previousTimeMilliseconds_ = GetNowCount();
     if (isAnimationPreview_) {
@@ -275,6 +276,11 @@ void SceneManager::SpawnWave(int wave, bool playStartSound)
     enemyProjectiles_.clear();
     currentWave_ = wave;
     waveBannerTimer_ = kWaveBannerSeconds;
+    // アンロック段階に応じ、ウェーブ開始時の初期ストックを補充する。
+    // 段階0で3枚、Sランク到達で4枚、ラッシュクリアで5枚まで。
+    if (player_ != nullptr) {
+        player_->TopUpCoinsTo(3 + std::clamp(coinUnlockLevel_, 0, 2));
+    }
     if (playStartSound) {
         audioManager_.Play(SoundEffect::WaveStart);
     }
@@ -362,6 +368,7 @@ void SceneManager::ResetBattle()
     DebugLog::Write("Battle: カメラをリセット\n");
     defeatedCount_ = 0;
     isNewHighScore_ = false;
+    isNewCoinUnlock_ = false;
     battleTimeSeconds_ = 0.0f;
     isResultClear_ = false;
     isTimeUp_ = false;
@@ -391,7 +398,10 @@ void SceneManager::Update()
     const bool isCoinSlowMotion =
         currentScene_ == Scene::Battle && player_->IsCoinSlowMotionActive();
     timescaleManager_.SetTargetTimescale(
-        isCoinSlowMotion ? GameParameters::kSlowMotionTimescale : 1.0f);
+        isCoinSlowMotion
+            ? std::clamp(tuningConfig_.GetValues().coin.slowTimescale,
+                         0.05f, 1.0f)
+            : 1.0f);
     timescaleManager_.Update(rawDeltaTime);
 
     const MusicMode musicMode = isTuningPreview_ || isAnimationPreview_
@@ -807,10 +817,23 @@ void SceneManager::EnterResult(bool isClear, bool isTimeUp)
         isNewHighScore_ = score > highScore;
         if (isNewHighScore_) {
             highScore = score;
+        }
+        // コイン上限アンロック: Sランク到達で段階1、ラッシュクリアで
+        // 段階2。最大5枚は変えず、ウェーブ開始時の初期ストックが増える。
+        const int previousUnlockLevel = coinUnlockLevel_;
+        if (player_->GetMaxStylePoints() >= 1200.0f) {
+            coinUnlockLevel_ = std::max(coinUnlockLevel_, 1);
+        }
+        if (isClear && gameMode_ == GameMode::Rush) {
+            coinUnlockLevel_ = std::max(coinUnlockLevel_, 2);
+        }
+        isNewCoinUnlock_ = coinUnlockLevel_ > previousUnlockLevel;
+        if (isNewHighScore_ || isNewCoinUnlock_) {
             SaveHighScores();
             if (titleScene_ != nullptr) {
                 titleScene_->SetHighScores(normalHighScore_,
                                            rushHighScore_);
+                titleScene_->SetCoinUnlockLevel(coinUnlockLevel_);
             }
         }
     }
@@ -1343,7 +1366,7 @@ void SceneManager::DrawBattleHud() const
         UiDraw::DrawText(innerX, panelY + layout.Scale(60.0f), "COIN",
                          UiDraw::ColorGold(), UiDraw::FontRole::Caption, scale);
         const int availableCoinCount = player_->GetAvailableCoinCount();
-        for (int i = 0; i < GameParameters::kMaxCoinCount; ++i) {
+        for (int i = 0; i < player_->GetMaxCoinCount(); ++i) {
             const int coinCenterX =
                 innerX + layout.Scale(62.0f) + i * layout.Scale(34.0f);
             const int coinCenterY = panelY + layout.Scale(76.0f);
@@ -1364,13 +1387,13 @@ void SceneManager::DrawBattleHud() const
         UiDraw::DrawTextFormat(
             panelX + panelWidth - layout.Scale(18.0f),
             panelY + layout.Scale(54.0f),
-            availableCoinCount >= GameParameters::kMaxCoinCount
+            availableCoinCount >= player_->GetMaxCoinCount()
                 ? UiDraw::ColorCyan()
                 : UiDraw::ColorGold(),
             UiDraw::FontRole::Caption, scale, 230,
             UiDraw::TextAlign::Right, "%d / %d  G RELOAD",
-            availableCoinCount, GameParameters::kMaxCoinCount);
-        if (availableCoinCount < GameParameters::kMaxCoinCount) {
+            availableCoinCount, player_->GetMaxCoinCount());
+        if (availableCoinCount < player_->GetMaxCoinCount()) {
             // 次の1枚までの自動回復ゲージ。
             UiDraw::DrawGauge(innerX + layout.Scale(62.0f),
                               panelY + layout.Scale(94.0f),
@@ -1783,11 +1806,11 @@ void SceneManager::DrawBattleHud() const
                                  layout.Scale(12.0f), UiDraw::ColorPanel(),
                                  alpha * 2 / 3, UiDraw::ColorCyanDim(), alpha);
         UiDraw::DrawText(centerX, panelY + layout.Scale(8.0f),
-                         "WASD MOVE  RMB AIM  LMB SHOOT  F COIN xN  R RELOAD  G COIN RELOAD",
-                         UiDraw::ColorText(), UiDraw::FontRole::Caption, scale,
+                         "F xN THROW COINS  >  HOLD RMB: SLOW  >  SHOOT AT THE PEAK: JUST CHAIN",
+                         UiDraw::ColorGold(), UiDraw::FontRole::Caption, scale,
                          alpha, UiDraw::TextAlign::Center);
         UiDraw::DrawText(centerX, panelY + layout.Scale(30.0f),
-                         "Q LOCK-ON   X DODGE   SPACE JUMP   M MUTE",
+                         "G COIN RELOAD (STOP IN THE ZONE)   SHIELD: COIN ONLY   BOSS: JUST WHILE IT WINDS UP",
                          UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale,
                          alpha, UiDraw::TextAlign::Center);
         }
@@ -1879,7 +1902,7 @@ void SceneManager::DrawResult() const
                          34);
 
     const int panelWidth = layout.Scale(688.0f);
-    const int panelHeight = layout.Scale(492.0f);
+    const int panelHeight = layout.Scale(534.0f);
     const int panelX = centerX - panelWidth / 2;
     const int panelY = centerY - panelHeight / 2;
 
@@ -1959,6 +1982,10 @@ void SceneManager::DrawResult() const
     std::snprintf(valueBuffer, sizeof(valueBuffer), "%d%s", highScore,
                   isNewHighScore_ ? "  NEW!" : "");
     drawStatRow("HIGH SCORE", valueBuffer);
+    std::snprintf(valueBuffer, sizeof(valueBuffer), "Lv.%d  STOCK %d%s",
+                  coinUnlockLevel_, 3 + std::clamp(coinUnlockLevel_, 0, 2),
+                  isNewCoinUnlock_ ? "  UNLOCKED!" : "");
+    drawStatRow("COIN LIMIT", valueBuffer);
 
     // 右側は到達スタイルランクを大きく見せる。
     const float maxStylePoints = player_->GetMaxStylePoints();
@@ -2078,6 +2105,8 @@ void SceneManager::LoadHighScores()
             normalHighScore_ =
                 std::max(0, ReadJsonInt(text, "normalHighScore"));
             rushHighScore_ = std::max(0, ReadJsonInt(text, "rushHighScore"));
+            coinUnlockLevel_ = std::clamp(
+                ReadJsonInt(text, "coinUnlockLevel"), 0, 2);
             return;
         }
     } catch (const std::exception&) {
@@ -2103,6 +2132,7 @@ void SceneManager::SaveHighScores() const
             }
             stream << "{\n  \"normalHighScore\": " << normalHighScore_
                    << ",\n  \"rushHighScore\": " << rushHighScore_
+                   << ",\n  \"coinUnlockLevel\": " << coinUnlockLevel_
                    << "\n}\n";
             if (stream.good()) {
                 return;

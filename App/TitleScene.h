@@ -97,6 +97,12 @@ public:
         rushHighScore_ = rushHighScore;
     }
 
+    /// @brief コイン上限アンロック段階をモード選択画面へ表示する。
+    void SetCoinUnlockLevel(int level)
+    {
+        coinUnlockLevel_ = level < 0 ? 0 : (level > 2 ? 2 : level);
+    }
+
     /// @brief ロゴ着地やモード決定の演出が発生したかを取り出す。
     /// @details ポストプロセスの発光に使う。取り出すと旗は下りる。
     bool ConsumeAccentEvent()

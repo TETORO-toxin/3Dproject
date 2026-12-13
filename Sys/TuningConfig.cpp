@@ -839,6 +839,15 @@ TuningValues ValuesFromJson(const JsonValue& root)
         0.0f, 3.0f);
 
     const JsonValue* coin = FindChild(&root, "coin");
+    values.coin.maxCount = static_cast<int>(ReadNumber(
+        coin, "maxCount", static_cast<float>(values.coin.maxCount), 2.0f,
+        5.0f));
+    values.coin.damage =
+        ReadNumber(coin, "damage", values.coin.damage, 0.0f, 500.0f);
+    values.coin.justDamageScale = ReadNumber(
+        coin, "justDamageScale", values.coin.justDamageScale, 0.0f, 10.0f);
+    values.coin.slowTimescale = ReadNumber(
+        coin, "slowTimescale", values.coin.slowTimescale, 0.05f, 1.0f);
     values.coin.radius =
         ReadNumber(coin, "radius", values.coin.radius, 0.02f, 2.0f);
     values.coin.throwOffset =
@@ -975,6 +984,8 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.audio.slowLowPassStrength = ReadNumber(
         audio, "slowLowPassStrength", values.audio.slowLowPassStrength,
         0.0f, 2.0f);
+    values.audio.omenTempoSyncEnabled = ReadBool(
+        audio, "omenTempoSyncEnabled", values.audio.omenTempoSyncEnabled);
 
     const JsonValue* effects = FindChild(&root, "effects");
     values.effects.muzzle = ReadEffect(effects, "muzzle", values.effects.muzzle);

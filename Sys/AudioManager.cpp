@@ -1126,6 +1126,8 @@ void AudioManager::Reload(const TuningConfig& tuningConfig)
 
 void AudioManager::LoadMusic()
 {
+    // 再生開始をビート位相の原点にする。
+    musicElapsedSeconds_ = 0.0f;
     const AudioTuning& audio = tuningConfig_->GetValues().audio;
     const auto loadMusic = [this, &audio](const char* label,
                                           const AudioFileTuning& tuning,
@@ -1241,6 +1243,7 @@ void AudioManager::Update(float deltaTime, MusicMode mode, float slowMotionRate)
     }
     const float clampedDeltaTime = std::clamp(deltaTime, 0.0f, 0.1f);
     elapsedSeconds_ += clampedDeltaTime;
+    musicElapsedSeconds_ += clampedDeltaTime;
 
     float titleTarget = 0.0f;
     float battleTarget = 0.0f;
@@ -1294,6 +1297,22 @@ void AudioManager::Update(float deltaTime, MusicMode mode, float slowMotionRate)
     titleMusicVolume_ = Approach(titleMusicVolume_, titleTarget, maxDelta);
     battleMusicVolume_ = Approach(battleMusicVolume_, battleTarget, maxDelta);
     ApplyMusicVolumes();
+}
+
+float AudioManager::SixteenthNoteSeconds() const
+{
+    return 60.0f / kMusicTempoBpm / 4.0f;
+}
+
+float AudioManager::QuantizeDelayToBeat(float desiredDelaySeconds) const
+{
+    const float grid = SixteenthNoteSeconds();
+    const float target = musicElapsedSeconds_ +
+                         std::max(0.0f, desiredDelaySeconds);
+    // 最寄りの16分音符へ寄せる。ずれは最大で半グリッド（約0.05秒）に
+    // 収まるため、頂点への到達感を壊さずにビートへ乗る。
+    const float quantized = std::round(target / grid) * grid;
+    return std::max(0.0f, quantized - musicElapsedSeconds_);
 }
 
 void AudioManager::ApplyMusicVolumes()
