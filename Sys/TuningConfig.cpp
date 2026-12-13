@@ -1541,6 +1541,11 @@ bool TuningConfig::ReloadFromDisk()
         return false;
     }
     values_ = ValuesFromJson(root);
+    DebugLog::Write(
+        "TuningConfig: 読み込み path=%s brightness=%.2f shadow=%.2f "
+        "ambient=%.2f\n",
+        configPath_.string().c_str(), values_.lights.brightness,
+        values_.lights.shadowStrength, values_.lights.ambientIntensity);
 
     std::error_code error;
     const std::filesystem::file_time_type writeTime =

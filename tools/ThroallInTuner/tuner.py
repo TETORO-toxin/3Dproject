@@ -478,8 +478,8 @@ def default_config():
             "shadowAreaSize": 64.0,
             "pointLightIntensity": 0.85,
             "pointLightRange": 30.0,
-            "brightness": 1.0,
-            "shadowStrength": 0.55,
+            "brightness": 1.15,
+            "shadowStrength": 0.30,
             "modelRimLightStrength": 0.35,
             "textureFilterEnabled": True,
         },
@@ -842,6 +842,7 @@ class TunerApp:
         self.waveform_path = ""
         self.editor_settings = self.load_editor_settings()
         self._history_timer = None
+        self._autosave_timer = None
 
         self._setup_styles()
         self._build_layout()
@@ -948,6 +949,20 @@ class TunerApp:
         self.is_dirty = True
         self._config_revision += 1
         self.save_state_label.configure(text="● 未保存の変更")
+        self.schedule_autosave()
+
+    def schedule_autosave(self):
+        # 数値スライダー等は保存ボタンを押さなくても、操作が落ち着いた
+        # 時点で設定ファイルへ書き、実行中のゲームへ反映する。
+        if self._autosave_timer is not None:
+            self.root.after_cancel(self._autosave_timer)
+        self._autosave_timer = self.root.after(500, self._autosave)
+
+    def _autosave(self):
+        self._autosave_timer = None
+        if self.is_dirty:
+            self.save_config(create_backup=False, quiet=True,
+                             record_history=False)
 
     def schedule_history(self):
         # スライダー操作の途中経過を履歴へ積みすぎないよう少し待つ。
@@ -2588,6 +2603,8 @@ class TunerApp:
                          ("lights", "modelRimLightStrength"), 0, 1.5, 0.05)
         self._checkbox_row(shadow, "テクスチャ補間を滑らかにする",
                            ("lights", "textureFilterEnabled"))
+        self._note(shadow, "明るさと影の濃さは自動保存され、実行中の"
+                           "ゲームへ約0.5秒で反映されます。")
         self._note(shadow, "重い場合は影の解像度を下げるか、影を切って"
                            "ください。点光源は非常灯・端末・反応炉のうち"
                            "プレイヤーに近い2つが有効になります。")
@@ -9125,7 +9142,11 @@ print('MIXAMO_OK ' + str(os.path.getsize(destination)), flush=True)
         self._update_history_buttons()
         self.update_project_panel()
 
-    def save_config(self, create_backup=True):
+    def save_config(self, create_backup=True, quiet=False,
+                    record_history=True):
+        if self._autosave_timer is not None:
+            self.root.after_cancel(self._autosave_timer)
+            self._autosave_timer = None
         try:
             self.config_path.parent.mkdir(parents=True, exist_ok=True)
             if create_backup and self.config_path.exists():
@@ -9140,12 +9161,15 @@ print('MIXAMO_OK ' + str(os.path.getsize(destination)), flush=True)
                 encoding="utf-8")
         except OSError as error:
             self.log(f"保存できません: {error}", "error")
-            messagebox.showerror("保存エラー", str(error))
+            if not quiet:
+                messagebox.showerror("保存エラー", str(error))
             return False
         self.is_dirty = False
-        self.save_state_label.configure(text="保存済み")
-        self.push_history()
-        self.log(f"保存しました: {self.config_path}", "ok")
+        self.save_state_label.configure(text="保存済み（実行中へ反映）")
+        if record_history:
+            self.push_history()
+        if not quiet:
+            self.log(f"保存しました: {self.config_path}", "ok")
         return True
 
     def save_preset(self):
@@ -9185,7 +9209,7 @@ print('MIXAMO_OK ' + str(os.path.getsize(destination)), flush=True)
         self.refresh_inspector()
         self.draw_preview()
         self.log(f"プリセットを読み込みました: {chosen}"
-                 "（保存するまでゲームへは反映されません）", "ok")
+                 "（自動保存され、実行中へ反映されます）", "ok")
 
     def reset_defaults(self):
         if not messagebox.askyesno("既定値へ戻す",
@@ -9196,7 +9220,7 @@ print('MIXAMO_OK ' + str(os.path.getsize(destination)), flush=True)
         self.push_history()
         self.refresh_inspector()
         self.draw_preview()
-        self.log("既定値へ戻しました。保存するまでファイルは変わりません。")
+        self.log("既定値へ戻しました。自動保存され、実行中へ反映されます。")
 
     # 表示モードや生成モードの挙動を決めるソース。
     # これらより実行ファイルが古いと、引数を無視して通常ゲームとして
@@ -9474,6 +9498,9 @@ print('MIXAMO_OK ' + str(os.path.getsize(destination)), flush=True)
         # 終了確認とボタン復帰は _poll_game_process が行う。
 
     def _on_close(self):
+        if self.is_dirty:
+            self.save_config(create_backup=False, quiet=True,
+                             record_history=False)
         # エディタだけ閉じてゲームが残ると、次回起動時に音が重なる。
         self.stop_game(wait=True)
         self.root.destroy()
