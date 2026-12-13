@@ -116,10 +116,18 @@ public:
     EnemyType GetType() const { return type_; }
     /// @brief 近接攻撃のダメージ。射撃型は弾側で扱う。
     float GetAttackDamage() const;
-    /// @brief 被弾判定の半径。大型は大きくなる。
-    float GetHitRadius() const;
-    /// @brief 頭上表示や照準に使うおおよその高さ。
+    /// @brief 被弾カプセルの半径。大型は大きくなる。
+    float GetCapsuleRadius() const;
+    /// @brief 被弾カプセルの全高。頭上表示にも使う。
     float GetHeight() const;
+    /// @brief 被弾カプセルの中心線の下端（足元側の球中心）。
+    VECTOR GetCapsuleBottom() const;
+    /// @brief 被弾カプセルの中心線の上端（頭側の球中心）。
+    VECTOR GetCapsuleTop() const;
+    /// @brief レイと被弾カプセルの交差距離。交わらなければ負の値。
+    /// @param origin レイの起点。 @param direction 正規化済みの方向。
+    float RaycastCapsule(const VECTOR& origin,
+                         const VECTOR& direction) const;
     /// @brief 胸の位置。射撃と反射の狙点に使う。
     VECTOR GetChestPosition() const;
 

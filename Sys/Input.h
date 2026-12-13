@@ -22,7 +22,7 @@ struct InputState {
 
     /// @brief 構え入力が押されているか（右クリック／LT）。
     bool isAimHeld = false;
-    /// @brief 射撃入力が押されているか。押しっぱなしで連射する。
+    /// @brief 射撃入力が押されているか。射撃は押した瞬間だけ発生する。
     bool isShootHeld = false;
     /// @brief 射撃入力がこのフレームで押されたか。
     bool isShootPressed = false;

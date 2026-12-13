@@ -14,7 +14,7 @@
 namespace {
 
 constexpr float kTurnSpeed = 8.0f;
-constexpr float kSeparationRadius = 1.1f;
+constexpr float kSeparationGap = 0.2f; ///< カプセル同士の分離の隙間。
 constexpr float kSeparationStrength = 2.8f;
 constexpr float kPathRecalculationInterval = 0.2f;
 constexpr float kGravity = 9.8f;
@@ -31,8 +31,8 @@ struct EnemyStats {
     float attackDamage;
     float launchVelocity;
     float weakGainScale;
-    float hitRadius;
-    float height;
+    float capsuleRadius;
+    float capsuleHeight;
 };
 
 const EnemyTypeTuning& TypeTuningFor(const TuningConfig& tuningConfig,
@@ -41,20 +41,28 @@ const EnemyTypeTuning& TypeTuningFor(const TuningConfig& tuningConfig,
 EnemyStats GetStats(EnemyType type, const TuningConfig& tuningConfig)
 {
     const EnemyTypeTuning& tuning = TypeTuningFor(tuningConfig, type);
+    // 停止距離と攻撃範囲はカプセル半径の増減に追従させる。
+    const float radiusOffset = tuning.capsuleRadius -
+                               (type == EnemyType::Heavy ? 0.75f : 0.45f);
     switch (type) {
     case EnemyType::Shooter:
         // 距離を保って撃つ。HPは中程度で、近づかれると下がる。
         return {tuning.hitPoints, tuning.moveSpeed, tuning.scale, 13.0f, 26.0f, 0.65f, tuning.attackCooldownSeconds,
-                tuning.attackDamage, 11.0f, 1.0f, 0.62f, 1.85f};
+                tuning.attackDamage, 11.0f, 1.0f, tuning.capsuleRadius,
+                tuning.capsuleHeight};
     case EnemyType::Heavy:
         // 遅いが硬く、近接が重い。WEAKは溜まりにくく打ち上がりも低い。
-        return {tuning.hitPoints, tuning.moveSpeed, tuning.scale, 2.1f, 2.5f, 0.70f,
-                tuning.attackCooldownSeconds, tuning.attackDamage, 6.5f, 0.5f, 1.0f, 2.7f};
+        return {tuning.hitPoints, tuning.moveSpeed, tuning.scale,
+                2.1f + radiusOffset, 2.5f + radiusOffset, 0.70f,
+                tuning.attackCooldownSeconds, tuning.attackDamage, 6.5f, 0.5f,
+                tuning.capsuleRadius, tuning.capsuleHeight};
     case EnemyType::Melee:
     default:
         // 速く寄ってくるがHPは低い。反射1回と追撃で倒せる。
-        return {tuning.hitPoints, tuning.moveSpeed, tuning.scale, 1.55f, 1.85f, 0.42f,
-                tuning.attackCooldownSeconds, tuning.attackDamage, 12.0f, 1.0f, 0.62f, 1.85f};
+        return {tuning.hitPoints, tuning.moveSpeed, tuning.scale,
+                1.55f + radiusOffset, 1.85f + radiusOffset, 0.42f,
+                tuning.attackCooldownSeconds, tuning.attackDamage, 12.0f, 1.0f,
+                tuning.capsuleRadius, tuning.capsuleHeight};
     }
 }
 
@@ -419,13 +427,17 @@ void Enemy::Update(float deltaTime,
         }
         const VECTOR difference = VSub(position_, other->GetPosition());
         const float distanceSquared = difference.x * difference.x + difference.z * difference.z;
+        // 分離距離は双方のカプセル半径の和に隙間を足したものにする。
+        const float separationRadius = stats.capsuleRadius +
+                                       other->GetCapsuleRadius() +
+                                       kSeparationGap;
         if (distanceSquared <= 0.0001f ||
-            distanceSquared >= kSeparationRadius * kSeparationRadius ||
+            distanceSquared >= separationRadius * separationRadius ||
             std::abs(difference.y) > 0.8f) {
             continue;
         }
         const float distance = std::sqrt(distanceSquared);
-        const float push = (kSeparationRadius - distance) * kSeparationStrength / distance;
+        const float push = (separationRadius - distance) * kSeparationStrength / distance;
         desiredMove.x += difference.x * push;
         desiredMove.z += difference.z * push;
     }
@@ -437,7 +449,7 @@ void Enemy::Update(float deltaTime,
         if (!isRootMotionEnabled_) {
             position_.x += desiredMove.x / moveLength * stats.moveSpeed * deltaTime;
             position_.z += desiredMove.z / moveLength * stats.moveSpeed * deltaTime;
-            Arena::ResolveCollision(position_, type_ == EnemyType::Heavy ? 0.85f : 0.55f);
+            Arena::ResolveCollision(position_, stats.capsuleRadius + 0.1f);
         }
         // 見通せない間は進行方向を向き、スロープを登る姿が自然に見えるようにする。
         if (canWalkToPlayer ||
@@ -505,7 +517,7 @@ void Enemy::Draw() const
                                               ? GetColor(255, 150, 42)
                                               : GetColor(255, 58, 38));
     constexpr int kRingSegments = 28;
-    const float ringRadius = type_ == EnemyType::Heavy ? 1.25f : 0.8f;
+    const float ringRadius = stats.capsuleRadius + 0.4f;
     for (int i = 0; i < kRingSegments; ++i) {
         const float angle0 = DX_PI_F * 2.0f * i / kRingSegments;
         const float angle1 = DX_PI_F * 2.0f * (i + 1) / kRingSegments;
@@ -515,11 +527,57 @@ void Enemy::Draw() const
                                        std::sin(angle1) * ringRadius)),
                    typeColor);
     }
+#ifdef _DEBUG
+    {
+        // 被弾カプセルを線で表示する。Releaseでは表示しない。
+        const unsigned int capsuleColor = GetColor(0, 255, 255);
+        const VECTOR bottom = GetCapsuleBottom();
+        const VECTOR top = GetCapsuleTop();
+        constexpr int kCapsuleSegments = 16;
+        for (int i = 0; i < kCapsuleSegments; ++i) {
+            const float angle0 = DX_PI_F * 2.0f * i / kCapsuleSegments;
+            const float angle1 =
+                DX_PI_F * 2.0f * (i + 1) / kCapsuleSegments;
+            const VECTOR offset0 = VGet(std::cos(angle0) * stats.capsuleRadius,
+                                        0.0f,
+                                        std::sin(angle0) * stats.capsuleRadius);
+            const VECTOR offset1 = VGet(std::cos(angle1) * stats.capsuleRadius,
+                                        0.0f,
+                                        std::sin(angle1) * stats.capsuleRadius);
+            DrawLine3D(VAdd(bottom, offset0), VAdd(bottom, offset1),
+                       capsuleColor);
+            DrawLine3D(VAdd(top, offset0), VAdd(top, offset1), capsuleColor);
+            if (i % 4 == 0) {
+                DrawLine3D(VAdd(bottom, offset0), VAdd(top, offset0),
+                           capsuleColor);
+            }
+        }
+        // 上下の半球の輪郭も描き、カプセル全体の形が分かるようにする。
+        for (int i = 0; i < kCapsuleSegments; ++i) {
+            const float angle0 = DX_PI_F * i / kCapsuleSegments;
+            const float angle1 = DX_PI_F * (i + 1) / kCapsuleSegments;
+            DrawLine3D(
+                VAdd(top, VGet(std::cos(angle0) * stats.capsuleRadius,
+                               std::sin(angle0) * stats.capsuleRadius, 0.0f)),
+                VAdd(top, VGet(std::cos(angle1) * stats.capsuleRadius,
+                               std::sin(angle1) * stats.capsuleRadius, 0.0f)),
+                capsuleColor);
+            DrawLine3D(
+                VAdd(bottom, VGet(std::cos(angle0) * stats.capsuleRadius,
+                                  -std::sin(angle0) * stats.capsuleRadius,
+                                  0.0f)),
+                VAdd(bottom, VGet(std::cos(angle1) * stats.capsuleRadius,
+                                  -std::sin(angle1) * stats.capsuleRadius,
+                                  0.0f)),
+                capsuleColor);
+        }
+    }
+#endif
     if (hitFlashTimer_ > 0.0f) {
         // 被弾した瞬間だけ白く光らせ、命中を目で追えるようにする。
         const VECTOR center = GetChestPosition();
         SetDrawBlendMode(DX_BLENDMODE_ADD, 160);
-        DrawSphere3D(center, stats.hitRadius + 0.1f, 12, GetColor(255, 255, 255),
+        DrawSphere3D(center, stats.capsuleRadius + 0.1f, 12, GetColor(255, 255, 255),
                      GetColor(255, 240, 200), TRUE);
         SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
     }
@@ -571,8 +629,8 @@ void Enemy::Draw() const
     }
 
     // モデルが無い環境でも敵の位置が分かるよう、箱のワイヤーフレームで代替する。
-    const float kHalfWidth = type_ == EnemyType::Heavy ? 0.85f : 0.5f;
-    const float kHeight = stats.height;
+    const float kHalfWidth = stats.capsuleRadius + 0.1f;
+    const float kHeight = stats.capsuleHeight;
     const unsigned int color = isWeak_ ? GetColor(255, 226, 190) : typeColor;
     VECTOR corners[8];
     corners[0] = VAdd(position_, VGet(-kHalfWidth, 0.0f, -kHalfWidth));
@@ -611,14 +669,101 @@ float Enemy::GetAttackDamage() const
            tuningConfig_->GetValues().gameplay.enemyDamageScale;
 }
 
-float Enemy::GetHitRadius() const
+float Enemy::GetCapsuleRadius() const
 {
-    return GetStats(type_, *tuningConfig_).hitRadius;
+    return GetStats(type_, *tuningConfig_).capsuleRadius;
 }
 
 float Enemy::GetHeight() const
 {
-    return GetStats(type_, *tuningConfig_).height;
+    return GetStats(type_, *tuningConfig_).capsuleHeight;
+}
+
+VECTOR Enemy::GetCapsuleBottom() const
+{
+    // 中心線は半径分だけ内側に置き、カプセル全体が足元から頭まで届く。
+    return VAdd(position_, VGet(0.0f, GetCapsuleRadius(), 0.0f));
+}
+
+VECTOR Enemy::GetCapsuleTop() const
+{
+    return VAdd(position_,
+                VGet(0.0f, GetHeight() - GetCapsuleRadius(), 0.0f));
+}
+
+float Enemy::RaycastCapsule(const VECTOR& origin,
+                            const VECTOR& direction) const
+{
+    const VECTOR bottom = GetCapsuleBottom();
+    const VECTOR top = GetCapsuleTop();
+    const float radius = GetCapsuleRadius();
+    const VECTOR axis = VSub(top, bottom);
+    const float axisLengthSquared = VDot(axis, axis);
+    const VECTOR toOrigin = VSub(origin, bottom);
+    // 起点がカプセル内なら距離0として扱う。
+    {
+        const float rate = axisLengthSquared > 0.0f
+                               ? std::clamp(VDot(toOrigin, axis) /
+                                                axisLengthSquared,
+                                            0.0f, 1.0f)
+                               : 0.0f;
+        const VECTOR closest = VAdd(bottom, VScale(axis, rate));
+        const VECTOR difference = VSub(origin, closest);
+        if (VDot(difference, difference) <= radius * radius) {
+            return 0.0f;
+        }
+    }
+    float bestDistance = -1.0f;
+    const auto consider = [&bestDistance](float distance) {
+        if (distance >= 0.0f &&
+            (bestDistance < 0.0f || distance < bestDistance)) {
+            bestDistance = distance;
+        }
+    };
+    // 両端の球。
+    for (const VECTOR& center : {bottom, top}) {
+        const VECTOR toCenter = VSub(center, origin);
+        const float projection = VDot(toCenter, direction);
+        if (projection < 0.0f) {
+            continue;
+        }
+        const float distanceSquared =
+            VDot(toCenter, toCenter) - projection * projection;
+        if (distanceSquared <= radius * radius) {
+            consider(projection -
+                     std::sqrt(radius * radius - distanceSquared));
+        }
+    }
+    // 中心線まわりの円柱部分。軸方向の成分を除いた2次方程式を解く。
+    if (axisLengthSquared > 0.0f) {
+        const VECTOR axisUnit =
+            VScale(axis, 1.0f / std::sqrt(axisLengthSquared));
+        const float directionAlongAxis = VDot(direction, axisUnit);
+        const VECTOR directionPerpendicular =
+            VSub(direction, VScale(axisUnit, directionAlongAxis));
+        const float originAlongAxis = VDot(toOrigin, axisUnit);
+        const VECTOR originPerpendicular =
+            VSub(toOrigin, VScale(axisUnit, originAlongAxis));
+        const float a = VDot(directionPerpendicular, directionPerpendicular);
+        if (a > 0.000001f) {
+            const float b = VDot(directionPerpendicular, originPerpendicular);
+            const float c = VDot(originPerpendicular, originPerpendicular) -
+                            radius * radius;
+            const float discriminant = b * b - a * c;
+            if (discriminant >= 0.0f) {
+                const float distance =
+                    (-b - std::sqrt(discriminant)) / a;
+                const float alongAxis =
+                    originAlongAxis + directionAlongAxis * distance;
+                const float axisLength = std::sqrt(axisLengthSquared);
+                if (distance >= 0.0f && alongAxis >= 0.0f &&
+                    alongAxis <= axisLength) {
+                    consider(distance);
+                }
+            }
+        }
+    }
+    return bestDistance;
 }
 
 VECTOR Enemy::GetChestPosition() const
