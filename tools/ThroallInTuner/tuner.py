@@ -445,6 +445,8 @@ def default_config():
             "texturesEnabled": True,
             "textureStrength": 0.88,
             "wetness": 0.65,
+            "materialReliefStrength": 1.0,
+            "materialSpecularStrength": 1.0,
         },
         "lights": {
             "ambientColor": _color(255, 226, 205),
@@ -542,6 +544,8 @@ def default_config():
             "damageEffectStrength": 1.0,
             "styleEffectStrength": 1.0,
             "titleEffectStrength": 1.0,
+            "vfxAmount": 1.0,
+            "justInvertStrength": 1.0,
         },
     }
 
@@ -2448,6 +2452,10 @@ class TunerApp:
                          ("arena", "textureStrength"), 0, 1, 0.01)
         self._number_row(material, "濡れた床の反射",
                          ("arena", "wetness"), 0, 1, 0.01)
+        self._number_row(material, "凹凸の陰影",
+                         ("arena", "materialReliefStrength"), 0, 2, 0.05)
+        self._number_row(material, "金属の反射光",
+                         ("arena", "materialSpecularStrength"), 0, 2, 0.05)
         self._note(material, "テクスチャは起動時に生成されます。"
                              "無効にすると頂点色だけの描画へ戻ります。")
         self._note(colors, "配置の変更は保存後、実行中にも反映されます。"
@@ -3500,6 +3508,10 @@ class TunerApp:
                          ("shader", "styleEffectStrength"), 0, 2, 0.05)
         self._number_row(events, "ロゴ着地・モード決定",
                          ("shader", "titleEffectStrength"), 0, 2, 0.05)
+        self._number_row(events, "VFXの量（火花・煙・衝撃波）",
+                         ("shader", "vfxAmount"), 0, 2, 0.05)
+        self._number_row(events, "ジャスト時の色反転",
+                         ("shader", "justInvertStrength"), 0, 2, 0.05)
 
         files = self._section(parent, "シェーダーファイル")
         self._path_row(files, "コンパイル済み（.pso）", ("shader", "path"),

@@ -317,6 +317,14 @@ private:
         float width = 0.0f; ///< 0なら細線、正なら太い光の帯として描く。
     };
 
+    /// @brief 自前VFXの粒の種類。描画と物理を分ける。
+    enum class ParticleKind {
+        Spark,  ///< 火花。加算で小さく速い。
+        Smoke,  ///< 煙。半透明で膨らみながら漂う。
+        Debris, ///< 破片。重力で落ちる暗い粒。
+        Dust,   ///< 環境の塵。ゆっくり漂う淡い粒。
+    };
+
     /// @brief 破片や光の粒1つ。
     struct Particle {
         VECTOR position = VGet(0.0f, 0.0f, 0.0f);
@@ -325,6 +333,16 @@ private:
         float timer = 0.0f;
         float duration = 0.4f;
         float size = 0.06f;
+        ParticleKind kind = ParticleKind::Spark;
+    };
+
+    /// @brief 衝撃波リング1つ。コイン連鎖と撃破で広がる。
+    struct ShockwaveRing {
+        VECTOR position = VGet(0.0f, 0.0f, 0.0f);
+        unsigned int color = 0;
+        float timer = 0.0f;
+        float duration = 0.35f;
+        float maxRadius = 1.6f;
     };
 
     /// @brief 敵の頭上へ出すダメージ表示1つ。
@@ -349,7 +367,15 @@ private:
                       float weakGain, bool isReflect, bool isJust);
     void AddStylePoints(float points);
     void SpawnParticles(const VECTOR& position, unsigned int color, int count,
-                        float speed, float size);
+                        float speed, float size,
+                        ParticleKind kind = ParticleKind::Spark);
+    /// @brief VFX量設定を掛けた個数で粒を出す。0なら出さない。
+    void SpawnVfxParticles(const VECTOR& position, unsigned int color,
+                           int count, float speed, float size,
+                           ParticleKind kind);
+    void SpawnShockwave(const VECTOR& position, unsigned int color,
+                        float maxRadius, float duration);
+    float GetVfxAmount() const;
     void AddTracer(const VECTOR& from, const VECTOR& to, unsigned int color,
                    float duration, float width = 0.0f);
     VECTOR GetMuzzlePosition() const;
@@ -446,8 +472,11 @@ private:
 
     std::array<Tracer, 16> tracers_{};
     size_t nextTracerIndex_ = 0;
-    std::array<Particle, 160> particles_{};
+    std::array<Particle, 320> particles_{};
     size_t nextParticleIndex_ = 0;
+    std::array<ShockwaveRing, 12> shockwaves_{};
+    size_t nextShockwaveIndex_ = 0;
+    float ambientDustTimer_ = 0.0f; ///< 環境の塵を出す間隔。
     std::array<DamageNumber, 16> damageNumbers_{};
     size_t nextDamageNumberIndex_ = 0;
 

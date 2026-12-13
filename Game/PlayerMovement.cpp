@@ -108,6 +108,10 @@ void Player::ResetForBattle()
     for (Particle& particle : particles_) {
         particle.timer = 0.0f;
     }
+    for (ShockwaveRing& ring : shockwaves_) {
+        ring.timer = 0.0f;
+    }
+    ambientDustTimer_ = 0.0f;
     for (DamageNumber& number : damageNumbers_) {
         number.timer = 0.0f;
     }

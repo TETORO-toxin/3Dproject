@@ -318,6 +318,8 @@ struct ArenaTuning {
     bool texturesEnabled = true; ///< 材質テクスチャ描画の有効・無効。
     float textureStrength = 0.88f; ///< 材質の濃さ。0で頂点色のみに近づく。
     float wetness = 0.65f; ///< 濡れた床の反射感の強さ。
+    float materialReliefStrength = 1.0f; ///< 材質の凹凸陰影の強さ。
+    float materialSpecularStrength = 1.0f; ///< 金属材質の反射光の強さ。
 };
 
 /// @brief 環境光・方向光・ネオンの色設定。
@@ -381,6 +383,8 @@ struct ShaderTuning {
     float damageEffectStrength = 1.0f;
     float styleEffectStrength = 1.0f;
     float titleEffectStrength = 1.0f;
+    float vfxAmount = 1.0f; ///< 自前VFX（火花・煙・衝撃波・塵）の量。0で無効。
+    float justInvertStrength = 1.0f; ///< ジャスト時の色反転の強さ。
 };
 
 /// @brief UI要素1つ分の表示設定。位置は基準解像度でのピクセルオフセット。
