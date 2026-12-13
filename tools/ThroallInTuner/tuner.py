@@ -562,7 +562,7 @@ def default_config():
             "toneMappingEnabled": True,
             "exposure": 1.0,
             "depthOfFieldEnabled": True,
-            "depthOfFieldStrength": 0.6,
+            "depthOfFieldStrength": 0.35,
             "motionBlurEnabled": True,
             "motionBlurStrength": 0.5,
         },

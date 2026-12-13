@@ -672,9 +672,9 @@ void ShaderManager::CompositeWorld()
         SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
     }
 
-    // 被写界深度と残像。シェーダーの有無によらず近似描画で出すため、
-    // .pso未コンパイル時も構え時の背景ぼかしと回避の残像が効く。
-    if (shader.depthOfFieldEnabled) {
+    // 被写界深度の近似描画はシェーダーが無いときだけ出す。
+    // シェーダー側でもぼかすため、両方重ねると二重に効いてしまう。
+    if (shader.depthOfFieldEnabled && pixelShaderHandle_ == -1) {
         DrawDepthOfField(width, height,
                          aimAmount_ * shader.depthOfFieldStrength);
     }
@@ -718,8 +718,11 @@ void ShaderManager::CompositeWorld()
 void ShaderManager::DrawDepthOfField(int width, int height, float strength)
 {
     // 深度バッファを使わない近似。縮小＋ガウスでぼかした像を、
-    // 画面周辺ほど濃く重ね、中央（照準付近）は鮮明に残す。
-    if (strength <= 0.01f || bloomHandle_ == -1) {
+    // 画面周辺ほど濃く重ね、中央（照準とプレイヤー付近）は鮮明に残す。
+    // 帯ごとに、描画先と対応する範囲だけを切り取って重ねる。
+    // 画面全体を帯へ押し込むと横縞・縦縞の壊れた映像になる。
+    if (strength <= 0.01f || bloomHandle_ == -1 || bloomWidth_ <= 0 ||
+        bloomHeight_ <= 0) {
         return;
     }
     SetDrawScreen(bloomHandle_);
@@ -729,25 +732,44 @@ void ShaderManager::DrawDepthOfField(int width, int height, float strength)
     SetDrawScreen(DX_SCREEN_BACK);
     GraphFilter(bloomHandle_, DX_GRAPH_FILTER_GAUSS, 16, 200);
     const float amount = std::clamp(strength, 0.0f, 1.0f);
-    // 周辺の帯を段階的に濃くする。
-    constexpr int kSteps = 10;
-    const int maxDepth = std::min(width, height) / 2;
+    // 周辺から内側へ、細い帯を滑らかな濃さの変化で重ねる。
+    // 内側の限界より中央側には描かず、照準付近を鮮明に残す。
+    constexpr int kSteps = 48;
+    const int maxInset = std::min(width, height) * 11 / 40;
+    const float scaleX =
+        static_cast<float>(bloomWidth_) / static_cast<float>(width);
+    const float scaleY =
+        static_cast<float>(bloomHeight_) / static_cast<float>(height);
+    const auto drawBand = [&](int x1, int y1, int x2, int y2) {
+        if (x2 <= x1 || y2 <= y1) {
+            return;
+        }
+        const int srcX = static_cast<int>(x1 * scaleX);
+        const int srcY = static_cast<int>(y1 * scaleY);
+        const int srcWidth =
+            std::max(1, static_cast<int>((x2 - x1) * scaleX + 0.5f));
+        const int srcHeight =
+            std::max(1, static_cast<int>((y2 - y1) * scaleY + 0.5f));
+        DrawRectExtendGraph(x1, y1, x2, y2, srcX, srcY, srcWidth, srcHeight,
+                            bloomHandle_, FALSE);
+    };
     for (int step = 0; step < kSteps; ++step) {
         const float rate = static_cast<float>(step) / kSteps;
-        const int inset = static_cast<int>(maxDepth * rate);
-        const int alpha = ToAlpha(amount * 0.85f * (1.0f - rate));
+        const int inset = static_cast<int>(maxInset * rate);
+        const int nextInset =
+            static_cast<int>(maxInset * (step + 1) / kSteps) + 1;
+        // 端で最も濃く、内側へ向けて二乗で薄くなる。
+        const float falloff = (1.0f - rate) * (1.0f - rate);
+        const int alpha = ToAlpha(amount * 0.75f * falloff);
         if (alpha <= 0) {
             continue;
         }
         SetDrawBlendMode(DX_BLENDMODE_ALPHA, alpha);
-        const int band = maxDepth / kSteps + 1;
-        DrawExtendGraph(0, inset, width, inset + band, bloomHandle_, FALSE);
-        DrawExtendGraph(0, height - inset - band, width, height - inset,
-                        bloomHandle_, FALSE);
-        DrawExtendGraph(inset, inset, inset + band, height - inset,
-                        bloomHandle_, FALSE);
-        DrawExtendGraph(width - inset - band, inset, width - inset,
-                        height - inset, bloomHandle_, FALSE);
+        drawBand(0, inset, width, nextInset);
+        drawBand(0, height - nextInset, width, height - inset);
+        drawBand(inset, nextInset, nextInset, height - nextInset);
+        drawBand(width - nextInset, nextInset, width - inset,
+                 height - nextInset);
     }
     SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
 }
