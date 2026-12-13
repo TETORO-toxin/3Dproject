@@ -109,6 +109,8 @@ AUDIO_EFFECT_KEYS = [
     ("loadingStart", "ロード開始"),
     ("loadingComplete", "ロード完了"),
     ("battleStart", "戦闘開始"),
+    ("justShot", "ジャスト発射音"),
+    ("coinReloadSuccess", "コインリロード成功"),
 ]
 
 EFFECT_KEYS = [
@@ -293,9 +295,6 @@ def default_config():
             "dodgeSpeed": 24.0,
             "dodgeDurationSeconds": 0.24,
             "maxHitPoints": 100.0,
-            "capsuleRadius": 0.42,
-            "capsuleHeight": 1.8,
-            "capsuleAutoFit": True,
             "springBones": {"enabled": True, "unitScale": 100.0,
                             "chains": []},
             "animations": {
@@ -330,21 +329,18 @@ def default_config():
                     "moveSpeed": 4.7, "attackDamage": 12.0,
                     "attackCooldownSeconds": 1.35,
                     "capsuleRadius": 0.45, "capsuleHeight": 1.85,
-                    "capsuleAutoFit": True,
                 },
                 "shooter": {
                     "scale": 0.025, "offset": _vec(), "hitPoints": 85.0,
                     "moveSpeed": 3.4, "attackDamage": 10.0,
                     "attackCooldownSeconds": 2.2,
                     "capsuleRadius": 0.45, "capsuleHeight": 1.85,
-                    "capsuleAutoFit": True,
                 },
                 "heavy": {
                     "scale": 0.037, "offset": _vec(), "hitPoints": 280.0,
                     "moveSpeed": 2.3, "attackDamage": 26.0,
                     "attackCooldownSeconds": 2.0,
                     "capsuleRadius": 0.75, "capsuleHeight": 2.7,
-                    "capsuleAutoFit": True,
                 },
             },
         },
@@ -420,6 +416,7 @@ def default_config():
         "audio": {
             "bgm": {"title": _audio(), "battle": _audio()},
             "effects": {key: _audio() for key, _label in AUDIO_EFFECT_KEYS},
+            "slowLowPassStrength": 1.0,
         },
         "effects": {key: _effect() for key, _label in EFFECT_KEYS},
         "arena": {
@@ -552,6 +549,12 @@ def default_config():
             "titleEffectStrength": 1.0,
             "vfxAmount": 1.0,
             "justInvertStrength": 1.0,
+            "toneMappingEnabled": True,
+            "exposure": 1.0,
+            "depthOfFieldEnabled": True,
+            "depthOfFieldStrength": 0.6,
+            "motionBlurEnabled": True,
+            "motionBlurStrength": 0.5,
         },
     }
 
@@ -1747,14 +1750,6 @@ class TunerApp:
         self._number_row(params, "回避時間（秒）",
                          ("player", "dodgeDurationSeconds"), 0.01, 2.0, 0.01)
         self._number_row(params, "HP", ("player", "maxHitPoints"), 1, 10000, 1)
-        self._number_row(params, "当たり判定カプセル半径",
-                         ("player", "capsuleRadius"), 0.05, 3.0, 0.01)
-        self._number_row(params, "当たり判定カプセル高さ",
-                         ("player", "capsuleHeight"), 0.1, 6.0, 0.01)
-        self._checkbox_row(params, "カプセルをモデル実寸から自動決定",
-                           ("player", "capsuleAutoFit"))
-        self._note(params, "自動決定が有効な間は、半径と高さの"
-                           "手動値は使われません。")
         for key, label in (("idle", "Idle"), ("move", "Move"),
                            ("jump", "Jump"), ("dodge", "Dodge"),
                            ("aim", "Aim（構え）"), ("shoot", "Shoot（射撃）"),
@@ -2121,11 +2116,6 @@ class TunerApp:
                              (*base, "capsuleRadius"), 0.05, 3.0, 0.01)
             self._number_row(body, "被弾カプセル高さ",
                              (*base, "capsuleHeight"), 0.1, 6.0, 0.01)
-            self._checkbox_row(
-                body, "カプセルをモデル実寸から自動決定",
-                (*base, "capsuleAutoFit"))
-            self._note(body, "自動決定が有効な間は、半径と高さの"
-                             "手動値は使われません。")
         behavior = self._section(parent, "攻撃権と間合い")
         self._number_row(behavior, "近接の同時攻撃上限",
                          ("enemy", "meleeAttackTokenLimit"), 1, 16, 1)
@@ -2657,6 +2647,8 @@ class TunerApp:
         self._draw_waveform()
         self._audio_rows(parent, "BGM（タイトル）", ("audio", "bgm", "title"))
         self._audio_rows(parent, "BGM（戦闘）", ("audio", "bgm", "battle"))
+        self._number_row(parent, "スロー時のBGMローパス",
+                         ("audio", "slowLowPassStrength"), 0, 2, 0.05)
         for key, label in AUDIO_EFFECT_KEYS:
             self._audio_rows(parent, label, ("audio", "effects", key))
 
@@ -3531,6 +3523,18 @@ class TunerApp:
                          ("shader", "vfxAmount"), 0, 2, 0.05)
         self._number_row(events, "ジャスト時の色反転",
                          ("shader", "justInvertStrength"), 0, 2, 0.05)
+        self._checkbox_row(events, "トーンマッピング",
+                        ("shader", "toneMappingEnabled"))
+        self._number_row(events, "露出",
+                         ("shader", "exposure"), 0.25, 3, 0.05)
+        self._checkbox_row(events, "被写界深度（構え時）",
+                        ("shader", "depthOfFieldEnabled"))
+        self._number_row(events, "被写界深度の強さ",
+                         ("shader", "depthOfFieldStrength"), 0, 2, 0.05)
+        self._checkbox_row(events, "残像（回避時）",
+                        ("shader", "motionBlurEnabled"))
+        self._number_row(events, "残像の強さ",
+                         ("shader", "motionBlurStrength"), 0, 2, 0.05)
 
         files = self._section(parent, "シェーダーファイル")
         self._path_row(files, "コンパイル済み（.pso）", ("shader", "path"),

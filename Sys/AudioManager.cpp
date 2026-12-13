@@ -715,6 +715,40 @@ SynthesizedEffect SynthesizeEffect(SoundEffect effect)
         result.minimumIntervalSeconds = 0.15f;
         break;
     }
+    case SoundEffect::JustShot: {
+        // 仕様のジャスト発射音。重低音の爆発＋電撃・金属貫通。
+        result.pcm = MakeBuffer(0.80f);
+        AddKick(result.pcm, 0.0f, 0.55f, noiseState);
+        AddTone(result.pcm, 0.0f, 0.50f, 98.0f, 36.0f, 0.55f,
+                Waveform::Sine, 0.0f, 0.003f, 1.6f);
+        AddNoise(result.pcm, 0.0f, 0.30f, 0.40f, 0.80f, 0.9f, 0.0f,
+                 noiseState, 2.4f);
+        AddMetallic(result.pcm, 0.0f, 0.65f, 4186.0f, 0.30f, 0.0f);
+        AddTone(result.pcm, 0.02f, 0.30f, 2093.0f, 4186.0f, 0.16f,
+                Waveform::SoftSquare, 0.0f, 0.002f, 1.8f);
+        result.targetPeak = 0.72f;
+        result.baseVolume = 0.90f;
+        result.voiceCount = 2;
+        result.minimumIntervalSeconds = 0.08f;
+        break;
+    }
+    case SoundEffect::CoinReloadSuccess: {
+        // コイン専用リロード成功の装填音。気持ちいい「カチッ」。
+        result.pcm = MakeBuffer(0.36f);
+        AddNoise(result.pcm, 0.0f, 0.05f, 0.42f, 0.55f, 0.75f, -0.05f,
+                 noiseState, 3.0f);
+        AddMetallic(result.pcm, 0.03f, 0.20f, 2637.0f, 0.20f, 0.0f);
+        AddNoise(result.pcm, 0.12f, 0.06f, 0.48f, 0.50f, 0.70f, 0.05f,
+                 noiseState, 3.0f);
+        AddMetallic(result.pcm, 0.15f, 0.22f, 3520.0f, 0.22f, 0.0f);
+        AddTone(result.pcm, 0.15f, 0.16f, 1319.0f, 2637.0f, 0.14f,
+                Waveform::Sine, 0.0f, 0.002f, 2.0f);
+        result.targetPeak = 0.52f;
+        result.baseVolume = 0.80f;
+        result.voiceCount = 1;
+        result.minimumIntervalSeconds = 0.12f;
+        break;
+    }
     default:
         result.pcm = MakeBuffer(0.01f);
         break;
@@ -841,6 +875,8 @@ const AudioFileTuning& AudioTuningFor(const AudioTuning& audio,
     case SoundEffect::LoadingStart: return audio.loadingStart;
     case SoundEffect::LoadingComplete: return audio.loadingComplete;
     case SoundEffect::BattleStart: return audio.battleStart;
+    case SoundEffect::JustShot: return audio.justShot;
+    case SoundEffect::CoinReloadSuccess: return audio.coinReloadSuccess;
     case SoundEffect::Shoot:
     case SoundEffect::Count:
     default: return audio.shoot;
@@ -890,6 +926,8 @@ const char* SoundEffectName(SoundEffect effect)
     case SoundEffect::LoadingStart: return "LoadingStart";
     case SoundEffect::LoadingComplete: return "LoadingComplete";
     case SoundEffect::BattleStart: return "BattleStart";
+    case SoundEffect::JustShot: return "JustShot";
+    case SoundEffect::CoinReloadSuccess: return "CoinReloadSuccess";
     case SoundEffect::Count: return "Count";
     }
     return "Unknown";
@@ -1128,6 +1166,13 @@ void AudioManager::LoadMusic()
     };
     titleMusicHandle_ = loadMusic("title", audio.titleMusic, true);
     battleMusicHandle_ = loadMusic("battle", audio.battleMusic, false);
+    titleMusicBaseFrequency_ = titleMusicHandle_ != -1
+                                   ? GetFrequencySoundMem(titleMusicHandle_)
+                                   : 0;
+    battleMusicBaseFrequency_ =
+        battleMusicHandle_ != -1
+            ? GetFrequencySoundMem(battleMusicHandle_)
+            : 0;
 
     // 両方を同時にループさせ、音量だけで切り替えて拍をずらさない。
     if (titleMusicHandle_ != -1) {
@@ -1214,6 +1259,34 @@ void AudioManager::Update(float deltaTime, MusicMode mode, float slowMotionRate)
         titleTarget = 0.0f;
         battleTarget = 0.0f;
         break;
+    }
+
+    // スロー時のBGMローパス近似。DxLibに音声フィルタが無いため、
+    // 再生周波数を下げて高音域を落とし、水中のような籠りを作る。
+    {
+        const float strength =
+            tuningConfig_ != nullptr
+                ? std::clamp(
+                      tuningConfig_->GetValues().audio.slowLowPassStrength,
+                      0.0f, 2.0f)
+                : 1.0f;
+        const float target =
+            mode == MusicMode::Battle
+                ? std::clamp(slowMotionRate, 0.0f, 1.0f) * strength
+                : 0.0f;
+        const float follow = 1.0f - std::exp(-clampedDeltaTime * 7.0f);
+        slowLowPassAmount_ +=
+            (std::clamp(target, 0.0f, 1.0f) - slowLowPassAmount_) * follow;
+        const float pitchRate = 1.0f - 0.28f * slowLowPassAmount_;
+        if (battleMusicHandle_ != -1 && battleMusicBaseFrequency_ > 0) {
+            SetFrequencySoundMem(
+                static_cast<int>(battleMusicBaseFrequency_ * pitchRate),
+                battleMusicHandle_);
+        }
+        if (titleMusicHandle_ != -1 && titleMusicBaseFrequency_ > 0) {
+            SetFrequencySoundMem(titleMusicBaseFrequency_,
+                                 titleMusicHandle_);
+        }
     }
 
     // 約1秒で切り替わる速さでフェードする。

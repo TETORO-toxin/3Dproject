@@ -417,10 +417,6 @@ void Player::ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
                           float weakGain, bool isReflect, bool isJust)
 {
     damage *= tuningConfig_->GetValues().gameplay.playerDamageScale;
-    if (enemy.IsDown()) {
-        // 大ダウン中は無防備。追撃のダメージを増やす。
-        damage *= 1.5f;
-    }
     const bool wasAirborne = enemy.IsAirborne();
     if (wasAirborne) {
         damage *= GameParameters::kAirborneDamageMultiplier;
@@ -641,7 +637,7 @@ void Player::FinishCoinReload(bool isSuccess)
                                        availableCoinCount_ + recovery);
     }
     if (audioManager_ != nullptr) {
-        audioManager_->Play(isSuccess ? SoundEffect::ReloadComplete
+        audioManager_->Play(isSuccess ? SoundEffect::CoinReloadSuccess
                                       : SoundEffect::DryFire,
                             isSuccess ? 1.0f : 0.7f);
     }
@@ -795,7 +791,7 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
 
         if (audioManager_ != nullptr) {
             audioManager_->Play(SoundEffect::CoinHit);
-            audioManager_->Play(isJust ? SoundEffect::JustReflect
+            audioManager_->Play(isJust ? SoundEffect::JustShot
                                        : SoundEffect::Reflect);
         }
         if (effectManager_ != nullptr) {
@@ -840,17 +836,6 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
                 chainScale;
             AddTracer(lastCoinPosition, targetPosition, chainColor, 0.18f,
                       chainWidth);
-            // ボスの攻撃準備中にジャストを叩き込むと大ダウンする。
-            const bool isBossDownJust =
-                targetEnemy->GetType() == EnemyType::Boss && isJust &&
-                targetEnemy->IsAttacking();
-            if (isBossDownJust) {
-                targetEnemy->ApplyDown(4.0f);
-                damage *= 1.5f;
-                if (camera_ != nullptr) {
-                    camera_->AddShake(0.22f);
-                }
-            }
             ApplyShotHit(*targetEnemy, targetPosition, damage, weakGain, true,
                          isJust);
             if (isJust && chainCount > 1 && camera_ != nullptr) {
@@ -864,71 +849,6 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
             AddTracer(lastCoinPosition, missEnd, GetColor(255, 130, 110),
                       0.12f, chainWidth);
         }
-        // 連鎖したコインの近くにある敵弾を相殺・反射する。反射した弾は
-        // 連鎖の反射先（無ければ最も近い敵）へ向かい、敵へダメージを与える。
-        for (const EnemyBulletSnapshot& bullet : enemyBulletSnapshot_) {
-            float nearestCoinDistance = 4.0f;
-            VECTOR nearestCoinPosition = lastCoinPosition;
-            bool isNearChain = false;
-            for (int i = 0; i < chainCount; ++i) {
-                const VECTOR coinPosition =
-                    chainPositions[static_cast<size_t>(i)];
-                const float distance =
-                    VSize(VSub(bullet.position, coinPosition));
-                if (distance <= nearestCoinDistance) {
-                    nearestCoinDistance = distance;
-                    nearestCoinPosition = coinPosition;
-                    isNearChain = true;
-                }
-            }
-            if (!isNearChain) {
-                continue;
-            }
-            Enemy* bulletTarget = targetEnemy;
-            if (bulletTarget == nullptr || bulletTarget->IsDead()) {
-                float bestDistance = 1.0e9f;
-                for (const std::unique_ptr<Enemy>& enemy : enemies) {
-                    if (!enemy || enemy->IsDead()) {
-                        continue;
-                    }
-                    const float distance = VSize(
-                        VSub(enemy->GetChestPosition(), bullet.position));
-                    if (distance < bestDistance) {
-                        bestDistance = distance;
-                        bulletTarget = enemy.get();
-                    }
-                }
-            }
-            if (bulletTarget == nullptr) {
-                continue;
-            }
-            const VECTOR bulletTargetPosition =
-                bulletTarget->GetChestPosition();
-            VECTOR bulletDirection =
-                VSub(bulletTargetPosition, bullet.position);
-            const float bulletLength = VSize(bulletDirection);
-            if (bulletLength <= 0.001f) {
-                continue;
-            }
-            bulletDirection = VScale(bulletDirection, 1.0f / bulletLength);
-            ReflectedBullet reflected;
-            reflected.sourceIndex = bullet.sourceIndex;
-            reflected.position = bullet.position;
-            reflected.velocity = VScale(bulletDirection, 24.0f);
-            reflected.damage = std::max(bullet.damage * 2.0f, 30.0f);
-            reflectedBullets_.push_back(reflected);
-            AddTracer(nearestCoinPosition, bullet.position,
-                      GetColor(140, 240, 255), 0.16f, chainWidth);
-            AddTracer(bullet.position, bulletTargetPosition,
-                      GetColor(140, 240, 255), 0.16f, chainWidth);
-            SpawnParticles(bullet.position, GetColor(140, 240, 255), 12,
-                           3.5f, 0.06f);
-            stylePoints_ += 40.0f;
-            maxStylePoints_ = std::max(maxStylePoints_, stylePoints_);
-            if (audioManager_ != nullptr) {
-                audioManager_->Play(SoundEffect::Reflect, 0.8f);
-            }
-        }
         if (magazineAmmo_ <= 0) {
             StartReload();
         }
@@ -937,27 +857,8 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
 
     if (hitEnemy != nullptr) {
         AddTracer(muzzle, enemyHitPosition, GetColor(255, 225, 130), 0.08f);
-        if (hitEnemy->IsShieldBlocking(muzzle)) {
-            // 盾の正面への通常射撃は無効化され、自分へ跳ね返る。
-            // コイン連鎖跳弾か背後からの射撃で倒す必要がある。
-            const VECTOR playerChest =
-                VAdd(position_, VGet(0.0f, 1.2f, 0.0f));
-            AddTracer(enemyHitPosition, playerChest, GetColor(255, 90, 70),
-                      0.14f, 0.05f);
-            SpawnParticles(enemyHitPosition, GetColor(255, 210, 90), 14,
-                           3.5f, 0.06f);
-            if (audioManager_ != nullptr) {
-                // 金属へ弾かれる音と被弾音を重ね、自傷跳弾と分かるようにする。
-                audioManager_->Play(SoundEffect::EnemyHit);
-            }
-            TakeDamage(gunTuning.damage * 0.5f);
-            if (camera_ != nullptr) {
-                camera_->AddShake(0.12f);
-            }
-        } else {
-            ApplyShotHit(*hitEnemy, enemyHitPosition, gunTuning.damage,
-                         GameParameters::kWeakGainPerShot, false, false);
-        }
+        ApplyShotHit(*hitEnemy, enemyHitPosition, gunTuning.damage,
+                     GameParameters::kWeakGainPerShot, false, false);
         if (magazineAmmo_ <= 0) {
             StartReload();
         }

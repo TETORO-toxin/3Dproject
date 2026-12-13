@@ -33,7 +33,8 @@ public:
     /// @brief 演出量の減衰とスローモーション量の追従を進める。
     /// @param deltaTime 実時間の経過秒。
     /// @param slowMotionAmount 0.0〜1.0。コインのスローモーション中に上げる。
-    void UpdateEffects(float deltaTime, float slowMotionAmount);
+    void UpdateEffects(float deltaTime, float slowMotionAmount,
+                       float aimAmount = 0.0f, float motionAmount = 0.0f);
 
     /// @brief ジャスト反射の演出。色収差とブルーム増強とフラッシュ。
     void TriggerJustEffect();
@@ -74,6 +75,8 @@ private:
     void DrawFallbackGrade(int width, int height);
     void DrawVignetteAndFlash(int width, int height);
     void DrawGrain(int width, int height, float strength);
+    void DrawDepthOfField(int width, int height, float strength);
+    void DrawMotionAfterimage(int width, int height, float strength);
 
     const TuningConfig* tuningConfig_ = nullptr; ///< 借用。所有者はSceneManager。
     int pixelShaderHandle_ = -1;
@@ -102,6 +105,9 @@ private:
     float distortionPulse_ = 0.0f;
     float invertAmount_ = 0.0f; ///< ジャスト時の色反転量。
     float slowMotionAmount_ = 0.0f;
+    float aimAmount_ = 0.0f;    ///< 構え具合。被写界深度に使う。
+    float motionAmount_ = 0.0f; ///< 回避・高速移動量。残像に使う。
+    int previousScreenHandle_ = -1; ///< 残像用の前フレーム像。
     float smoothedFrameRate_ = 0.0f;
     int autoQualityLevel_ = 2; ///< 自動軽量化で落とす段数。2が上限。
 };

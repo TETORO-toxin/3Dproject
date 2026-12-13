@@ -21,6 +21,7 @@ cbuffer PostProcessParameters : register(b0)
     float4 g_tintColor;  // 色補正の色（RGB）
     float4 g_flashColor; // フラッシュの色（RGB）と色反転量（A）
     float4 g_resolution; // 幅, 高さ, 1/幅, 1/高さ
+    float4 g_grade2;     // 露出, トーンマッピング有効量, 被写界深度, 残像
 };
 
 struct PixelInput
@@ -59,6 +60,39 @@ float4 main(PixelInput input) : SV_TARGET
         float3 inner = g_texture.Sample(
             g_sampler, lerp(distortedUv, float2(0.5f, 0.5f), 0.04f)).rgb;
         color = lerp(color, inner, saturate(distortion * 0.25f));
+    }
+
+    // 被写界深度の近似。周辺ほど近傍サンプルを混ぜてぼかす。
+    float depthOfField = saturate(g_grade2.z);
+    if (depthOfField > 0.001f)
+    {
+        float2 blurOffset = g_resolution.zw * (2.0f + depthOfField * 6.0f);
+        float3 blurred = color;
+        blurred += g_texture.Sample(g_sampler, distortedUv + float2(blurOffset.x, 0.0f)).rgb;
+        blurred += g_texture.Sample(g_sampler, distortedUv - float2(blurOffset.x, 0.0f)).rgb;
+        blurred += g_texture.Sample(g_sampler, distortedUv + float2(0.0f, blurOffset.y)).rgb;
+        blurred += g_texture.Sample(g_sampler, distortedUv - float2(0.0f, blurOffset.y)).rgb;
+        blurred *= 0.2f;
+        float edgeAmount = smoothstep(0.04f, 0.45f, radius2);
+        color = lerp(color, blurred, depthOfField * edgeAmount * 0.9f);
+    }
+
+    // 残像の近似。中心方向の像を混ぜて放射状の流れを作る。
+    float motionBlur = saturate(g_grade2.w);
+    if (motionBlur > 0.001f)
+    {
+        float3 inner = g_texture.Sample(
+            g_sampler, lerp(distortedUv, float2(0.5f, 0.5f), 0.06f)).rgb;
+        color = lerp(color, inner, motionBlur * 0.35f);
+    }
+
+    // トーンマッピング。露出を掛けてから肩の丸いカーブで白飛びを抑える。
+    if (g_grade2.y > 0.001f)
+    {
+        float3 exposed = color * max(g_grade2.x, 0.05f);
+        float3 mapped = exposed / (1.0f + exposed);
+        // 標準露出では元の明るさに近づくよう2倍して戻す。
+        color = lerp(color, saturate(mapped * 2.0f), saturate(g_grade2.y));
     }
 
     // 色調補正。彩度、コントラスト、色温度、色味。

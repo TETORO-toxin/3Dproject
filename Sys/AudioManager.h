@@ -48,6 +48,8 @@ enum class SoundEffect {
     LoadingStart,      ///< ロード開始。
     LoadingComplete,   ///< ロード完了。
     BattleStart,       ///< 戦闘開始。
+    JustShot,          ///< ジャスト発射音（重低音＋金属貫通）。
+    CoinReloadSuccess, ///< コイン専用リロード成功の装填音。
     Count,
 };
 
@@ -131,6 +133,9 @@ private:
     int battleMusicHandle_ = -1;
     float titleMusicVolume_ = 0.0f;
     float battleMusicVolume_ = 0.0f;
+    float slowLowPassAmount_ = 0.0f; ///< スロー時の籠り具合（0〜1）。
+    int titleMusicBaseFrequency_ = 0;
+    int battleMusicBaseFrequency_ = 0;
 
     std::array<EffectVoicePool, static_cast<std::size_t>(SoundEffect::Count)>
         effectPools_{};

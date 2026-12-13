@@ -15,9 +15,6 @@
     "dodgeSpeed": 24.0,
     "dodgeDurationSeconds": 0.24,
     "maxHitPoints": 100.0,
-    "capsuleRadius": 0.42,
-    "capsuleHeight": 1.8,
-    "capsuleAutoFit": true,
     "springBones": {
       "enabled": true,
       "unitScale": 100.0,
@@ -105,8 +102,7 @@
         "attackDamage": 12.0,
         "attackCooldownSeconds": 1.35,
         "capsuleRadius": 0.45,
-        "capsuleHeight": 1.85,
-        "capsuleAutoFit": true
+        "capsuleHeight": 1.85
       },
       "shooter": {
         "scale": 0.025,
@@ -120,8 +116,7 @@
         "attackDamage": 10.0,
         "attackCooldownSeconds": 2.2,
         "capsuleRadius": 0.45,
-        "capsuleHeight": 1.85,
-        "capsuleAutoFit": true
+        "capsuleHeight": 1.85
       },
       "heavy": {
         "scale": 0.037,
@@ -135,8 +130,7 @@
         "attackDamage": 26.0,
         "attackCooldownSeconds": 2.0,
         "capsuleRadius": 0.75,
-        "capsuleHeight": 2.7,
-        "capsuleAutoFit": true
+        "capsuleHeight": 2.7
       }
     },
     "meleeAttackTokenLimit": 2,
@@ -400,8 +394,17 @@
       "battleStart": {
         "path": "",
         "volume": 1.0
+      },
+      "justShot": {
+        "path": "",
+        "volume": 1.0
+      },
+      "coinReloadSuccess": {
+        "path": "",
+        "volume": 1.0
       }
-    }
+    },
+    "slowLowPassStrength": 1.0
   },
   "effects": {
     "muzzle": {
@@ -1252,7 +1255,13 @@
     "styleEffectStrength": 1.0,
     "titleEffectStrength": 1.0,
     "vfxAmount": 1.0,
-    "justInvertStrength": 1.0
+    "justInvertStrength": 1.0,
+    "toneMappingEnabled": true,
+    "exposure": 1.0,
+    "depthOfFieldEnabled": true,
+    "depthOfFieldStrength": 0.6,
+    "motionBlurEnabled": true,
+    "motionBlurStrength": 0.5
   },
   "animator": {
     "player": {
