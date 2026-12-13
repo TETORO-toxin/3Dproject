@@ -3676,9 +3676,11 @@
     }
   },
   "gun": {
-    "modelPath": "assets/models/imported/low/low.mv1",
-    "modelSourcePath": "assets/models/imported/low/low.fbx",
-    "texturePaths": [],
+    "modelPath": "assets/models/revolver_type零/revolver_type零.mv1",
+    "modelSourcePath": "assets/models/imported/revolver_type零/revolver_type零.fbx",
+    "texturePaths": [
+      "assets/models/imported/gun_textures/revolver_B.png"
+    ],
     "offset": {
       "x": 0.0,
       "y": 0.0,

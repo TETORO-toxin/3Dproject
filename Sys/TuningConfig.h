@@ -123,6 +123,7 @@ struct EnemyTuning {
 
 /// @brief 銃の設定。modelPathが空の場合はコード描画の銃を使う。
 struct GunTuning {
+    std::vector<std::string> texturePaths;
     std::string modelPath;
     std::string modelSourcePath; ///< 元の .fbx パス。ゲームは読まない。
     TuningVector3 offset;
