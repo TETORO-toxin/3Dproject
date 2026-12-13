@@ -857,18 +857,24 @@
   "waves": [
     {
       "meleeCount": 4,
-      "shooterCount": 0,
-      "heavyCount": 0
+      "shooterCount": 1,
+      "heavyCount": 0,
+      "shieldCount": 0,
+      "bossCount": 0
     },
     {
-      "meleeCount": 3,
+      "meleeCount": 2,
       "shooterCount": 2,
-      "heavyCount": 0
+      "heavyCount": 0,
+      "shieldCount": 2,
+      "bossCount": 0
     },
     {
-      "meleeCount": 3,
-      "shooterCount": 2,
-      "heavyCount": 1
+      "meleeCount": 2,
+      "shooterCount": 1,
+      "heavyCount": 1,
+      "shieldCount": 1,
+      "bossCount": 1
     }
   ],
   "ui": {
@@ -1215,7 +1221,9 @@
     "scorePerJust": 500,
     "scorePerCombo": 100,
     "showDebugHud": false,
-    "showFps": false
+    "showFps": false,
+    "hitStopScale": 1.0,
+    "shakeScale": 1.0
   },
   "shader": {
     "enabled": true,

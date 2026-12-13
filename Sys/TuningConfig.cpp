@@ -1105,7 +1105,14 @@ TuningValues ValuesFromJson(const JsonValue& root)
                 ReadNumber(&item, "shooterCount", 0.0f, 0.0f, 50.0f));
             wave.heavyCount = static_cast<int>(
                 ReadNumber(&item, "heavyCount", 0.0f, 0.0f, 50.0f));
-            if (wave.meleeCount + wave.shooterCount + wave.heavyCount > 0) {
+            wave.shieldCount = static_cast<int>(
+                ReadNumber(&item, "shieldCount", -1.0f, -1.0f, 50.0f));
+            wave.bossCount = static_cast<int>(
+                ReadNumber(&item, "bossCount", -1.0f, -1.0f, 1.0f));
+            if (wave.meleeCount + wave.shooterCount + wave.heavyCount +
+                    std::max(0, wave.shieldCount) +
+                    std::max(0, wave.bossCount) >
+                0) {
                 waveValues.push_back(wave);
             }
         }
@@ -1272,6 +1279,10 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.gameplay.scorePerCombo = static_cast<int>(ReadNumber(
         gameplay, "scorePerCombo",
         static_cast<float>(values.gameplay.scorePerCombo), 0.0f, 100000.0f));
+    values.gameplay.hitStopScale = ReadNumber(
+        gameplay, "hitStopScale", values.gameplay.hitStopScale, 0.0f, 3.0f);
+    values.gameplay.shakeScale = ReadNumber(
+        gameplay, "shakeScale", values.gameplay.shakeScale, 0.0f, 3.0f);
     values.gameplay.showDebugHud =
         ReadBool(gameplay, "showDebugHud", values.gameplay.showDebugHud);
     values.gameplay.showFps =
