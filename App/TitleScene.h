@@ -177,6 +177,7 @@ private:
     GameMode selectedMode_ = GameMode::Normal;
     int normalHighScore_ = 0; ///< モード選択に表示する通常ハイスコア。
     int rushHighScore_ = 0;   ///< モード選択に表示するラッシュハイスコア。
+    int coinUnlockLevel_ = 0;
 
     bool introCoinSoundPlayed_ = false;
     bool accentEventPending_ = false; ///< 演出連動用の旗。
