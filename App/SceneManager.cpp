@@ -1040,7 +1040,12 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
         }
         camera_->SetObstacleCapsules(capsules);
     }
-    if (lockOnTarget_ != nullptr) {
+    // 空中コインを構えている間は、ロックオン追跡で照準が敵へ
+    // 吸い込まれないよう自由視点を優先する。ロックオン対象自体は
+    // 連鎖の反射先候補として保持し、コインが無くなれば追跡へ戻る。
+    const bool coinAimPriority =
+        player_->HasCoinInAir() && aimFrame.blend > 0.05f;
+    if (lockOnTarget_ != nullptr && !coinAimPriority) {
         camera_->Update(playerPosition,
                         VAdd(lockOnTarget_->GetPosition(), VGet(0.0f, 1.2f, 0.0f)),
                         true, input, rawDeltaTime, aimFrame);
