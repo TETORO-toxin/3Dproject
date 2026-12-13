@@ -32,6 +32,13 @@ float SupportHeight(float x, float z, float referenceY);
 /// @brief キャラクターの接地影を描く。高さに応じて薄く広がる。
 void DrawContactShadow(const VECTOR& position, float radius);
 
+/// @brief 影を落とすステージ形状だけを描く。シャドウマップ描画中に呼ぶ。
+/// @details 前フレームに組み立てた不透明形状を使い、範囲外の三角形は
+///          送らない。初回フレームは形状が無いため何も描かない。
+/// @param focusPosition 影の範囲の中心。
+/// @param areaSize 影を描く範囲の一辺（m）。
+void DrawShadowCasters(const VECTOR& focusPosition, float areaSize);
+
 /// @brief アリーナ全体を描画する。
 /// @param elapsedSeconds ネオンの明滅に使う経過秒。
 void Draw(float elapsedSeconds);

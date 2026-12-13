@@ -364,6 +364,15 @@ bool ShaderManager::BeginFrame()
     return true;
 }
 
+void ShaderManager::RestoreWorldDrawScreen()
+{
+    if (isFrameStarted_ && !isComposited_ && screenHandle_ != -1) {
+        SetDrawScreen(screenHandle_);
+    } else {
+        SetDrawScreen(DX_SCREEN_BACK);
+    }
+}
+
 void ShaderManager::DrawBloom(int width, int height, float strength)
 {
     const ShaderTuning& shader = tuningConfig_->GetValues().shader;

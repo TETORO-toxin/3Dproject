@@ -452,6 +452,12 @@ def default_config():
             "neonColor": _color(255, 235, 220),
             "emergencyLightIntensity": 1.0,
             "contactShadowStrength": 0.72,
+            "dynamicLightingEnabled": True,
+            "shadowEnabled": True,
+            "shadowResolution": 2048,
+            "shadowAreaSize": 64.0,
+            "pointLightIntensity": 0.85,
+            "pointLightRange": 30.0,
         },
         "spawnPoints": [
             _vec(0, 0.8, 31), _vec(25.5, 2.4, 14),
@@ -2452,6 +2458,22 @@ class TunerApp:
                          ("lights", "emergencyLightIntensity"), 0, 3, 0.05)
         self._number_row(neon, "接地影と壁際の暗がり",
                          ("lights", "contactShadowStrength"), 0, 1, 0.01)
+        shadow = self._section(parent, "影と点光源")
+        self._checkbox_row(shadow, "方向光・点光源・影を使う",
+                           ("lights", "dynamicLightingEnabled"))
+        self._checkbox_row(shadow, "シャドウマップの影",
+                           ("lights", "shadowEnabled"))
+        self._number_row(shadow, "影の解像度",
+                         ("lights", "shadowResolution"), 512, 2048, 512)
+        self._number_row(shadow, "影の範囲（m）",
+                         ("lights", "shadowAreaSize"), 16, 90, 1)
+        self._number_row(shadow, "点光源の強さ",
+                         ("lights", "pointLightIntensity"), 0, 3, 0.05)
+        self._number_row(shadow, "点光源の有効距離（m）",
+                         ("lights", "pointLightRange"), 4, 80, 1)
+        self._note(shadow, "重い場合は影の解像度を下げるか、影を切って"
+                           "ください。点光源は非常灯・端末・反応炉のうち"
+                           "プレイヤーに近い2つが有効になります。")
 
     def _inspector_spawn(self, parent):
         body = self._section(parent, "SpawnPoints")

@@ -1014,6 +1014,20 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.lights.contactShadowStrength = ReadNumber(
         lights, "contactShadowStrength",
         values.lights.contactShadowStrength, 0.0f, 1.0f);
+    values.lights.dynamicLightingEnabled = ReadBool(
+        lights, "dynamicLightingEnabled", values.lights.dynamicLightingEnabled);
+    values.lights.shadowEnabled =
+        ReadBool(lights, "shadowEnabled", values.lights.shadowEnabled);
+    values.lights.shadowResolution = static_cast<int>(ReadNumber(
+        lights, "shadowResolution",
+        static_cast<float>(values.lights.shadowResolution), 512.0f, 2048.0f));
+    values.lights.shadowAreaSize = ReadNumber(
+        lights, "shadowAreaSize", values.lights.shadowAreaSize, 16.0f, 90.0f);
+    values.lights.pointLightIntensity = ReadNumber(
+        lights, "pointLightIntensity", values.lights.pointLightIntensity,
+        0.0f, 3.0f);
+    values.lights.pointLightRange = ReadNumber(
+        lights, "pointLightRange", values.lights.pointLightRange, 4.0f, 80.0f);
 
     const JsonValue* spawnPoints = FindChild(&root, "spawnPoints");
     if (spawnPoints != nullptr &&

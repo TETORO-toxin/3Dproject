@@ -17,6 +17,7 @@
 #include "../Game/EnemyHud.h"
 #include "../Game/GameParameters.h"
 #include "../Game/Player.h"
+#include "../Game/SceneLighting.h"
 #include "../Game/ScreenProjection.h"
 #include "../Sys/DebugLog.h"
 #include "../Sys/UiDraw.h"
@@ -479,6 +480,20 @@ void SceneManager::UpdateTitle(const InputState& input, float deltaTime)
 
     // アリーナとモデルを3D背景として描き、その上へロゴとメニューを重ねる。
     const TuningValues& tuning = tuningConfig_.GetValues();
+    // ライトと影を先に用意する。影パスは描画先とカメラを切り替えるため、
+    // 終了後に描画先を戻し、この後のカメラ設定で上書きする。
+    SceneLighting::Apply(tuning, VGet(0.0f, 1.2f, -5.0f),
+                         titleElapsedSeconds_);
+    if (SceneLighting::BeginShadowPass(tuning, VGet(0.0f, 1.2f, -5.0f))) {
+        Arena::DrawShadowCasters(VGet(0.0f, 1.2f, -5.0f),
+                                 tuning.lights.shadowAreaSize);
+        for (const std::unique_ptr<Enemy>& enemy : enemies_) {
+            enemy->Draw();
+        }
+        player_->Draw();
+        SceneLighting::EndShadowPass();
+        shaderManager_.RestoreWorldDrawScreen();
+    }
     SetCameraNearFar(0.1f, 400.0f);
     SetupCamera_Perspective(
         tuning.camera.normalFieldOfViewDegrees * DX_PI_F / 180.0f);
@@ -490,11 +505,13 @@ void SceneManager::UpdateTitle(const InputState& input, float deltaTime)
         VGet(0.0f, 1.2f, -5.0f), // 中央基壇の南側、反応炉の前
         std::sin(titleElapsedSeconds_ * 0.35f) * 0.45f);
     player_->UpdatePreviewAnimation(deltaTime);
+    SceneLighting::SetReceiverEnabled(true);
     for (const std::unique_ptr<Enemy>& enemy : enemies_) {
         enemy->UpdatePreviewAnimation(-1, deltaTime);
         enemy->Draw();
     }
     player_->Draw();
+    SceneLighting::SetReceiverEnabled(false);
     titleScene_->DrawWorldEffects();
     effectManager_.Update();
     effectManager_.Draw();
@@ -864,6 +881,25 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
     }
 
     const VECTOR playerPosition = player_->GetPosition();
+    // ライトと影を先に用意する。影パスは描画先とカメラを切り替えるため、
+    // 終了後に描画先を戻し、この後のカメラ更新で上書きする。
+    // 敵の影は前フレームの位置で落ちるが、1フレームの遅れは見えない。
+    {
+        const TuningValues& tuning = tuningConfig_.GetValues();
+        SceneLighting::Apply(tuning, playerPosition, battleTimeSeconds_);
+        if (SceneLighting::BeginShadowPass(tuning, playerPosition)) {
+            Arena::DrawShadowCasters(playerPosition,
+                                     tuning.lights.shadowAreaSize);
+            for (const std::unique_ptr<Enemy>& enemy : enemies_) {
+                if (!enemy->IsDead()) {
+                    enemy->Draw();
+                }
+            }
+            player_->Draw();
+            SceneLighting::EndShadowPass();
+            shaderManager_.RestoreWorldDrawScreen();
+        }
+    }
     // コインを撃つにはマウスで狙える必要があるため、通常は自由視点のまま。
     // ロックオン中だけ対象を捉える追跡カメラへ切り替える。
     AimCameraFrame aimFrame;
@@ -978,19 +1014,24 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
               [](const EnemyDrawInfo& left, const EnemyDrawInfo& right) {
                   return left.depth > right.depth;
               });
+    // モデルだけライティングと影を受ける。コインと演出は発光表現のため外す。
+    SceneLighting::SetReceiverEnabled(true);
     for (size_t i = 0; i < enemyDrawCount; ++i) {
         if (enemyDrawInfos[i].depth > playerDepth) {
             enemyDrawInfos[i].enemy->Draw();
         }
     }
     player_->Draw();
+    SceneLighting::SetReceiverEnabled(false);
     player_->DrawCoins();
     player_->DrawCombatEffects();
+    SceneLighting::SetReceiverEnabled(true);
     for (size_t i = 0; i < enemyDrawCount; ++i) {
         if (enemyDrawInfos[i].depth <= playerDepth) {
             enemyDrawInfos[i].enemy->Draw();
         }
     }
+    SceneLighting::SetReceiverEnabled(false);
     DrawEnemyProjectiles();
     effectManager_.Update();
     effectManager_.Draw();
