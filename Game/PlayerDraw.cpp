@@ -650,39 +650,28 @@ void Player::Draw() const
         // 髪・スカート等の薄い板ポリゴンは両面表示が前提のため、
         // キャラクター描画中だけ裏面カリングを切る。
         SetUseBackCulling(FALSE);
+        // 輪郭光の近似。わずかに拡大した像を薄く加算し、
+        // 暗い背景でもシルエットが読めるようにする。
+        const float rimStrength = std::clamp(
+            tuningConfig_->GetValues().lights.modelRimLightStrength,
+            0.0f, 1.5f);
+        if (rimStrength > 0.01f) {
+            const float rimScale = tuning.scale * 1.018f;
+            MV1SetScale(baseModelHandle_,
+                        VGet(rimScale, rimScale, rimScale));
+            SetDrawBlendMode(DX_BLENDMODE_ADD,
+                             static_cast<int>(rimStrength * 36.0f));
+            MV1DrawModel(baseModelHandle_);
+            MV1SetScale(baseModelHandle_,
+                        VGet(tuning.scale, tuning.scale, tuning.scale));
+            SetDrawBlendMode(DX_BLENDMODE_ALPHA,
+                             CalculateDrawAlpha(position_, camera_));
+        }
         MV1DrawModel(baseModelHandle_);
         SetUseBackCulling(TRUE);
     } else {
         DrawPlaceholder(position_);
     }
-#ifdef _DEBUG
-    {
-        // 当たり判定カプセルを線で表示する。Releaseでは表示しない。
-        const float radius = GetCapsuleRadius();
-        const VECTOR bottom =
-            VAdd(position_, VGet(0.0f, radius, 0.0f));
-        const VECTOR top = VAdd(
-            position_,
-            VGet(0.0f, GetCapsuleHeight() - radius, 0.0f));
-        constexpr int kSegments = 16;
-        for (int i = 0; i < kSegments; ++i) {
-            const float angle0 = DX_PI_F * 2.0f * i / kSegments;
-            const float angle1 = DX_PI_F * 2.0f * (i + 1) / kSegments;
-            const VECTOR offset0 = VGet(std::cos(angle0) * radius, 0.0f,
-                                        std::sin(angle0) * radius);
-            const VECTOR offset1 = VGet(std::cos(angle1) * radius, 0.0f,
-                                        std::sin(angle1) * radius);
-            DrawLine3D(VAdd(bottom, offset0), VAdd(bottom, offset1),
-                       GetColor(0, 255, 255));
-            DrawLine3D(VAdd(top, offset0), VAdd(top, offset1),
-                       GetColor(0, 255, 255));
-            if (i % 4 == 0) {
-                DrawLine3D(VAdd(bottom, offset0), VAdd(top, offset0),
-                           GetColor(0, 255, 255));
-            }
-        }
-    }
-#endif
     SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
 }
 

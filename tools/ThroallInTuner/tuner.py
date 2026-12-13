@@ -109,8 +109,6 @@ AUDIO_EFFECT_KEYS = [
     ("loadingStart", "ロード開始"),
     ("loadingComplete", "ロード完了"),
     ("battleStart", "戦闘開始"),
-    ("justShot", "ジャスト発射音"),
-    ("coinReloadSuccess", "コインリロード成功"),
 ]
 
 EFFECT_KEYS = [
@@ -295,9 +293,6 @@ def default_config():
             "dodgeSpeed": 24.0,
             "dodgeDurationSeconds": 0.24,
             "maxHitPoints": 100.0,
-            "capsuleRadius": 0.42,
-            "capsuleHeight": 1.8,
-            "capsuleAutoFit": True,
             "springBones": {"enabled": True, "unitScale": 100.0,
                             "chains": []},
             "animations": {
@@ -332,21 +327,18 @@ def default_config():
                     "moveSpeed": 4.7, "attackDamage": 12.0,
                     "attackCooldownSeconds": 1.35,
                     "capsuleRadius": 0.45, "capsuleHeight": 1.85,
-                    "capsuleAutoFit": True,
                 },
                 "shooter": {
                     "scale": 0.025, "offset": _vec(), "hitPoints": 85.0,
                     "moveSpeed": 3.4, "attackDamage": 10.0,
                     "attackCooldownSeconds": 2.2,
                     "capsuleRadius": 0.45, "capsuleHeight": 1.85,
-                    "capsuleAutoFit": True,
                 },
                 "heavy": {
                     "scale": 0.037, "offset": _vec(), "hitPoints": 280.0,
                     "moveSpeed": 2.3, "attackDamage": 26.0,
                     "attackCooldownSeconds": 2.0,
                     "capsuleRadius": 0.75, "capsuleHeight": 2.7,
-                    "capsuleAutoFit": True,
                 },
             },
         },
@@ -422,7 +414,6 @@ def default_config():
         "audio": {
             "bgm": {"title": _audio(), "battle": _audio()},
             "effects": {key: _audio() for key, _label in AUDIO_EFFECT_KEYS},
-            "slowLowPassStrength": 1.0,
         },
         "effects": {key: _effect() for key, _label in EFFECT_KEYS},
         "arena": {
@@ -475,6 +466,8 @@ def default_config():
             "pointLightRange": 30.0,
             "brightness": 1.0,
             "shadowStrength": 0.55,
+            "modelRimLightStrength": 0.35,
+            "textureFilterEnabled": True,
         },
         "spawnPoints": [
             _vec(0, 0.8, 31), _vec(25.5, 2.4, 14),
@@ -483,12 +476,9 @@ def default_config():
             _vec(28, 0, 28), _vec(0, 0.45, -31),
         ],
         "waves": [
-            {"meleeCount": 4, "shooterCount": 1, "heavyCount": 0,
-             "shieldCount": 0, "bossCount": 0},
-            {"meleeCount": 2, "shooterCount": 2, "heavyCount": 0,
-             "shieldCount": 2, "bossCount": 0},
-            {"meleeCount": 2, "shooterCount": 1, "heavyCount": 1,
-             "shieldCount": 1, "bossCount": 1},
+            {"meleeCount": 4, "shooterCount": 0, "heavyCount": 0},
+            {"meleeCount": 3, "shooterCount": 2, "heavyCount": 0},
+            {"meleeCount": 3, "shooterCount": 2, "heavyCount": 1},
         ],
         "ui": _ui_defaults(),
         "title": {
@@ -519,8 +509,7 @@ def default_config():
             "stylePointScale": 1.0, "enemyHitPointScale": 1.0,
             "enemyDamageScale": 1.0, "playerDamageScale": 1.0,
             "scorePerDefeat": 1000, "scorePerJust": 500,
-            "scorePerCombo": 100, "hitStopScale": 1.0, "shakeScale": 1.0,
-            "showDebugHud": False, "showFps": False,
+            "scorePerCombo": 100, "showDebugHud": False, "showFps": False,
         },
         "animator": {
             # 敵は従来ブレンド無しで切り替えていたため0にする。
@@ -559,12 +548,6 @@ def default_config():
             "titleEffectStrength": 1.0,
             "vfxAmount": 1.0,
             "justInvertStrength": 1.0,
-            "toneMappingEnabled": True,
-            "exposure": 1.0,
-            "depthOfFieldEnabled": True,
-            "depthOfFieldStrength": 0.35,
-            "motionBlurEnabled": True,
-            "motionBlurStrength": 0.5,
         },
     }
 
@@ -1685,16 +1668,6 @@ class TunerApp:
         if allow_zero_duration:
             self._note(body, "0のときは従来の再生速度を使います。")
 
-    def _apply_feel_preset(self, values):
-        for key in ("justVerticalSpeedThreshold", "aimSlowTimescaleScale",
-                    "gravity"):
-            self.config["coin"][key] = values[key]
-        for key in ("hitStopScale", "shakeScale"):
-            self.config["gameplay"][key] = values[key]
-        self.mark_dirty()
-        self.push_history()
-        self.refresh_inspector()
-
     def _inspector_scene(self, parent):
         body = self._section(parent, "Scene")
         self._note(body, "左のHierarchyで対象を選ぶと、ここにその項目だけが"
@@ -1718,33 +1691,6 @@ class TunerApp:
                          ("gameplay", "scorePerJust"), 0, 100000, 100)
         self._number_row(gameplay, "コンボスコア",
                          ("gameplay", "scorePerCombo"), 0, 100000, 100)
-        self._number_row(gameplay, "ヒットストップ倍率",
-                         ("gameplay", "hitStopScale"), 0, 3, 0.05)
-        self._number_row(gameplay, "画面揺れ倍率",
-                         ("gameplay", "shakeScale"), 0, 3, 0.05)
-        feel = self._section(parent, "手触りプリセット")
-        self._note(feel, "ジャスト窓・スロー・滞空・ヒットストップ・"
-                         "画面揺れをまとめて切り替えます。保存すると"
-                         "実行中のゲームへ反映されます。")
-        preset_row = ttk.Frame(feel, style="Panel.TFrame")
-        preset_row.pack(fill=tk.X, pady=2)
-        for label, values in (
-                ("標準", {"justVerticalSpeedThreshold": 1.2,
-                          "aimSlowTimescaleScale": 0.55, "gravity": 9.5,
-                          "hitStopScale": 1.0, "shakeScale": 1.0}),
-                ("ジャスト厳しめ", {"justVerticalSpeedThreshold": 0.7,
-                                    "aimSlowTimescaleScale": 0.7,
-                                    "gravity": 11.0,
-                                    "hitStopScale": 0.8,
-                                    "shakeScale": 0.8}),
-                ("爽快", {"justVerticalSpeedThreshold": 1.8,
-                          "aimSlowTimescaleScale": 0.4, "gravity": 8.0,
-                          "hitStopScale": 1.4, "shakeScale": 1.3})):
-            ttk.Button(
-                preset_row, text=label,
-                command=lambda values=values:
-                    self._apply_feel_preset(values)).pack(
-                        side=tk.LEFT, padx=2)
         for key, label in (("showDebugHud", "デバッグ表示（Debugビルドのみ）"),
                            ("showFps", "FPS表示（Debugビルドのみ）")):
             variable = tk.BooleanVar(
@@ -1797,14 +1743,6 @@ class TunerApp:
         self._number_row(params, "回避時間（秒）",
                          ("player", "dodgeDurationSeconds"), 0.01, 2.0, 0.01)
         self._number_row(params, "HP", ("player", "maxHitPoints"), 1, 10000, 1)
-        self._number_row(params, "当たり判定カプセル半径",
-                         ("player", "capsuleRadius"), 0.05, 3.0, 0.01)
-        self._number_row(params, "当たり判定カプセル高さ",
-                         ("player", "capsuleHeight"), 0.1, 6.0, 0.01)
-        self._checkbox_row(params, "カプセルをモデル実寸から自動決定",
-                           ("player", "capsuleAutoFit"))
-        self._note(params, "自動決定が有効な間は、半径と高さの"
-                           "手動値は使われません。")
         for key, label in (("idle", "Idle"), ("move", "Move"),
                            ("jump", "Jump"), ("dodge", "Dodge"),
                            ("aim", "Aim（構え）"), ("shoot", "Shoot（射撃）"),
@@ -2171,11 +2109,6 @@ class TunerApp:
                              (*base, "capsuleRadius"), 0.05, 3.0, 0.01)
             self._number_row(body, "被弾カプセル高さ",
                              (*base, "capsuleHeight"), 0.1, 6.0, 0.01)
-            self._checkbox_row(
-                body, "カプセルをモデル実寸から自動決定",
-                (*base, "capsuleAutoFit"))
-            self._note(body, "自動決定が有効な間は、半径と高さの"
-                             "手動値は使われません。")
         behavior = self._section(parent, "攻撃権と間合い")
         self._number_row(behavior, "近接の同時攻撃上限",
                          ("enemy", "meleeAttackTokenLimit"), 1, 16, 1)
@@ -2567,6 +2500,10 @@ class TunerApp:
                          ("lights", "brightness"), 0.2, 3, 0.05)
         self._number_row(shadow, "影の濃さ",
                          ("lights", "shadowStrength"), 0, 1, 0.01)
+        self._number_row(shadow, "モデル輪郭光の強さ",
+                         ("lights", "modelRimLightStrength"), 0, 1.5, 0.05)
+        self._checkbox_row(shadow, "テクスチャ補間を滑らかにする",
+                           ("lights", "textureFilterEnabled"))
         self._note(shadow, "重い場合は影の解像度を下げるか、影を切って"
                            "ください。点光源は非常灯・端末・反応炉のうち"
                            "プレイヤーに近い2つが有効になります。")
@@ -2635,9 +2572,7 @@ class TunerApp:
         for index, wave in enumerate(waves):
             listbox.insert(tk.END, f"Wave {index + 1}: 近接{wave['meleeCount']} "
                                    f"射撃{wave['shooterCount']} "
-                                   f"大型{wave['heavyCount']} "
-                                   f"盾{wave.get('shieldCount', 0)} "
-                                   f"ボス{wave.get('bossCount', 0)}")
+                                   f"大型{wave['heavyCount']}")
         if waves:
             listbox.selection_set(min(self.selected_wave_index,
                                       len(waves) - 1))
@@ -2653,8 +2588,7 @@ class TunerApp:
         button_row.pack(fill=tk.X, pady=2)
 
         def add_wave():
-            waves.append({"meleeCount": 3, "shooterCount": 1, "heavyCount": 0,
-                          "shieldCount": 0, "bossCount": 0})
+            waves.append({"meleeCount": 3, "shooterCount": 1, "heavyCount": 0})
             self.selected_wave_index = len(waves) - 1
             self.mark_dirty()
             self.push_history()
@@ -2675,13 +2609,10 @@ class TunerApp:
             side=tk.LEFT, padx=2)
         if waves:
             index = min(self.selected_wave_index, len(waves) - 1)
-            for key, label, maximum in (("meleeCount", "近接型の数", 30),
-                                        ("shooterCount", "射撃型の数", 30),
-                                        ("heavyCount", "大型の数", 30),
-                                        ("shieldCount", "盾持ちの数", 10),
-                                        ("bossCount", "ボスの数", 1)):
-                self._number_row(body, label, ("waves", index, key),
-                                 0, maximum, 1)
+            for key, label in (("meleeCount", "近接型の数"),
+                               ("shooterCount", "射撃型の数"),
+                               ("heavyCount", "大型の数")):
+                self._number_row(body, label, ("waves", index, key), 0, 30, 1)
         self._note(body, "変更は再起動またはプレビュー再読み込みで反映されます。")
 
     def _audio_rows(self, parent, label, path):
@@ -2713,8 +2644,6 @@ class TunerApp:
         self._draw_waveform()
         self._audio_rows(parent, "BGM（タイトル）", ("audio", "bgm", "title"))
         self._audio_rows(parent, "BGM（戦闘）", ("audio", "bgm", "battle"))
-        self._number_row(parent, "スロー時のBGMローパス",
-                         ("audio", "slowLowPassStrength"), 0, 2, 0.05)
         for key, label in AUDIO_EFFECT_KEYS:
             self._audio_rows(parent, label, ("audio", "effects", key))
 
@@ -3589,18 +3518,6 @@ class TunerApp:
                          ("shader", "vfxAmount"), 0, 2, 0.05)
         self._number_row(events, "ジャスト時の色反転",
                          ("shader", "justInvertStrength"), 0, 2, 0.05)
-        self._checkbox_row(events, "トーンマッピング",
-                        ("shader", "toneMappingEnabled"))
-        self._number_row(events, "露出",
-                         ("shader", "exposure"), 0.25, 3, 0.05)
-        self._checkbox_row(events, "被写界深度（構え時）",
-                        ("shader", "depthOfFieldEnabled"))
-        self._number_row(events, "被写界深度の強さ",
-                         ("shader", "depthOfFieldStrength"), 0, 2, 0.05)
-        self._checkbox_row(events, "残像（回避時）",
-                        ("shader", "motionBlurEnabled"))
-        self._number_row(events, "残像の強さ",
-                         ("shader", "motionBlurStrength"), 0, 2, 0.05)
 
         files = self._section(parent, "シェーダーファイル")
         self._path_row(files, "コンパイル済み（.pso）", ("shader", "path"),

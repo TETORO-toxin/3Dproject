@@ -434,16 +434,6 @@ EnemyTypeTuning ReadEnemyType(const JsonValue* parent, const char* key,
     // 高さが直径より小さいとカプセルが球より潰れるため下限をそろえる。
     result.capsuleHeight =
         std::max(result.capsuleHeight, result.capsuleRadius * 2.0f);
-    if (FindChild(child, "capsuleAutoFit") != nullptr) {
-        result.capsuleAutoFit =
-            ReadBool(child, "capsuleAutoFit", fallback.capsuleAutoFit);
-    } else {
-        // 旧設定には自動決定の項目が無い。手で変えた半径・高さは
-        // 手動指定として尊重し、既定値のままなら自動決定へ移す。
-        result.capsuleAutoFit =
-            std::abs(result.capsuleRadius - fallback.capsuleRadius) < 0.001f &&
-            std::abs(result.capsuleHeight - fallback.capsuleHeight) < 0.001f;
-    }
     return result;
 }
 
@@ -669,15 +659,6 @@ TuningValues ValuesFromJson(const JsonValue& root)
         0.01f, 5.0f);
     values.player.maxHitPoints = ReadNumber(
         player, "maxHitPoints", values.player.maxHitPoints, 1.0f, 100000.0f);
-    values.player.capsuleRadius = ReadNumber(
-        player, "capsuleRadius", values.player.capsuleRadius, 0.05f, 3.0f);
-    values.player.capsuleHeight = ReadNumber(
-        player, "capsuleHeight", values.player.capsuleHeight, 0.1f, 6.0f);
-    values.player.capsuleHeight =
-        std::max(values.player.capsuleHeight,
-                 values.player.capsuleRadius * 2.0f);
-    values.player.capsuleAutoFit =
-        ReadBool(player, "capsuleAutoFit", values.player.capsuleAutoFit);
     const JsonValue* playerAnimations = FindChild(player, "animations");
     values.player.idle =
         ReadAnimation(playerAnimations, "idle", values.player.idle, 0.05f);
@@ -968,13 +949,6 @@ TuningValues ValuesFromJson(const JsonValue& root)
         audioEffects, "loadingComplete", values.audio.loadingComplete);
     values.audio.battleStart =
         ReadAudioFile(audioEffects, "battleStart", values.audio.battleStart);
-    values.audio.justShot =
-        ReadAudioFile(audioEffects, "justShot", values.audio.justShot);
-    values.audio.coinReloadSuccess = ReadAudioFile(
-        audioEffects, "coinReloadSuccess", values.audio.coinReloadSuccess);
-    values.audio.slowLowPassStrength = ReadNumber(
-        audio, "slowLowPassStrength", values.audio.slowLowPassStrength,
-        0.0f, 2.0f);
 
     const JsonValue* effects = FindChild(&root, "effects");
     values.effects.muzzle = ReadEffect(effects, "muzzle", values.effects.muzzle);
@@ -1077,6 +1051,11 @@ TuningValues ValuesFromJson(const JsonValue& root)
                                           values.lights.brightness, 0.2f, 3.0f);
     values.lights.shadowStrength = ReadNumber(
         lights, "shadowStrength", values.lights.shadowStrength, 0.0f, 1.0f);
+    values.lights.modelRimLightStrength = ReadNumber(
+        lights, "modelRimLightStrength",
+        values.lights.modelRimLightStrength, 0.0f, 1.5f);
+    values.lights.textureFilterEnabled = ReadBool(
+        lights, "textureFilterEnabled", values.lights.textureFilterEnabled);
 
     const JsonValue* spawnPoints = FindChild(&root, "spawnPoints");
     if (spawnPoints != nullptr &&
@@ -1112,14 +1091,7 @@ TuningValues ValuesFromJson(const JsonValue& root)
                 ReadNumber(&item, "shooterCount", 0.0f, 0.0f, 50.0f));
             wave.heavyCount = static_cast<int>(
                 ReadNumber(&item, "heavyCount", 0.0f, 0.0f, 50.0f));
-            wave.shieldCount = static_cast<int>(
-                ReadNumber(&item, "shieldCount", -1.0f, -1.0f, 50.0f));
-            wave.bossCount = static_cast<int>(
-                ReadNumber(&item, "bossCount", -1.0f, -1.0f, 1.0f));
-            if (wave.meleeCount + wave.shooterCount + wave.heavyCount +
-                    std::max(0, wave.shieldCount) +
-                    std::max(0, wave.bossCount) >
-                0) {
+            if (wave.meleeCount + wave.shooterCount + wave.heavyCount > 0) {
                 waveValues.push_back(wave);
             }
         }
@@ -1286,10 +1258,6 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.gameplay.scorePerCombo = static_cast<int>(ReadNumber(
         gameplay, "scorePerCombo",
         static_cast<float>(values.gameplay.scorePerCombo), 0.0f, 100000.0f));
-    values.gameplay.hitStopScale = ReadNumber(
-        gameplay, "hitStopScale", values.gameplay.hitStopScale, 0.0f, 3.0f);
-    values.gameplay.shakeScale = ReadNumber(
-        gameplay, "shakeScale", values.gameplay.shakeScale, 0.0f, 3.0f);
     values.gameplay.showDebugHud =
         ReadBool(gameplay, "showDebugHud", values.gameplay.showDebugHud);
     values.gameplay.showFps =
@@ -1355,20 +1323,6 @@ TuningValues ValuesFromJson(const JsonValue& root)
         ReadNumber(shader, "titleEffectStrength", values.shader.titleEffectStrength, 0.0f, 2.0f);
     values.shader.vfxAmount =
         ReadNumber(shader, "vfxAmount", values.shader.vfxAmount, 0.0f, 2.0f);
-    values.shader.toneMappingEnabled = ReadBool(
-        shader, "toneMappingEnabled", values.shader.toneMappingEnabled);
-    values.shader.exposure =
-        ReadNumber(shader, "exposure", values.shader.exposure, 0.25f, 3.0f);
-    values.shader.depthOfFieldEnabled = ReadBool(
-        shader, "depthOfFieldEnabled", values.shader.depthOfFieldEnabled);
-    values.shader.depthOfFieldStrength = ReadNumber(
-        shader, "depthOfFieldStrength",
-        values.shader.depthOfFieldStrength, 0.0f, 2.0f);
-    values.shader.motionBlurEnabled = ReadBool(
-        shader, "motionBlurEnabled", values.shader.motionBlurEnabled);
-    values.shader.motionBlurStrength = ReadNumber(
-        shader, "motionBlurStrength", values.shader.motionBlurStrength,
-        0.0f, 2.0f);
     values.shader.justInvertStrength = ReadNumber(
         shader, "justInvertStrength", values.shader.justInvertStrength,
         0.0f, 2.0f);

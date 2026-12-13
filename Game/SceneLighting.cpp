@@ -106,6 +106,10 @@ void Apply(const TuningValues& tuning, const VECTOR& focusPosition,
 {
     const LightsTuning& lights = tuning.lights;
     g_isDynamicLightingActive = lights.dynamicLightingEnabled;
+    // テクスチャ補間。異方性フィルタの公開APIが無いため、
+    // バイリニア補間で斜め面のちらつきを抑える。
+    SetDrawMode(lights.textureFilterEnabled ? DX_DRAWMODE_BILINEAR
+                                            : DX_DRAWMODE_NEAREST);
     if (!g_isDynamicLightingActive) {
         SetUseLighting(FALSE);
         SetLightEnable(FALSE);

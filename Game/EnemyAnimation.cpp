@@ -333,8 +333,10 @@ void Enemy::UpdateAnimation(float deltaTime)
 
     if (attachedAnimationIndex_ != -1 && modelHandle_ != -1) {
         MV1SetAttachAnimTime(modelHandle_, attachedAnimationIndex_, animationTime_);
+        const float easedBlend =
+            blendRate_ * blendRate_ * (3.0f - 2.0f * blendRate_);
         MV1SetAttachAnimBlendRate(modelHandle_, attachedAnimationIndex_,
-                                  blendRate_);
+                                  easedBlend);
     }
     if (previousAttachedAnimationIndex_ != -1 && modelHandle_ != -1) {
         previousAnimationTime_ += deltaTime * previousPlaybackSpeed_;
@@ -348,9 +350,11 @@ void Enemy::UpdateAnimation(float deltaTime)
         }
         MV1SetAttachAnimTime(modelHandle_, previousAttachedAnimationIndex_,
                              previousAnimationTime_);
+        const float easedBlend =
+            blendRate_ * blendRate_ * (3.0f - 2.0f * blendRate_);
         MV1SetAttachAnimBlendRate(modelHandle_,
                                   previousAttachedAnimationIndex_,
-                                  1.0f - blendRate_);
+                                  1.0f - easedBlend);
         if (blendRate_ >= 1.0f) {
             MV1DetachAnim(modelHandle_, previousAttachedAnimationIndex_);
             previousAttachedAnimationIndex_ = -1;

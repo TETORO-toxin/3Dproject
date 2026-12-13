@@ -15,9 +15,6 @@
     "dodgeSpeed": 24.0,
     "dodgeDurationSeconds": 0.24,
     "maxHitPoints": 100.0,
-    "capsuleRadius": 0.42,
-    "capsuleHeight": 1.8,
-    "capsuleAutoFit": true,
     "springBones": {
       "enabled": true,
       "unitScale": 100.0,
@@ -105,8 +102,7 @@
         "attackDamage": 12.0,
         "attackCooldownSeconds": 1.35,
         "capsuleRadius": 0.45,
-        "capsuleHeight": 1.85,
-        "capsuleAutoFit": true
+        "capsuleHeight": 1.85
       },
       "shooter": {
         "scale": 0.025,
@@ -120,8 +116,7 @@
         "attackDamage": 10.0,
         "attackCooldownSeconds": 2.2,
         "capsuleRadius": 0.45,
-        "capsuleHeight": 1.85,
-        "capsuleAutoFit": true
+        "capsuleHeight": 1.85
       },
       "heavy": {
         "scale": 0.037,
@@ -135,8 +130,7 @@
         "attackDamage": 26.0,
         "attackCooldownSeconds": 2.0,
         "capsuleRadius": 0.75,
-        "capsuleHeight": 2.7,
-        "capsuleAutoFit": true
+        "capsuleHeight": 2.7
       }
     },
     "meleeAttackTokenLimit": 2,
@@ -400,17 +394,8 @@
       "battleStart": {
         "path": "",
         "volume": 1.0
-      },
-      "justShot": {
-        "path": "",
-        "volume": 1.0
-      },
-      "coinReloadSuccess": {
-        "path": "",
-        "volume": 1.0
       }
-    },
-    "slowLowPassStrength": 1.0
+    }
   },
   "effects": {
     "muzzle": {
@@ -819,7 +804,9 @@
     "pointLightIntensity": 0.85,
     "pointLightRange": 30.0,
     "brightness": 1.0,
-    "shadowStrength": 0.55
+    "shadowStrength": 0.55,
+    "modelRimLightStrength": 0.35,
+    "textureFilterEnabled": true
   },
   "spawnPoints": [
     {
@@ -866,24 +853,18 @@
   "waves": [
     {
       "meleeCount": 4,
-      "shooterCount": 1,
-      "heavyCount": 0,
-      "shieldCount": 0,
-      "bossCount": 0
+      "shooterCount": 0,
+      "heavyCount": 0
     },
     {
-      "meleeCount": 2,
+      "meleeCount": 3,
       "shooterCount": 2,
-      "heavyCount": 0,
-      "shieldCount": 2,
-      "bossCount": 0
+      "heavyCount": 0
     },
     {
-      "meleeCount": 2,
-      "shooterCount": 1,
-      "heavyCount": 1,
-      "shieldCount": 1,
-      "bossCount": 1
+      "meleeCount": 3,
+      "shooterCount": 2,
+      "heavyCount": 1
     }
   ],
   "ui": {
@@ -1230,9 +1211,7 @@
     "scorePerJust": 500,
     "scorePerCombo": 100,
     "showDebugHud": false,
-    "showFps": false,
-    "hitStopScale": 1.0,
-    "shakeScale": 1.0
+    "showFps": false
   },
   "shader": {
     "enabled": true,
@@ -1269,13 +1248,7 @@
     "styleEffectStrength": 1.0,
     "titleEffectStrength": 1.0,
     "vfxAmount": 1.0,
-    "justInvertStrength": 1.0,
-    "toneMappingEnabled": true,
-    "exposure": 1.0,
-    "depthOfFieldEnabled": true,
-    "depthOfFieldStrength": 0.35,
-    "motionBlurEnabled": true,
-    "motionBlurStrength": 0.5
+    "justInvertStrength": 1.0
   },
   "animator": {
     "player": {
