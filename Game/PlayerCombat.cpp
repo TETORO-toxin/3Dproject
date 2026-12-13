@@ -255,6 +255,12 @@ void Player::UpdateReticleTarget(
             reticleTarget_ = ReticleTarget::Coin;
         }
     }
+    // 空中コインに照準が合っている間は、敵が手前にいてもコインを
+    // 優先表示する。射撃時のコイン優先（少し奥でも反射を優先）と
+    // 表示をそろえ、敵へ吸い込まれる感覚をなくす。
+    if (reticleTarget_ == ReticleTarget::Coin) {
+        return;
+    }
     for (const std::unique_ptr<Enemy>& enemy : enemies) {
         if (!enemy || enemy->IsDead()) {
             continue;

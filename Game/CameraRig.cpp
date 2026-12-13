@@ -122,7 +122,7 @@ float AllowedDistance(const ObstacleHit& hit, float desiredDistance)
     if (hit.distance < 0.0f) {
         return desiredDistance;
     }
-    const float minimum = hit.isEnemy ? 1.4f : 0.35f;
+    const float minimum = hit.isEnemy ? 1.4f : 0.55f;
     return std::clamp(hit.distance - 0.45f, minimum, desiredDistance);
 }
 } // namespace
@@ -150,6 +150,7 @@ void CameraRig::ResetForBattle()
     recoilOffset_ = 0.0f;
     recoilVelocity_ = 0.0f;
     collisionLimit_ = -1.0f;
+    hasCollisionDirection_ = false;
     lockOnSideSign_ = 1.0f;
     lockOnSideOffset_ = 0.0f;
     hasLockOnSideOffset_ = false;
@@ -453,10 +454,16 @@ void CameraRig::Update(const VECTOR& playerPosition,
                 obstacleCapsules_);
             const float allowedDistance =
                 AllowedDistance(hit, desiredDistance);
+            // 寄せ距離は方向ごとの量なので、旋回で向きが大きく変わったら
+            // 前の障害物の距離を引きずらない。引きずると新しい向きでも
+            // 急に寄ったり戻ったりして、障害物の角で荒ぶる。
+            const bool directionChanged =
+                hasCollisionDirection_ &&
+                VDot(direction, collisionDirection_) < 0.86f;
             if (collisionLimit_ < 0.0f ||
-                !std::isfinite(collisionLimit_)) {
+                !std::isfinite(collisionLimit_) || directionChanged) {
                 collisionLimit_ = allowedDistance;
-            } else if (allowedDistance < collisionLimit_) {
+            } else if (allowedDistance < collisionLimit_ - 0.08f) {
                 // 壁へ近づくときは速めに、ただし一瞬では切り替えない。
                 // 敵は動くため、寄せを遅くして相手の移動に振り回され
                 // ないようにする。
@@ -488,7 +495,9 @@ void CameraRig::Update(const VECTOR& playerPosition,
                 collisionLimit_ =
                     std::min(collisionLimit_, allowedDistance);
             }
-            collisionLimit_ = std::clamp(collisionLimit_, 0.35f,
+            collisionDirection_ = direction;
+            hasCollisionDirection_ = true;
+            collisionLimit_ = std::clamp(collisionLimit_, 0.55f,
                                          desiredDistance);
             if (desiredDistance > collisionLimit_) {
                 desiredPosition = VAdd(
@@ -519,10 +528,19 @@ void CameraRig::Update(const VECTOR& playerPosition,
         }
     }
 
+    // 障害物で距離が潰れている間はばねを弱く・重くし、目標位置の
+    // 小さな切り替わりで速度が溜まって跳ね回らないようにする。
+    const bool isCollisionConstrained =
+        collisionLimit_ >= 0.0f && collisionLimit_ < 2.5f;
     const float stiffness =
-        isTrackingTarget ? kLockOnSpringStiffness : kSpringStiffness;
+        isCollisionConstrained
+            ? 55.0f
+            : (isTrackingTarget ? kLockOnSpringStiffness
+                                : kSpringStiffness);
     const float damping =
-        isTrackingTarget ? kLockOnSpringDamping : kSpringDamping;
+        isCollisionConstrained
+            ? 18.0f
+            : (isTrackingTarget ? kLockOnSpringDamping : kSpringDamping);
     // ばねは細かく分けて積分し、フレーム落ちでも発散させない。
     {
         const int subSteps = std::clamp(
@@ -542,7 +560,7 @@ void CameraRig::Update(const VECTOR& playerPosition,
             const bool isConstrained =
                 collisionLimit_ >= 0.0f && collisionLimit_ < 2.5f;
             const float kMaximumCameraSpeed =
-                isConstrained ? 8.0f
+                isConstrained ? 5.0f
                               : (aimRate > 0.001f ? 16.0f : 35.0f);
             if (speed > kMaximumCameraSpeed) {
                 velocity_ =
@@ -567,14 +585,14 @@ void CameraRig::Update(const VECTOR& playerPosition,
                 const float safeDistance =
                     AllowedDistance(hit, cameraDistance);
                 if (safeDistance < cameraDistance) {
-                    // 壁は即座に手前へ戻す。敵は動く相手なので即時
-                    // スナップせず、速度上限付きで寄せて跳ねを防ぐ。
-                    const float correctedDistance =
-                        hit.isEnemy
-                            ? std::max(safeDistance,
-                                       cameraDistance -
-                                           (6.0f * deltaTime + 0.001f))
-                            : safeDistance;
+                    // 壁も即時スナップしない。障害物の角では衝突距離が
+                    // フレームごとに切り替わるため、即時補正だと位置が
+                    // 往復して荒ぶる。壁は速め、敵は遅めの速度上限で寄せる。
+                    const float correctionSpeed = hit.isEnemy ? 6.0f : 18.0f;
+                    const float correctedDistance = std::max(
+                        safeDistance,
+                        cameraDistance -
+                            (correctionSpeed * deltaTime + 0.001f));
                     position_ = VAdd(
                         pivotPosition,
                         VScale(direction, correctedDistance));

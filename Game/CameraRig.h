@@ -119,6 +119,8 @@ private:
     // 壁際の寄せ・戻しを滑らかにするための状態。距離上限は急に
     // 切り替えず、速度上限とヒステリシスで往復を止める。
     float collisionLimit_ = -1.0f;
+    VECTOR collisionDirection_ = VGet(0.0f, 0.0f, 1.0f); ///< 寄せを決めた方向。
+    bool hasCollisionDirection_ = false;
     float lockOnSideSign_ = 1.0f;
     float lockOnSideOffset_ = 0.0f;
     bool hasLockOnSideOffset_ = false;
