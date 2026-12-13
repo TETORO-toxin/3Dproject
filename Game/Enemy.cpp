@@ -14,7 +14,6 @@
 namespace {
 
 constexpr float kTurnSpeed = 8.0f;
-constexpr float kSeparationGap = 0.2f; ///< カプセル同士の分離の隙間。
 constexpr float kSeparationStrength = 2.8f;
 constexpr float kPathRecalculationInterval = 0.2f;
 constexpr float kGravity = 9.8f;
@@ -318,7 +317,27 @@ void Enemy::Update(float deltaTime,
                           VAdd(playerPosition, VGet(0.0f, 1.2f, 0.0f))))
         : (playerDistance <= stats.attackRange &&
            std::abs(toPlayer.y) <= 0.9f);
-    if (!isAirborne_ && isInAttackRange && attackCooldownTimer_ <= 0.0f) {
+    // 攻撃トークン。同時に攻撃できる数を近接・大型と射撃型で別枠に
+    // 制限し、囲まれても全員が一斉に殴りかからないようにする。
+    // 予備動作中の敵を数えるため、先に始めた敵が枠を押さえる。
+    const bool isShooter = type_ == EnemyType::Shooter;
+    const int tokenLimit = std::max(
+        1, isShooter
+               ? tuningConfig_->GetValues().enemy.shooterAttackTokenLimit
+               : tuningConfig_->GetValues().enemy.meleeAttackTokenLimit);
+    int attackingCount = 0;
+    for (const std::unique_ptr<Enemy>& other : neighbors) {
+        if (!other || other.get() == this || other->IsDead() ||
+            !other->IsAttacking()) {
+            continue;
+        }
+        if ((other->GetType() == EnemyType::Shooter) == isShooter) {
+            ++attackingCount;
+        }
+    }
+    const bool hasAttackToken = attackingCount < tokenLimit;
+    if (!isAirborne_ && isInAttackRange && attackCooldownTimer_ <= 0.0f &&
+        hasAttackToken) {
         attackWindupTimer_ = stats.attackWindupSeconds;
         facePlayer();
         AnimatorParameters parameters;
@@ -409,6 +428,22 @@ void Enemy::Update(float deltaTime,
                 std::abs(position_.z) > Arena::kHalfSize - 3.0f) {
                 strafeDirection_ = -strafeDirection_;
             }
+        } else if (type_ != EnemyType::Shooter &&
+                   playerDistance <= stats.attackRange + 0.6f &&
+                   std::abs(toPlayer.y) <= 0.6f) {
+            // 攻撃権が無い／クールダウン中は、重なるほど寄らずに
+            // 間合いを保ちながら横へ回り込んで順番を待つ。
+            const float length = std::max(playerDistance, 0.001f);
+            const VECTOR forward =
+                VGet(toPlayer.x / length, 0.0f, toPlayer.z / length);
+            const VECTOR side = VGet(forward.z * strafeDirection_, 0.0f,
+                                     -forward.x * strafeDirection_);
+            const float distanceError =
+                playerDistance - stats.stopDistance;
+            desiredMove = VAdd(
+                VScale(side, 0.8f),
+                VScale(forward,
+                       std::clamp(distanceError, -0.8f, 0.8f)));
         } else if (playerDistance > stats.stopDistance ||
                    std::abs(toPlayer.y) > 0.6f) {
             // 遠い場合と高さが違う場合はNavMeshの経路（スロープ経由）を辿る。
@@ -430,7 +465,8 @@ void Enemy::Update(float deltaTime,
         // 分離距離は双方のカプセル半径の和に隙間を足したものにする。
         const float separationRadius = stats.capsuleRadius +
                                        other->GetCapsuleRadius() +
-                                       kSeparationGap;
+                                       tuningConfig_->GetValues()
+                                           .enemy.enemySeparationGap;
         if (distanceSquared <= 0.0001f ||
             distanceSquared >= separationRadius * separationRadius ||
             std::abs(difference.y) > 0.8f) {
@@ -447,8 +483,14 @@ void Enemy::Update(float deltaTime,
     const bool isMoving = moveLength > 0.0001f && !isAirborne_;
     if (isMoving) {
         if (!isRootMotionEnabled_) {
-            position_.x += desiredMove.x / moveLength * stats.moveSpeed * deltaTime;
-            position_.z += desiredMove.z / moveLength * stats.moveSpeed * deltaTime;
+            // 分離の押しが正規化で消えないよう、長さ1まではそのまま
+            // 速度へ反映し、超えた分だけ頭打ちにする。
+            const float moveScale =
+                std::min(moveLength, 1.0f) / moveLength;
+            position_.x += desiredMove.x * moveScale * stats.moveSpeed *
+                           deltaTime;
+            position_.z += desiredMove.z * moveScale * stats.moveSpeed *
+                           deltaTime;
             Arena::ResolveCollision(position_, stats.capsuleRadius + 0.1f);
         }
         // 見通せない間は進行方向を向き、スロープを登る姿が自然に見えるようにする。
@@ -460,6 +502,71 @@ void Enemy::Update(float deltaTime,
                 std::atan2(desiredMove.x, desiredMove.z) + DX_PI_F;
             yaw_ = ApproachAngle(yaw_, targetYaw, kTurnSpeed * deltaTime);
         }
+    }
+
+    // 位置ベースの分離。移動方向の押しだけでは団子が解けないため、
+    // 重なった分を弱めに押し戻す。経路を壊さないよう1フレームの
+    // 押し戻し量に上限を付ける。
+    if (!isAirborne_) {
+        const float maxPush = 2.0f * deltaTime + 0.001f;
+        for (const std::unique_ptr<Enemy>& other : neighbors) {
+            if (!other || other.get() == this || other->IsDead()) {
+                continue;
+            }
+            const VECTOR difference =
+                VSub(position_, other->GetPosition());
+            if (std::abs(difference.y) > 0.8f) {
+                continue;
+            }
+            const float separationRadius =
+                stats.capsuleRadius + other->GetCapsuleRadius() +
+                tuningConfig_->GetValues().enemy.enemySeparationGap;
+            const float distance = std::sqrt(
+                difference.x * difference.x +
+                difference.z * difference.z);
+            if (distance >= separationRadius) {
+                continue;
+            }
+            // 完全に重なった場合は個体ごとに違う向きへ逃がす。
+            VECTOR direction;
+            if (distance > 0.001f) {
+                direction = VGet(difference.x / distance, 0.0f,
+                                 difference.z / distance);
+            } else {
+                const float angle = strafeDirection_ * 1.7f +
+                                    position_.x * 0.37f;
+                direction = VGet(std::cos(angle), 0.0f, std::sin(angle));
+            }
+            const float push = std::min(
+                (separationRadius - distance) * 0.5f, maxPush);
+            position_.x += direction.x * push;
+            position_.z += direction.z * push;
+        }
+        // プレイヤーとも重ならない。攻撃の間合い（停止距離）より
+        // 内側へ入ったら押し戻し、体が重なる距離を保たない。
+        const VECTOR fromPlayer = VSub(position_, playerPosition);
+        if (std::abs(fromPlayer.y) <= 0.9f) {
+            const float minimumDistance =
+                stats.capsuleRadius + 0.45f +
+                tuningConfig_->GetValues().enemy.playerSeparationGap;
+            const float distance = std::sqrt(
+                fromPlayer.x * fromPlayer.x +
+                fromPlayer.z * fromPlayer.z);
+            if (distance < minimumDistance) {
+                VECTOR direction;
+                if (distance > 0.001f) {
+                    direction = VGet(fromPlayer.x / distance, 0.0f,
+                                     fromPlayer.z / distance);
+                } else {
+                    direction = VGet(strafeDirection_, 0.0f, 0.0f);
+                }
+                const float push = std::min(
+                    minimumDistance - distance, maxPush * 1.5f);
+                position_.x += direction.x * push;
+                position_.z += direction.z * push;
+            }
+        }
+        Arena::ResolveCollision(position_, stats.capsuleRadius + 0.1f);
     }
 
     // 詰まり検出。動こうとしているのに進んでいなければ回り込みへ切り替え、

@@ -52,8 +52,12 @@ void Draw(const Enemy& enemy, bool isLockedOn)
     const UiDraw::Layout layout = UiDraw::GetLayout();
     const float scale = layout.scale;
 
-    const VECTOR headPosition =
-        VAdd(enemy.GetPosition(), VGet(0.0f, enemy.GetHeight(), 0.0f));
+    // 頭上表示の基準点。カプセル全高（大型敵はその分高い）の上に
+    // 余白を足し、モデルと重ならない位置へパネルを浮かせる。
+    constexpr float kOverheadMargin = 0.40f;
+    const VECTOR headPosition = VAdd(
+        enemy.GetPosition(),
+        VGet(0.0f, enemy.GetHeight() + kOverheadMargin, 0.0f));
     const VECTOR screenPosition = ConvWorldPosToScreenPos(headPosition);
     const int centerX = static_cast<int>(screenPosition.x);
     const int centerY = static_cast<int>(screenPosition.y);
@@ -75,12 +79,12 @@ void Draw(const Enemy& enemy, bool isLockedOn)
                                   std::max(panelMargin, layout.screenWidth -
                                                             panelWidth -
                                                             panelMargin));
-    // パネルは頭の少し上に浮かせ、モデルと重ならないようにする。
-    const int panelBottom = centerY - layout.Scale(16.0f);
-    const int panelY = std::clamp(
-        panelBottom - panelHeight, panelMargin,
-        std::max(panelMargin,
-                 layout.screenHeight - panelHeight - panelMargin));
+    // パネルの下端を頭上の基準点に合わせ、常にモデルの上へ出す。
+    // 画面下方向へクランプすると体へ被るため、上端の余白だけを守り、
+    // 下へは押し戻さない（基準点が画面外なら上で弾かれている）。
+    const int panelBottom = centerY;
+    const int panelY =
+        std::max(panelMargin, panelBottom - panelHeight);
 
     // 明滅は実時間で刻み、スローモーション中も警告として読めるようにする。
     const float pulse =

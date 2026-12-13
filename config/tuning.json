@@ -132,7 +132,11 @@
         "capsuleRadius": 0.75,
         "capsuleHeight": 2.7
       }
-    }
+    },
+    "meleeAttackTokenLimit": 2,
+    "shooterAttackTokenLimit": 2,
+    "playerSeparationGap": 0.35,
+    "enemySeparationGap": 0.35
   },
   "gun": {
     "modelPath": "",

@@ -310,6 +310,10 @@ def default_config():
             "modelPath": "assets/models/NX.mv1",
             "modelSourcePath": "",
             "yawOffsetDegrees": 0.0,
+            "meleeAttackTokenLimit": 2,
+            "shooterAttackTokenLimit": 2,
+            "playerSeparationGap": 0.35,
+            "enemySeparationGap": 0.35,
             "springBones": {"enabled": True, "unitScale": 100.0,
                             "chains": []},
             "animations": {
@@ -2099,6 +2103,15 @@ class TunerApp:
                              (*base, "capsuleRadius"), 0.05, 3.0, 0.01)
             self._number_row(body, "被弾カプセル高さ",
                              (*base, "capsuleHeight"), 0.1, 6.0, 0.01)
+        behavior = self._section(parent, "攻撃権と間合い")
+        self._number_row(behavior, "近接の同時攻撃上限",
+                         ("enemy", "meleeAttackTokenLimit"), 1, 16, 1)
+        self._number_row(behavior, "射撃の同時攻撃上限",
+                         ("enemy", "shooterAttackTokenLimit"), 1, 16, 1)
+        self._number_row(behavior, "プレイヤーとの隙間",
+                         ("enemy", "playerSeparationGap"), 0, 2.0, 0.05)
+        self._number_row(behavior, "敵同士の隙間",
+                         ("enemy", "enemySeparationGap"), 0, 2.0, 0.05)
         self._spring_bones_section(parent, "enemy")
 
     def _inspector_animator(self, parent):
