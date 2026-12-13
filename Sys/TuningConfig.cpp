@@ -1002,6 +1002,12 @@ TuningValues ValuesFromJson(const JsonValue& root)
         arena, "textureStrength", values.arena.textureStrength, 0.0f, 1.0f);
     values.arena.wetness =
         ReadNumber(arena, "wetness", values.arena.wetness, 0.0f, 1.0f);
+    values.arena.materialReliefStrength = ReadNumber(
+        arena, "materialReliefStrength",
+        values.arena.materialReliefStrength, 0.0f, 2.0f);
+    values.arena.materialSpecularStrength = ReadNumber(
+        arena, "materialSpecularStrength",
+        values.arena.materialSpecularStrength, 0.0f, 2.0f);
 
     const JsonValue* lights = FindChild(&root, "lights");
     values.lights.ambientColor =
@@ -1310,6 +1316,11 @@ TuningValues ValuesFromJson(const JsonValue& root)
         ReadNumber(shader, "styleEffectStrength", values.shader.styleEffectStrength, 0.0f, 2.0f);
     values.shader.titleEffectStrength =
         ReadNumber(shader, "titleEffectStrength", values.shader.titleEffectStrength, 0.0f, 2.0f);
+    values.shader.vfxAmount =
+        ReadNumber(shader, "vfxAmount", values.shader.vfxAmount, 0.0f, 2.0f);
+    values.shader.justInvertStrength = ReadNumber(
+        shader, "justInvertStrength", values.shader.justInvertStrength,
+        0.0f, 2.0f);
 
     const JsonValue* animator = FindChild(&root, "animator");
     values.animator.player = ReadCharacterAnimator(

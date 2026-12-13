@@ -2561,6 +2561,70 @@ float CornerBolt(float u, float v)
     return std::max(0.0f, 1.0f - std::sqrt(du * du + dv * dv) / 0.028f);
 }
 
+
+/// @brief 材質の高さ。法線マップの代わりに、勾配から陰影を焼き込む。
+/// @details DxLibの DrawPolygon3D には法線マップを渡す経路が無いため、
+///          高さ場の勾配で凹凸の明暗を作り、金属だけ反射光を強める。
+float MaterialHeight(MaterialKind kind, float u, float v)
+{
+    const float grain = FractalNoise(u, v, 101u);
+    const float fine = PeriodicNoise(u, v, 128, 777u);
+    float height = grain * 0.6f + fine * 0.4f;
+    switch (kind) {
+    case MaterialKind::Concrete:
+        height = grain * 0.8f + fine * 0.5f - PanelSeam(u, v) * 0.8f;
+        break;
+    case MaterialKind::FloorPlate: {
+        const float tread =
+            std::abs(std::fmod(u * 8.0f + v * 8.0f, 1.0f) - 0.5f) +
+            std::abs(std::fmod(u * 8.0f - v * 8.0f + 8.0f, 1.0f) - 0.5f);
+        height = std::max(0.0f, 0.42f - tread) * 1.4f + CornerBolt(u, v) * 1.2f -
+                 PanelSeam(u, v, 0.016f) * 1.0f + fine * 0.25f;
+        break;
+    }
+    case MaterialKind::RustMetal:
+        height = FractalNoise(u, v, 505u) * 0.9f + fine * 0.6f -
+                 PanelSeam(u, v) * 0.6f + CornerBolt(u, v) * 0.7f;
+        break;
+    case MaterialKind::DarkMetal:
+        height = PeriodicNoise(u * 0.06f, v, 64, 707u) * 0.35f +
+                 CornerBolt(u, v) * 1.0f - PanelSeam(u, v, 0.014f) * 0.9f;
+        break;
+    case MaterialKind::Grate: {
+        const float cellU = std::fmod(u * 6.0f, 1.0f);
+        const float cellV = std::fmod(v * 6.0f, 1.0f);
+        const bool isHole = cellU > 0.18f && cellU < 0.82f &&
+                            cellV > 0.18f && cellV < 0.82f;
+        height = isHole ? -1.2f : 0.55f + fine * 0.2f;
+        break;
+    }
+    case MaterialKind::Hazard:
+        height = grain * 0.5f + fine * 0.45f;
+        break;
+    case MaterialKind::Count:
+        break;
+    }
+    return height;
+}
+
+/// @brief 材質ごとの粗さ。0に近いほど金属らしく鋭く光る。
+/// @brief 凹凸陰影の倍率。テクスチャ生成時にだけ読む。
+float g_materialReliefScale = 1.0f;
+
+float MaterialRoughness(MaterialKind kind)
+{
+    switch (kind) {
+    case MaterialKind::Concrete: return 0.95f;
+    case MaterialKind::FloorPlate: return 0.42f;
+    case MaterialKind::RustMetal: return 0.82f;
+    case MaterialKind::DarkMetal: return 0.30f;
+    case MaterialKind::Grate: return 0.55f;
+    case MaterialKind::Hazard: return 0.70f;
+    case MaterialKind::Count: return 1.0f;
+    }
+    return 1.0f;
+}
+
 /// @brief 材質テクスチャ1画素分の色。tools/generate_arena_textures.py と同じ考え方。
 MaterialColor MaterialPixel(MaterialKind kind, float u, float v)
 {
@@ -2662,21 +2726,49 @@ MaterialColor MaterialPixel(MaterialKind kind, float u, float v)
     case MaterialKind::Count:
         break;
     }
-    const float shade = 0.92f + 0.16f * fine;
-    return {color.red * shade, color.green * shade, color.blue * shade};
+    // 高さ勾配を斜め光で陰影化し、凹凸が読めるようにする。
+    // 金属は勾配の峰へ白い反射を足し、コンクリートは matte のままにする。
+    constexpr float kStep = 1.0f / 256.0f;
+    const float heightHere = MaterialHeight(kind, u, v);
+    const float gradU =
+        MaterialHeight(kind, std::fmod(u + kStep, 1.0f), v) - heightHere;
+    const float gradV =
+        MaterialHeight(kind, u, std::fmod(v + kStep, 1.0f)) - heightHere;
+    const float relief =
+        -(gradU * 0.8f + gradV * 0.6f) * 2.4f * g_materialReliefScale;
+    const float roughness = MaterialRoughness(kind);
+    const float specular =
+        std::max(0.0f, relief) * (1.0f - roughness) * 90.0f;
+    const float shade =
+        std::clamp(0.92f + 0.16f * fine + relief * 0.55f, 0.45f, 1.45f);
+    return {color.red * shade + specular,
+            color.green * shade + specular,
+            color.blue * shade + specular * 1.05f};
 }
 
 /// @brief 材質テクスチャをBMPとしてメモリ上で組み立て、画像ハンドルにする。
 /// @details 画像ファイルを置かなくても動くよう、起動時に一度だけ生成する。
 ///          失敗した材質があれば全体を無効にし、頂点色描画へ戻す。
-const std::array<int, kMaterialCount>& MaterialTextures()
+const std::array<int, kMaterialCount>& MaterialTextures(float reliefScale)
 {
     static std::array<int, kMaterialCount> handles{};
     static bool attempted = false;
-    if (attempted) {
+    static float generatedReliefScale = -1.0f;
+    const float clampedRelief = std::clamp(reliefScale, 0.0f, 2.0f);
+    if (attempted &&
+        std::abs(clampedRelief - generatedReliefScale) < 0.05f) {
         return handles;
     }
+    // 凹凸の強さが変わったら作り直す。生成は6材質256pxで一度きり。
+    for (int& handle : handles) {
+        if (handle != -1) {
+            DeleteGraph(handle);
+            handle = -1;
+        }
+    }
     attempted = true;
+    generatedReliefScale = clampedRelief;
+    g_materialReliefScale = clampedRelief;
     handles.fill(-1);
     constexpr int kHeaderSize = 54;
     constexpr int kRowBytes = kTextureSize * 3;
@@ -2802,7 +2894,19 @@ void AddTexturedQuad(MaterialContext& context, MaterialKind kind,
         vertex.pos = positions[index];
         vertex.norm = normal;
         vertex.dif = SurfaceLightColor(context, normal, rates[index]);
-        vertex.spc = GetColorU8(0, 0, 0, 0);
+        // 反射光は材質の粗さで変える。暗い金属と床鋼板だけ鋭く光らせ、
+        // コンクリートと錆はほぼ光らせない。凹凸の強さでも倍率を掛ける。
+        const float specularRate =
+            (1.0f - MaterialRoughness(kind)) *
+            std::clamp(context.tuning.arena.materialSpecularStrength, 0.0f,
+                       2.0f) *
+            std::clamp(context.tuning.arena.materialReliefStrength, 0.0f,
+                       2.0f);
+        const int specular = std::clamp(
+            static_cast<int>(150.0f * specularRate), 0, 255);
+        vertex.spc = GetColorU8(specular, specular,
+                                std::clamp(specular + specular / 8, 0, 255),
+                                255);
         vertex.u = us[index];
         vertex.v = vs[index];
         vertex.su = vertex.sv = 0.0f;
@@ -3257,6 +3361,14 @@ void BuildMaterialSurfaces(MaterialContext& context)
             AddFlatSegment(context.glow, from, to, pool.radius * 0.16f,
                            ScaleColor(pool.color, 0.20f * wetness * emergency),
                            MakeColor(0, 0, 0));
+            // 芯の細い反射を重ね、濡れた床の鏡面らしい筋にする。
+            AddFlatSegment(context.glow, from, to, pool.radius * 0.05f,
+                           ScaleColor(pool.color, 0.34f * wetness * emergency),
+                           MakeColor(0, 0, 0));
+            AddFlatDisc(context.glow, pool.x, pool.y + 0.012f, pool.z,
+                        pool.radius * 0.35f,
+                        ScaleColor(pool.color, 0.10f * wetness * emergency),
+                        MakeColor(0, 0, 0), 24);
         }
     }
     // 油だまり。暗い円盤に端末光の縁を添える。
@@ -3278,9 +3390,11 @@ void BuildMaterialSurfaces(MaterialContext& context)
 
 /// @brief 材質バッファを分割して描く。失敗した材質は描かず頂点色へ戻す。
 void DrawMaterialSurfaces(
-    std::array<std::vector<VERTEX3D>, kMaterialCount>& surfaces)
+    std::array<std::vector<VERTEX3D>, kMaterialCount>& surfaces,
+    float reliefScale)
 {
-    const std::array<int, kMaterialCount>& textures = MaterialTextures();
+    const std::array<int, kMaterialCount>& textures =
+        MaterialTextures(reliefScale);
     constexpr std::size_t kMaxTrianglesPerDraw = 4096;
     for (int material = 0; material < kMaterialCount; ++material) {
         const int handle = textures[static_cast<std::size_t>(material)];
@@ -3478,7 +3592,8 @@ void Draw(float elapsedSeconds)
     // 材質面は頂点色の上へ薄く重ね、濃さで質感を調整する。
     // 生成に失敗した場合は何も描かず、従来の頂点色描画のままになる。
     SetDrawBlendMode(DX_BLENDMODE_ALPHA, 255);
-    DrawMaterialSurfaces(materialGeometry);
+    DrawMaterialSurfaces(materialGeometry,
+                            arenaTuning.materialReliefStrength);
     SceneLighting::SetReceiverEnabled(false);
     SetWriteZBuffer3D(FALSE);
     DrawGeometry(shadowGeometry);

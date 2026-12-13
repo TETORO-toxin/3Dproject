@@ -1540,6 +1540,33 @@ void Player::DrawCombatEffects() const
         SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
     }
 
+    // 衝撃波リング。広がりながら薄くなる水平の輪で描く。
+    for (const ShockwaveRing& ring : shockwaves_) {
+        if (ring.timer <= 0.0f || ring.duration <= 0.0f) {
+            continue;
+        }
+        const float rate = ring.timer / ring.duration;
+        const float radius = ring.maxRadius * (1.0f - rate * rate);
+        SetDrawBlendMode(DX_BLENDMODE_ADD,
+                         static_cast<int>(200.0f * rate));
+        constexpr int kRingSegments = 36;
+        for (int i = 0; i < kRingSegments; ++i) {
+            const float angle0 =
+                DX_PI_F * 2.0f * i / kRingSegments;
+            const float angle1 =
+                DX_PI_F * 2.0f * (i + 1) / kRingSegments;
+            DrawLine3D(
+                VAdd(ring.position,
+                     VGet(std::cos(angle0) * radius, 0.0f,
+                          std::sin(angle0) * radius)),
+                VAdd(ring.position,
+                     VGet(std::cos(angle1) * radius, 0.0f,
+                          std::sin(angle1) * radius)),
+                ring.color);
+        }
+        SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    }
+
     for (const Particle& particle : particles_) {
         if (particle.timer <= 0.0f) {
             continue;
@@ -1547,9 +1574,29 @@ void Player::DrawCombatEffects() const
         const float rate = particle.duration > 0.0f
                                ? particle.timer / particle.duration
                                : 0.0f;
-        SetDrawBlendMode(DX_BLENDMODE_ADD, static_cast<int>(220.0f * rate));
-        DrawSphere3D(particle.position, particle.size, 6, particle.color,
-                     particle.color, TRUE);
+        if (particle.kind == ParticleKind::Smoke) {
+            // 煙は膨らみながら薄くなる半透明の球。
+            SetDrawBlendMode(DX_BLENDMODE_ALPHA,
+                             static_cast<int>(70.0f * rate));
+            DrawSphere3D(particle.position,
+                         particle.size * (1.6f - rate), 8, particle.color,
+                         particle.color, TRUE);
+        } else if (particle.kind == ParticleKind::Debris) {
+            SetDrawBlendMode(DX_BLENDMODE_ALPHA,
+                             static_cast<int>(235.0f * rate));
+            DrawSphere3D(particle.position, particle.size, 5,
+                         particle.color, particle.color, TRUE);
+        } else if (particle.kind == ParticleKind::Dust) {
+            SetDrawBlendMode(DX_BLENDMODE_ADD,
+                             static_cast<int>(60.0f * rate));
+            DrawSphere3D(particle.position, particle.size, 5,
+                         particle.color, particle.color, TRUE);
+        } else {
+            SetDrawBlendMode(DX_BLENDMODE_ADD,
+                             static_cast<int>(220.0f * rate));
+            DrawSphere3D(particle.position, particle.size, 6, particle.color,
+                         particle.color, TRUE);
+        }
         SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
     }
 

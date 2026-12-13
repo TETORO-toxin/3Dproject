@@ -771,7 +771,9 @@
     "fogEnd": 150.0,
     "texturesEnabled": true,
     "textureStrength": 0.88,
-    "wetness": 0.65
+    "wetness": 0.65,
+    "materialReliefStrength": 1.0,
+    "materialSpecularStrength": 1.0
   },
   "lights": {
     "ambientColor": {
@@ -1242,7 +1244,9 @@
     "slowMotionEffectStrength": 1.0,
     "damageEffectStrength": 1.0,
     "styleEffectStrength": 1.0,
-    "titleEffectStrength": 1.0
+    "titleEffectStrength": 1.0,
+    "vfxAmount": 1.0,
+    "justInvertStrength": 1.0
   },
   "animator": {
     "player": {

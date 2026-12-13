@@ -354,8 +354,40 @@ void Player::AddTracer(const VECTOR& from, const VECTOR& to, unsigned int color,
     tracer.width = width;
 }
 
+float Player::GetVfxAmount() const
+{
+    return std::clamp(tuningConfig_->GetValues().shader.vfxAmount, 0.0f,
+                      2.0f);
+}
+
+void Player::SpawnVfxParticles(const VECTOR& position, unsigned int color,
+                               int count, float speed, float size,
+                               ParticleKind kind)
+{
+    const int scaled =
+        static_cast<int>(count * GetVfxAmount() + 0.5f);
+    if (scaled > 0) {
+        SpawnParticles(position, color, scaled, speed, size, kind);
+    }
+}
+
+void Player::SpawnShockwave(const VECTOR& position, unsigned int color,
+                            float maxRadius, float duration)
+{
+    if (GetVfxAmount() <= 0.01f) {
+        return;
+    }
+    ShockwaveRing& ring = shockwaves_[nextShockwaveIndex_];
+    nextShockwaveIndex_ = (nextShockwaveIndex_ + 1) % shockwaves_.size();
+    ring.position = position;
+    ring.color = color;
+    ring.duration = duration;
+    ring.timer = duration;
+    ring.maxRadius = maxRadius * (0.6f + 0.4f * GetVfxAmount());
+}
+
 void Player::SpawnParticles(const VECTOR& position, unsigned int color, int count,
-                            float speed, float size)
+                            float speed, float size, ParticleKind kind)
 {
     static unsigned int seed = 123456789u;
     for (int i = 0; i < count; ++i) {
@@ -368,7 +400,14 @@ void Player::SpawnParticles(const VECTOR& position, unsigned int color, int coun
                                  (RandomUnit(seed) * 1.4f - 0.25f) * speed,
                                  std::sin(angle) * horizontal);
         particle.color = color;
-        particle.duration = 0.30f + RandomUnit(seed) * 0.35f;
+        particle.kind = kind;
+        // 煙と塵は長く漂い、火花と破片は短く散る。
+        particle.duration =
+            kind == ParticleKind::Smoke
+                ? 0.8f + RandomUnit(seed) * 0.9f
+            : kind == ParticleKind::Dust
+                ? 1.6f + RandomUnit(seed) * 1.8f
+                : 0.30f + RandomUnit(seed) * 0.35f;
         particle.timer = particle.duration;
         particle.size = size * (0.7f + RandomUnit(seed) * 0.7f);
     }
@@ -426,12 +465,23 @@ void Player::ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
     number.isJust = isJust;
     number.isKill = wasKilled;
 
-    SpawnParticles(hitPosition,
-                   isJust ? GetColor(255, 248, 205) : GetColor(255, 190, 90),
-                   wasKilled ? 36 : (isReflect ? 18 : 9),
-                   wasKilled ? 6.5f : 4.0f, wasKilled ? 0.10f : 0.07f);
+    SpawnVfxParticles(hitPosition,
+                      isJust ? GetColor(255, 248, 205)
+                             : GetColor(255, 190, 90),
+                      wasKilled ? 36 : (isReflect ? 18 : 9),
+                      wasKilled ? 6.5f : 4.0f, wasKilled ? 0.10f : 0.07f,
+                      ParticleKind::Spark);
     if (wasKilled) {
-        SpawnParticles(hitPosition, GetColor(255, 240, 180), 18, 3.0f, 0.13f);
+        SpawnVfxParticles(hitPosition, GetColor(255, 240, 180), 18, 3.0f,
+                          0.13f, ParticleKind::Spark);
+        // 撃破は破片と煙と衝撃波で、倒した手応えを残す。
+        SpawnVfxParticles(hitPosition, GetColor(70, 62, 58), 16, 4.5f,
+                          0.09f, ParticleKind::Debris);
+        SpawnVfxParticles(hitPosition, GetColor(96, 90, 88), 10, 1.1f,
+                          0.30f, ParticleKind::Smoke);
+        SpawnShockwave(hitPosition, GetColor(255, 170, 80), 2.2f, 0.40f);
+    } else if (isJust) {
+        SpawnShockwave(hitPosition, GetColor(255, 240, 190), 1.6f, 0.32f);
     }
 
     // 強い命中ほど短く時間を止め、手応えを作る。
@@ -618,6 +668,11 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
         effectManager_->Play(EffectEvent::Muzzle, GetMuzzlePosition(),
                              currentYaw_);
     }
+    // 銃口の火花と薄い煙。Effekseer素材が無くても発射が読める。
+    SpawnVfxParticles(GetMuzzlePosition(), GetColor(255, 214, 130), 6, 2.2f,
+                      0.045f, ParticleKind::Spark);
+    SpawnVfxParticles(GetMuzzlePosition(), GetColor(150, 145, 140), 2, 0.7f,
+                      0.14f, ParticleKind::Smoke);
 
     const VECTOR forward = GetCameraForwardXZ();
     targetYaw_ = std::atan2(forward.x, forward.z);
@@ -749,12 +804,16 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
         // プレイヤー→狙ったコイン→残りのコイン→敵へ、太い光のラインでつなぐ。
         const unsigned int chainColor =
             isJust ? GetColor(255, 246, 195) : GetColor(255, 205, 95);
-        const float chainWidth = isJust ? 0.075f : 0.055f;
+        const float chainWidth =
+            (isJust ? 0.095f : 0.065f) * (0.5f + 0.5f * GetVfxAmount());
         AddTracer(muzzle, firstCoinPosition, GetColor(255, 225, 130), 0.14f,
                   chainWidth);
         for (int i = 0; i < chainCount; ++i) {
             const VECTOR& from = chainPositions[static_cast<size_t>(i)];
-            SpawnParticles(from, GetColor(255, 215, 90), 10, 3.5f, 0.07f);
+            SpawnVfxParticles(from, GetColor(255, 215, 90),
+                              isJust ? 16 : 10, 3.5f, 0.07f,
+                              ParticleKind::Spark);
+            SpawnShockwave(from, chainColor, isJust ? 1.5f : 1.0f, 0.30f);
             if (i + 1 < chainCount) {
                 AddTracer(from, chainPositions[static_cast<size_t>(i + 1)],
                           chainColor, 0.18f, chainWidth);
@@ -812,7 +871,10 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
     const VECTOR missEnd = VAdd(origin, VScale(direction, missDistance));
     AddTracer(muzzle, missEnd, GetColor(215, 205, 190), 0.06f);
     if (obstacleDistance >= 0.0f) {
-        SpawnParticles(missEnd, GetColor(255, 190, 110), 7, 2.6f, 0.05f);
+        SpawnVfxParticles(missEnd, GetColor(255, 190, 110), 12, 3.2f, 0.05f,
+                          ParticleKind::Spark);
+        SpawnVfxParticles(missEnd, GetColor(110, 104, 100), 3, 0.8f, 0.16f,
+                          ParticleKind::Smoke);
     }
     if (camera_ != nullptr) {
         camera_->AddShake(0.035f);
@@ -948,13 +1010,39 @@ void Player::UpdateCombat(float rawDeltaTime,
             continue;
         }
         particle.timer -= rawDeltaTime;
-        particle.velocity.y -= 9.0f * rawDeltaTime;
+        // 煙は浮き、塵はほぼ漂い、火花と破片は落ちる。
+        const float gravity =
+            particle.kind == ParticleKind::Smoke ? -0.7f
+            : particle.kind == ParticleKind::Dust ? 0.05f
+            : particle.kind == ParticleKind::Debris ? 11.0f
+                                                     : 9.0f;
+        particle.velocity.y -= gravity * rawDeltaTime;
+        const float drag = particle.kind == ParticleKind::Spark ? 1.6f : 0.7f;
+        particle.velocity =
+            VScale(particle.velocity, std::exp(-drag * rawDeltaTime));
         particle.position =
             VAdd(particle.position, VScale(particle.velocity, rawDeltaTime));
-        if (particle.position.y < 0.03f) {
+        if (particle.position.y < 0.03f &&
+            particle.kind != ParticleKind::Dust) {
             particle.position.y = 0.03f;
             particle.velocity.y = std::abs(particle.velocity.y) * 0.35f;
         }
+    }
+    for (ShockwaveRing& ring : shockwaves_) {
+        ring.timer = std::max(0.0f, ring.timer - rawDeltaTime);
+    }
+    // 環境の塵。プレイヤー周囲だけに少量出し、空気感を作る。
+    ambientDustTimer_ -= rawDeltaTime;
+    if (ambientDustTimer_ <= 0.0f) {
+        ambientDustTimer_ = 0.22f;
+        static unsigned int dustSeed = 987654321u;
+        const VECTOR dustPosition = VAdd(
+            position_,
+            VGet((RandomUnit(dustSeed) - 0.5f) * 22.0f,
+                 0.4f + RandomUnit(dustSeed) * 3.2f,
+                 (RandomUnit(dustSeed) - 0.5f) * 22.0f));
+        SpawnVfxParticles(dustPosition, GetColor(200, 180, 160), 2, 0.18f,
+                          0.035f, ParticleKind::Dust);
     }
     for (DamageNumber& number : damageNumbers_) {
         if (number.timer > 0.0f) {

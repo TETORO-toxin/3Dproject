@@ -100,6 +100,7 @@ private:
     float flashBlue_ = 0.8f;
     float damageAmount_ = 0.0f;
     float distortionPulse_ = 0.0f;
+    float invertAmount_ = 0.0f; ///< ジャスト時の色反転量。
     float slowMotionAmount_ = 0.0f;
     float smoothedFrameRate_ = 0.0f;
     int autoQualityLevel_ = 2; ///< 自動軽量化で落とす段数。2が上限。

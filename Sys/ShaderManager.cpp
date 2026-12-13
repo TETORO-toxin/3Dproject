@@ -181,6 +181,7 @@ void ShaderManager::UpdateEffects(float deltaTime, float slowMotionAmount)
     flashAmount_ *= std::exp(-deltaTime * 9.0f);
     damageAmount_ *= slowDecay;
     distortionPulse_ *= decay;
+    invertAmount_ *= std::exp(-deltaTime * 14.0f);
     // スローモーションの色調は急に切り替わらないよう追従させる。
     const float follow = 1.0f - std::exp(-deltaTime * 8.0f);
     slowMotionAmount_ +=
@@ -222,6 +223,10 @@ void ShaderManager::TriggerJustEffect()
     chromaticPulse_ = std::max(chromaticPulse_, amount);
     bloomPulse_ = std::max(bloomPulse_, amount);
     distortionPulse_ = std::max(distortionPulse_, amount * 0.7f);
+    // 仕様のジャスト色反転。短く強く反転させてすぐ戻す。
+    invertAmount_ = std::max(
+        invertAmount_,
+        std::clamp(amount * shader.justInvertStrength, 0.0f, 1.0f));
     flashAmount_ = std::max(flashAmount_, amount * 0.35f);
     flashRed_ = 1.0f;
     flashGreen_ = 0.95f;
@@ -498,6 +503,11 @@ void ShaderManager::DrawVignetteAndFlash(int width, int height)
                     width - inset, height - inset, red, TRUE);
         }
     }
+    if (invertAmount_ > 0.001f && pixelShaderHandle_ == -1) {
+        // .psoが無い場合は真の反転ができないため、白い閃光で近似する。
+        SetDrawBlendMode(DX_BLENDMODE_ADD, ToAlpha(invertAmount_ * 0.55f));
+        DrawBox(0, 0, width, height, GetColor(255, 250, 235), TRUE);
+    }
     if (flashAmount_ > 0.001f && pixelShaderHandle_ == -1) {
         SetDrawBlendMode(DX_BLENDMODE_ADD, ToAlpha(flashAmount_ * 0.5f));
         DrawBox(0, 0, width, height,
@@ -599,7 +609,8 @@ void ShaderManager::CompositeWorld()
             parameters->flashRed = flashRed_;
             parameters->flashGreen = flashGreen_;
             parameters->flashBlue = flashBlue_;
-            parameters->flashAlpha = 1.0f;
+            // flashAlpha枠は色反転量として使う（hlsl側と合わせる）。
+            parameters->flashAlpha = invertAmount_;
             parameters->resolutionWidth = static_cast<float>(width);
             parameters->resolutionHeight = static_cast<float>(height);
             parameters->inverseWidth = 1.0f / static_cast<float>(width);

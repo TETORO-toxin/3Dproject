@@ -19,7 +19,7 @@ cbuffer PostProcessParameters : register(b0)
     float4 g_effect1;    // 彩度, コントラスト, 色温度, 強さ
     float4 g_effect2;    // 経過秒, フラッシュ, 被弾, スローモーション
     float4 g_tintColor;  // 色補正の色（RGB）
-    float4 g_flashColor; // フラッシュの色（RGB）
+    float4 g_flashColor; // フラッシュの色（RGB）と色反転量（A）
     float4 g_resolution; // 幅, 高さ, 1/幅, 1/高さ
 };
 
@@ -83,6 +83,15 @@ float4 main(PixelInput input) : SV_TARGET
     float edge = smoothstep(0.12f, 0.5f, radius2);
     color = lerp(color, float3(0.75f, 0.05f, 0.08f),
                  edge * saturate(g_effect2.z) * 0.55f);
+
+    // ジャスト時の色反転。ハイコントラスト化して一瞬だけ反転する。
+    float invertAmount = saturate(g_flashColor.a);
+    if (invertAmount > 0.001f)
+    {
+        float3 inverted = 1.0f - color;
+        inverted = (inverted - 0.5f) * 1.25f + 0.5f;
+        color = lerp(color, inverted, invertAmount);
+    }
 
     // フラッシュ。
     color += g_flashColor.rgb * g_effect2.y * 0.45f;
