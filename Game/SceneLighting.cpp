@@ -24,7 +24,7 @@ struct PointLightCandidate {
     bool isPulsing; ///< 非常灯のように明滅させるか。
 };
 
-constexpr std::array<PointLightCandidate, 5> kPointLights{{
+const std::array<PointLightCandidate, 5> kPointLights{{
     {VGet(0.0f, 7.0f, 0.0f), 1.0f, 0.73f, 0.27f, false},    // 反応炉の金
     {VGet(0.0f, 6.0f, -31.0f), 1.0f, 0.20f, 0.13f, true},   // 北門の非常灯
     {VGet(24.0f, 5.0f, 0.0f), 0.0f, 0.80f, 0.71f, false},   // 東デッキの端末
