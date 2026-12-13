@@ -8149,7 +8149,10 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
     MIXAMO_SLOT_LABELS = {
         "player": (("idle", "待機（Idle）"), ("move", "移動（Move）"),
                    ("jump", "ジャンプ（Jump）"),
-                   ("dodge", "回避（Dodge）"), ("aim", "構え（Aim）")),
+                   ("dodge", "回避（Dodge）"), ("aim", "構え（Aim）"),
+                   ("shoot", "射撃（Shoot）"),
+                   ("coinThrow", "コイン投げ（CoinThrow）"),
+                   ("reload", "リロード（Reload）")),
         "enemy": (("idle", "待機（Idle）"), ("move", "移動（Move）"),
                   ("attack", "攻撃（Attack）")),
     }
@@ -8257,7 +8260,9 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
                         if "anim" not in stem and "mixamo" not in stem \
                                 and not stem.endswith(
                                     ("_idle", "_move", "_jump",
-                                     "_dodge", "_aim", "_attack")):
+                                     "_dodge", "_aim", "_attack",
+                                     "_shoot", "_cointhrow",
+                                     "_reload")):
                             return found, ""
         label = "プレイヤー" if target == "player" else "敵"
         return None, (
