@@ -1040,6 +1040,8 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
         }
         camera_->SetObstacleCapsules(capsules);
     }
+    camera_->SetPlayerCapsule(player_->GetCapsuleRadius(),
+                              player_->GetCapsuleHeight());
     // 空中コインを構えている間は、ロックオン追跡で照準が敵へ
     // 吸い込まれないよう自由視点を優先する。ロックオン対象自体は
     // 連鎖の反射先候補として保持し、コインが無くなれば追跡へ戻る。

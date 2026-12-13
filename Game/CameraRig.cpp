@@ -22,8 +22,6 @@ float DegreesToRadians(float degrees)
 {
     return degrees * DX_PI_F / 180.0f;
 }
-// アリーナは平坦な地面（y=0）を前提とする。
-constexpr float kMinimumHeightAboveGround = 1.0f;
 constexpr float kMinimumHeightAbovePlayer = 1.55f;
 
 /// @brief レイとカプセル軸の最接近から、カメラが入れる距離を求める。
@@ -119,11 +117,74 @@ ObstacleHit NearestObstacle(
 ///          潰れて跳ね回らないようにする。壁は従来どおり手前まで寄せる。
 float AllowedDistance(const ObstacleHit& hit, float desiredDistance)
 {
-    if (hit.distance < 0.0f) {
+    if (hit.distance < 0.0f || !std::isfinite(hit.distance)) {
         return desiredDistance;
     }
-    const float minimum = hit.isEnemy ? 1.4f : 0.55f;
-    return std::clamp(hit.distance - 0.45f, minimum, desiredDistance);
+    // 壁がピボットのすぐ後ろにある場合に下限で押し切ると、カメラが
+    // 壁の内側へ入って真っ暗になる。近すぎる場合はピボット付近まで
+    // 寄せ、プレイヤーの近接フェードと高さ方向の逃がしで視界を守る。
+    constexpr float kObstacleClearance = 0.32f;
+    return std::clamp(hit.distance - kObstacleClearance, 0.02f,
+                      std::max(0.02f, desiredDistance));
+}
+
+bool IsFiniteVector(const VECTOR& value)
+{
+    return std::isfinite(value.x) && std::isfinite(value.y) &&
+           std::isfinite(value.z);
+}
+
+VECTOR FiniteVectorOr(const VECTOR& value, const VECTOR& fallback)
+{
+    return IsFiniteVector(value) ? value : fallback;
+}
+
+/// @brief 点とカプセル軸の距離と、軸上の最接近点を求める。
+float PointCapsuleDistance(const VECTOR& point, const VECTOR& bottom,
+                           const VECTOR& top, VECTOR* closestPoint)
+{
+    const VECTOR axis = VSub(top, bottom);
+    const float axisLengthSq = VDot(axis, axis);
+    const float rate = axisLengthSq > 0.000001f
+                           ? std::clamp(VDot(VSub(point, bottom), axis) /
+                                            axisLengthSq,
+                                        0.0f, 1.0f)
+                           : 0.0f;
+    const VECTOR closest = VAdd(bottom, VScale(axis, rate));
+    if (closestPoint != nullptr) {
+        *closestPoint = closest;
+    }
+    return VSize(VSub(point, closest));
+}
+
+/// @brief カプセルの内側へ入ったカメラを外へ押し出す。
+/// @return 押し出しを行った場合はtrue。
+bool PushOutOfCapsule(VECTOR& position, VECTOR& velocity,
+                      const VECTOR& bottom, const VECTOR& top,
+                      float radius, float clearance)
+{
+    VECTOR closest;
+    const float distance =
+        PointCapsuleDistance(position, bottom, top, &closest);
+    const float keepOut = std::max(0.05f, radius) + clearance;
+    if (!std::isfinite(distance) || distance >= keepOut) {
+        return false;
+    }
+    VECTOR outward = VSub(position, closest);
+    const float outwardLength = VSize(outward);
+    if (outwardLength > 0.0001f) {
+        outward = VScale(outward, 1.0f / outwardLength);
+        position = VAdd(closest, VScale(outward, keepOut));
+    } else {
+        // 軸上に重なった場合は横方向を決められないため、頭上へ逃がす。
+        position = VAdd(top, VGet(0.0f, keepOut, 0.0f));
+        outward = VGet(0.0f, 1.0f, 0.0f);
+    }
+    const float velocityIntoCapsule = VDot(velocity, outward);
+    if (velocityIntoCapsule < 0.0f) {
+        velocity = VSub(velocity, VScale(outward, velocityIntoCapsule));
+    }
+    return true;
 }
 } // namespace
 
@@ -138,7 +199,6 @@ void CameraRig::ResetForBattle()
     targetPosition_ = VGet(0.0f, 1.35f, -16.0f);
     lastForwardXZ_ = VGet(0.0f, 0.0f, 1.0f);
     hasMouseCenter_ = false;
-    isFrozenAbovePlayer_ = false;
     wasTrackingTarget_ = false;
     fieldOfView_ = DegreesToRadians(
         tuningConfig_ != nullptr
@@ -179,15 +239,65 @@ void CameraRig::AddRecoil(float amount)
     recoilVelocity_ -= std::max(0.0f, amount) * 14.0f;
 }
 
-void CameraRig::Update(const VECTOR& playerPosition,
-                       const VECTOR& targetPosition,
+void CameraRig::Update(const VECTOR& playerPositionInput,
+                       const VECTOR& targetPositionInput,
                        bool isTrackingTarget,
                        const InputState& input,
                        float deltaTime,
-                       const AimCameraFrame& aimFrame)
+                       const AimCameraFrame& aimFrameInput)
 {
+    // 異常値が一度入るとばねと衝突判定の両方が復帰できなくなるため、
+    // 入口で有限値へ戻す。プレイヤー位置自体が壊れている場合は原点基準。
+    const VECTOR playerPosition = FiniteVectorOr(
+        playerPositionInput, VGet(0.0f, 0.0f, 0.0f));
+    const VECTOR targetPosition = FiniteVectorOr(
+        targetPositionInput,
+        VAdd(playerPosition, VGet(0.0f, 1.35f, 1.0f)));
+    AimCameraFrame aimFrame = aimFrameInput;
+    aimFrame.blend = std::isfinite(aimFrame.blend) ? aimFrame.blend : 0.0f;
+    aimFrame.anchor = FiniteVectorOr(
+        aimFrame.anchor, VAdd(playerPosition, VGet(0.0f, 1.45f, 0.0f)));
+    aimFrame.sideOffset = std::isfinite(aimFrame.sideOffset)
+                              ? std::clamp(aimFrame.sideOffset, -2.0f, 2.0f)
+                              : 0.85f;
+    aimFrame.coinZoomRate = std::isfinite(aimFrame.coinZoomRate)
+                                ? aimFrame.coinZoomRate
+                                : 0.0f;
+    if (!IsFiniteVector(position_) ||
+        VSize(VSub(position_, playerPosition)) > 60.0f) {
+        position_ = VAdd(playerPosition, VGet(0.0f, 3.4f, -9.5f));
+        velocity_ = VGet(0.0f, 0.0f, 0.0f);
+        collisionLimit_ = -1.0f;
+        hasCollisionDirection_ = false;
+    }
+    velocity_ = FiniteVectorOr(velocity_, VGet(0.0f, 0.0f, 0.0f));
+    targetPosition_ = FiniteVectorOr(
+        targetPosition_, VAdd(playerPosition, VGet(0.0f, 1.35f, 0.0f)));
+    drawPosition_ = FiniteVectorOr(drawPosition_, position_);
+    if (!std::isfinite(yaw_)) {
+        yaw_ = DX_PI_F;
+    }
+    if (!std::isfinite(pitch_)) {
+        pitch_ = 0.12f;
+    }
+    if (!std::isfinite(fieldOfView_) || fieldOfView_ < 0.2f ||
+        fieldOfView_ > 2.4f) {
+        fieldOfView_ = 1.08f;
+    }
+    if (!std::isfinite(collisionLimit_)) {
+        collisionLimit_ = -1.0f;
+        hasCollisionDirection_ = false;
+    }
+    playerCapsuleRadius_ = std::isfinite(playerCapsuleRadius_)
+                               ? std::clamp(playerCapsuleRadius_, 0.15f, 1.2f)
+                               : 0.45f;
+    playerCapsuleHeight_ = std::isfinite(playerCapsuleHeight_)
+                               ? std::clamp(playerCapsuleHeight_, 0.8f, 3.5f)
+                               : 1.85f;
     // フレーム落ちでばね積分が発散しないよう、経過時間を上限で切る。
-    deltaTime = std::clamp(deltaTime, 0.0f, 1.0f / 20.0f);
+    deltaTime = std::isfinite(deltaTime)
+                    ? std::clamp(deltaTime, 0.0f, 1.0f / 20.0f)
+                    : 0.0f;
     SetCameraNearFar(0.1f, 1200.0f);
     const CameraTuning tuning = tuningConfig_ != nullptr
                                     ? tuningConfig_->GetValues().camera
@@ -281,7 +391,6 @@ void CameraRig::Update(const VECTOR& playerPosition,
         VECTOR lookPosition = VAdd(playerPosition, VScale(VSub(targetPosition, playerPosition), 0.52f));
         lookPosition.y = std::max(lookPosition.y, playerPosition.y + 1.25f);
         targetPosition_ = lookPosition;
-        isFrozenAbovePlayer_ = false;
         // 自由視点へ戻った瞬間に視点が跳ばないよう、オービット状態を同期する。
         yaw_ = std::atan2(-forwardXZ.x, -forwardXZ.z);
         pitch_ = 0.12f;
@@ -301,12 +410,8 @@ void CameraRig::Update(const VECTOR& playerPosition,
                     (position_.y - targetPosition_.y) / distance, -1.0f, 1.0f);
                 pitch_ = std::asin(sine);
             }
-            isFrozenAbovePlayer_ = false;
         }
-        if (isFrozenAbovePlayer_) {
-            // 真上固定中は回転入力を受け付けず、現在の位置を維持する。
-            desiredPosition = position_;
-        } else {
+        {
             if (input.isCameraStickActive) {
                 yaw_ += input.cameraStickX * tuning.stickYawSpeed *
                         sensitivityScale * deltaTime;
@@ -371,7 +476,7 @@ void CameraRig::Update(const VECTOR& playerPosition,
         }
     }
 
-    if (aimRate > 0.001f && !isFrozenAbovePlayer_) {
+    if (aimRate > 0.001f) {
         // 肩越し構え。アンカーは頭・肩ボーン由来で、横オフセットも
         // モデル寸法から決まるため、差し替えても構図が崩れにくい。
         VECTOR aimForward;
@@ -446,7 +551,7 @@ void CameraRig::Update(const VECTOR& playerPosition,
         // 滑らかにし、戻しにはヒステリシスを入れて往復を止める。
         const VECTOR toDesired = VSub(desiredPosition, pivotPosition);
         const float desiredDistance = VSize(toDesired);
-        if (desiredDistance > 0.0001f && !isFrozenAbovePlayer_) {
+        if (desiredDistance > 0.0001f) {
             const VECTOR direction =
                 VScale(toDesired, 1.0f / desiredDistance);
             const ObstacleHit hit = NearestObstacle(
@@ -497,8 +602,9 @@ void CameraRig::Update(const VECTOR& playerPosition,
             }
             collisionDirection_ = direction;
             hasCollisionDirection_ = true;
-            collisionLimit_ = std::clamp(collisionLimit_, 0.55f,
-                                         desiredDistance);
+            collisionLimit_ = std::clamp(
+                collisionLimit_, 0.02f,
+                std::max(0.02f, desiredDistance));
             if (desiredDistance > collisionLimit_) {
                 desiredPosition = VAdd(
                     pivotPosition, VScale(direction, collisionLimit_));
@@ -506,26 +612,17 @@ void CameraRig::Update(const VECTOR& playerPosition,
         }
     }
 
-    // 目標位置が地面に近すぎる場合は、距離を保ったまま持ち上げる。
+    // 目標位置自体を地面とプレイヤーの内側へ置かない。ここで無理な
+    // 目標を作ると、ばねが数秒かけてめり込みと押し戻しを繰り返す。
+    desiredPosition = FiniteVectorOr(desiredPosition, position_);
     {
-        const float playerHeight = playerPosition.y;
-        const float desiredHeight = desiredPosition.y;
-
-        if (desiredHeight < playerHeight + minimumHeightAbovePlayer) {
-            const VECTOR currentDirection = VSub(position_, playerPosition);
-            const VECTOR desiredDirection = VSub(desiredPosition, playerPosition);
-            const float currentDistance = VSize(currentDirection);
-            const float desiredDistance = VSize(desiredDirection);
-            if (desiredDistance < currentDistance && currentDistance > 0.0001f && desiredDistance > 0.0001f) {
-                const VECTOR desiredDirectionNormalized = VScale(desiredDirection, 1.0f / desiredDistance);
-                desiredPosition = VAdd(playerPosition, VScale(desiredDirectionNormalized, currentDistance));
-                const float adjustedDesiredHeight = desiredPosition.y;
-                if (adjustedDesiredHeight < playerHeight + minimumHeightAbovePlayer) {
-                    const float push = (playerHeight + minimumHeightAbovePlayer) - adjustedDesiredHeight;
-                    desiredPosition.y += push;
-                }
-            }
-        }
+        const float supportHeight = Arena::SupportHeight(
+            desiredPosition.x, desiredPosition.z, playerPosition.y);
+        const float minimumDesiredHeight =
+            std::max(supportHeight + 0.55f,
+                     playerPosition.y + minimumHeightAbovePlayer * 0.55f);
+        desiredPosition.y =
+            std::max(desiredPosition.y, minimumDesiredHeight);
     }
 
     // 障害物で距離が潰れている間はばねを弱く・重くし、目標位置の
@@ -569,197 +666,220 @@ void CameraRig::Update(const VECTOR& playerPosition,
             position_ = VAdd(position_, VScale(velocity_, stepTime));
         }
     }
-    {
-        // 積分後の最終防衛。壁を越えていたら手前へ戻し、壁方向の
-        // 速度を消す。これをしないとばねが壁の向こうを狙い続けて
-        // 速度が溜まり、ガクガクと暴走の原因になる。
-        const VECTOR toCamera = VSub(position_, pivotPosition);
-        const float cameraDistance = VSize(toCamera);
-        if (cameraDistance > 0.0001f) {
-            const VECTOR direction =
-                VScale(toCamera, 1.0f / cameraDistance);
-            const ObstacleHit hit = NearestObstacle(
-                pivotPosition, direction, cameraDistance,
-                obstacleCapsules_);
-            if (hit.distance >= 0.0f) {
-                const float safeDistance =
-                    AllowedDistance(hit, cameraDistance);
-                if (safeDistance < cameraDistance) {
-                    // 壁も即時スナップしない。障害物の角では衝突距離が
-                    // フレームごとに切り替わるため、即時補正だと位置が
-                    // 往復して荒ぶる。壁は速め、敵は遅めの速度上限で寄せる。
-                    const float correctionSpeed = hit.isEnemy ? 6.0f : 18.0f;
-                    const float correctedDistance = std::max(
-                        safeDistance,
-                        cameraDistance -
-                            (correctionSpeed * deltaTime + 0.001f));
-                    position_ = VAdd(
-                        pivotPosition,
-                        VScale(direction, correctedDistance));
-                    const float velocityAlongWall =
-                        VDot(velocity_, direction);
-                    if (velocityAlongWall > 0.0f) {
-                        velocity_ = VSub(
-                            velocity_,
-                            VScale(direction, velocityAlongWall));
+    // 積分後の最終防衛。ここでは速度制限付きの寄せに留めず、その
+    // フレームで壁・障害物・敵・プレイヤーの内側から必ず出す。
+    // 寄せを遅らせると、めり込んだまま数秒真っ暗になるためである。
+    // 通常の寄せ・戻しは目標位置側で滑らかにしてあるので、ここは
+    // 侵入した分だけを戻す安全弁として働く。
+    const VECTOR playerCapsuleBottom = VAdd(
+        playerPosition, VGet(0.0f, playerCapsuleRadius_, 0.0f));
+    const VECTOR playerCapsuleTop = VAdd(
+        playerPosition,
+        VGet(0.0f,
+             std::max(playerCapsuleRadius_,
+                      playerCapsuleHeight_ - playerCapsuleRadius_),
+             0.0f));
+    auto resolveCameraPosition = [&](VECTOR& position, VECTOR& velocity) {
+        if (!IsFiniteVector(position)) {
+            position = VAdd(playerPosition, VGet(0.0f, 3.4f, -9.5f));
+            velocity = VGet(0.0f, 0.0f, 0.0f);
+        }
+        velocity = FiniteVectorOr(velocity, VGet(0.0f, 0.0f, 0.0f));
+
+        for (int pass = 0; pass < 4; ++pass) {
+            bool changed = false;
+
+            // 足場より下へ入らない。
+            const float floorHeight =
+                Arena::SupportHeight(position.x, position.z,
+                                     std::max(position.y, playerPosition.y)) +
+                0.35f;
+            if (position.y < floorHeight) {
+                position.y = floorHeight;
+                velocity.y = std::max(velocity.y, 0.0f);
+                changed = true;
+            }
+
+            // プレイヤーと敵のカプセルから押し出す。敵がカメラへ
+            // 移動してきた場合も、線分判定だけでは拾えないため必要。
+            changed = PushOutOfCapsule(position, velocity,
+                                       playerCapsuleBottom,
+                                       playerCapsuleTop,
+                                       playerCapsuleRadius_, 0.22f) ||
+                      changed;
+            for (const CameraObstacleCapsule& capsule : obstacleCapsules_) {
+                if (IsFiniteVector(capsule.bottom) &&
+                    IsFiniteVector(capsule.top) &&
+                    std::isfinite(capsule.radius)) {
+                    changed = PushOutOfCapsule(position, velocity,
+                                               capsule.bottom, capsule.top,
+                                               capsule.radius, 0.22f) ||
+                              changed;
+                }
+            }
+
+            // 最後にピボットからカメラへの線分で遮蔽を判定する。
+            // 押し出しで壁の向こうへ出た場合も、ここで手前へ戻す。
+            const VECTOR toCamera = VSub(position, pivotPosition);
+            const float cameraDistance = VSize(toCamera);
+            if (cameraDistance > 0.0001f) {
+                const VECTOR direction =
+                    VScale(toCamera, 1.0f / cameraDistance);
+                const ObstacleHit hit = NearestObstacle(
+                    pivotPosition, direction, cameraDistance,
+                    obstacleCapsules_);
+                if (hit.distance >= 0.0f &&
+                    hit.distance < cameraDistance - 0.01f) {
+                    const float safeDistance =
+                        AllowedDistance(hit, cameraDistance);
+                    if (safeDistance < cameraDistance) {
+                        position = VAdd(
+                            pivotPosition,
+                            VScale(direction, safeDistance));
+                        const float velocityAlongWall =
+                            VDot(velocity, direction);
+                        if (velocityAlongWall > 0.0f) {
+                            velocity = VSub(
+                                velocity,
+                                VScale(direction, velocityAlongWall));
+                        }
+                        velocity = VScale(velocity, 0.85f);
+                        changed = true;
                     }
-                    velocity_ = VScale(velocity_, 0.85f);
                 }
             }
-        }
-        // 足場へのめり込みは速度上限付きで持ち上げる。
-        const float floorHeight =
-            Arena::SupportHeight(position_.x, position_.z, position_.y) +
-            0.45f;
-        if (position_.y < floorHeight) {
-            const float lift = std::min(
-                floorHeight - position_.y,
-                8.0f * deltaTime + 0.001f);
-            position_.y += lift;
-            if (velocity_.y < 0.0f) {
-                velocity_.y = 0.0f;
-            }
-        }
-    }
-
-    // ばねで地面へめり込んだ場合は押し戻し、真上付近では固定する。
-
-    const float cameraHeight = position_.y;
-    if (cameraHeight < kMinimumHeightAboveGround) {
-        const float desiredHeightAboveGround = kMinimumHeightAboveGround;
-        const float heightDifference = desiredHeightAboveGround - cameraHeight;
-        const float blendRate = 1.0f - std::pow(0.001f, deltaTime);
-        position_.y += heightDifference * blendRate;
-
-        const float playerHeightAboveGround = playerPosition.y;
-        const VECTOR playerOnPlane = VGet(playerPosition.x, 0.0f, playerPosition.z);
-
-        float currentCameraHeight = position_.y;
-        if (currentCameraHeight < kMinimumHeightAboveGround) {
-            const float pushUp = kMinimumHeightAboveGround - currentCameraHeight;
-            position_ = VAdd(position_, VGet(0.0f, pushUp, 0.0f));
-            currentCameraHeight = kMinimumHeightAboveGround;
-            float normalVelocity = velocity_.y;
-            if (normalVelocity < 0.0f) {
-                velocity_ = VSub(velocity_, VGet(0.0f, normalVelocity * 0.6f, 0.0f));
+            if (!changed) {
+                break;
             }
         }
 
-        VECTOR cameraOnPlane = VGet(position_.x, 0.0f, position_.z);
-        VECTOR planeDirection = VSub(playerOnPlane, cameraOnPlane);
-        const float planeDistance = VSize(planeDirection);
-
-        if (planeDistance > 0.001f) {
-            const VECTOR planeDirectionNormalized = VScale(planeDirection, 1.0f / planeDistance);
-            const float kMaxSlideSpeed = 1.6f;
-            const float desiredSpeed =
-                std::clamp(planeDistance * 0.5f, 0.02f, kMaxSlideSpeed);
-
-            const VECTOR desiredPlaneVelocity = VScale(planeDirectionNormalized, desiredSpeed);
-            float velocityAlongNormal = velocity_.y;
-            VECTOR planeVelocity = VSub(velocity_, VGet(0.0f, velocityAlongNormal, 0.0f));
-
-            const float kVelocityBlendRate = 0.12f;
-            planeVelocity.x = planeVelocity.x * (1.0f - kVelocityBlendRate) + desiredPlaneVelocity.x * kVelocityBlendRate;
-            planeVelocity.y = planeVelocity.y * (1.0f - kVelocityBlendRate) + desiredPlaneVelocity.y * kVelocityBlendRate;
-            planeVelocity.z = planeVelocity.z * (1.0f - kVelocityBlendRate) + desiredPlaneVelocity.z * kVelocityBlendRate;
-
-            const float planeSpeed = VSize(planeVelocity);
-            if (planeSpeed > kMaxSlideSpeed) {
-                planeVelocity = VScale(planeVelocity, kMaxSlideSpeed / planeSpeed);
-            }
-
-            velocity_ = VAdd(VGet(0.0f, velocityAlongNormal, 0.0f), planeVelocity);
-            position_ = VAdd(position_, VScale(planeVelocity, deltaTime));
-
-            currentCameraHeight = position_.y;
-            if (currentCameraHeight < kMinimumHeightAboveGround) {
-                position_ = VAdd(position_, VGet(0.0f, kMinimumHeightAboveGround - currentCameraHeight, 0.0f));
-                const float normalVelocityAfterSlide = velocity_.y;
-                if (normalVelocityAfterSlide < 0.0f) {
-                    velocity_ = VSub(
-                        velocity_, VGet(0.0f, normalVelocityAfterSlide * 0.5f, 0.0f));
+        // 壁とプレイヤーに挟まれて通常の押し出しが競合する場合は、
+        // 頭上・左右・斜め上へ逃がせる場所を探す。どこにも逃がせない
+        // 場合だけピボット付近に留め、プレイヤーの近接フェードで守る。
+        const float playerDistance = PointCapsuleDistance(
+            position, playerCapsuleBottom, playerCapsuleTop, nullptr);
+        if (playerDistance < playerCapsuleRadius_ + 0.10f) {
+            VECTOR backDirection = VSub(desiredPosition, pivotPosition);
+            backDirection.y = 0.0f;
+            const float backLength = VSize(backDirection);
+            backDirection = backLength > 0.0001f
+                                ? VScale(backDirection, 1.0f / backLength)
+                                : VScale(lastForwardXZ_, -1.0f);
+            const VECTOR sideDirection =
+                VGet(backDirection.z, 0.0f, -backDirection.x);
+            const float escapeHeight =
+                playerPosition.y + playerCapsuleHeight_ + 0.45f;
+            const VECTOR candidates[] = {
+                VGet(playerPosition.x, escapeHeight, playerPosition.z),
+                VAdd(pivotPosition,
+                     VAdd(VScale(sideDirection, 1.05f),
+                          VGet(0.0f, 0.35f, 0.0f))),
+                VAdd(pivotPosition,
+                     VAdd(VScale(sideDirection, -1.05f),
+                          VGet(0.0f, 0.35f, 0.0f))),
+                VAdd(pivotPosition,
+                     VAdd(VScale(backDirection, 0.75f),
+                          VGet(0.0f, 1.15f, 0.0f))),
+            };
+            bool foundEscape = false;
+            float bestScore = 1.0e30f;
+            VECTOR bestCandidate = position;
+            for (const VECTOR& candidate : candidates) {
+                if (!IsFiniteVector(candidate)) {
+                    continue;
+                }
+                const float candidatePlayerDistance = PointCapsuleDistance(
+                    candidate, playerCapsuleBottom, playerCapsuleTop,
+                    nullptr);
+                if (candidatePlayerDistance <
+                    playerCapsuleRadius_ + 0.18f) {
+                    continue;
+                }
+                bool insideEnemy = false;
+                for (const CameraObstacleCapsule& capsule :
+                     obstacleCapsules_) {
+                    if (PointCapsuleDistance(candidate, capsule.bottom,
+                                             capsule.top, nullptr) <
+                        capsule.radius + 0.18f) {
+                        insideEnemy = true;
+                        break;
+                    }
+                }
+                if (insideEnemy) {
+                    continue;
+                }
+                const float candidateFloor =
+                    Arena::SupportHeight(candidate.x, candidate.z,
+                                         candidate.y) +
+                    0.35f;
+                if (candidate.y < candidateFloor) {
+                    continue;
+                }
+                const VECTOR toCandidate = VSub(candidate, pivotPosition);
+                const float candidateDistance = VSize(toCandidate);
+                if (candidateDistance <= 0.0001f) {
+                    continue;
+                }
+                const ObstacleHit hit = NearestObstacle(
+                    pivotPosition,
+                    VScale(toCandidate, 1.0f / candidateDistance),
+                    candidateDistance, obstacleCapsules_);
+                if (hit.distance >= 0.0f &&
+                    hit.distance < candidateDistance - 0.05f) {
+                    continue;
+                }
+                const float score =
+                    VSize(VSub(candidate, desiredPosition));
+                if (score < bestScore) {
+                    bestScore = score;
+                    bestCandidate = candidate;
+                    foundEscape = true;
                 }
             }
-        } else {
-            float velocityAlongNormal = velocity_.y;
-            VECTOR planeVelocity = VSub(velocity_, VGet(0.0f, velocityAlongNormal, 0.0f));
-            planeVelocity = VScale(planeVelocity, 0.2f);
-            velocity_ = VAdd(VGet(0.0f, velocityAlongNormal, 0.0f), planeVelocity);
-            position_.x = playerOnPlane.x;
-            position_.z = playerOnPlane.z;
-        }
-
-        velocity_.x *= 0.6f;
-        velocity_.y *= 0.25f;
-        velocity_.z *= 0.6f;
-
-        currentCameraHeight = position_.y;
-        cameraOnPlane = VGet(position_.x, 0.0f, position_.z);
-        VECTOR planeDifference = VSub(cameraOnPlane, playerOnPlane);
-        const float planeDifferenceDistance = VSize(planeDifference);
-
-        const float kSnapThreshold = 0.3f;
-
-        if (planeDifferenceDistance < kSnapThreshold) {
-            const float targetHeight = playerHeightAboveGround + minimumHeightAbovePlayer;
-            position_ = VAdd(playerOnPlane, VGet(0.0f, targetHeight, 0.0f));
-
-            const float finalCameraHeight = position_.y;
-            if (finalCameraHeight < kMinimumHeightAboveGround) {
-                position_ = VAdd(position_, VGet(0.0f, kMinimumHeightAboveGround - finalCameraHeight, 0.0f));
+            if (foundEscape) {
+                position = bestCandidate;
+                velocity = VScale(velocity, 0.25f);
             }
-
-            velocity_.x *= 0.05f;
-            velocity_.y *= 0.01f;
-            velocity_.z *= 0.05f;
-
-            targetPosition_ = playerPosition;
-            isFrozenAbovePlayer_ = true;
-        } else {
-            velocity_.x *= 0.8f;
-            velocity_.y *= 0.5f;
-            velocity_.z *= 0.8f;
-
-            targetPosition_ = VAdd(playerPosition, VGet(0.0f, 1.35f, 0.0f));
-            isFrozenAbovePlayer_ = false;
         }
-    }
 
-    const VECTOR playerToCamera = VSub(position_, playerPosition);
-    const float heightAbovePlayer = playerToCamera.y;
-    const VECTOR horizontalOffset = VSub(playerToCamera, VGet(0.0f, heightAbovePlayer, 0.0f));
-    const float horizontalDistance = VSize(horizontalOffset);
-    const float kCloseThreshold = 0.7f;
-
-    const float playerHeight = playerPosition.y;
-    if (horizontalDistance < kCloseThreshold) {
-        if (cameraHeight < (playerHeight + minimumHeightAbovePlayer)) {
-            const float targetHeight = playerHeight + minimumHeightAbovePlayer;
-            const float push = targetHeight - cameraHeight;
-            const float pushBlendRate = 1.0f - std::pow(0.001f, deltaTime);
-            position_.y += push * pushBlendRate;
-            velocity_.y *= 0.2f;
-
-            const float nudge = (kCloseThreshold - horizontalDistance) * 0.5f;
-            if (horizontalDistance > 0.0001f) {
-                position_.x += (horizontalOffset.x / horizontalDistance) * -nudge;
-                position_.y += (horizontalOffset.y / horizontalDistance) * -nudge;
-                position_.z += (horizontalOffset.z / horizontalDistance) * -nudge;
-            } else {
-                position_ = VAdd(position_, VGet(0.01f, 0.01f, 0.01f));
-            }
-            targetPosition_ = VAdd(playerPosition, VGet(0.0f, 1.35f, 0.0f));
+        // 極端な距離と速度を残さない。次フレームのばねが暴走する
+        // 入口になるため、ここで上限へ戻す。
+        const VECTOR fromPlayer = VSub(position, playerPosition);
+        const float distanceFromPlayer = VSize(fromPlayer);
+        constexpr float kMaximumDistanceFromPlayer = 32.0f;
+        if (distanceFromPlayer > kMaximumDistanceFromPlayer) {
+            position = VAdd(
+                playerPosition,
+                VScale(fromPlayer,
+                       kMaximumDistanceFromPlayer / distanceFromPlayer));
+            velocity = VScale(velocity, 0.25f);
         }
-    }
+        const float speed = VSize(velocity);
+        constexpr float kAbsoluteMaximumCameraSpeed = 35.0f;
+        if (speed > kAbsoluteMaximumCameraSpeed) {
+            velocity = VScale(velocity,
+                              kAbsoluteMaximumCameraSpeed / speed);
+        }
+        if (!IsFiniteVector(position)) {
+            position = VAdd(playerPosition, VGet(0.0f, 3.4f, -9.5f));
+            velocity = VGet(0.0f, 0.0f, 0.0f);
+        }
+    };
+    resolveCameraPosition(position_, velocity_);
 
-    if (isFrozenAbovePlayer_) {
-        if (VSize(velocity_) < 0.01f) {
-            velocity_.x = velocity_.y = velocity_.z = 0.0f;
-        } else {
-            velocity_.x *= 0.05f;
-            velocity_.y *= 0.02f;
-            velocity_.z *= 0.05f;
+    // 注視点がカメラへ重なると視線方向が不安定になる。現在の向きを
+    // 保ったまま、最低限の距離だけ注視点を先へ置く。
+    targetPosition_ = FiniteVectorOr(
+        targetPosition_, VAdd(playerPosition, VGet(0.0f, 1.35f, 0.0f)));
+    {
+        const VECTOR toTarget = VSub(targetPosition_, position_);
+        const float targetDistance = VSize(toTarget);
+        if (targetDistance < 0.75f) {
+            const VECTOR forward = targetDistance > 0.0001f
+                                       ? VScale(toTarget,
+                                                1.0f / targetDistance)
+                                       : lastForwardXZ_;
+            targetPosition_ = VAdd(position_, VScale(forward, 0.75f));
         }
     }
 
@@ -783,13 +903,18 @@ void CameraRig::Update(const VECTOR& playerPosition,
     if (shakeTimer_ > 0.0f && shakeDuration_ > 0.0f) {
         const float decay = shakeTimer_ / shakeDuration_;
         const float phase = shakeTimer_ * 95.0f;
-        const float amplitude = shakeAmount_ * decay;
+        const float amplitude =
+            std::clamp(shakeAmount_, 0.0f, 0.12f) * decay;
         drawPosition.x += std::sin(phase) * amplitude;
         drawPosition.y += std::cos(phase * 1.31f) * amplitude * 0.7f;
         shakeTimer_ = std::max(0.0f, shakeTimer_ - deltaTime);
         if (shakeTimer_ <= 0.0f) {
             shakeAmount_ = 0.0f;
         }
+    }
+    {
+        VECTOR drawVelocity = VGet(0.0f, 0.0f, 0.0f);
+        resolveCameraPosition(drawPosition, drawVelocity);
     }
     drawPosition_ = drawPosition;
     ApplyCamera();
@@ -823,10 +948,11 @@ VECTOR CameraRig::GetForwardXZ() const
 
 void CameraRig::SetOrbitView(const VECTOR& position, const VECTOR& target)
 {
-    position_ = position;
-    drawPosition_ = position;
-    targetPosition_ = target;
-    const VECTOR forward = VSub(target, position);
+    position_ = FiniteVectorOr(position, VGet(0.0f, 3.4f, -9.5f));
+    drawPosition_ = position_;
+    targetPosition_ = FiniteVectorOr(target, VGet(0.0f, 1.35f, 0.0f));
+    velocity_ = VGet(0.0f, 0.0f, 0.0f);
+    const VECTOR forward = VSub(targetPosition_, position_);
     const float length =
         std::sqrt(forward.x * forward.x + forward.z * forward.z);
     if (length > 0.0001f) {
