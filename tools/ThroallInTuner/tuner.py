@@ -293,6 +293,9 @@ def default_config():
             "dodgeSpeed": 24.0,
             "dodgeDurationSeconds": 0.24,
             "maxHitPoints": 100.0,
+            "capsuleRadius": 0.42,
+            "capsuleHeight": 1.8,
+            "capsuleAutoFit": True,
             "springBones": {"enabled": True, "unitScale": 100.0,
                             "chains": []},
             "animations": {
@@ -327,18 +330,21 @@ def default_config():
                     "moveSpeed": 4.7, "attackDamage": 12.0,
                     "attackCooldownSeconds": 1.35,
                     "capsuleRadius": 0.45, "capsuleHeight": 1.85,
+                    "capsuleAutoFit": True,
                 },
                 "shooter": {
                     "scale": 0.025, "offset": _vec(), "hitPoints": 85.0,
                     "moveSpeed": 3.4, "attackDamage": 10.0,
                     "attackCooldownSeconds": 2.2,
                     "capsuleRadius": 0.45, "capsuleHeight": 1.85,
+                    "capsuleAutoFit": True,
                 },
                 "heavy": {
                     "scale": 0.037, "offset": _vec(), "hitPoints": 280.0,
                     "moveSpeed": 2.3, "attackDamage": 26.0,
                     "attackCooldownSeconds": 2.0,
                     "capsuleRadius": 0.75, "capsuleHeight": 2.7,
+                    "capsuleAutoFit": True,
                 },
             },
         },
@@ -1741,6 +1747,14 @@ class TunerApp:
         self._number_row(params, "回避時間（秒）",
                          ("player", "dodgeDurationSeconds"), 0.01, 2.0, 0.01)
         self._number_row(params, "HP", ("player", "maxHitPoints"), 1, 10000, 1)
+        self._number_row(params, "当たり判定カプセル半径",
+                         ("player", "capsuleRadius"), 0.05, 3.0, 0.01)
+        self._number_row(params, "当たり判定カプセル高さ",
+                         ("player", "capsuleHeight"), 0.1, 6.0, 0.01)
+        self._checkbox_row(params, "カプセルをモデル実寸から自動決定",
+                           ("player", "capsuleAutoFit"))
+        self._note(params, "自動決定が有効な間は、半径と高さの"
+                           "手動値は使われません。")
         for key, label in (("idle", "Idle"), ("move", "Move"),
                            ("jump", "Jump"), ("dodge", "Dodge"),
                            ("aim", "Aim（構え）"), ("shoot", "Shoot（射撃）"),
@@ -2107,6 +2121,11 @@ class TunerApp:
                              (*base, "capsuleRadius"), 0.05, 3.0, 0.01)
             self._number_row(body, "被弾カプセル高さ",
                              (*base, "capsuleHeight"), 0.1, 6.0, 0.01)
+            self._checkbox_row(
+                body, "カプセルをモデル実寸から自動決定",
+                (*base, "capsuleAutoFit"))
+            self._note(body, "自動決定が有効な間は、半径と高さの"
+                             "手動値は使われません。")
         behavior = self._section(parent, "攻撃権と間合い")
         self._number_row(behavior, "近接の同時攻撃上限",
                          ("enemy", "meleeAttackTokenLimit"), 1, 16, 1)

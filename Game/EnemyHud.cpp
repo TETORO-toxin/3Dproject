@@ -60,12 +60,11 @@ void Draw(const Enemy& enemy, bool isLockedOn)
     const UiDraw::Layout layout = UiDraw::GetLayout();
     const float scale = layout.scale;
 
-    // 頭上表示の基準点。カプセル全高（大型敵はその分高い）の上に
-    // 余白を足し、モデルと重ならない位置へパネルを浮かせる。
-    constexpr float kOverheadMargin = 0.40f;
+    // 頭上表示の基準点。実際に表示されているモデルの頭頂へ
+    // 余白を足し、どのモデルでも頭の上へパネルを浮かせる。
+    constexpr float kOverheadMargin = 0.35f;
     const VECTOR headPosition = VAdd(
-        enemy.GetPosition(),
-        VGet(0.0f, enemy.GetHeight() + kOverheadMargin, 0.0f));
+        enemy.GetOverheadPosition(), VGet(0.0f, kOverheadMargin, 0.0f));
     const VECTOR screenPosition = ConvWorldPosToScreenPos(headPosition);
     const int centerX = static_cast<int>(screenPosition.x);
     const int centerY = static_cast<int>(screenPosition.y);
@@ -74,6 +73,22 @@ void Draw(const Enemy& enemy, bool isLockedOn)
     if (!ScreenProjection::IsVisible(1.0f, screenPosition.x,
                                      screenPosition.y, layout.screenWidth,
                                      layout.screenHeight)) {
+        return;
+    }
+
+    if (enemy.GetType() == EnemyType::Boss) {
+        // ボスのHP等は画面上部のバーへ集約し、頭上は攻撃予告だけ残す。
+        if (enemy.IsAttacking()) {
+            const float bossPulse =
+                0.5f + 0.5f *
+                           std::sin(static_cast<float>(GetNowCount()) *
+                                    0.012f);
+            UiDraw::DrawWarningMarker(
+                centerX, std::max(layout.Scale(16.0f), centerY),
+                layout.Scale(15.0f) +
+                    static_cast<int>(3.0f * bossPulse * scale),
+                200 + static_cast<int>(55.0f * bossPulse));
+        }
         return;
     }
 
@@ -194,6 +209,90 @@ void Draw(const Enemy& enemy, bool isLockedOn)
         UiDraw::DrawWarningMarker(centerX, warningY, warningSize,
                                   200 + static_cast<int>(55.0f * pulse));
     }
+}
+
+
+void DrawBossBar(const Enemy& enemy)
+{
+    if (enemy.IsDead() || enemy.GetType() != EnemyType::Boss) {
+        return;
+    }
+    const UiDraw::Layout layout = UiDraw::GetLayout();
+    const float scale = layout.scale;
+    const int panelWidth =
+        std::min(layout.Scale(640.0f), layout.screenWidth * 3 / 5);
+    const int panelHeight = layout.Scale(58.0f);
+    const int panelX = (layout.screenWidth - panelWidth) / 2;
+    // ウェーブ表示の下へ置き、上部中央で重ならないようにする。
+    const int panelY = layout.Scale(96.0f);
+    const float pulse =
+        0.5f + 0.5f * std::sin(static_cast<float>(GetNowCount()) * 0.012f);
+    const bool isDown = enemy.IsDown();
+    const unsigned int edgeColor =
+        isDown ? UiDraw::ColorGold() : UiDraw::ColorMagenta();
+    UiDraw::DrawSlantedPanel(panelX, panelY, panelWidth, panelHeight,
+                             layout.Scale(10.0f), UiDraw::ColorPanel(), 185,
+                             edgeColor,
+                             isDown ? 190 + static_cast<int>(65.0f * pulse)
+                                    : 220);
+    const int padding = layout.Scale(14.0f);
+    const int barX = panelX + padding;
+    const int barWidth = panelWidth - padding * 2;
+    UiDraw::DrawText(barX, panelY + layout.Scale(5.0f), "BOSS",
+                     UiDraw::ColorMagenta(), UiDraw::FontRole::Heading,
+                     scale, 255);
+    if (isDown) {
+        UiDraw::DrawTextFormat(panelX + panelWidth / 2,
+                               panelY + layout.Scale(5.0f),
+                               UiDraw::ColorGold(),
+                               UiDraw::FontRole::Heading, scale,
+                               190 + static_cast<int>(65.0f * pulse),
+                               UiDraw::TextAlign::Center, "DOWN! %.1f",
+                               enemy.GetDownTimer());
+    } else if (enemy.IsWeak()) {
+        UiDraw::DrawText(panelX + panelWidth / 2,
+                         panelY + layout.Scale(5.0f), "WEAK!",
+                         UiDraw::ColorMagenta(), UiDraw::FontRole::Heading,
+                         scale, 255, UiDraw::TextAlign::Center);
+    } else if (enemy.IsAttacking()) {
+        UiDraw::DrawText(panelX + panelWidth / 2,
+                         panelY + layout.Scale(5.0f), "WARNING",
+                         UiDraw::ColorRed(), UiDraw::FontRole::Heading,
+                         scale, 200 + static_cast<int>(55.0f * pulse),
+                         UiDraw::TextAlign::Center);
+    }
+    UiDraw::DrawTextFormat(panelX + panelWidth - padding,
+                           panelY + layout.Scale(7.0f),
+                           UiDraw::ColorMuted(), UiDraw::FontRole::Caption,
+                           scale, 230, UiDraw::TextAlign::Right,
+                           "%.0f / %.0f", enemy.GetHitPoints(),
+                           enemy.GetMaxHitPoints());
+    const float hitPointRate = enemy.GetMaxHitPoints() > 0.0f
+                                   ? std::clamp(enemy.GetHitPoints() /
+                                                    enemy.GetMaxHitPoints(),
+                                                0.0f, 1.0f)
+                                   : 0.0f;
+    UiDraw::DrawGauge(barX, panelY + layout.Scale(30.0f), barWidth,
+                      layout.Scale(12.0f), hitPointRate,
+                      hitPointRate <= 0.3f ? UiDraw::ColorRed()
+                                           : UiDraw::ColorMagenta(),
+                      250, 12);
+    const float hitFlashRate =
+        std::clamp(enemy.GetHitFlashTimer() / 0.14f, 0.0f, 1.0f);
+    if (hitFlashRate > 0.0f) {
+        UiDraw::DrawSlantedQuad(barX, panelY + layout.Scale(30.0f),
+                                barWidth, layout.Scale(12.0f),
+                                layout.Scale(5.0f), GetColor(255, 255, 255),
+                                static_cast<int>(130.0f * hitFlashRate));
+    }
+    const float weakRate =
+        std::clamp(enemy.GetWeakGauge() / 100.0f, 0.0f, 1.0f);
+    UiDraw::DrawGauge(barX, panelY + layout.Scale(47.0f), barWidth,
+                      layout.Scale(5.0f), weakRate,
+                      isDown || weakRate >= 0.8f
+                          ? UiDraw::ColorGold()
+                          : UiDraw::ColorCyan(),
+                      240, 10);
 }
 
 } // namespace EnemyHud

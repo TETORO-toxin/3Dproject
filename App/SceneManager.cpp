@@ -1021,11 +1021,14 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
 
     for (const std::unique_ptr<Enemy>& enemy : enemies_) {
         enemy->SetTargetPosition(playerPosition);
-        enemy->Update(enemyDeltaTime, enemies_, playerPosition);
+        enemy->Update(enemyDeltaTime, enemies_, playerPosition,
+                      player_->GetCapsuleRadius());
         if (enemy->ConsumeShotRequest()) {
             // 予備動作の後に、プレイヤーの胸元へ向けて見える弾を撃つ。
             const VECTOR origin = enemy->GetChestPosition();
-            const VECTOR target = VAdd(playerPosition, VGet(0.0f, 1.2f, 0.0f));
+            const VECTOR target = VAdd(
+                playerPosition,
+                VGet(0.0f, player_->GetModelTopOffset() * 0.65f, 0.0f));
             VECTOR direction = VSub(target, origin);
             const float length = VSize(direction);
             if (length > 0.001f) {
@@ -1080,7 +1083,7 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
         info.enemy = enemy.get();
         info.depth = VDot(cameraForward, VSub(enemy->GetPosition(), cameraPosition));
 
-        const VECTOR headPosition = VAdd(enemy->GetPosition(), VGet(0.0f, enemy->GetHeight(), 0.0f));
+        const VECTOR headPosition = enemy->GetOverheadPosition();
         info.depth =
             VDot(cameraForward, VSub(headPosition, cameraPosition));
         // 表示可否はポストプロセス合成後、最終描画先の大きさで判定する。
@@ -1089,13 +1092,11 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
 
     // 接地影はモデルより先に描く。打ち上げ中も落下位置が読み取れる。
     for (const std::unique_ptr<Enemy>& enemy : enemies_) {
-        Arena::DrawContactShadow(
-            enemy->GetPosition(),
-            enemy->GetType() == EnemyType::Boss
-                ? 1.3f
-                : (enemy->GetType() == EnemyType::Heavy ? 1.05f : 0.68f));
+        Arena::DrawContactShadow(enemy->GetPosition(),
+                                 enemy->GetCapsuleRadius() + 0.28f);
     }
-    Arena::DrawContactShadow(playerPosition, 0.55f);
+    Arena::DrawContactShadow(playerPosition,
+                             player_->GetCapsuleRadius() + 0.18f);
 
     const float playerDepth =
         VDot(cameraForward, VSub(playerPosition, cameraPosition));
@@ -1140,9 +1141,7 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
             if (!info.isHudVisible) {
                 continue;
             }
-            const VECTOR headPosition =
-                VAdd(info.enemy->GetPosition(),
-                     VGet(0.0f, info.enemy->GetHeight(), 0.0f));
+            const VECTOR headPosition = info.enemy->GetOverheadPosition();
             const VECTOR screenPosition =
                 ConvWorldPosToScreenPos(headPosition);
             if (ScreenProjection::IsVisible(info.depth, screenPosition.x,
@@ -1151,6 +1150,9 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
                 EnemyHud::Draw(*info.enemy, info.enemy == lockOnTarget_);
             }
         }
+    }
+    for (const std::unique_ptr<Enemy>& enemy : enemies_) {
+        EnemyHud::DrawBossBar(*enemy);
     }
     DrawBattleHud();
 
@@ -1163,7 +1165,9 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
 
 void SceneManager::UpdateEnemyProjectiles(float deltaTime)
 {
-    const VECTOR playerCenter = VAdd(player_->GetPosition(), VGet(0.0f, 1.1f, 0.0f));
+    const VECTOR playerCenter = VAdd(
+        player_->GetPosition(),
+        VGet(0.0f, player_->GetModelTopOffset() * 0.6f, 0.0f));
     for (auto iterator = enemyProjectiles_.begin();
          iterator != enemyProjectiles_.end();) {
         EnemyProjectile& projectile = *iterator;
@@ -1195,8 +1199,10 @@ void SceneManager::UpdateEnemyProjectiles(float deltaTime)
         const bool hitsPlayer =
             !projectile.isReflected &&
             VDot(toPlayer, toPlayer) <=
-                (kEnemyProjectileRadius + 0.75f) *
-                    (kEnemyProjectileRadius + 0.75f);
+                (kEnemyProjectileRadius + player_->GetCapsuleRadius() +
+                 0.3f) *
+                    (kEnemyProjectileRadius + player_->GetCapsuleRadius() +
+                     0.3f);
         if (hitsPlayer && !player_->IsDead()) {
             player_->TakeDamage(projectile.damage);
         }

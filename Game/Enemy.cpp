@@ -18,21 +18,7 @@ constexpr float kSeparationStrength = 2.8f;
 constexpr float kPathRecalculationInterval = 0.2f;
 constexpr float kGravity = 9.8f;
 
-/// @brief 敵タイプごとの数値。役割の違いはここへ集約する。
-struct EnemyStats {
-    float hitPoints;
-    float moveSpeed;
-    float modelScale;
-    float stopDistance;
-    float attackRange;
-    float attackWindupSeconds;
-    float attackCooldownSeconds;
-    float attackDamage;
-    float launchVelocity;
-    float weakGainScale;
-    float capsuleRadius;
-    float capsuleHeight;
-};
+using EnemyStats = EnemyDetail::Stats;
 
 const EnemyTypeTuning& TypeTuningFor(const TuningConfig& tuningConfig,
                                      EnemyType type);
@@ -128,7 +114,7 @@ Enemy::Enemy(AssetManager& assetManager, const VECTOR& position, EnemyType type,
     : tuningConfig_(&tuningConfig), type_(type), position_(position),
       targetPosition_(position)
 {
-    const EnemyStats stats = GetStats(type_, *tuningConfig_);
+    const EnemyStats stats = CurrentStats();
     hitPoints_ = stats.hitPoints *
                  tuningConfig_->GetValues().gameplay.enemyHitPointScale;
     maxHitPoints_ = hitPoints_;
@@ -269,7 +255,7 @@ bool Enemy::HasWalkableLine(const VECTOR& from, const VECTOR& to) const
 
 void Enemy::Update(float deltaTime,
                    const std::vector<std::unique_ptr<Enemy>>& neighbors,
-                   const VECTOR& playerPosition)
+                   const VECTOR& playerPosition, float playerCapsuleRadius)
 {
     if (isDead_) {
         return;
@@ -325,7 +311,7 @@ void Enemy::Update(float deltaTime,
         yaw_ = ApproachAngle(yaw_, targetYaw, kTurnSpeed * deltaTime);
     };
 
-    const EnemyStats stats = GetStats(type_, *tuningConfig_);
+    const EnemyStats stats = CurrentStats();
     // 攻撃は予備動作（警告表示）を挟み、終了時に判定を1回だけ発生させる。
     if (attackWindupTimer_ > 0.0f) {
         attackWindupTimer_ -= deltaTime;
@@ -582,7 +568,7 @@ void Enemy::Update(float deltaTime,
         const VECTOR fromPlayer = VSub(position_, playerPosition);
         if (std::abs(fromPlayer.y) <= 0.9f) {
             const float minimumDistance =
-                stats.capsuleRadius + 0.45f +
+                stats.capsuleRadius + playerCapsuleRadius +
                 tuningConfig_->GetValues().enemy.playerSeparationGap;
             const float distance = std::sqrt(
                 fromPlayer.x * fromPlayer.x +
@@ -651,7 +637,7 @@ void Enemy::Update(float deltaTime,
 
 void Enemy::Draw() const
 {
-    const EnemyStats stats = GetStats(type_, *tuningConfig_);
+    const EnemyStats stats = CurrentStats();
     // 足元の色リングで役割を判別できるようにする。
     const unsigned int typeColor =
         type_ == EnemyType::Shooter
@@ -765,7 +751,7 @@ void Enemy::Draw() const
     if (downTimer_ > 0.0f) {
         // 大ダウン中は頭上に金の輪を出し、追撃の合図にする。
         const VECTOR center = VAdd(
-            position_, VGet(0.0f, stats.capsuleHeight + 0.55f, 0.0f));
+            position_, VGet(0.0f, GetModelTopOffset() + 0.55f, 0.0f));
         constexpr int kDownSegments = 24;
         for (int i = 0; i < kDownSegments; ++i) {
             const float angle0 = DX_PI_F * 2.0f * i / kDownSegments;
@@ -868,20 +854,94 @@ bool Enemy::ConsumeShotRequest()
     return wasPending && !isDead_;
 }
 
+void Enemy::EnsureModelBounds() const
+{
+    const int handle = directAnimationModelHandle_ != -1
+                           ? directAnimationModelHandle_
+                           : modelHandle_;
+    if (handle == boundsModelHandle_) {
+        return;
+    }
+    boundsModelHandle_ = handle;
+    modelBounds_ = ModelBounds::Measure(handle);
+    if (!modelBounds_.isValid && handle != modelHandle_) {
+        // アニメーション専用モデルにメッシュが無い場合は本体で測る。
+        modelBounds_ = ModelBounds::Measure(modelHandle_);
+    }
+}
+
+EnemyDetail::Stats Enemy::CurrentStats() const
+{
+    EnemyStats stats = GetStats(type_, *tuningConfig_);
+    const EnemyTypeTuning& tuning = TypeTuningFor(*tuningConfig_, type_);
+    if (!tuning.capsuleAutoFit) {
+        return stats;
+    }
+    EnsureModelBounds();
+    if (!modelBounds_.isValid) {
+        return stats;
+    }
+    const ModelBounds::FittedCapsule fitted = ModelBounds::Fit(
+        modelBounds_, stats.modelScale, tuning.offset.y,
+        stats.capsuleRadius, stats.capsuleHeight);
+    const float radiusDelta = fitted.radius - stats.capsuleRadius;
+    stats.capsuleRadius = fitted.radius;
+    stats.capsuleHeight = fitted.height;
+    if (type_ != EnemyType::Shooter) {
+        // 間合いも体の太さへ追従させ、大きいモデルへめり込まない。
+        stats.stopDistance = std::max(0.8f, stats.stopDistance + radiusDelta);
+        stats.attackRange = std::max(stats.stopDistance,
+                                     stats.attackRange + radiusDelta);
+    }
+    return stats;
+}
+
+float Enemy::GetModelTopOffset() const
+{
+    const EnemyStats stats = CurrentStats();
+    EnsureModelBounds();
+    if (!modelBounds_.isValid) {
+        return stats.capsuleHeight;
+    }
+    const EnemyTypeTuning& tuning = TypeTuningFor(*tuningConfig_, type_);
+    return ModelBounds::Fit(modelBounds_, stats.modelScale, tuning.offset.y,
+                            stats.capsuleRadius, stats.capsuleHeight)
+        .topOffset;
+}
+
+VECTOR Enemy::GetOverheadPosition() const
+{
+    const EnemyStats stats = CurrentStats();
+    const EnemyTypeTuning& tuning = TypeTuningFor(*tuningConfig_, type_);
+    EnsureModelBounds();
+    const ModelBounds::FittedCapsule fitted = ModelBounds::Fit(
+        modelBounds_, stats.modelScale, tuning.offset.y,
+        stats.capsuleRadius, stats.capsuleHeight);
+    const VECTOR forward = VGet(std::sin(yaw_), 0.0f, std::cos(yaw_));
+    const VECTOR right = VGet(forward.z, 0.0f, -forward.x);
+    VECTOR position = position_;
+    position = VAdd(position, VScale(right, tuning.offset.x +
+                                                fitted.centerOffsetX));
+    position = VAdd(position, VScale(forward, tuning.offset.z +
+                                                  fitted.centerOffsetZ));
+    position.y += fitted.topOffset;
+    return position;
+}
+
 float Enemy::GetAttackDamage() const
 {
-    return GetStats(type_, *tuningConfig_).attackDamage *
+    return CurrentStats().attackDamage *
            tuningConfig_->GetValues().gameplay.enemyDamageScale;
 }
 
 float Enemy::GetCapsuleRadius() const
 {
-    return GetStats(type_, *tuningConfig_).capsuleRadius;
+    return CurrentStats().capsuleRadius;
 }
 
 float Enemy::GetHeight() const
 {
-    return GetStats(type_, *tuningConfig_).capsuleHeight;
+    return CurrentStats().capsuleHeight;
 }
 
 VECTOR Enemy::GetCapsuleBottom() const
@@ -973,7 +1033,7 @@ float Enemy::RaycastCapsule(const VECTOR& origin,
 
 VECTOR Enemy::GetChestPosition() const
 {
-    return VAdd(position_, VGet(0.0f, GetHeight() * 0.52f, 0.0f));
+    return VAdd(position_, VGet(0.0f, GetModelTopOffset() * 0.55f, 0.0f));
 }
 
 bool Enemy::ApplyHit(float damage, float weakGain)
@@ -1043,7 +1103,7 @@ void Enemy::AddWeakGauge(float weakGain)
     if (isDead_ || isWeak_) {
         return;
     }
-    weakGauge_ = std::min(100.0f, weakGauge_ + weakGain * GetStats(type_, *tuningConfig_).weakGainScale);
+    weakGauge_ = std::min(100.0f, weakGauge_ + weakGain * CurrentStats().weakGainScale);
     if (weakGauge_ >= 100.0f) {
         isWeak_ = true;
     }
@@ -1055,7 +1115,7 @@ void Enemy::Launch()
         return;
     }
     isAirborne_ = true;
-    verticalVelocity_ = GetStats(type_, *tuningConfig_).launchVelocity;
+    verticalVelocity_ = CurrentStats().launchVelocity;
     attackWindupTimer_ = 0.0f;
     isAttackHitPending_ = false;
     isShotPending_ = false;

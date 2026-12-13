@@ -15,4 +15,8 @@ namespace EnemyHud {
 /// @param isLockedOn ロックオン対象かどうか。
 void Draw(const Enemy& enemy, bool isLockedOn);
 
+/// @brief ボスのHPバーと状態を画面上部中央へ大きく表示する。
+/// @details ボスの頭上表示は重複するため、Draw側では警告だけに絞る。
+void DrawBossBar(const Enemy& enemy);
+
 } // namespace EnemyHud

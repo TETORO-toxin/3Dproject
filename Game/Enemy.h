@@ -10,6 +10,7 @@
 
 #include "AnimationAttach.h"
 #include "Animator.h"
+#include "ModelBounds.h"
 #include "DxLib.h"
 #include "SpringBone.h"
 
@@ -34,6 +35,26 @@ enum class EnemyAnimation {
     Count,
 };
 
+namespace EnemyDetail {
+
+/// @brief 敵タイプごとの数値。役割の違いはここへ集約する。
+struct Stats {
+    float hitPoints;
+    float moveSpeed;
+    float modelScale;
+    float stopDistance;
+    float attackRange;
+    float attackWindupSeconds;
+    float attackCooldownSeconds;
+    float attackDamage;
+    float launchVelocity;
+    float weakGainScale;
+    float capsuleRadius;
+    float capsuleHeight;
+};
+
+} // namespace EnemyDetail
+
 /// @brief 敵1体。
 /// @details モデル本体は複製ハンドルを所有し、アニメーションモデルは
 ///          AssetManager のキャッシュを借りる。NavMesh も借用であり、
@@ -57,7 +78,8 @@ public:
     /// @param playerPosition プレイヤーの現在位置。
     void Update(float deltaTime,
                 const std::vector<std::unique_ptr<Enemy>>& neighbors,
-                const VECTOR& playerPosition);
+                const VECTOR& playerPosition,
+                float playerCapsuleRadius = 0.45f);
 
     /// @brief モデルを描画する。読み込み失敗時はワイヤーフレームで代替する。
     void Draw() const;
@@ -127,10 +149,14 @@ public:
     EnemyType GetType() const { return type_; }
     /// @brief 近接攻撃のダメージ。射撃型は弾側で扱う。
     float GetAttackDamage() const;
-    /// @brief 被弾カプセルの半径。大型は大きくなる。
+    /// @brief 被弾カプセルの半径。モデル実寸から自動決定する。
     float GetCapsuleRadius() const;
-    /// @brief 被弾カプセルの全高。頭上表示にも使う。
+    /// @brief 被弾カプセルの全高。モデル実寸から自動決定する。
     float GetHeight() const;
+    /// @brief 足元からモデル頭頂までの高さ。頭上表示の基準に使う。
+    float GetModelTopOffset() const;
+    /// @brief 頭上表示の基準位置。モデルの中心と頭頂へ合わせる。
+    VECTOR GetOverheadPosition() const;
     /// @brief 被弾カプセルの中心線の下端（足元側の球中心）。
     VECTOR GetCapsuleBottom() const;
     /// @brief 被弾カプセルの中心線の上端（頭側の球中心）。
@@ -189,10 +215,16 @@ private:
     bool HasWalkableLine(const VECTOR& from, const VECTOR& to) const;
     void AddWeakGauge(float weakGain);
     void Launch();
+    /// @brief 表示中モデルのメッシュ範囲を測って保持する。
+    void EnsureModelBounds() const;
+    /// @brief モデル実寸を反映した現在の数値を返す。
+    EnemyDetail::Stats CurrentStats() const;
 
     const TuningConfig* tuningConfig_ = nullptr; ///< 借用。所有者はSceneManager。
     EnemyType type_ = EnemyType::Melee;
     int modelHandle_ = -1; ///< 複製ハンドル。本オブジェクトが所有する。
+    mutable ModelBounds::Bounds modelBounds_; ///< 実寸計測の結果。
+    mutable int boundsModelHandle_ = -2; ///< 計測済みモデル。
     SpringBoneSystem springBones_; ///< 髪やスカート等の揺れもの。
     VECTOR position_{};
     float yaw_ = 0.0f;
