@@ -15,6 +15,9 @@
     "dodgeSpeed": 24.0,
     "dodgeDurationSeconds": 0.24,
     "maxHitPoints": 100.0,
+    "capsuleRadius": 0.42,
+    "capsuleHeight": 1.8,
+    "capsuleAutoFit": true,
     "springBones": {
       "enabled": true,
       "unitScale": 100.0,
@@ -102,7 +105,8 @@
         "attackDamage": 12.0,
         "attackCooldownSeconds": 1.35,
         "capsuleRadius": 0.45,
-        "capsuleHeight": 1.85
+        "capsuleHeight": 1.85,
+        "capsuleAutoFit": true
       },
       "shooter": {
         "scale": 0.025,
@@ -116,7 +120,8 @@
         "attackDamage": 10.0,
         "attackCooldownSeconds": 2.2,
         "capsuleRadius": 0.45,
-        "capsuleHeight": 1.85
+        "capsuleHeight": 1.85,
+        "capsuleAutoFit": true
       },
       "heavy": {
         "scale": 0.037,
@@ -130,7 +135,8 @@
         "attackDamage": 26.0,
         "attackCooldownSeconds": 2.0,
         "capsuleRadius": 0.75,
-        "capsuleHeight": 2.7
+        "capsuleHeight": 2.7,
+        "capsuleAutoFit": true
       }
     },
     "meleeAttackTokenLimit": 2,

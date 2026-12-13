@@ -434,6 +434,16 @@ EnemyTypeTuning ReadEnemyType(const JsonValue* parent, const char* key,
     // 高さが直径より小さいとカプセルが球より潰れるため下限をそろえる。
     result.capsuleHeight =
         std::max(result.capsuleHeight, result.capsuleRadius * 2.0f);
+    if (FindChild(child, "capsuleAutoFit") != nullptr) {
+        result.capsuleAutoFit =
+            ReadBool(child, "capsuleAutoFit", fallback.capsuleAutoFit);
+    } else {
+        // 旧設定には自動決定の項目が無い。手で変えた半径・高さは
+        // 手動指定として尊重し、既定値のままなら自動決定へ移す。
+        result.capsuleAutoFit =
+            std::abs(result.capsuleRadius - fallback.capsuleRadius) < 0.001f &&
+            std::abs(result.capsuleHeight - fallback.capsuleHeight) < 0.001f;
+    }
     return result;
 }
 
@@ -659,6 +669,15 @@ TuningValues ValuesFromJson(const JsonValue& root)
         0.01f, 5.0f);
     values.player.maxHitPoints = ReadNumber(
         player, "maxHitPoints", values.player.maxHitPoints, 1.0f, 100000.0f);
+    values.player.capsuleRadius = ReadNumber(
+        player, "capsuleRadius", values.player.capsuleRadius, 0.05f, 3.0f);
+    values.player.capsuleHeight = ReadNumber(
+        player, "capsuleHeight", values.player.capsuleHeight, 0.1f, 6.0f);
+    values.player.capsuleHeight =
+        std::max(values.player.capsuleHeight,
+                 values.player.capsuleRadius * 2.0f);
+    values.player.capsuleAutoFit =
+        ReadBool(player, "capsuleAutoFit", values.player.capsuleAutoFit);
     const JsonValue* playerAnimations = FindChild(player, "animations");
     values.player.idle =
         ReadAnimation(playerAnimations, "idle", values.player.idle, 0.05f);

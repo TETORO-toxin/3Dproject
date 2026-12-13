@@ -68,6 +68,7 @@ void Player::LoadModelAndAnimations(AssetManager& assetManager)
     const PlayerTuning& tuning = tuningConfig_->GetValues().player;
     baseModelHandle_ = assetManager.LoadModel(
         tuningConfig_->ResolveAssetPath(tuning.modelPath));
+    modelBounds_ = ModelBounds::Measure(baseModelHandle_);
 
     // 銃モデルは任意。空欄や読み込み失敗時はコード描画の銃へ戻す。
     const std::string& gunModelPath = tuningConfig_->GetValues().gun.modelPath;
@@ -116,4 +117,45 @@ void Player::LoadModelAndAnimations(AssetManager& assetManager)
                 source.path.c_str());
         }
     }
+}
+
+namespace {
+
+/// @brief 設定とモデル実寸からプレイヤーのカプセル寸法を決める。
+ModelBounds::FittedCapsule FittedPlayerCapsule(
+    const PlayerTuning& tuning, const ModelBounds::Bounds& bounds)
+{
+    ModelBounds::FittedCapsule fitted;
+    fitted.radius = tuning.capsuleRadius;
+    fitted.height = tuning.capsuleHeight;
+    fitted.topOffset = tuning.capsuleHeight;
+    if (tuning.capsuleAutoFit && bounds.isValid) {
+        fitted = ModelBounds::Fit(bounds, tuning.scale, tuning.offset.y,
+                                  tuning.capsuleRadius,
+                                  tuning.capsuleHeight);
+    }
+    return fitted;
+}
+
+} // namespace
+
+float Player::GetCapsuleRadius() const
+{
+    return FittedPlayerCapsule(tuningConfig_->GetValues().player,
+                               modelBounds_)
+        .radius;
+}
+
+float Player::GetCapsuleHeight() const
+{
+    return FittedPlayerCapsule(tuningConfig_->GetValues().player,
+                               modelBounds_)
+        .height;
+}
+
+float Player::GetModelTopOffset() const
+{
+    return FittedPlayerCapsule(tuningConfig_->GetValues().player,
+                               modelBounds_)
+        .topOffset;
 }

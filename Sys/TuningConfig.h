@@ -81,6 +81,9 @@ struct PlayerTuning {
     float dodgeSpeed = 24.0f;
     float dodgeDurationSeconds = 0.24f;
     float maxHitPoints = 100.0f;
+    float capsuleRadius = 0.42f; ///< 当たり判定カプセルの半径（メートル）。
+    float capsuleHeight = 1.8f;  ///< 当たり判定カプセルの全高（メートル）。
+    bool capsuleAutoFit = true;  ///< モデル実寸からカプセルを自動決定するか。
     SpringBonesTuning springBones;
 };
 
@@ -94,6 +97,7 @@ struct EnemyTypeTuning {
     float attackCooldownSeconds = 1.35f;
     float capsuleRadius = 0.45f; ///< 被弾カプセルの半径（メートル）。
     float capsuleHeight = 1.85f; ///< 被弾カプセルの全高（メートル）。
+    bool capsuleAutoFit = true;  ///< モデル実寸からカプセルを自動決定するか。
 };
 
 /// @brief 敵モデルとアニメーションの設定。

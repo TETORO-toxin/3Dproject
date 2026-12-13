@@ -11,6 +11,7 @@
 #include "AnimationAttach.h"
 #include "Animator.h"
 #include "DxLib.h"
+#include "ModelBounds.h"
 #include "SpringBone.h"
 
 class AssetManager;
@@ -179,6 +180,12 @@ public:
     }
 
     VECTOR GetPosition() const { return position_; }
+    /// @brief 当たり判定カプセルの半径。モデル実寸から自動決定する。
+    float GetCapsuleRadius() const;
+    /// @brief 当たり判定カプセルの全高。モデル実寸から自動決定する。
+    float GetCapsuleHeight() const;
+    /// @brief 足元からモデル頭頂までの高さ。
+    float GetModelTopOffset() const;
     float GetCurrentYaw() const { return currentYaw_; }
     float GetHitPoints() const { return hitPoints_; }
     float GetMaxHitPoints() const { return maxHitPoints_; }
@@ -444,6 +451,7 @@ private:
     VECTOR dodgeDirection_ = VGet(0.0f, 0.0f, 1.0f);
 
     int baseModelHandle_ = -1; ///< AssetManager所有。解放しない。
+    ModelBounds::Bounds modelBounds_; ///< 実寸計測の結果。
     SpringBoneSystem springBones_; ///< 髪やスカート等の揺れもの。
     int gunModelHandle_ = -1; ///< AssetManager所有。空設定や失敗時は-1。
     mutable int rightHandFrameIndex_ = -2; ///< -2は未探索、-1は見つからない。
