@@ -819,7 +819,9 @@
     "pointLightIntensity": 0.85,
     "pointLightRange": 30.0,
     "brightness": 1.0,
-    "shadowStrength": 0.55
+    "shadowStrength": 0.55,
+    "modelRimLightStrength": 0.35,
+    "textureFilterEnabled": true
   },
   "spawnPoints": [
     {

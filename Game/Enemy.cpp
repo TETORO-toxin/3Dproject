@@ -784,16 +784,31 @@ void Enemy::Draw() const
     const float modelYaw = yaw_ + tuningConfig_->GetValues().enemy
                                       .yawOffsetDegrees *
                                   DX_PI_F / 180.0f;
+    const float rimStrength = std::clamp(
+        tuningConfig_->GetValues().lights.modelRimLightStrength, 0.0f,
+        1.5f);
+    const auto drawWithRim = [rimStrength, modelScale](int handle) {
+        SetUseBackCulling(FALSE);
+        if (rimStrength > 0.01f) {
+            const float rimScale = modelScale * 1.018f;
+            MV1SetScale(handle, VGet(rimScale, rimScale, rimScale));
+            SetDrawBlendMode(DX_BLENDMODE_ADD,
+                             static_cast<int>(rimStrength * 36.0f));
+            MV1DrawModel(handle);
+            MV1SetScale(handle,
+                        VGet(modelScale, modelScale, modelScale));
+            SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+        }
+        MV1DrawModel(handle);
+        SetUseBackCulling(TRUE);
+    };
     if (directAnimationModelHandle_ != -1) {
         MV1SetScale(directAnimationModelHandle_,
                     VGet(modelScale, modelScale, modelScale));
         MV1SetPosition(directAnimationModelHandle_, drawPosition);
         MV1SetRotationXYZ(directAnimationModelHandle_,
                           VGet(0.0f, modelYaw, 0.0f));
-        // 薄い板ポリゴンの両面表示のため裏面カリングを切る。
-        SetUseBackCulling(FALSE);
-        MV1DrawModel(directAnimationModelHandle_);
-        SetUseBackCulling(TRUE);
+        drawWithRim(directAnimationModelHandle_);
         return;
     }
     if (modelHandle_ != -1) {
@@ -813,9 +828,7 @@ void Enemy::Draw() const
         MV1SetPosition(modelHandle_, drawPosition);
         MV1SetRotationXYZ(modelHandle_, VGet(pitch, modelYaw, 0.0f));
         // 薄い板ポリゴンの両面表示のため裏面カリングを切る。
-        SetUseBackCulling(FALSE);
-        MV1DrawModel(modelHandle_);
-        SetUseBackCulling(TRUE);
+        drawWithRim(modelHandle_);
         return;
     }
 

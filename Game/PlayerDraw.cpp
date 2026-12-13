@@ -650,6 +650,23 @@ void Player::Draw() const
         // 髪・スカート等の薄い板ポリゴンは両面表示が前提のため、
         // キャラクター描画中だけ裏面カリングを切る。
         SetUseBackCulling(FALSE);
+        // 輪郭光の近似。わずかに拡大した像を薄く加算し、
+        // 暗い背景でもシルエットが読めるようにする。
+        const float rimStrength = std::clamp(
+            tuningConfig_->GetValues().lights.modelRimLightStrength,
+            0.0f, 1.5f);
+        if (rimStrength > 0.01f) {
+            const float rimScale = tuning.scale * 1.018f;
+            MV1SetScale(baseModelHandle_,
+                        VGet(rimScale, rimScale, rimScale));
+            SetDrawBlendMode(DX_BLENDMODE_ADD,
+                             static_cast<int>(rimStrength * 36.0f));
+            MV1DrawModel(baseModelHandle_);
+            MV1SetScale(baseModelHandle_,
+                        VGet(tuning.scale, tuning.scale, tuning.scale));
+            SetDrawBlendMode(DX_BLENDMODE_ALPHA,
+                             CalculateDrawAlpha(position_, camera_));
+        }
         MV1DrawModel(baseModelHandle_);
         SetUseBackCulling(TRUE);
     } else {

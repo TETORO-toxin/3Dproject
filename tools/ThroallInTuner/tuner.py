@@ -475,6 +475,8 @@ def default_config():
             "pointLightRange": 30.0,
             "brightness": 1.0,
             "shadowStrength": 0.55,
+            "modelRimLightStrength": 0.35,
+            "textureFilterEnabled": True,
         },
         "spawnPoints": [
             _vec(0, 0.8, 31), _vec(25.5, 2.4, 14),
@@ -2567,6 +2569,10 @@ class TunerApp:
                          ("lights", "brightness"), 0.2, 3, 0.05)
         self._number_row(shadow, "影の濃さ",
                          ("lights", "shadowStrength"), 0, 1, 0.01)
+        self._number_row(shadow, "モデル輪郭光の強さ",
+                         ("lights", "modelRimLightStrength"), 0, 1.5, 0.05)
+        self._checkbox_row(shadow, "テクスチャ補間を滑らかにする",
+                           ("lights", "textureFilterEnabled"))
         self._note(shadow, "重い場合は影の解像度を下げるか、影を切って"
                            "ください。点光源は非常灯・端末・反応炉のうち"
                            "プレイヤーに近い2つが有効になります。")

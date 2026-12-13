@@ -40,6 +40,13 @@ PlayerAnimation ToPlayerAnimation(AnimatorState state)
 }
 
 /// @brief 再生時刻をループ／停止の規則に合わせて進める。
+/// @brief ブレンド進行へ緩急を付ける。入りと抜けのポップを抑える。
+float EaseBlendRate(float rate)
+{
+    const float t = std::clamp(rate, 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
 float AdvanceAnimationTime(float timeSeconds,
                            float deltaTime,
                            float durationSeconds,
@@ -96,6 +103,13 @@ void Player::UpdateAnimator(float deltaTime,
         // 設定変更を実行中へ反映するため、再生設定だけ更新する。
         lowerAnimation_.blendDurationSeconds = decision.blendSeconds;
         lowerAnimation_.playbackSpeed = decision.playbackSpeed;
+        if (decision.state == AnimatorState::Move) {
+            // 実速度へ再生速度を寄せ、足滑りを抑える。
+            const float referenceSpeed = std::max(
+                1.0f, tuningConfig_->GetValues().player.moveSpeed);
+            lowerAnimation_.playbackSpeed *=
+                std::clamp(parameters.speed / referenceSpeed, 0.55f, 1.45f);
+        }
         lowerAnimation_.isCurrentLooping = decision.isLooping;
     }
     if (decision.isUpperRestart) {
@@ -378,7 +392,7 @@ void Player::UpdateAnimationLayer(AnimationLayerState& layerState,
         MV1SetAttachAnimTime(baseModelHandle_, layerState.currentAttachIndex,
                              ratio * layerState.currentTotalTime);
         MV1SetAttachAnimBlendRate(baseModelHandle_, layerState.currentAttachIndex,
-                                  layerState.blendRate);
+                                  EaseBlendRate(layerState.blendRate));
     }
 
     if (layerState.hasPreviousAnimation && layerState.previousAttachIndex != -1) {
@@ -397,8 +411,9 @@ void Player::UpdateAnimationLayer(AnimationLayerState& layerState,
                 layerState.previousTimeSeconds / previousDuration, 0.0f, 1.0f);
             MV1SetAttachAnimTime(baseModelHandle_, layerState.previousAttachIndex,
                                  ratio * layerState.previousTotalTime);
-            MV1SetAttachAnimBlendRate(baseModelHandle_, layerState.previousAttachIndex,
-                                      1.0f - layerState.blendRate);
+            MV1SetAttachAnimBlendRate(
+                baseModelHandle_, layerState.previousAttachIndex,
+                1.0f - EaseBlendRate(layerState.blendRate));
         }
         if (layerState.blendRate >= 1.0f) {
             MV1DetachAnim(baseModelHandle_, layerState.previousAttachIndex);
