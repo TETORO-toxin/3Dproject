@@ -1609,6 +1609,12 @@ class TunerApp:
                 else:
                     self.log(f"アタッチしました（{attach_label or label}）: "
                              f"{value}。保存すると設定へ残ります。", "ok")
+                if attached.suffix.lower() == ".mv1":
+                    # 銃など変換後MV1でも、テクスチャ参照が同じ
+                    # フォルダに揃っているか検証し、不足を補完する。
+                    for message, level in self._verify_mv1_textures(
+                            attached):
+                        self.log(message, level)
                 if is_animation_slot:
                     # 別モデルのアニメーションを直接入れるとボーン名が
                     # 合わず、Tポーズのまま浮いたり震えたりする。
@@ -6721,11 +6727,26 @@ class TunerApp:
 
     @staticmethod
     def _textures_beside(path):
+        """モデルと同じフォルダと、その下のテクスチャフォルダを探す。
+
+        銃などのFBXは textures/ や maps/ のようなサブフォルダへ
+        テクスチャを置く配布が多いため、同階層だけでは取りこぼす。
+        同名が複数ある場合は浅い階層を優先する。
+        """
         extensions = {".png", ".jpg", ".jpeg", ".bmp", ".tga", ".dds"}
         if not path.parent.is_dir():
             return []
-        return sorted(item for item in path.parent.iterdir()
-                      if item.is_file() and item.suffix.lower() in extensions)
+        found = {}
+        for item in sorted(path.parent.rglob("*")):
+            if not item.is_file() or item.suffix.lower() not in extensions:
+                continue
+            depth = len(item.relative_to(path.parent).parts)
+            if depth > 3:
+                continue
+            key = item.name.lower()
+            if key not in found or depth < found[key][0]:
+                found[key] = (depth, item)
+        return sorted(item for _depth, item in found.values())
 
     def audition_audio(self, path):
         value = self.get_value((*path, "path")).strip()
@@ -6904,6 +6925,205 @@ class TunerApp:
                 return found
         return None
 
+    def _open_model_viewer(self, viewer, fbx_path):
+        try:
+            subprocess.Popen([str(viewer), str(fbx_path)],
+                             cwd=str(self.repository_root))
+        except OSError as error:
+            self.log(f"DxLibModelViewerを起動できません: {error}", "error")
+            return
+        self.log(f"DxLibModelViewerを起動しました: {viewer}", "ok")
+        self.log("手順: モデルが開けたらメニューから .mv1 形式で"
+                 "FBXと同じフォルダへ保存し、エディタの"
+                 "「変換後MV1を選ぶ」でそのファイルを指定してください。"
+                 "テクスチャ参照の検証と不足補完もそのとき行います。")
+
+    def _fbx_embed_blender_script(self):
+        """FBXのテクスチャを書き出し・接続・埋め込みし直す脚本。"""
+        return """import bpy
+import os
+import re
+import sys
+import traceback
+
+argv = sys.argv[sys.argv.index('--') + 1:]
+source, destination = argv[0], argv[1]
+texture_dir = os.path.dirname(os.path.abspath(destination))
+stem = re.sub(r'[^A-Za-z0-9_]+', '_',
+              os.path.splitext(os.path.basename(destination))[0])
+
+
+def fail(stage, error):
+    print('FBX_ERROR ' + stage + ': ' + repr(error), flush=True)
+    traceback.print_exc()
+    sys.exit(4)
+
+
+for obj in list(bpy.data.objects):
+    bpy.data.objects.remove(obj, do_unlink=True)
+try:
+    bpy.ops.import_scene.fbx(filepath=source)
+except Exception as error:
+    fail('import', error)
+print('FBX_IMPORTED_OBJECTS ' + str(len(bpy.data.objects)), flush=True)
+
+saved = {}
+for material in list(bpy.data.materials):
+    if material is None or not material.use_nodes:
+        continue
+    tree = material.node_tree
+    principled = None
+    image_node = None
+    for node in tree.nodes:
+        if node.type == 'BSDF_PRINCIPLED' and principled is None:
+            principled = node
+        if node.type == 'TEX_IMAGE' and node.image is not None:
+            # ベースカラーへつながっている画像を優先する。
+            linked = any(link.from_node == node
+                         for link in tree.links)
+            if image_node is None or linked:
+                image_node = node
+    if image_node is None or image_node.image is None:
+        continue
+    image = image_node.image
+    if id(image) not in saved:
+        name = re.sub(r'[^A-Za-z0-9_.-]+', '_',
+                      os.path.basename(image.name) or 'texture')
+        if '.' not in name:
+            name += '.png'
+        path = os.path.join(texture_dir, stem + '_' + name)
+        try:
+            image.filepath_raw = path
+            image.file_format = 'PNG' if path.lower().endswith('.png') \
+                else image.file_format
+            image.save()
+        except Exception:
+            try:
+                image.save_render(path)
+            except Exception as error:
+                print('FBX_TEXTURE_SAVE_FAILED ' + repr(error),
+                      flush=True)
+                continue
+        saved[id(image)] = path
+        print('FBX_TEXTURE_SAVED ' + path, flush=True)
+    # 書き出したファイルを指し直し、標準マテリアルへ接続する。
+    try:
+        image.filepath = saved[id(image)]
+    except Exception:
+        pass
+    if principled is None:
+        principled = tree.nodes.new('ShaderNodeBsdfPrincipled')
+        output = None
+        for node in tree.nodes:
+            if node.type == 'OUTPUT_MATERIAL':
+                output = node
+        if output is None:
+            output = tree.nodes.new('ShaderNodeOutputMaterial')
+        tree.links.new(principled.outputs['BSDF'],
+                       output.inputs['Surface'])
+    base = principled.inputs.get('Base Color')
+    if base is not None and not base.links:
+        tree.links.new(image_node.outputs['Color'], base)
+    # 不透明マテリアルへアルファをつなぐとメッシュが抜けるため、
+    # 透過設定のマテリアルだけに限る。
+    if getattr(material, 'blend_method', 'OPAQUE') != 'OPAQUE':
+        alpha = principled.inputs.get('Alpha')
+        if alpha is not None and not alpha.links:
+            tree.links.new(image_node.outputs['Alpha'], alpha)
+print('FBX_TEXTURES %d %s' % (len(saved), texture_dir), flush=True)
+try:
+    try:
+        bpy.ops.export_scene.fbx(
+            filepath=destination, use_selection=False,
+            object_types={'ARMATURE', 'MESH', 'EMPTY'},
+            add_leaf_bones=False, bake_anim=True, path_mode='COPY',
+            embed_textures=True, axis_forward='-Z', axis_up='Y')
+    except TypeError:
+        bpy.ops.export_scene.fbx(
+            filepath=destination, use_selection=False,
+            object_types={'ARMATURE', 'MESH', 'EMPTY'},
+            add_leaf_bones=False, bake_anim=True, path_mode='COPY',
+            axis_forward='-Z', axis_up='Y')
+except Exception as error:
+    fail('export', error)
+if not os.path.isfile(destination) or os.path.getsize(destination) == 0:
+    fail('export', RuntimeError('FBXが書かれませんでした'))
+print('FBX_EMBED_OK ' + str(os.path.getsize(destination)), flush=True)
+"""
+
+    def _run_blender_fbx_embed(self, blender, fbx_path, output_path,
+                               timeout_seconds=600):
+        """Blenderを窓なしで実行し、テクスチャ埋め込みFBXを作る。"""
+        script_dir = Path(__file__).resolve().parent / "cache"
+        try:
+            script_dir.mkdir(parents=True, exist_ok=True)
+            script_path = script_dir / "embed_fbx_textures.py"
+            script_path.write_text(self._fbx_embed_blender_script(),
+                                   encoding="utf-8")
+        except OSError as error:
+            return False, f"変換スクリプトを書けません: {error}"
+        command = [str(blender), "--background", "--python",
+                   str(script_path), "--", str(fbx_path),
+                   str(output_path)]
+        self._post_to_ui(self.log, "実行: " + " ".join(command))
+        try:
+            popen_kwargs = self._hidden_process_kwargs()
+            if not sys.platform.startswith("win"):
+                popen_kwargs["start_new_session"] = True
+            process = subprocess.Popen(
+                command, cwd=str(self.repository_root),
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding="utf-8", errors="replace",
+                bufsize=1, **popen_kwargs)
+        except OSError as error:
+            return False, f"Blenderを起動できません: {error}"
+        output_lines = []
+        deadline = time.monotonic() + timeout_seconds
+        try:
+            for line in process.stdout:
+                if time.monotonic() > deadline:
+                    process.kill()
+                    return False, "Blender変換が時間切れになりました。"
+                line = line.rstrip()
+                if not line:
+                    continue
+                output_lines.append(line)
+                if line.startswith("FBX_TEXTURES "):
+                    parts = line.split(" ", 2)
+                    try:
+                        count = int(parts[1])
+                    except (IndexError, ValueError):
+                        count = 0
+                    if count > 0:
+                        self._post_to_ui(
+                            self.log,
+                            f"テクスチャを{count}件、モデルと同じ"
+                            "フォルダへ書き出してFBXへ埋め込み"
+                            "ました。", "ok")
+                    else:
+                        self._post_to_ui(
+                            self.log,
+                            "警告: 書き出せたテクスチャが0件です。"
+                            "元のFBXにテクスチャが含まれているか、"
+                            "同じフォルダ以下に画像があるか確認して"
+                            "ください。", "warning")
+                elif line.startswith("FBX_TEXTURE_SAVE_FAILED"):
+                    self._post_to_ui(self.log, line, "warning")
+            return_code = process.wait()
+        except OSError as error:
+            return False, f"Blender変換に失敗しました: {error}"
+        errors = [line for line in output_lines
+                  if line.startswith("FBX_ERROR ")]
+        if errors:
+            return False, errors[-1][len("FBX_ERROR "):]
+        if return_code == 0 and output_path.exists() and \
+                output_path.stat().st_size > 0:
+            return True, ""
+        tail = output_lines[-1] if output_lines else ""
+        return False, (f"Blender変換に失敗しました"
+                       f"（終了コード {return_code}）"
+                       + (f": {tail}" if tail else ""))
+
     def convert_fbx(self, source_path):
         source_value = self.get_value(source_path)
         if not source_value:
@@ -6931,18 +7151,43 @@ class TunerApp:
             self.editor_settings["modelViewerPath"] = str(viewer)
             self.save_editor_settings()
         fbx_path = self.resolve_path(source_value)
-        try:
-            # ビューアのコマンドライン変換は確認できないため、
-            # FBXを開いた状態で起動し、保存は手動手順として案内する。
-            subprocess.Popen([str(viewer), str(fbx_path)],
-                             cwd=str(self.repository_root))
-        except OSError as error:
-            self.log(f"DxLibModelViewerを起動できません: {error}", "error")
+        blender = self.find_blender()
+        if blender is not None and fbx_path.suffix.lower() == ".fbx":
+            # 銃などのFBXは、テクスチャがサブフォルダ参照や
+            # 未接続マテリアルのままだとビューア／MV1へ埋め込まれず
+            # 白くなる。VRM変換と同じ対策（テクスチャ書き出し・
+            # 標準マテリアル接続・FBX埋め込み）を先に通す。
+            embedded = fbx_path.with_name(
+                fbx_path.stem + "_embedded.fbx")
+            self.log("Blenderでテクスチャを埋め込んだFBXへ"
+                     "整えてからビューアを開きます…")
+
+            def worker():
+                success, reason = self._run_blender_fbx_embed(
+                    blender, fbx_path, embedded)
+                target = embedded if success else fbx_path
+                if success:
+                    self._post_to_ui(
+                        self.set_value, source_path,
+                        self.to_relative_path(embedded),
+                        record_history=False)
+                    self._post_to_ui(
+                        self.log,
+                        "テクスチャ埋め込みFBXを用意しました: "
+                        + self.to_relative_path(embedded), "ok")
+                else:
+                    self._post_to_ui(
+                        self.log,
+                        "テクスチャ埋め込みに失敗したため元のFBXで"
+                        f"開きます: {reason}", "warning")
+                self._post_to_ui(self._open_model_viewer, viewer, target)
+
+            threading.Thread(target=worker, daemon=True).start()
             return
-        self.log(f"DxLibModelViewerを起動しました: {viewer}", "ok")
-        self.log("手順: モデルが開けたらメニューから .mv1 形式で"
-                 "assets/models/ 配下へ保存し、エディタの"
-                 "「変換後MV1を選ぶ」でそのファイルを指定してください。")
+        self.log("Blenderが見つからないため、テクスチャ埋め込みを"
+                 "行わずに開きます。白くなる場合はBlenderを入れて"
+                 "ください。", "warning")
+        self._open_model_viewer(viewer, fbx_path)
         self.log("アニメーション用FBXも同じ手順で変換し、各スロットへ"
                  "割り当ててください。")
 
