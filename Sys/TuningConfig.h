@@ -108,6 +108,10 @@ struct EnemyTuning {
     EnemyTypeTuning melee{0.024f, TuningVector3{}, 70.0f, 4.7f, 12.0f, 1.35f, 0.45f, 1.85f};
     EnemyTypeTuning shooter{0.025f, TuningVector3{}, 85.0f, 3.4f, 10.0f, 2.2f, 0.45f, 1.85f};
     EnemyTypeTuning heavy{0.037f, TuningVector3{}, 280.0f, 2.3f, 26.0f, 2.0f, 0.75f, 2.7f};
+    int meleeAttackTokenLimit = 2;   ///< 同時に攻撃できる近接・大型の上限。
+    int shooterAttackTokenLimit = 2; ///< 同時に攻撃できる射撃型の上限（別枠）。
+    float playerSeparationGap = 0.35f; ///< プレイヤーと重ならないための隙間。
+    float enemySeparationGap = 0.35f;  ///< 敵同士が重ならないための隙間。
     SpringBonesTuning springBones;
 };
 

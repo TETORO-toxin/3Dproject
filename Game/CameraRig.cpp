@@ -64,27 +64,66 @@ float RaycastCapsuleDistance(const VECTOR& origin, const VECTOR& direction,
     if (closestDistance >= keepOut) {
         return -1.0f;
     }
+    // 起点（プレイヤー側ピボット）が既にカプセルの内側にある敵は対象外。
+    // 囲まれた状態でこれを拾うと寄せ距離が0付近まで潰れ、敵が動くたびに
+    // 目標位置が跳ねてカメラが暴走する。避けようがない相手は無視し、
+    // 手前の敵と壁だけで寄せを決める。
+    {
+        const float originAxisRate =
+            axisLengthSq > 0.000001f
+                ? std::clamp(axisBetween / axisLengthSq, 0.0f, 1.0f)
+                : 0.0f;
+        const VECTOR originAxisPoint =
+            VAdd(bottom, VScale(axis, originAxisRate));
+        if (VSize(VSub(origin, originAxisPoint)) < keepOut) {
+            return -1.0f;
+        }
+    }
     // 最接近点より手前でカプセルの膨らみへ入る分だけ戻す。
     const float backOff = std::sqrt(std::max(
         0.0f, keepOut * keepOut - closestDistance * closestDistance));
     return std::max(0.0f, rayRate - backOff);
 }
 
-/// @brief 壁と敵カプセルのうち、最も手前の衝突距離を返す。
-float NearestObstacleDistance(
+/// @brief 最も手前の衝突。壁か敵かで寄せ方の強さを変えるため区別する。
+struct ObstacleHit {
+    float distance = -1.0f; ///< 衝突距離。無ければ-1。
+    bool isEnemy = false;   ///< 敵カプセルによる衝突か。
+};
+
+/// @brief 壁と敵カプセルのうち、最も手前の衝突を返す。
+/// @details 敵は最も手前の1体だけが効く。複数敵に囲まれても寄せ先が
+///          毎フレーム切り替わらないよう、壁と敵で下限と速度を分ける。
+ObstacleHit NearestObstacle(
     const VECTOR& origin, const VECTOR& direction, float maxDistance,
     const std::vector<CameraObstacleCapsule>& capsules)
 {
-    float nearest = Arena::RaycastDistance(origin, direction, maxDistance);
+    ObstacleHit nearest;
+    nearest.distance =
+        Arena::RaycastDistance(origin, direction, maxDistance);
     for (const CameraObstacleCapsule& capsule : capsules) {
         const float hit = RaycastCapsuleDistance(
             origin, direction, maxDistance, capsule.bottom, capsule.top,
             capsule.radius);
-        if (hit >= 0.0f && (nearest < 0.0f || hit < nearest)) {
-            nearest = hit;
+        if (hit >= 0.0f &&
+            (nearest.distance < 0.0f || hit < nearest.distance)) {
+            nearest.distance = hit;
+            nearest.isEnemy = true;
         }
     }
     return nearest;
+}
+
+/// @brief 衝突からカメラが入れる距離を求める。
+/// @details 敵相手では下限を高く保ち、囲まれてもカメラがプレイヤーへ
+///          潰れて跳ね回らないようにする。壁は従来どおり手前まで寄せる。
+float AllowedDistance(const ObstacleHit& hit, float desiredDistance)
+{
+    if (hit.distance < 0.0f) {
+        return desiredDistance;
+    }
+    const float minimum = hit.isEnemy ? 1.4f : 0.35f;
+    return std::clamp(hit.distance - 0.45f, minimum, desiredDistance);
 }
 } // namespace
 
@@ -409,37 +448,43 @@ void CameraRig::Update(const VECTOR& playerPosition,
         if (desiredDistance > 0.0001f && !isFrozenAbovePlayer_) {
             const VECTOR direction =
                 VScale(toDesired, 1.0f / desiredDistance);
-            const float hitDistance = NearestObstacleDistance(
+            const ObstacleHit hit = NearestObstacle(
                 pivotPosition, direction, desiredDistance,
                 obstacleCapsules_);
             const float allowedDistance =
-                hitDistance >= 0.0f
-                    ? std::clamp(hitDistance - 0.45f, 0.35f,
-                                 desiredDistance)
-                    : desiredDistance;
+                AllowedDistance(hit, desiredDistance);
             if (collisionLimit_ < 0.0f ||
                 !std::isfinite(collisionLimit_)) {
                 collisionLimit_ = allowedDistance;
             } else if (allowedDistance < collisionLimit_) {
                 // 壁へ近づくときは速めに、ただし一瞬では切り替えない。
+                // 敵は動くため、寄せを遅くして相手の移動に振り回され
+                // ないようにする。
+                const float approachRate = hit.isEnemy ? 8.0f : 18.0f;
+                const float approachSpeed = hit.isEnemy ? 6.0f : 20.0f;
                 const float step =
                     (collisionLimit_ - allowedDistance) *
-                    (1.0f - std::exp(-18.0f * deltaTime));
+                    (1.0f - std::exp(-approachRate * deltaTime));
                 collisionLimit_ -=
-                    std::min(step, 20.0f * deltaTime + 0.001f);
+                    std::min(step, approachSpeed * deltaTime + 0.001f);
                 collisionLimit_ =
                     std::max(collisionLimit_, allowedDistance);
-            } else if (allowedDistance > collisionLimit_ + 0.15f) {
-                // 壁から離れたらゆっくり戻す。0.15mの不感帯で
-                // 境界付近の往復を止める。
-                // 壁が無くなった場合は少し速く戻し、構え解除や
+            } else if (allowedDistance >
+                       collisionLimit_ + (hit.isEnemy ? 0.35f : 0.15f)) {
+                // 離れたらゆっくり戻す。不感帯で境界付近の往復を止める。
+                // 敵相手では不感帯を広くし、囲まれた状態で寄せと戻しが
+                // 交互に効いて跳ねるのを防ぐ。
+                // 障害物が無くなった場合は少し速く戻し、構え解除や
                 // 旋回で距離が戻るまで長く待たせない。
-                const float releaseRate = hitDistance >= 0.0f ? 5.0f : 9.0f;
+                const float releaseRate =
+                    hit.distance >= 0.0f ? (hit.isEnemy ? 3.0f : 5.0f)
+                                          : 9.0f;
+                const float releaseSpeed = hit.isEnemy ? 4.0f : 12.0f;
                 const float step =
                     (allowedDistance - collisionLimit_) *
                     (1.0f - std::exp(-releaseRate * deltaTime));
                 collisionLimit_ +=
-                    std::min(step, 12.0f * deltaTime + 0.001f);
+                    std::min(step, releaseSpeed * deltaTime + 0.001f);
                 collisionLimit_ =
                     std::min(collisionLimit_, allowedDistance);
             }
@@ -492,8 +537,13 @@ void CameraRig::Update(const VECTOR& playerPosition,
             const float speed = VSize(velocity_);
             // 構え中や壁・敵に挟まれた状態では速度上限を下げ、
             // ばねが跳ね回って暴走しないようにする。
+            // 衝突で距離が潰れている間はさらに上限を下げ、囲まれた
+            // 状態でばねの速度が溜まって跳ね回らないようにする。
+            const bool isConstrained =
+                collisionLimit_ >= 0.0f && collisionLimit_ < 2.5f;
             const float kMaximumCameraSpeed =
-                aimRate > 0.001f ? 16.0f : 35.0f;
+                isConstrained ? 8.0f
+                              : (aimRate > 0.001f ? 16.0f : 35.0f);
             if (speed > kMaximumCameraSpeed) {
                 velocity_ =
                     VScale(velocity_, kMaximumCameraSpeed / speed);
@@ -510,15 +560,24 @@ void CameraRig::Update(const VECTOR& playerPosition,
         if (cameraDistance > 0.0001f) {
             const VECTOR direction =
                 VScale(toCamera, 1.0f / cameraDistance);
-            const float hitDistance = NearestObstacleDistance(
+            const ObstacleHit hit = NearestObstacle(
                 pivotPosition, direction, cameraDistance,
                 obstacleCapsules_);
-            if (hitDistance >= 0.0f) {
-                const float safeDistance = std::clamp(
-                    hitDistance - 0.45f, 0.35f, cameraDistance);
+            if (hit.distance >= 0.0f) {
+                const float safeDistance =
+                    AllowedDistance(hit, cameraDistance);
                 if (safeDistance < cameraDistance) {
-                    position_ = VAdd(pivotPosition,
-                                     VScale(direction, safeDistance));
+                    // 壁は即座に手前へ戻す。敵は動く相手なので即時
+                    // スナップせず、速度上限付きで寄せて跳ねを防ぐ。
+                    const float correctedDistance =
+                        hit.isEnemy
+                            ? std::max(safeDistance,
+                                       cameraDistance -
+                                           (6.0f * deltaTime + 0.001f))
+                            : safeDistance;
+                    position_ = VAdd(
+                        pivotPosition,
+                        VScale(direction, correctedDistance));
                     const float velocityAlongWall =
                         VDot(velocity_, direction);
                     if (velocityAlongWall > 0.0f) {

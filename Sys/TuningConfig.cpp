@@ -698,6 +698,19 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.enemy.shooter =
         ReadEnemyType(enemyTypes, "shooter", values.enemy.shooter);
     values.enemy.heavy = ReadEnemyType(enemyTypes, "heavy", values.enemy.heavy);
+    values.enemy.meleeAttackTokenLimit = static_cast<int>(ReadNumber(
+        enemy, "meleeAttackTokenLimit",
+        static_cast<float>(values.enemy.meleeAttackTokenLimit), 1.0f, 16.0f));
+    values.enemy.shooterAttackTokenLimit = static_cast<int>(ReadNumber(
+        enemy, "shooterAttackTokenLimit",
+        static_cast<float>(values.enemy.shooterAttackTokenLimit), 1.0f,
+        16.0f));
+    values.enemy.playerSeparationGap = ReadNumber(
+        enemy, "playerSeparationGap", values.enemy.playerSeparationGap,
+        0.0f, 2.0f);
+    values.enemy.enemySeparationGap = ReadNumber(
+        enemy, "enemySeparationGap", values.enemy.enemySeparationGap, 0.0f,
+        2.0f);
     values.enemy.springBones = ReadSpringBones(enemy);
 
     const JsonValue* gun = FindChild(&root, "gun");
