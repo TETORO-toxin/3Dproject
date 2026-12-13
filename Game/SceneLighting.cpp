@@ -118,13 +118,22 @@ void Apply(const TuningValues& tuning, const VECTOR& focusPosition,
     const VECTOR toLight = DirectionToLight(lights);
     ChangeLightTypeDir(VScale(toLight, -1.0f));
     SetLightEnable(TRUE);
-    // 頂点色へ焼き込んだ明るさと重なるため、方向光は控えめにする。
-    SetLightDifColor(
-        ScaledColor(lights.directionalColor, 0.55f * lights.directionalIntensity));
-    SetLightAmbColor(
-        ScaledColor(lights.ambientColor, 0.30f * lights.ambientIntensity));
-    SetGlobalAmbientLight(
-        ScaledColor(lights.ambientColor, 0.35f * lights.ambientIntensity));
+    // 頂点色へ焼き込んだ明るさが基準になるため、ライティング全体の
+    // 倍率は1前後に収める。環境光を厚くして影の中や光の当たらない面が
+    // 黒く潰れないようにし、影の濃さは環境光の下限で調整する。
+    const float brightness = std::clamp(lights.brightness, 0.2f, 3.0f);
+    const float shadowStrength =
+        std::clamp(lights.shadowStrength, 0.0f, 1.0f);
+    SetLightDifColor(ScaledColor(lights.directionalColor,
+                                 0.45f * lights.directionalIntensity *
+                                     brightness));
+    SetLightAmbColor(ScaledColor(lights.ambientColor,
+                                 0.25f * lights.ambientIntensity *
+                                     brightness));
+    SetGlobalAmbientLight(ScaledColor(
+        lights.ambientColor,
+        (0.85f - 0.45f * shadowStrength) * lights.ambientIntensity *
+            brightness));
 
     if (!EnsurePointLightHandles()) {
         return;
@@ -147,7 +156,7 @@ void Apply(const TuningValues& tuning, const VECTOR& focusPosition,
         const PointLightCandidate& candidate =
             kPointLights[static_cast<size_t>(order[static_cast<size_t>(slot)])];
         const int handle = g_pointLightHandles[static_cast<size_t>(slot)];
-        const float intensity = lights.pointLightIntensity *
+        const float intensity = lights.pointLightIntensity * brightness *
                                 (candidate.isPulsing ? pulse : 1.0f);
         SetLightPositionHandle(handle, candidate.position);
         SetLightRangeAttenHandle(handle, lights.pointLightRange, 1.25f,

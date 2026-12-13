@@ -458,6 +458,8 @@ def default_config():
             "shadowAreaSize": 64.0,
             "pointLightIntensity": 0.85,
             "pointLightRange": 30.0,
+            "brightness": 1.0,
+            "shadowStrength": 0.55,
         },
         "spawnPoints": [
             _vec(0, 0.8, 31), _vec(25.5, 2.4, 14),
@@ -512,7 +514,7 @@ def default_config():
             "sourcePath": "shaders/postprocess.hlsl",
             "strength": 1.0,
             "threshold": 0.58,
-            "vignette": 0.52,
+            "vignette": 0.34,
             "tintColor": _color(255, 255, 255),
             "quality": 1,
             "resolutionScale": 0.5,
@@ -524,7 +526,7 @@ def default_config():
             "vignetteEnabled": True,
             "gradeEnabled": True,
             "saturation": 1.05,
-            "contrast": 1.12,
+            "contrast": 1.04,
             "temperature": 0.14,
             "grainEnabled": True,
             "grainStrength": 0.05,
@@ -2471,6 +2473,10 @@ class TunerApp:
                          ("lights", "pointLightIntensity"), 0, 3, 0.05)
         self._number_row(shadow, "点光源の有効距離（m）",
                          ("lights", "pointLightRange"), 4, 80, 1)
+        self._number_row(shadow, "全体の明るさ",
+                         ("lights", "brightness"), 0.2, 3, 0.05)
+        self._number_row(shadow, "影の濃さ",
+                         ("lights", "shadowStrength"), 0, 1, 0.01)
         self._note(shadow, "重い場合は影の解像度を下げるか、影を切って"
                            "ください。点光源は非常灯・端末・反応炉のうち"
                            "プレイヤーに近い2つが有効になります。")
@@ -3378,8 +3384,8 @@ class TunerApp:
                        "eventStrength": 0.7, "quality": 1},
             "standard": {"strength": 1.0, "bloomStrength": 0.65,
                          "threshold": 0.58, "chromaticStrength": 0.35,
-                         "vignette": 0.52, "saturation": 1.05,
-                         "contrast": 1.12, "temperature": 0.14,
+                         "vignette": 0.34, "saturation": 1.05,
+                         "contrast": 1.04, "temperature": 0.14,
                          "grainStrength": 0.05, "distortionStrength": 0.35,
                          "eventStrength": 1.0, "quality": 1},
             "vivid": {"strength": 1.25, "bloomStrength": 0.95,
