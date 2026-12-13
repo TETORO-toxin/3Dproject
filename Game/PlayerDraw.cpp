@@ -26,35 +26,49 @@ constexpr int kCoinSegments = 36;
 /// @brief カメラとの距離からモデルの不透明度を求める。
 /// @details カメラがモデル内部へ入り込むと画面が塞がるため、
 ///          近距離ではフェードして視界を確保する。
-int CalculateDrawAlpha(const VECTOR& playerPosition, const CameraRig* camera)
+int CalculateDrawAlpha(const VECTOR& playerPosition,
+                       const CameraRig* camera, float capsuleRadius,
+                       float capsuleHeight)
 {
     if (camera == nullptr) {
         return 255;
     }
-    const VECTOR cameraPosition = camera->GetPosition();
-    const float offsetX = cameraPosition.x - playerPosition.x;
-    const float offsetY = cameraPosition.y - playerPosition.y;
-    const float offsetZ = cameraPosition.z - playerPosition.z;
-
-    constexpr float kHalfWidth = 0.34f;
-    constexpr float kHeight = 1.7f;
-    const bool isInsideModel = std::abs(offsetX) <= kHalfWidth * 0.9f &&
-                               std::abs(offsetZ) <= kHalfWidth * 0.9f &&
-                               offsetY >= 0.0f && offsetY <= kHeight * 1.05f;
-    if (isInsideModel) {
+    // 揺れ込みの描画位置で判定する。ばね位置だけ見ると、揺れで
+    // モデルへ入ったフレームに内部が見えてしまう。
+    const VECTOR cameraPosition = camera->GetDrawPosition();
+    const float radius = std::clamp(capsuleRadius, 0.15f, 1.2f);
+    const float height = std::clamp(capsuleHeight, 0.8f, 3.5f);
+    const VECTOR bottom =
+        VAdd(playerPosition, VGet(0.0f, radius, 0.0f));
+    const VECTOR top = VAdd(
+        playerPosition,
+        VGet(0.0f, std::max(radius, height - radius), 0.0f));
+    const VECTOR axis = VSub(top, bottom);
+    const float axisLengthSq = VDot(axis, axis);
+    const float rate = axisLengthSq > 0.000001f
+                           ? std::clamp(VDot(VSub(cameraPosition, bottom),
+                                             axis) /
+                                            axisLengthSq,
+                                        0.0f, 1.0f)
+                           : 0.0f;
+    const VECTOR closest = VAdd(bottom, VScale(axis, rate));
+    const float distance = VSize(VSub(cameraPosition, closest));
+    if (!std::isfinite(distance)) {
         return 0;
     }
-
-    const float distance = VSize(VSub(cameraPosition, playerPosition));
-    constexpr float kFadeStartDistance = 2.0f;
-    constexpr float kFadeEndDistance = 0.6f;
-    if (distance >= kFadeStartDistance) {
+    // カプセル表面から離れるほど濃くする。壁際でカメラが寄った場合は
+    // モデル内部や極端なアップで画面を塞がないよう早めに消す。
+    const float fadeEndDistance = radius + 0.18f;
+    const float fadeStartDistance = radius + 1.25f;
+    if (distance >= fadeStartDistance) {
         return 255;
     }
     const float ratio = std::clamp(
-        (distance - kFadeEndDistance) / (kFadeStartDistance - kFadeEndDistance),
+        (distance - fadeEndDistance) /
+            (fadeStartDistance - fadeEndDistance),
         0.0f, 1.0f);
-    return static_cast<int>(255.0f * ratio + 0.5f);
+    const float smoothRatio = ratio * ratio * (3.0f - 2.0f * ratio);
+    return static_cast<int>(255.0f * smoothRatio + 0.5f);
 }
 
 /// @brief モデルが無い場合の代替表示として箱を描く。
@@ -613,7 +627,9 @@ void AddForwardPrism(PolygonBuffer& buffer, const VECTOR& startCenter,
 void Player::Draw() const
 {
     const PlayerTuning& tuning = tuningConfig_->GetValues().player;
-    SetDrawBlendMode(DX_BLENDMODE_ALPHA, CalculateDrawAlpha(position_, camera_));
+    const int drawAlpha = CalculateDrawAlpha(
+        position_, camera_, GetCapsuleRadius(), GetCapsuleHeight());
+    SetDrawBlendMode(DX_BLENDMODE_ALPHA, drawAlpha);
     if (baseModelHandle_ != -1) {
         const VECTOR forward =
             VGet(std::sin(currentYaw_), 0.0f, std::cos(currentYaw_));
@@ -659,13 +675,13 @@ void Player::Draw() const
             const float rimScale = tuning.scale * 1.018f;
             MV1SetScale(baseModelHandle_,
                         VGet(rimScale, rimScale, rimScale));
-            SetDrawBlendMode(DX_BLENDMODE_ADD,
-                             static_cast<int>(rimStrength * 36.0f));
+            SetDrawBlendMode(
+                DX_BLENDMODE_ADD,
+                static_cast<int>(rimStrength * 36.0f * drawAlpha / 255.0f));
             MV1DrawModel(baseModelHandle_);
             MV1SetScale(baseModelHandle_,
                         VGet(tuning.scale, tuning.scale, tuning.scale));
-            SetDrawBlendMode(DX_BLENDMODE_ALPHA,
-                             CalculateDrawAlpha(position_, camera_));
+            SetDrawBlendMode(DX_BLENDMODE_ALPHA, drawAlpha);
         }
         MV1DrawModel(baseModelHandle_);
         SetUseBackCulling(TRUE);

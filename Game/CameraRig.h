@@ -71,6 +71,9 @@ public:
     /// @brief カメラ位置。
     VECTOR GetPosition() const { return position_; }
 
+    /// @brief 揺れ込みの描画位置。近接フェードの判定に使う。
+    VECTOR GetDrawPosition() const { return drawPosition_; }
+
     /// @brief 注視点へ向かうベクトル（正規化しない）。
     VECTOR GetForwardVector() const { return VSub(targetPosition_, position_); }
 
@@ -93,6 +96,13 @@ public:
         obstacleCapsules_ = capsules;
     }
 
+    /// @brief プレイヤーカプセルの実寸を渡す。カメラのめり込み回避に使う。
+    void SetPlayerCapsule(float radius, float height)
+    {
+        playerCapsuleRadius_ = radius;
+        playerCapsuleHeight_ = height;
+    }
+
 private:
     const TuningConfig* tuningConfig_ = nullptr; ///< 借用。所有者はSceneManager。
     VECTOR position_ = VGet(0.0f, 3.4f, -9.5f);
@@ -106,8 +116,6 @@ private:
     float pitch_ = 0.12f;
     bool hasMouseCenter_ = false;
 
-    // 真上に固定された状態では入力とばねを止め、視点の暴れを防ぐ。
-    bool isFrozenAbovePlayer_ = false;
     bool wasTrackingTarget_ = false;
     float fieldOfView_ = 1.08f;
     float shakeTimer_ = 0.0f;
@@ -129,4 +137,6 @@ private:
     bool hasSmoothedAim_ = false;
     float smoothedCoinZoomRate_ = 0.0f;
     std::vector<CameraObstacleCapsule> obstacleCapsules_;
+    float playerCapsuleRadius_ = 0.45f;
+    float playerCapsuleHeight_ = 1.85f;
 };
