@@ -129,14 +129,14 @@ void Apply(const TuningValues& tuning, const VECTOR& focusPosition,
     const float shadowStrength =
         std::clamp(lights.shadowStrength, 0.0f, 1.0f);
     SetLightDifColor(ScaledColor(lights.directionalColor,
-                                 0.45f * lights.directionalIntensity *
+                                 0.65f * lights.directionalIntensity *
                                      brightness));
     SetLightAmbColor(ScaledColor(lights.ambientColor,
-                                 0.25f * lights.ambientIntensity *
+                                 0.45f * lights.ambientIntensity *
                                      brightness));
     SetGlobalAmbientLight(ScaledColor(
         lights.ambientColor,
-        (0.85f - 0.45f * shadowStrength) * lights.ambientIntensity *
+        (1.15f - 0.65f * shadowStrength) * lights.ambientIntensity *
             brightness));
 
     if (!EnsurePointLightHandles()) {
@@ -170,7 +170,12 @@ void Apply(const TuningValues& tuning, const VECTOR& focusPosition,
                               std::clamp(candidate.green * intensity, 0.0f, 1.0f),
                               std::clamp(candidate.blue * intensity, 0.0f, 1.0f),
                               1.0f));
-        SetLightAmbColorHandle(handle, GetColorF(0.0f, 0.0f, 0.0f, 1.0f));
+        SetLightAmbColorHandle(
+            handle,
+            GetColorF(std::clamp(candidate.red * intensity * 0.18f, 0.0f, 1.0f),
+                      std::clamp(candidate.green * intensity * 0.18f, 0.0f, 1.0f),
+                      std::clamp(candidate.blue * intensity * 0.18f, 0.0f, 1.0f),
+                      1.0f));
         SetLightEnableHandle(handle, TRUE);
     }
 }

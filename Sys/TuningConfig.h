@@ -353,8 +353,8 @@ struct LightsTuning {
     float shadowAreaSize = 64.0f; ///< 影を描く範囲の一辺（m）。
     float pointLightIntensity = 0.85f; ///< 非常灯・端末・反応炉の点光源の強さ。
     float pointLightRange = 30.0f; ///< 点光源の有効距離（m）。
-    float brightness = 1.0f; ///< 方向光・環境光・点光源へ掛ける全体の明るさ。
-    float shadowStrength = 0.55f; ///< 影の濃さ。0で薄く、1で濃い。
+    float brightness = 1.15f; ///< 方向光・環境光・点光源へ掛ける全体の明るさ。
+    float shadowStrength = 0.30f; ///< 影の濃さ。0で薄く、1で濃い。
     float modelRimLightStrength = 0.35f; ///< モデル輪郭光の強さ。0で無効。
     bool textureFilterEnabled = true; ///< バイリニア補間で質感を滑らかにする。
 };

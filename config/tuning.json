@@ -4332,7 +4332,7 @@
       "green": 226,
       "blue": 205
     },
-    "ambientIntensity": 0.3125,
+    "ambientIntensity": 0.62,
     "directionalYawDegrees": -35.0,
     "directionalPitchDegrees": 50.0,
     "directionalColor": {
@@ -4340,7 +4340,7 @@
       "green": 190,
       "blue": 150
     },
-    "directionalIntensity": 0.5,
+    "directionalIntensity": 0.8,
     "neonColor": {
       "red": 255,
       "green": 235,
@@ -4354,8 +4354,8 @@
     "shadowAreaSize": 64.0,
     "pointLightIntensity": 0.85,
     "pointLightRange": 30.0,
-    "brightness": 3,
-    "shadowStrength": 0,
+    "brightness": 1.15,
+    "shadowStrength": 0.3,
     "modelRimLightStrength": 0.8958333333333333,
     "textureFilterEnabled": true
   },
