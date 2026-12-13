@@ -377,6 +377,22 @@ std::string ReadString(const JsonValue* parent, const char* key,
     return child->string;
 }
 
+std::vector<std::string> ReadStringArray(const JsonValue* parent,
+                                         const char* key)
+{
+    std::vector<std::string> result;
+    const JsonValue* child = FindChild(parent, key);
+    if (child == nullptr || child->type != JsonValue::Type::Array) {
+        return result;
+    }
+    for (const JsonValue& item : child->array) {
+        if (item.type == JsonValue::Type::String && !item.string.empty()) {
+            result.push_back(item.string);
+        }
+    }
+    return result;
+}
+
 bool ReadBool(const JsonValue* parent, const char* key, bool fallback)
 {
     const JsonValue* child = FindChild(parent, key);
@@ -736,6 +752,7 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.gun.modelPath = ReadString(gun, "modelPath", values.gun.modelPath);
     values.gun.modelSourcePath =
         ReadString(gun, "modelSourcePath", values.gun.modelSourcePath);
+    values.gun.texturePaths = ReadStringArray(gun, "texturePaths");
     values.gun.offset = ReadVector(gun, "offset", values.gun.offset, 5.0f);
     values.gun.rotationDegrees =
         ReadVector(gun, "rotationDegrees", values.gun.rotationDegrees, 360.0f);
