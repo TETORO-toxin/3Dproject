@@ -900,6 +900,22 @@ void TitleScene::DrawOverlay()
                                       ? "3 WAVES - STANDARD ARENA COMBAT"
                                   : modeMenuIndex_ == 1 ? rushDescription
                                                         : "RETURN TO TITLE MENU";
+        {
+            // 選択中モードのハイスコアを説明文の上に表示する。
+            char highScoreBuffer[64];
+            const int highScore = modeMenuIndex_ == 1 ? rushHighScore_
+                                                      : normalHighScore_;
+            std::snprintf(highScoreBuffer, sizeof(highScoreBuffer),
+                          "HIGH SCORE  %d", highScore);
+            if (modeMenuIndex_ != 2) {
+                UiDraw::DrawText(centerX, layout.Scale(532.0f),
+                                 highScoreBuffer, UiDraw::ColorGold(),
+                                 UiDraw::FontRole::Body, scale,
+                                 static_cast<int>(255.0f *
+                                                  EaseInOut(transitionRate_)),
+                                 UiDraw::TextAlign::Center);
+            }
+        }
         UiDraw::DrawText(centerX, layout.Scale(566.0f), description,
                          modeMenuIndex_ == 1 ? GetColor(255, 120, 110)
                                              : UiDraw::ColorMuted(),

@@ -90,6 +90,13 @@ public:
     /// @brief 決定済みのモード。
     GameMode GetSelectedMode() const { return selectedMode_; }
 
+    /// @brief モード別ハイスコアをモード選択画面へ表示する。
+    void SetHighScores(int normalHighScore, int rushHighScore)
+    {
+        normalHighScore_ = normalHighScore;
+        rushHighScore_ = rushHighScore;
+    }
+
     /// @brief ロゴ着地やモード決定の演出が発生したかを取り出す。
     /// @details ポストプロセスの発光に使う。取り出すと旗は下りる。
     bool ConsumeAccentEvent()
@@ -162,6 +169,8 @@ private:
     int mainMenuIndex_ = 0;
     int modeMenuIndex_ = 0;
     GameMode selectedMode_ = GameMode::Normal;
+    int normalHighScore_ = 0; ///< モード選択に表示する通常ハイスコア。
+    int rushHighScore_ = 0;   ///< モード選択に表示するラッシュハイスコア。
 
     bool introCoinSoundPlayed_ = false;
     bool accentEventPending_ = false; ///< 演出連動用の旗。

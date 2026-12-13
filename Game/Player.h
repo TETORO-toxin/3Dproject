@@ -77,6 +77,33 @@ public:
                       const std::vector<std::unique_ptr<Enemy>>& enemies,
                       Enemy* preferredTarget);
 
+    /// @brief 敵弾のスナップショット1件。コイン連鎖での反射判定に使う。
+    struct EnemyBulletSnapshot {
+        int sourceIndex = -1; ///< SceneManager側の弾一覧での位置。
+        VECTOR position = VGet(0.0f, 0.0f, 0.0f);
+        float damage = 0.0f;
+    };
+    /// @brief コイン連鎖で反射した敵弾1件。SceneManagerが引き取る。
+    struct ReflectedBullet {
+        int sourceIndex = -1; ///< 元の敵弾を消すための位置。
+        VECTOR position = VGet(0.0f, 0.0f, 0.0f);
+        VECTOR velocity = VGet(0.0f, 0.0f, 0.0f);
+        float damage = 0.0f;
+    };
+    /// @brief 現在の敵弾一覧を渡す。UpdateCombatの前に毎フレーム呼ぶ。
+    void SetEnemyBulletSnapshot(
+        const std::vector<EnemyBulletSnapshot>& bullets)
+    {
+        enemyBulletSnapshot_ = bullets;
+    }
+    /// @brief 反射した敵弾を取り出す。取り出すと空になる。
+    std::vector<ReflectedBullet> ConsumeReflectedBullets()
+    {
+        std::vector<ReflectedBullet> reflected;
+        reflected.swap(reflectedBullets_);
+        return reflected;
+    }
+
     /// @brief ダメージを受ける。無敵中や死亡時は無効。
     /// @return 実際にダメージを受けた場合はtrue。
     bool TakeDamage(float damage);
@@ -453,6 +480,8 @@ private:
     int omenSoundPlayedCount_ = 0;
     float omenSoundTimer_ = 0.0f; ///< 次の予兆音までの残り秒。
     float omenSoundInterval_ = 0.0f;
+    std::vector<EnemyBulletSnapshot> enemyBulletSnapshot_; ///< 敵弾の写し。
+    std::vector<ReflectedBullet> reflectedBullets_; ///< 反射済み敵弾。
     float shootCooldownTimer_ = 0.0f;
     float shootBufferTimer_ = 0.0f; ///< 押し直しを射撃間隔まで保持する先行入力。
     bool isAimHeld_ = false;
