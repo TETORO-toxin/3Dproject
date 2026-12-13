@@ -81,6 +81,9 @@ struct PlayerTuning {
     float dodgeSpeed = 24.0f;
     float dodgeDurationSeconds = 0.24f;
     float maxHitPoints = 100.0f;
+    float capsuleRadius = 0.42f; ///< 当たり判定カプセルの半径（メートル）。
+    float capsuleHeight = 1.8f;  ///< 当たり判定カプセルの全高（メートル）。
+    bool capsuleAutoFit = true;  ///< モデル実寸からカプセルを自動決定するか。
     SpringBonesTuning springBones;
 };
 
@@ -94,6 +97,7 @@ struct EnemyTypeTuning {
     float attackCooldownSeconds = 1.35f;
     float capsuleRadius = 0.45f; ///< 被弾カプセルの半径（メートル）。
     float capsuleHeight = 1.85f; ///< 被弾カプセルの全高（メートル）。
+    bool capsuleAutoFit = true;  ///< モデル実寸からカプセルを自動決定するか。
 };
 
 /// @brief 敵モデルとアニメーションの設定。
@@ -255,6 +259,9 @@ struct AudioTuning {
     AudioFileTuning loadingStart;
     AudioFileTuning loadingComplete;
     AudioFileTuning battleStart;
+    AudioFileTuning justShot; ///< ジャスト発射音（重低音＋金属貫通）。
+    AudioFileTuning coinReloadSuccess; ///< コイン専用リロード成功音。
+    float slowLowPassStrength = 1.0f; ///< スロー時のBGMローパス近似の強さ。0で無効。
 };
 
 /// @brief Effekseerエフェクト1つ分の設定。空欄ならコード描画を使う。
@@ -350,6 +357,9 @@ struct WaveTuning {
     int meleeCount = 0;
     int shooterCount = 0;
     int heavyCount = 0;
+    // -1は旧設定向けの自動編成。0以上なら設定どおり出す。
+    int shieldCount = -1;
+    int bossCount = -1;
 };
 
 /// @brief ポストプロセス用ピクセルシェーダーの設定。
@@ -387,6 +397,12 @@ struct ShaderTuning {
     float titleEffectStrength = 1.0f;
     float vfxAmount = 1.0f; ///< 自前VFX（火花・煙・衝撃波・塵）の量。0で無効。
     float justInvertStrength = 1.0f; ///< ジャスト時の色反転の強さ。
+    bool toneMappingEnabled = true; ///< 露出とトーンカーブの色調。
+    float exposure = 1.0f; ///< 露出。1で標準、上げると明るく白飛びしにくい。
+    bool depthOfFieldEnabled = true; ///< 構え時の被写界深度。
+    float depthOfFieldStrength = 0.35f; ///< 背景ぼかしの強さ。0で無効。
+    bool motionBlurEnabled = true; ///< 回避・高速移動時の残像。
+    float motionBlurStrength = 0.5f; ///< 残像の強さ。0で無効。
 };
 
 /// @brief UI要素1つ分の表示設定。位置は基準解像度でのピクセルオフセット。
@@ -460,6 +476,8 @@ struct GameplayTuning {
     int scorePerDefeat = 1000;
     int scorePerJust = 500;
     int scorePerCombo = 100;
+    float hitStopScale = 1.0f; ///< ヒットストップの長さ倍率。
+    float shakeScale = 1.0f;   ///< 画面揺れの強さ倍率。
     bool showDebugHud = false; // Debugビルドでのみ表示する
     bool showFps = false;
 };
@@ -580,7 +598,8 @@ struct TuningValues {
         {30.0f, 0.0f, -28.0f}, {-30.0f, 0.0f, -14.0f}, {-28.0f, 0.0f, 28.0f},
         {28.0f, 0.0f, 28.0f}, {0.0f, 0.45f, -31.0f},
     };
-    std::vector<WaveTuning> waves{{4, 0, 0}, {3, 2, 0}, {3, 2, 1}};
+    std::vector<WaveTuning> waves{{4, 1, 0, 0, 0}, {2, 2, 0, 2, 0},
+                                  {2, 1, 1, 1, 1}};
     ShaderTuning shader;
     UiTuning ui;
     TitleTuning title;
