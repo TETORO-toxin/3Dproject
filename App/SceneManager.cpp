@@ -771,14 +771,19 @@ Enemy* SceneManager::FindLockOnCandidate() const
         if (enemy->IsDead()) {
             continue;
         }
-        VECTOR toEnemy = VSub(enemy->GetPosition(), playerPosition);
+        // ロックオン判定も被弾カプセル基準にする。距離はカプセル表面
+        // までとし、大型敵は少し遠くからでも対象になる。
+        VECTOR toEnemy = VSub(enemy->GetChestPosition(), playerPosition);
         toEnemy.y = 0.0f;
-        const float distance = VSize(toEnemy);
-        if (distance < 0.001f || distance > kLockOnRange) {
+        const float centerDistance = VSize(toEnemy);
+        const float distance =
+            std::max(0.0f, centerDistance - enemy->GetCapsuleRadius());
+        if (centerDistance < 0.001f || distance > kLockOnRange) {
             continue;
         }
         const float forwardDot =
-            (cameraForward.x * toEnemy.x + cameraForward.z * toEnemy.z) / distance;
+            (cameraForward.x * toEnemy.x + cameraForward.z * toEnemy.z) /
+            centerDistance;
         if (forwardDot < kLockOnMinimumForwardDot) {
             continue;
         }
@@ -1386,7 +1391,9 @@ void SceneManager::DrawBattleHud() const
             layout.screenHeight - margin - ammoPanelHeight;
         const unsigned int ammoColor =
             isEmpty ? UiDraw::ColorRed()
-            : player_->GetMagazineAmmo() <= 3 ? UiDraw::ColorGold()
+            : player_->GetMagazineAmmo() <=
+                      std::max(1, player_->GetMagazineCapacity() / 4)
+                  ? UiDraw::ColorGold()
                                               : UiDraw::ColorText();
         UiDraw::DrawSlantedPanel(ammoPanelX, ammoPanelY, ammoPanelWidth,
                                  ammoPanelHeight, layout.Scale(10.0f),
@@ -1856,7 +1863,8 @@ void SceneManager::UpdatePreview(const InputState& input, float rawDeltaTime)
     previewInput.isAimHeld = input.isAimHeld;
     previewInput.isShootHeld = input.isShootHeld ||
                               CheckHitKey(KEY_INPUT_Z) != 0;
-    previewInput.isShootPressed = input.isShootPressed;
+    previewInput.isShootPressed =
+        input.isShootPressed || isKeyPressed(KEY_INPUT_Z);
     previewInput.isCoinThrowPressed = input.isCoinThrowPressed;
     previewInput.isReloadPressed = input.isReloadPressed;
     player_->UpdatePreviewAnimation(rawDeltaTime);

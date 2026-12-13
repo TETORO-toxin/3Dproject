@@ -100,7 +100,9 @@
         "hitPoints": 70.0,
         "moveSpeed": 4.7,
         "attackDamage": 12.0,
-        "attackCooldownSeconds": 1.35
+        "attackCooldownSeconds": 1.35,
+        "capsuleRadius": 0.45,
+        "capsuleHeight": 1.85
       },
       "shooter": {
         "scale": 0.025,
@@ -112,7 +114,9 @@
         "hitPoints": 85.0,
         "moveSpeed": 3.4,
         "attackDamage": 10.0,
-        "attackCooldownSeconds": 2.2
+        "attackCooldownSeconds": 2.2,
+        "capsuleRadius": 0.45,
+        "capsuleHeight": 1.85
       },
       "heavy": {
         "scale": 0.037,
@@ -124,7 +128,9 @@
         "hitPoints": 280.0,
         "moveSpeed": 2.3,
         "attackDamage": 26.0,
-        "attackCooldownSeconds": 2.0
+        "attackCooldownSeconds": 2.0,
+        "capsuleRadius": 0.75,
+        "capsuleHeight": 2.7
       }
     }
   },
@@ -159,7 +165,7 @@
       "y": 0.0,
       "z": 0.0
     },
-    "magazineCapacity": 12,
+    "magazineCapacity": 6,
     "reloadSeconds": 1.35,
     "fireIntervalSeconds": 0.12,
     "damage": 14.0,

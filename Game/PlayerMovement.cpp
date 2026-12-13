@@ -88,6 +88,7 @@ void Player::ResetForBattle()
     coinRechargeTimer_ = 0.0f;
     coinThrowCooldownTimer_ = 0.0f;
     shootCooldownTimer_ = 0.0f;
+    shootBufferTimer_ = 0.0f;
     isAimHeld_ = false;
     wasAimHeld_ = false;
     aimBlend_ = 0.0f;

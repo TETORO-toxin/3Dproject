@@ -317,16 +317,19 @@ def default_config():
                     "scale": 0.024, "offset": _vec(), "hitPoints": 70.0,
                     "moveSpeed": 4.7, "attackDamage": 12.0,
                     "attackCooldownSeconds": 1.35,
+                    "capsuleRadius": 0.45, "capsuleHeight": 1.85,
                 },
                 "shooter": {
                     "scale": 0.025, "offset": _vec(), "hitPoints": 85.0,
                     "moveSpeed": 3.4, "attackDamage": 10.0,
                     "attackCooldownSeconds": 2.2,
+                    "capsuleRadius": 0.45, "capsuleHeight": 1.85,
                 },
                 "heavy": {
                     "scale": 0.037, "offset": _vec(), "hitPoints": 280.0,
                     "moveSpeed": 2.3, "attackDamage": 26.0,
                     "attackCooldownSeconds": 2.0,
+                    "capsuleRadius": 0.75, "capsuleHeight": 2.7,
                 },
             },
         },
@@ -341,7 +344,7 @@ def default_config():
             "handBoneName": "",
             "handOffset": _vec(),
             "handRotationDegrees": _vec(),
-            "magazineCapacity": 12,
+            "magazineCapacity": 6,
             "reloadSeconds": 1.35,
             "fireIntervalSeconds": 0.12,
             "damage": 14.0,
@@ -600,6 +603,30 @@ def migrate_legacy_scale_and_camera(config):
         config["enemy"]["types"][key]["scale"] = \
             defaults["enemy"]["types"][key]["scale"]
     config["camera"] = defaults["camera"]
+    return True
+
+
+def migrate_legacy_magazine_capacity(config):
+    """旧既定値12発のままの設定だけ6発へ移す。
+
+    銃の他項目も既定値のままであることを条件にし、
+    手で変えた設定は尊重する。
+    """
+    try:
+        gun = config["gun"]
+        legacy = (
+            gun["magazineCapacity"] == 12
+            and gun["reloadSeconds"] == 1.35
+            and gun["fireIntervalSeconds"] == 0.12
+            and gun["damage"] == 14.0
+            and gun["hipSpreadDegrees"] == 3.2
+            and gun["aimMinimumSpreadDegrees"] == 0.12
+            and gun["recoilStrength"] == 1.0)
+    except (KeyError, TypeError):
+        return False
+    if not legacy:
+        return False
+    gun["magazineCapacity"] = default_config()["gun"]["magazineCapacity"]
     return True
 
 
@@ -2038,6 +2065,10 @@ class TunerApp:
             self._number_row(body, "攻撃力", (*base, "attackDamage"), 0, 1000, 1)
             self._number_row(body, "攻撃間隔（秒）",
                              (*base, "attackCooldownSeconds"), 0.05, 10, 0.05)
+            self._number_row(body, "被弾カプセル半径",
+                             (*base, "capsuleRadius"), 0.05, 3.0, 0.01)
+            self._number_row(body, "被弾カプセル高さ",
+                             (*base, "capsuleHeight"), 0.1, 6.0, 0.01)
         self._spring_bones_section(parent, "enemy")
 
     def _inspector_animator(self, parent):
@@ -2167,7 +2198,7 @@ class TunerApp:
                          ("gun", "magazineCapacity"), 1, 999, 1)
         self._number_row(firing, "リロード時間（秒）",
                          ("gun", "reloadSeconds"), 0.05, 10, 0.05)
-        self._number_row(firing, "連射間隔（秒）",
+        self._number_row(firing, "射撃間隔（秒）",
                          ("gun", "fireIntervalSeconds"), 0.01, 5, 0.01)
         self._number_row(firing, "威力", ("gun", "damage"), 0, 10000, 1)
         self._number_row(firing, "反動の強さ",
@@ -8845,6 +8876,9 @@ print('MIXAMO_OK ' + str(os.path.getsize(destination)), flush=True)
                 if migrate_legacy_scale_and_camera(self.config):
                     self.log("旧既定値のモデル寸法とカメラを新しい既定値へ"
                              "移しました。保存すると設定へ残ります。", "ok")
+                if migrate_legacy_magazine_capacity(self.config):
+                    self.log("旧既定値の装填数を6発へ移しました。"
+                             "保存すると設定へ残ります。", "ok")
                 self.log(f"設定を読み込みました: {self.config_path}", "ok")
             except (OSError, ValueError) as error:
                 self.config = default_config()

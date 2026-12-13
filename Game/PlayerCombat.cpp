@@ -67,11 +67,27 @@ Enemy* SelectReflectCandidate(const VECTOR& coinPosition,
         }
         const VECTOR chestPosition = enemy->GetChestPosition();
         const VECTOR difference = VSub(chestPosition, coinPosition);
-        const float distanceSquared = VDot(difference, difference);
-        if (distanceSquared > range * range) {
+        // 反射範囲は胸までの距離ではなく、カプセル表面までの距離で見る。
+        const VECTOR capsuleBottom = enemy->GetCapsuleBottom();
+        const VECTOR capsuleAxis =
+            VSub(enemy->GetCapsuleTop(), capsuleBottom);
+        const float axisLengthSquared = VDot(capsuleAxis, capsuleAxis);
+        const float axisRate =
+            axisLengthSquared > 0.0f
+                ? std::clamp(VDot(VSub(coinPosition, capsuleBottom),
+                                  capsuleAxis) /
+                                 axisLengthSquared,
+                             0.0f, 1.0f)
+                : 0.0f;
+        const VECTOR closestPoint =
+            VAdd(capsuleBottom, VScale(capsuleAxis, axisRate));
+        const VECTOR toClosest = VSub(closestPoint, coinPosition);
+        const float surfaceDistance =
+            std::max(0.0f, VSize(toClosest) - enemy->GetCapsuleRadius());
+        if (surfaceDistance > range) {
             continue;
         }
-        const float distance = std::sqrt(distanceSquared);
+        const float distance = surfaceDistance;
         const float horizontalLength =
             std::sqrt(difference.x * difference.x + difference.z * difference.z);
         const float forwardDot =
@@ -222,9 +238,7 @@ void Player::UpdateReticleTarget(
         if (!enemy || enemy->IsDead()) {
             continue;
         }
-        const float distance = RaySphereDistance(
-            origin, direction, enemy->GetChestPosition(),
-            enemy->GetHitRadius());
+        const float distance = enemy->RaycastCapsule(origin, direction);
         if (distance >= 0.0f && distance < bestDistance &&
             (obstacleDistance < 0.0f || distance <= obstacleDistance + 0.2f)) {
             bestDistance = distance;
@@ -530,9 +544,7 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
         if (!enemy || enemy->IsDead()) {
             continue;
         }
-        const VECTOR center = enemy->GetChestPosition();
-        const float distance = RaySphereDistance(
-            origin, direction, center, enemy->GetHitRadius());
+        const float distance = enemy->RaycastCapsule(origin, direction);
         if (distance >= 0.0f && distance < enemyDistance) {
             enemyDistance = distance;
             hitEnemy = enemy.get();
@@ -635,6 +647,7 @@ void Player::UpdateCombat(float rawDeltaTime,
                           Enemy* preferredTarget)
 {
     shootCooldownTimer_ = std::max(0.0f, shootCooldownTimer_ - rawDeltaTime);
+    shootBufferTimer_ = std::max(0.0f, shootBufferTimer_ - rawDeltaTime);
     coinThrowCooldownTimer_ =
         std::max(0.0f, coinThrowCooldownTimer_ - rawDeltaTime);
     muzzleFlashTimer_ = std::max(0.0f, muzzleFlashTimer_ - rawDeltaTime);
@@ -803,9 +816,17 @@ void Player::UpdateCombat(float rawDeltaTime,
     }
 
     UpdateReticleTarget(enemies);
-    if (input.isShootHeld && !IsDodging() && shootCooldownTimer_ <= 0.0f) {
+    // 1回のクリックで1回だけ撃つ。長押しでは連射せず、押し直しが要る。
+    // 射撃間隔中に押した分は短時間だけ先行入力として保持し、
+    // 最速の連打でも間隔を守って次の1発へつなげる。
+    if (input.isShootPressed && !IsDodging()) {
+        shootBufferTimer_ = 0.15f;
+    }
+    if (shootBufferTimer_ > 0.0f && !IsDodging() &&
+        shootCooldownTimer_ <= 0.0f) {
+        shootBufferTimer_ = 0.0f;
         if (IsReloading()) {
-            if (input.isShootPressed && audioManager_ != nullptr) {
+            if (audioManager_ != nullptr) {
                 audioManager_->Play(SoundEffect::DryFire);
             }
         } else if (magazineAmmo_ <= 0) {

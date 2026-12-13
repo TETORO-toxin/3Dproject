@@ -388,12 +388,13 @@ private:
     float coinThrowCooldownTimer_ = 0.0f;
     float coinSlowMotionTimer_ = 0.0f;
     float shootCooldownTimer_ = 0.0f;
+    float shootBufferTimer_ = 0.0f; ///< 押し直しを射撃間隔まで保持する先行入力。
     bool isAimHeld_ = false;
     bool wasAimHeld_ = false;
     float aimBlend_ = 0.0f;
     float reticleSpreadDegrees_ = 3.2f;
     ReticleTarget reticleTarget_ = ReticleTarget::None;
-    int magazineAmmo_ = 12;
+    int magazineAmmo_ = 6;
     float reloadTimer_ = 0.0f;
     float reloadDurationSeconds_ = 1.35f;
     float shootActionTimer_ = 0.0f;

@@ -92,6 +92,8 @@ struct EnemyTypeTuning {
     float moveSpeed = 4.7f;
     float attackDamage = 12.0f;
     float attackCooldownSeconds = 1.35f;
+    float capsuleRadius = 0.45f; ///< 被弾カプセルの半径（メートル）。
+    float capsuleHeight = 1.85f; ///< 被弾カプセルの全高（メートル）。
 };
 
 /// @brief 敵モデルとアニメーションの設定。
@@ -103,9 +105,9 @@ struct EnemyTuning {
     AnimationTuning idle{"assets/models/NX_idle.mv1", 0.0f};
     AnimationTuning move{"assets/models/NX_move2.mv1", 0.0f};
     AnimationTuning attack{"assets/models/NX_attack.mv1", 0.0f};
-    EnemyTypeTuning melee{0.024f, TuningVector3{}, 70.0f, 4.7f, 12.0f, 1.35f};
-    EnemyTypeTuning shooter{0.025f, TuningVector3{}, 85.0f, 3.4f, 10.0f, 2.2f};
-    EnemyTypeTuning heavy{0.037f, TuningVector3{}, 280.0f, 2.3f, 26.0f, 2.0f};
+    EnemyTypeTuning melee{0.024f, TuningVector3{}, 70.0f, 4.7f, 12.0f, 1.35f, 0.45f, 1.85f};
+    EnemyTypeTuning shooter{0.025f, TuningVector3{}, 85.0f, 3.4f, 10.0f, 2.2f, 0.45f, 1.85f};
+    EnemyTypeTuning heavy{0.037f, TuningVector3{}, 280.0f, 2.3f, 26.0f, 2.0f, 0.75f, 2.7f};
     SpringBonesTuning springBones;
 };
 
@@ -121,7 +123,7 @@ struct GunTuning {
     std::string handBoneName; ///< 空欄なら候補名から自動で探す。
     TuningVector3 handOffset;
     TuningVector3 handRotationDegrees;
-    int magazineCapacity = 12;
+    int magazineCapacity = 6;
     float reloadSeconds = 1.35f;
     float fireIntervalSeconds = 0.12f;
     float damage = 14.0f;

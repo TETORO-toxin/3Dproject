@@ -427,6 +427,13 @@ EnemyTypeTuning ReadEnemyType(const JsonValue* parent, const char* key,
     result.attackCooldownSeconds = ReadNumber(
         child, "attackCooldownSeconds", fallback.attackCooldownSeconds,
         0.05f, 30.0f);
+    result.capsuleRadius = ReadNumber(
+        child, "capsuleRadius", fallback.capsuleRadius, 0.05f, 3.0f);
+    result.capsuleHeight = ReadNumber(
+        child, "capsuleHeight", fallback.capsuleHeight, 0.1f, 6.0f);
+    // 高さが直径より小さいとカプセルが球より潰れるため下限をそろえる。
+    result.capsuleHeight =
+        std::max(result.capsuleHeight, result.capsuleRadius * 2.0f);
     return result;
 }
 
@@ -1233,6 +1240,19 @@ TuningValues ValuesFromJson(const JsonValue& root)
         std::abs(values.camera.normalHeight - 1.7f) < 0.0001f &&
         std::abs(values.camera.lockOnMinimumDistance - 9.5f) < 0.0001f &&
         std::abs(values.camera.lockOnMaximumDistance - 13.0f) < 0.0001f;
+    // 旧既定値12発のままの設定だけ6発へ移す。銃の他項目も既定値の
+    // ままであることを条件にし、手で変えた設定は尊重する。
+    const bool isLegacyMagazineCapacity =
+        values.gun.magazineCapacity == 12 &&
+        std::abs(values.gun.reloadSeconds - 1.35f) < 0.0001f &&
+        std::abs(values.gun.fireIntervalSeconds - 0.12f) < 0.0001f &&
+        std::abs(values.gun.damage - 14.0f) < 0.0001f &&
+        std::abs(values.gun.hipSpreadDegrees - 3.2f) < 0.0001f &&
+        std::abs(values.gun.aimMinimumSpreadDegrees - 0.12f) < 0.0001f &&
+        std::abs(values.gun.recoilStrength - 1.0f) < 0.0001f;
+    if (isLegacyMagazineCapacity) {
+        values.gun.magazineCapacity = TuningValues{}.gun.magazineCapacity;
+    }
     if (isLegacyScaleAndCamera) {
         const TuningValues defaults;
         values.player.scale = defaults.player.scale;

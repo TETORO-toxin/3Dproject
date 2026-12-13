@@ -33,7 +33,7 @@ inline constexpr float kCoinReflectRange = 16.0f;
 /// @brief 射撃レイがコインに当たる判定半径（m）。見た目より甘くする。
 inline constexpr float kCoinHitRadius = 0.85f;
 
-/// @brief 射撃の連射間隔（秒）。
+/// @brief 射撃間隔（秒）。単発式でもこの間隔は守る。
 inline constexpr float kShootIntervalSeconds = 0.12f;
 /// @brief 射撃レイの最大到達距離（m）。
 inline constexpr float kShootRange = 80.0f;
