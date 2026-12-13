@@ -968,6 +968,13 @@ TuningValues ValuesFromJson(const JsonValue& root)
         audioEffects, "loadingComplete", values.audio.loadingComplete);
     values.audio.battleStart =
         ReadAudioFile(audioEffects, "battleStart", values.audio.battleStart);
+    values.audio.justShot =
+        ReadAudioFile(audioEffects, "justShot", values.audio.justShot);
+    values.audio.coinReloadSuccess = ReadAudioFile(
+        audioEffects, "coinReloadSuccess", values.audio.coinReloadSuccess);
+    values.audio.slowLowPassStrength = ReadNumber(
+        audio, "slowLowPassStrength", values.audio.slowLowPassStrength,
+        0.0f, 2.0f);
 
     const JsonValue* effects = FindChild(&root, "effects");
     values.effects.muzzle = ReadEffect(effects, "muzzle", values.effects.muzzle);
@@ -1348,6 +1355,20 @@ TuningValues ValuesFromJson(const JsonValue& root)
         ReadNumber(shader, "titleEffectStrength", values.shader.titleEffectStrength, 0.0f, 2.0f);
     values.shader.vfxAmount =
         ReadNumber(shader, "vfxAmount", values.shader.vfxAmount, 0.0f, 2.0f);
+    values.shader.toneMappingEnabled = ReadBool(
+        shader, "toneMappingEnabled", values.shader.toneMappingEnabled);
+    values.shader.exposure =
+        ReadNumber(shader, "exposure", values.shader.exposure, 0.25f, 3.0f);
+    values.shader.depthOfFieldEnabled = ReadBool(
+        shader, "depthOfFieldEnabled", values.shader.depthOfFieldEnabled);
+    values.shader.depthOfFieldStrength = ReadNumber(
+        shader, "depthOfFieldStrength",
+        values.shader.depthOfFieldStrength, 0.0f, 2.0f);
+    values.shader.motionBlurEnabled = ReadBool(
+        shader, "motionBlurEnabled", values.shader.motionBlurEnabled);
+    values.shader.motionBlurStrength = ReadNumber(
+        shader, "motionBlurStrength", values.shader.motionBlurStrength,
+        0.0f, 2.0f);
     values.shader.justInvertStrength = ReadNumber(
         shader, "justInvertStrength", values.shader.justInvertStrength,
         0.0f, 2.0f);

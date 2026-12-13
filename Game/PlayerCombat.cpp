@@ -667,7 +667,7 @@ void Player::FinishCoinReload(bool isSuccess)
                                        availableCoinCount_ + recovery);
     }
     if (audioManager_ != nullptr) {
-        audioManager_->Play(isSuccess ? SoundEffect::ReloadComplete
+        audioManager_->Play(isSuccess ? SoundEffect::CoinReloadSuccess
                                       : SoundEffect::DryFire,
                             isSuccess ? 1.0f : 0.7f);
     }
@@ -821,7 +821,7 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
 
         if (audioManager_ != nullptr) {
             audioManager_->Play(SoundEffect::CoinHit);
-            audioManager_->Play(isJust ? SoundEffect::JustReflect
+            audioManager_->Play(isJust ? SoundEffect::JustShot
                                        : SoundEffect::Reflect);
         }
         if (effectManager_ != nullptr) {

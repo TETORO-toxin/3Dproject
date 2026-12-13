@@ -47,6 +47,10 @@ struct PostProcessParameters {
     float resolutionHeight;
     float inverseWidth;
     float inverseHeight;
+    float exposure;      ///< 露出。トーンマッピングに使う。
+    float toneMapping;   ///< トーンマッピングの有効量。
+    float depthOfField;  ///< 被写界深度の強さ。
+    float motionBlur;    ///< 残像の強さ（シェーダー側は放射ブラー近似）。
 };
 
 bool HasExtension(const std::string& path, const char* extension)
@@ -113,6 +117,10 @@ void ShaderManager::ReleaseResources()
         DeleteGraph(bloomSmallHandle_);
         bloomSmallHandle_ = -1;
     }
+    if (previousScreenHandle_ != -1) {
+        DeleteGraph(previousScreenHandle_);
+        previousScreenHandle_ = -1;
+    }
     if (constantBufferHandle_ != -1) {
         DeleteShaderConstantBuffer(constantBufferHandle_);
         constantBufferHandle_ = -1;
@@ -171,7 +179,8 @@ bool ShaderManager::IsActive() const
            isPreviewOverride_;
 }
 
-void ShaderManager::UpdateEffects(float deltaTime, float slowMotionAmount)
+void ShaderManager::UpdateEffects(float deltaTime, float slowMotionAmount,
+                                  float aimAmount, float motionAmount)
 {
     elapsedSeconds_ += deltaTime;
     const float decay = std::exp(-deltaTime * 6.0f);
@@ -186,6 +195,10 @@ void ShaderManager::UpdateEffects(float deltaTime, float slowMotionAmount)
     const float follow = 1.0f - std::exp(-deltaTime * 8.0f);
     slowMotionAmount_ +=
         (Clamp01(slowMotionAmount) - slowMotionAmount_) * follow;
+    aimAmount_ += (Clamp01(aimAmount) - aimAmount_) * follow;
+    motionAmount_ +=
+        (Clamp01(motionAmount) - motionAmount_) *
+        (1.0f - std::exp(-deltaTime * 12.0f));
 
     // FPSが落ちたらブルームの段数を落とし、戻ったら段階的に復帰する。
     if (deltaTime > 0.0001f) {
@@ -304,6 +317,7 @@ bool ShaderManager::EnsureBuffers(int width, int height)
     bloomSmallHandle_ =
         MakeScreen(std::max(32, bloomWidth / 2),
                    std::max(32, bloomHeight / 2), FALSE);
+    previousScreenHandle_ = MakeScreen(bloomWidth, bloomHeight, FALSE);
     screenWidth_ = width;
     screenHeight_ = height;
     bloomWidth_ = bloomWidth;
@@ -615,6 +629,16 @@ void ShaderManager::CompositeWorld()
             parameters->resolutionHeight = static_cast<float>(height);
             parameters->inverseWidth = 1.0f / static_cast<float>(width);
             parameters->inverseHeight = 1.0f / static_cast<float>(height);
+            parameters->exposure = shader.exposure;
+            parameters->toneMapping = shader.toneMappingEnabled ? 1.0f : 0.0f;
+            parameters->depthOfField =
+                shader.depthOfFieldEnabled
+                    ? aimAmount_ * shader.depthOfFieldStrength
+                    : 0.0f;
+            parameters->motionBlur =
+                shader.motionBlurEnabled
+                    ? motionAmount_ * shader.motionBlurStrength
+                    : 0.0f;
             UpdateShaderConstantBuffer(constantBufferHandle_);
             SetShaderConstantBuffer(constantBufferHandle_,
                                     DX_SHADERTYPE_PIXEL, 0);
@@ -648,6 +672,31 @@ void ShaderManager::CompositeWorld()
         SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
     }
 
+    // 被写界深度と残像。シェーダーの有無によらず近似描画で出すため、
+    // .pso未コンパイル時も構え時の背景ぼかしと回避の残像が効く。
+    if (shader.depthOfFieldEnabled) {
+        DrawDepthOfField(width, height,
+                         aimAmount_ * shader.depthOfFieldStrength);
+    }
+    if (shader.motionBlurEnabled) {
+        DrawMotionAfterimage(width, height,
+                             motionAmount_ * shader.motionBlurStrength);
+    }
+    if (pixelShaderHandle_ == -1 && shader.toneMappingEnabled &&
+        std::abs(shader.exposure - 1.0f) > 0.01f) {
+        // 露出の近似。明るくする場合は加算、暗くする場合は黒を重ねる。
+        const float amount = std::clamp(
+            std::abs(shader.exposure - 1.0f) * 0.35f, 0.0f, 0.5f);
+        SetDrawBlendMode(shader.exposure > 1.0f ? DX_BLENDMODE_ADD
+                                                : DX_BLENDMODE_ALPHA,
+                         ToAlpha(amount));
+        DrawBox(0, 0, width, height,
+                shader.exposure > 1.0f ? GetColor(255, 248, 235)
+                                       : GetColor(0, 0, 0),
+                TRUE);
+        SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    }
+
     const float bloomStrength =
         shader.bloomStrength * shader.strength *
         (1.0f + bloomPulse_ * 1.6f);
@@ -664,6 +713,64 @@ void ShaderManager::CompositeWorld()
     SetUseBackCulling(TRUE);
     SetUseZBuffer3D(TRUE);
     SetWriteZBuffer3D(TRUE);
+}
+
+void ShaderManager::DrawDepthOfField(int width, int height, float strength)
+{
+    // 深度バッファを使わない近似。縮小＋ガウスでぼかした像を、
+    // 画面周辺ほど濃く重ね、中央（照準付近）は鮮明に残す。
+    if (strength <= 0.01f || bloomHandle_ == -1) {
+        return;
+    }
+    SetDrawScreen(bloomHandle_);
+    ClearDrawScreen();
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    DrawExtendGraph(0, 0, bloomWidth_, bloomHeight_, screenHandle_, FALSE);
+    SetDrawScreen(DX_SCREEN_BACK);
+    GraphFilter(bloomHandle_, DX_GRAPH_FILTER_GAUSS, 16, 200);
+    const float amount = std::clamp(strength, 0.0f, 1.0f);
+    // 周辺の帯を段階的に濃くする。
+    constexpr int kSteps = 10;
+    const int maxDepth = std::min(width, height) / 2;
+    for (int step = 0; step < kSteps; ++step) {
+        const float rate = static_cast<float>(step) / kSteps;
+        const int inset = static_cast<int>(maxDepth * rate);
+        const int alpha = ToAlpha(amount * 0.85f * (1.0f - rate));
+        if (alpha <= 0) {
+            continue;
+        }
+        SetDrawBlendMode(DX_BLENDMODE_ALPHA, alpha);
+        const int band = maxDepth / kSteps + 1;
+        DrawExtendGraph(0, inset, width, inset + band, bloomHandle_, FALSE);
+        DrawExtendGraph(0, height - inset - band, width, height - inset,
+                        bloomHandle_, FALSE);
+        DrawExtendGraph(inset, inset, inset + band, height - inset,
+                        bloomHandle_, FALSE);
+        DrawExtendGraph(width - inset - band, inset, width - inset,
+                        height - inset, bloomHandle_, FALSE);
+    }
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+}
+
+void ShaderManager::DrawMotionAfterimage(int width, int height,
+                                         float strength)
+{
+    // 前フレームの縮小像を薄く重ねる残像。回避や高速移動の間だけ効く。
+    if (previousScreenHandle_ == -1) {
+        return;
+    }
+    if (strength > 0.01f) {
+        SetDrawBlendMode(DX_BLENDMODE_ADD,
+                         ToAlpha(std::clamp(strength, 0.0f, 1.0f) * 0.35f));
+        DrawExtendGraph(0, 0, width, height, previousScreenHandle_, FALSE);
+        SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    }
+    // 次フレーム用に現在の世界像を保存する。
+    SetDrawScreen(previousScreenHandle_);
+    ClearDrawScreen();
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    DrawExtendGraph(0, 0, bloomWidth_, bloomHeight_, screenHandle_, FALSE);
+    SetDrawScreen(DX_SCREEN_BACK);
 }
 
 void ShaderManager::EndFrame(float elapsedSeconds)

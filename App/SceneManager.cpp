@@ -403,8 +403,10 @@ void SceneManager::Update()
                          isCoinSlowMotion ? 1.0f : 0.0f);
 
     // ポストプロセスの演出量を進め、発生イベントを検知する。
-    shaderManager_.UpdateEffects(rawDeltaTime,
-                                 isCoinSlowMotion ? 1.0f : 0.0f);
+    shaderManager_.UpdateEffects(
+        rawDeltaTime, isCoinSlowMotion ? 1.0f : 0.0f,
+        player_ != nullptr ? player_->GetAimBlend() : 0.0f,
+        player_ != nullptr && player_->IsDodging() ? 1.0f : 0.0f);
     if (player_ != nullptr) {
         if (player_->GetJustCount() > previousJustCount_) {
             shaderManager_.TriggerJustEffect();

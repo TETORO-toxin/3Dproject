@@ -259,6 +259,9 @@ struct AudioTuning {
     AudioFileTuning loadingStart;
     AudioFileTuning loadingComplete;
     AudioFileTuning battleStart;
+    AudioFileTuning justShot; ///< ジャスト発射音（重低音＋金属貫通）。
+    AudioFileTuning coinReloadSuccess; ///< コイン専用リロード成功音。
+    float slowLowPassStrength = 1.0f; ///< スロー時のBGMローパス近似の強さ。0で無効。
 };
 
 /// @brief Effekseerエフェクト1つ分の設定。空欄ならコード描画を使う。
@@ -392,6 +395,12 @@ struct ShaderTuning {
     float titleEffectStrength = 1.0f;
     float vfxAmount = 1.0f; ///< 自前VFX（火花・煙・衝撃波・塵）の量。0で無効。
     float justInvertStrength = 1.0f; ///< ジャスト時の色反転の強さ。
+    bool toneMappingEnabled = true; ///< 露出とトーンカーブの色調。
+    float exposure = 1.0f; ///< 露出。1で標準、上げると明るく白飛びしにくい。
+    bool depthOfFieldEnabled = true; ///< 構え時の被写界深度。
+    float depthOfFieldStrength = 0.6f; ///< 背景ぼかしの強さ。0で無効。
+    bool motionBlurEnabled = true; ///< 回避・高速移動時の残像。
+    float motionBlurStrength = 0.5f; ///< 残像の強さ。0で無効。
 };
 
 /// @brief UI要素1つ分の表示設定。位置は基準解像度でのピクセルオフセット。

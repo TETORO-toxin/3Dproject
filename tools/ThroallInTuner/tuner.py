@@ -109,6 +109,8 @@ AUDIO_EFFECT_KEYS = [
     ("loadingStart", "ロード開始"),
     ("loadingComplete", "ロード完了"),
     ("battleStart", "戦闘開始"),
+    ("justShot", "ジャスト発射音"),
+    ("coinReloadSuccess", "コインリロード成功"),
 ]
 
 EFFECT_KEYS = [
@@ -420,6 +422,7 @@ def default_config():
         "audio": {
             "bgm": {"title": _audio(), "battle": _audio()},
             "effects": {key: _audio() for key, _label in AUDIO_EFFECT_KEYS},
+            "slowLowPassStrength": 1.0,
         },
         "effects": {key: _effect() for key, _label in EFFECT_KEYS},
         "arena": {
@@ -556,6 +559,12 @@ def default_config():
             "titleEffectStrength": 1.0,
             "vfxAmount": 1.0,
             "justInvertStrength": 1.0,
+            "toneMappingEnabled": True,
+            "exposure": 1.0,
+            "depthOfFieldEnabled": True,
+            "depthOfFieldStrength": 0.6,
+            "motionBlurEnabled": True,
+            "motionBlurStrength": 0.5,
         },
     }
 
@@ -2704,6 +2713,8 @@ class TunerApp:
         self._draw_waveform()
         self._audio_rows(parent, "BGM（タイトル）", ("audio", "bgm", "title"))
         self._audio_rows(parent, "BGM（戦闘）", ("audio", "bgm", "battle"))
+        self._number_row(parent, "スロー時のBGMローパス",
+                         ("audio", "slowLowPassStrength"), 0, 2, 0.05)
         for key, label in AUDIO_EFFECT_KEYS:
             self._audio_rows(parent, label, ("audio", "effects", key))
 
@@ -3578,6 +3589,18 @@ class TunerApp:
                          ("shader", "vfxAmount"), 0, 2, 0.05)
         self._number_row(events, "ジャスト時の色反転",
                          ("shader", "justInvertStrength"), 0, 2, 0.05)
+        self._checkbox_row(events, "トーンマッピング",
+                        ("shader", "toneMappingEnabled"))
+        self._number_row(events, "露出",
+                         ("shader", "exposure"), 0.25, 3, 0.05)
+        self._checkbox_row(events, "被写界深度（構え時）",
+                        ("shader", "depthOfFieldEnabled"))
+        self._number_row(events, "被写界深度の強さ",
+                         ("shader", "depthOfFieldStrength"), 0, 2, 0.05)
+        self._checkbox_row(events, "残像（回避時）",
+                        ("shader", "motionBlurEnabled"))
+        self._number_row(events, "残像の強さ",
+                         ("shader", "motionBlurStrength"), 0, 2, 0.05)
 
         files = self._section(parent, "シェーダーファイル")
         self._path_row(files, "コンパイル済み（.pso）", ("shader", "path"),

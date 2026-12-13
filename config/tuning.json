@@ -400,8 +400,17 @@
       "battleStart": {
         "path": "",
         "volume": 1.0
+      },
+      "justShot": {
+        "path": "",
+        "volume": 1.0
+      },
+      "coinReloadSuccess": {
+        "path": "",
+        "volume": 1.0
       }
-    }
+    },
+    "slowLowPassStrength": 1.0
   },
   "effects": {
     "muzzle": {
@@ -1260,7 +1269,13 @@
     "styleEffectStrength": 1.0,
     "titleEffectStrength": 1.0,
     "vfxAmount": 1.0,
-    "justInvertStrength": 1.0
+    "justInvertStrength": 1.0,
+    "toneMappingEnabled": true,
+    "exposure": 1.0,
+    "depthOfFieldEnabled": true,
+    "depthOfFieldStrength": 0.6,
+    "motionBlurEnabled": true,
+    "motionBlurStrength": 0.5
   },
   "animator": {
     "player": {
