@@ -398,7 +398,7 @@ struct ShaderTuning {
     bool toneMappingEnabled = true; ///< 露出とトーンカーブの色調。
     float exposure = 1.0f; ///< 露出。1で標準、上げると明るく白飛びしにくい。
     bool depthOfFieldEnabled = true; ///< 構え時の被写界深度。
-    float depthOfFieldStrength = 0.6f; ///< 背景ぼかしの強さ。0で無効。
+    float depthOfFieldStrength = 0.35f; ///< 背景ぼかしの強さ。0で無効。
     bool motionBlurEnabled = true; ///< 回避・高速移動時の残像。
     float motionBlurStrength = 0.5f; ///< 残像の強さ。0で無効。
 };

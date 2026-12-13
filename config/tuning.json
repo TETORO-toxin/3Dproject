@@ -1273,7 +1273,7 @@
     "toneMappingEnabled": true,
     "exposure": 1.0,
     "depthOfFieldEnabled": true,
-    "depthOfFieldStrength": 0.6,
+    "depthOfFieldStrength": 0.35,
     "motionBlurEnabled": true,
     "motionBlurStrength": 0.5
   },
