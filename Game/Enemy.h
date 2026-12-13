@@ -22,6 +22,8 @@ enum class EnemyType {
     Melee,
     Shooter,
     Heavy,
+    Shield, ///< 正面の通常射撃を跳ね返す盾持ち。コイン跳弾が有効。
+    Boss,   ///< 大型の発展形。攻撃準備中のジャストで大ダウンする。
 };
 
 /// @brief 敵のアニメーション種別。文字列キーではなく列挙型で扱う。
@@ -113,6 +115,15 @@ public:
     bool IsAirborne() const { return isAirborne_; }
     /// @brief 攻撃の予備動作中か。頭上の警告表示に使う。
     bool IsAttacking() const { return attackWindupTimer_ > 0.0f; }
+    /// @brief 盾持ちが指定位置からの通常射撃を正面で受け止めるか。
+    /// @details WEAK・ダウン中は盾を構えられないため無効になる。
+    bool IsShieldBlocking(const VECTOR& fromPosition) const;
+    /// @brief ボスの大ダウン中か。無防備で被ダメージが増える。
+    bool IsDown() const { return downTimer_ > 0.0f; }
+    /// @brief 大ダウンの残り時間。頭上表示に使う。
+    float GetDownTimer() const { return downTimer_; }
+    /// @brief ボスを大ダウンさせる。攻撃の予備動作も中断する。
+    void ApplyDown(float durationSeconds);
     EnemyType GetType() const { return type_; }
     /// @brief 近接攻撃のダメージ。射撃型は弾側で扱う。
     float GetAttackDamage() const;
@@ -226,6 +237,7 @@ private:
     bool isDead_ = false;
     float attackCooldownTimer_ = 1.2f;
     float attackWindupTimer_ = 0.0f;
+    float downTimer_ = 0.0f; ///< ボスの大ダウン残り時間。
     bool isAttackHitPending_ = false;
     bool isShotPending_ = false;
     float strafeDirection_ = 1.0f;

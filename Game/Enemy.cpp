@@ -42,8 +42,26 @@ EnemyStats GetStats(EnemyType type, const TuningConfig& tuningConfig)
     const EnemyTypeTuning& tuning = TypeTuningFor(tuningConfig, type);
     // 停止距離と攻撃範囲はカプセル半径の増減に追従させる。
     const float radiusOffset = tuning.capsuleRadius -
-                               (type == EnemyType::Heavy ? 0.75f : 0.45f);
+                               ((type == EnemyType::Heavy ||
+                                 type == EnemyType::Boss)
+                                    ? 0.75f
+                                    : 0.45f);
     switch (type) {
+    case EnemyType::Shield:
+        // 近接型の数値を土台に少し硬くする。正面の通常射撃は盾で
+        // 跳ね返し、コイン跳弾か背後からの射撃で倒す。
+        return {tuning.hitPoints * 1.5f, tuning.moveSpeed * 0.92f,
+                tuning.scale, 1.55f + radiusOffset, 1.85f + radiusOffset,
+                0.48f, tuning.attackCooldownSeconds, tuning.attackDamage,
+                12.0f, 1.0f, tuning.capsuleRadius, tuning.capsuleHeight};
+    case EnemyType::Boss:
+        // 大型の発展形。攻撃準備を長く取り、ジャストを叩き込む
+        // 機会を作る。WEAKでは打ち上がらず大ダウンする。
+        return {tuning.hitPoints * 3.2f, tuning.moveSpeed * 0.9f,
+                tuning.scale * 1.28f, 2.5f + radiusOffset,
+                3.0f + radiusOffset, 1.15f, tuning.attackCooldownSeconds,
+                tuning.attackDamage * 1.35f, 0.0f, 0.35f,
+                tuning.capsuleRadius + 0.2f, tuning.capsuleHeight + 0.4f};
     case EnemyType::Shooter:
         // 距離を保って撃つ。HPは中程度で、近づかれると下がる。
         return {tuning.hitPoints, tuning.moveSpeed, tuning.scale, 13.0f, 26.0f, 0.65f, tuning.attackCooldownSeconds,
@@ -93,7 +111,10 @@ const EnemyTypeTuning& TypeTuningFor(const TuningConfig& tuningConfig,
     case EnemyType::Shooter:
         return tuning.shooter;
     case EnemyType::Heavy:
+    case EnemyType::Boss:
         return tuning.heavy;
+    case EnemyType::Shield:
+        return tuning.melee;
     case EnemyType::Melee:
     default:
         return tuning.melee;
@@ -124,7 +145,7 @@ Enemy::Enemy(AssetManager& assetManager, const VECTOR& position, EnemyType type,
                                  "assets/models/mirai.mv1"});
     modelHandle_ = assetManager.CreateModelInstance(baseModel);
     if (modelHandle_ != -1) {
-        const float modelScale = TypeTuningFor(*tuningConfig_, type_).scale;
+        const float modelScale = stats.modelScale;
         MV1SetScale(modelHandle_, VGet(modelScale, modelScale, modelScale));
     }
     LoadAnimations(assetManager);
@@ -255,6 +276,20 @@ void Enemy::Update(float deltaTime,
     }
     attackCooldownTimer_ = std::max(0.0f, attackCooldownTimer_ - deltaTime);
     hitFlashTimer_ = std::max(0.0f, hitFlashTimer_ - deltaTime);
+    if (downTimer_ > 0.0f) {
+        // 大ダウン中は移動も攻撃もできない。終わったら短い猶予を置く。
+        downTimer_ = std::max(0.0f, downTimer_ - deltaTime);
+        if (downTimer_ <= 0.0f) {
+            isWeak_ = false;
+            weakGauge_ = 0.0f;
+            attackCooldownTimer_ = std::max(attackCooldownTimer_, 0.8f);
+        }
+        AnimatorParameters parameters;
+        parameters.isGrounded = !isAirborne_;
+        UpdateAnimator(deltaTime, parameters);
+        UpdateAnimation(deltaTime);
+        return;
+    }
 
     // 打ち上げ中は重力で落下し、着地したらWEAK状態を解除する。
     if (isAirborne_) {
@@ -618,11 +653,16 @@ void Enemy::Draw() const
 {
     const EnemyStats stats = GetStats(type_, *tuningConfig_);
     // 足元の色リングで役割を判別できるようにする。
-    const unsigned int typeColor = type_ == EnemyType::Shooter
-                                       ? GetColor(0, 225, 200)
-                                       : (type_ == EnemyType::Heavy
-                                              ? GetColor(255, 150, 42)
-                                              : GetColor(255, 58, 38));
+    const unsigned int typeColor =
+        type_ == EnemyType::Shooter
+            ? GetColor(0, 225, 200)
+            : (type_ == EnemyType::Heavy
+                   ? GetColor(255, 150, 42)
+                   : (type_ == EnemyType::Shield
+                          ? GetColor(255, 210, 80)
+                          : (type_ == EnemyType::Boss
+                                 ? GetColor(255, 40, 160)
+                                 : GetColor(255, 58, 38))));
     constexpr int kRingSegments = 28;
     const float ringRadius = stats.capsuleRadius + 0.4f;
     for (int i = 0; i < kRingSegments; ++i) {
@@ -680,6 +720,64 @@ void Enemy::Draw() const
         }
     }
 #endif
+    if (type_ == EnemyType::Shield && !isWeak_ && downTimer_ <= 0.0f) {
+        // 正面の盾を板ポリゴンで描く。通常射撃が効かない向きが
+        // 一目で分かるよう、金の縁と赤い面で大きく出す。
+        const VECTOR facing = VGet(-std::sin(yaw_), 0.0f, -std::cos(yaw_));
+        const VECTOR side = VGet(facing.z, 0.0f, -facing.x);
+        const VECTOR center = VAdd(
+            VAdd(position_, VScale(facing, stats.capsuleRadius + 0.22f)),
+            VGet(0.0f, stats.capsuleHeight * 0.52f, 0.0f));
+        const float halfWidth = 0.62f;
+        const float halfHeight = stats.capsuleHeight * 0.42f;
+        const VECTOR corners[4] = {
+            VAdd(VAdd(center, VScale(side, -halfWidth)),
+                 VGet(0.0f, -halfHeight, 0.0f)),
+            VAdd(VAdd(center, VScale(side, halfWidth)),
+                 VGet(0.0f, -halfHeight, 0.0f)),
+            VAdd(VAdd(center, VScale(side, halfWidth)),
+                 VGet(0.0f, halfHeight, 0.0f)),
+            VAdd(VAdd(center, VScale(side, -halfWidth)),
+                 VGet(0.0f, halfHeight, 0.0f)),
+        };
+        VERTEX3D vertices[6]{};
+        const int indices[6] = {0, 1, 2, 0, 2, 3};
+        for (int i = 0; i < 6; ++i) {
+            vertices[i].pos = corners[indices[i]];
+            vertices[i].norm = facing;
+            vertices[i].dif = GetColorU8(120, 28, 24, 255);
+            vertices[i].spc = GetColorU8(0, 0, 0, 0);
+            vertices[i].u = 0.0f;
+            vertices[i].v = 0.0f;
+            vertices[i].su = 0.0f;
+            vertices[i].sv = 0.0f;
+        }
+        SetUseBackCulling(FALSE);
+        DrawPolygon3D(vertices, 2, DX_NONE_GRAPH, FALSE);
+        SetUseBackCulling(TRUE);
+        for (int i = 0; i < 4; ++i) {
+            DrawLine3D(corners[i], corners[(i + 1) % 4],
+                       GetColor(255, 210, 80));
+        }
+        DrawLine3D(corners[0], corners[2], GetColor(255, 210, 80));
+        DrawLine3D(corners[1], corners[3], GetColor(255, 210, 80));
+    }
+    if (downTimer_ > 0.0f) {
+        // 大ダウン中は頭上に金の輪を出し、追撃の合図にする。
+        const VECTOR center = VAdd(
+            position_, VGet(0.0f, stats.capsuleHeight + 0.55f, 0.0f));
+        constexpr int kDownSegments = 24;
+        for (int i = 0; i < kDownSegments; ++i) {
+            const float angle0 = DX_PI_F * 2.0f * i / kDownSegments;
+            const float angle1 = DX_PI_F * 2.0f * (i + 1) / kDownSegments;
+            DrawLine3D(
+                VAdd(center, VGet(std::cos(angle0) * 0.7f, 0.0f,
+                                  std::sin(angle0) * 0.7f)),
+                VAdd(center, VGet(std::cos(angle1) * 0.7f, 0.0f,
+                                  std::sin(angle1) * 0.7f)),
+                GetColor(255, 220, 90));
+        }
+    }
     if (hitFlashTimer_ > 0.0f) {
         // 被弾した瞬間だけ白く光らせ、命中を目で追えるようにする。
         const VECTOR center = GetChestPosition();
@@ -696,7 +794,7 @@ void Enemy::Draw() const
     drawPosition.y += typeTuning.offset.y;
     drawPosition = VAdd(drawPosition, VScale(forward, typeTuning.offset.z));
     drawPosition = VAdd(drawPosition, rootMotionCorrection_);
-    const float modelScale = typeTuning.scale;
+    const float modelScale = stats.modelScale;
     const float modelYaw = yaw_ + tuningConfig_->GetValues().enemy
                                       .yawOffsetDegrees *
                                   DX_PI_F / 180.0f;
@@ -889,6 +987,7 @@ bool Enemy::ApplyHit(float damage, float weakGain)
         isDead_ = true;
         isAirborne_ = false;
         isWeak_ = false;
+        downTimer_ = 0.0f;
         attackWindupTimer_ = 0.0f;
         isAttackHitPending_ = false;
         isShotPending_ = false;
@@ -897,10 +996,46 @@ bool Enemy::ApplyHit(float damage, float weakGain)
         return true;
     }
     AddWeakGauge(weakGain);
-    if (isWeak_) {
+    if (isWeak_ && type_ == EnemyType::Boss) {
+        // ボスは打ち上がらない。WEAK満タンで大ダウンになる。
+        if (downTimer_ <= 0.0f) {
+            ApplyDown(3.0f);
+        }
+    } else if (isWeak_) {
         Launch();
     }
     return false;
+}
+
+bool Enemy::IsShieldBlocking(const VECTOR& fromPosition) const
+{
+    if (type_ != EnemyType::Shield || isDead_ || isWeak_ ||
+        downTimer_ > 0.0f || isAirborne_) {
+        return false;
+    }
+    // モデルの正面は yaw の逆向き（facePlayer の π 補正と対応）。
+    const VECTOR facing = VGet(-std::sin(yaw_), 0.0f, -std::cos(yaw_));
+    VECTOR toAttacker = VSub(fromPosition, position_);
+    toAttacker.y = 0.0f;
+    const float length = VSize(toAttacker);
+    if (length <= 0.001f) {
+        return true;
+    }
+    // 正面±60度の範囲だけ盾で受け止める。背後からは通常どおり効く。
+    return VDot(facing, VScale(toAttacker, 1.0f / length)) > 0.5f;
+}
+
+void Enemy::ApplyDown(float durationSeconds)
+{
+    if (isDead_ || durationSeconds <= 0.0f) {
+        return;
+    }
+    downTimer_ = std::max(downTimer_, durationSeconds);
+    attackWindupTimer_ = 0.0f;
+    isAttackHitPending_ = false;
+    isShotPending_ = false;
+    isAirborne_ = false;
+    verticalVelocity_ = 0.0f;
 }
 
 void Enemy::AddWeakGauge(float weakGain)

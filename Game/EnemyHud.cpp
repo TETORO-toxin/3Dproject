@@ -20,6 +20,10 @@ unsigned int HitPointColor(EnemyType type)
         return UiDraw::ColorCyan();
     case EnemyType::Heavy:
         return UiDraw::ColorGold();
+    case EnemyType::Shield:
+        return GetColor(255, 210, 80);
+    case EnemyType::Boss:
+        return UiDraw::ColorMagenta();
     case EnemyType::Melee:
     default:
         return UiDraw::ColorMagenta();
@@ -34,6 +38,10 @@ const char* TypeLabel(EnemyType type)
         return "SHOOTER";
     case EnemyType::Heavy:
         return "HEAVY";
+    case EnemyType::Shield:
+        return "SHIELD - COIN ONLY";
+    case EnemyType::Boss:
+        return "BOSS";
     case EnemyType::Melee:
     default:
         return nullptr;
@@ -69,8 +77,14 @@ void Draw(const Enemy& enemy, bool isLockedOn)
         return;
     }
 
-    const bool isHeavy = enemy.GetType() == EnemyType::Heavy;
-    const int barWidth = layout.Scale(isHeavy ? 104.0f : 76.0f);
+    const bool isHeavy = enemy.GetType() == EnemyType::Heavy ||
+                         enemy.GetType() == EnemyType::Boss;
+    const int barWidth = layout.Scale(
+        enemy.GetType() == EnemyType::Boss
+            ? 132.0f
+            : (enemy.GetType() == EnemyType::Shield
+                   ? 118.0f
+                   : (isHeavy ? 104.0f : 76.0f)));
     const int padding = layout.Scale(7.0f);
     const int panelWidth = barWidth + padding * 2;
     const int panelHeight = layout.Scale(40.0f);
@@ -89,7 +103,7 @@ void Draw(const Enemy& enemy, bool isLockedOn)
     // 明滅は実時間で刻み、スローモーション中も警告として読めるようにする。
     const float pulse =
         0.5f + 0.5f * std::sin(static_cast<float>(GetNowCount()) * 0.012f);
-    const bool isWeak = enemy.IsWeak();
+    const bool isWeak = enemy.IsWeak() || enemy.IsDown();
     const unsigned int edgeColor = isWeak ? UiDraw::ColorMagenta()
                                  : isLockedOn ? UiDraw::ColorGold()
                                               : UiDraw::ColorCyanDim();
@@ -109,7 +123,11 @@ void Draw(const Enemy& enemy, bool isLockedOn)
     const int labelY = panelY + layout.Scale(3.0f);
 
     // 上段は役割ラベル、WEAK中は状態表示を優先する。
-    if (isWeak) {
+    if (enemy.IsDown()) {
+        UiDraw::DrawText(barX, labelY, "DOWN!", UiDraw::ColorGold(),
+                         UiDraw::FontRole::Caption, scale,
+                         190 + static_cast<int>(65.0f * pulse));
+    } else if (isWeak) {
         UiDraw::DrawText(barX, labelY, "WEAK!", UiDraw::ColorMagenta(),
                          UiDraw::FontRole::Caption, scale,
                          190 + static_cast<int>(65.0f * pulse));

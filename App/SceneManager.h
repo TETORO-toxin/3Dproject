@@ -65,7 +65,14 @@ private:
     void BeginLoading();
     void UpdateLoading(float deltaTime);
     void WaveComposition(int wave, int& meleeCount, int& shooterCount,
-                         int& heavyCount) const;
+                         int& heavyCount, int& shieldCount,
+                         int& bossCount) const;
+    /// @brief 現在の戦績からスコアを求める。リザルトと保存で共通に使う。
+    int CurrentScore() const;
+    /// @brief ハイスコアを読み込む。失敗しても0のまま続行する。
+    void LoadHighScores();
+    /// @brief ハイスコアを保存する。失敗してもゲームは止めない。
+    void SaveHighScores() const;
     void UpdateResult(const InputState& input);
     void UpdateBattle(const InputState& input, float rawDeltaTime);
     void PruneDefeatedEnemies();
@@ -99,6 +106,7 @@ private:
         float timer = 0.0f;
         bool hasPassedPlayer = false; ///< 通過音を一度だけ鳴らすための記録。
         float damage = 10.0f;
+        bool isReflected = false; ///< コイン連鎖で反射され、敵へ向かう弾か。
     };
     std::vector<EnemyProjectile> enemyProjectiles_;
 
@@ -149,6 +157,9 @@ private:
     };
     std::vector<AsyncLoadItem> asyncLoadItems_;
     int defeatedCount_ = 0;
+    int normalHighScore_ = 0; ///< 通常モードのハイスコア。
+    int rushHighScore_ = 0;   ///< ラッシュモードのハイスコア。
+    bool isNewHighScore_ = false; ///< 今回のリザルトで更新したか。
     int currentWave_ = 1;
     float waveBannerTimer_ = 0.0f;
     float battleTimeSeconds_ = 0.0f;
