@@ -49,6 +49,11 @@ public:
     /// @return レンダーターゲット描画を開始したら true。
     bool BeginFrame();
 
+    /// @brief 描画先を世界描画用へ戻す。シャドウマップ描画の後で使う。
+    /// @details シャドウマップ描画は描画先を切り替えるため、ポストプロセス
+    ///          使用中はレンダーターゲットへ、そうでなければ裏画面へ戻す。
+    void RestoreWorldDrawScreen();
+
     /// @brief 世界描画を合成して裏画面へ出す。以後のUI描画は効果を受けない。
     /// @details 既に合成済み、または開始していない場合は何もしない。
     void CompositeWorld();

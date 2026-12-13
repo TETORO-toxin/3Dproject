@@ -309,6 +309,12 @@ struct LightsTuning {
     TuningColor neonColor{255, 235, 220};
     float emergencyLightIntensity = 1.0f; ///< 非常灯・端末光の光だまりの強さ。
     float contactShadowStrength = 0.72f; ///< 接地影と壁際の暗がりの強さ。
+    bool dynamicLightingEnabled = true; ///< 方向光・点光源・影を使うか。
+    bool shadowEnabled = true; ///< シャドウマップによる影を使うか。
+    int shadowResolution = 2048; ///< シャドウマップ解像度。512〜2048。
+    float shadowAreaSize = 64.0f; ///< 影を描く範囲の一辺（m）。
+    float pointLightIntensity = 0.85f; ///< 非常灯・端末・反応炉の点光源の強さ。
+    float pointLightRange = 30.0f; ///< 点光源の有効距離（m）。
 };
 
 /// @brief ウェーブ1つ分の敵編成。

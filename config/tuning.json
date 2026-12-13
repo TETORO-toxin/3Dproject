@@ -781,7 +781,13 @@
       "blue": 220
     },
     "emergencyLightIntensity": 1.0,
-    "contactShadowStrength": 0.72
+    "contactShadowStrength": 0.72,
+    "dynamicLightingEnabled": true,
+    "shadowEnabled": true,
+    "shadowResolution": 2048,
+    "shadowAreaSize": 64.0,
+    "pointLightIntensity": 0.85,
+    "pointLightRange": 30.0
   },
   "spawnPoints": [
     {

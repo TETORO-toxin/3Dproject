@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "../Sys/TuningConfig.h"
+#include "SceneLighting.h"
 
 namespace {
 
@@ -27,6 +28,11 @@ struct Obstacle {
 };
 
 const TuningConfig* g_tuningConfig = nullptr;
+
+/// @brief 前フレームの不透明形状。シャドウマップ描画で再利用する。
+/// @details 影パスは本描画より前に走るため、組み立て直さず前フレーム分を
+///          使う。ステージは静的なので1フレーム遅れても見た目は変わらない。
+std::vector<VERTEX3D> g_shadowCasterGeometry;
 
 /// @brief 設定から柱・遮蔽物一覧を作る。変更が無ければキャッシュを使う。
 const std::vector<Obstacle>& Obstacles()
@@ -3330,12 +3336,47 @@ float SupportHeight(float x, float z, float referenceY)
     return SupportHeightAt(x, z, referenceY);
 }
 
+void DrawShadowCasters(const VECTOR& focusPosition, float areaSize)
+{
+    if (g_shadowCasterGeometry.empty()) {
+        return;
+    }
+    const float halfArea = std::clamp(areaSize, 16.0f, 90.0f) * 0.5f;
+    const float centerX = std::clamp(focusPosition.x, -kHalfSize, kHalfSize);
+    const float centerZ = std::clamp(focusPosition.z, -kHalfSize, kHalfSize);
+    // 範囲外と遠景ビルの三角形は影へ送らず、描画量を抑える。
+    static std::vector<VERTEX3D> casters;
+    casters.clear();
+    if (casters.capacity() < g_shadowCasterGeometry.size()) {
+        casters.reserve(g_shadowCasterGeometry.size());
+    }
+    for (size_t offset = 0; offset + 2 < g_shadowCasterGeometry.size();
+         offset += 3) {
+        const VECTOR& position0 = g_shadowCasterGeometry[offset].pos;
+        const VECTOR& position1 = g_shadowCasterGeometry[offset + 1].pos;
+        const VECTOR& position2 = g_shadowCasterGeometry[offset + 2].pos;
+        const float centroidX = (position0.x + position1.x + position2.x) / 3.0f;
+        const float centroidZ = (position0.z + position1.z + position2.z) / 3.0f;
+        const float centroidY = (position0.y + position1.y + position2.y) / 3.0f;
+        if (std::abs(centroidX - centerX) > halfArea ||
+            std::abs(centroidZ - centerZ) > halfArea || centroidY > 26.0f) {
+            continue;
+        }
+        casters.push_back(g_shadowCasterGeometry[offset]);
+        casters.push_back(g_shadowCasterGeometry[offset + 1]);
+        casters.push_back(g_shadowCasterGeometry[offset + 2]);
+    }
+    SetUseBackCulling(FALSE);
+    DrawGeometry(casters);
+    SetUseBackCulling(TRUE);
+}
+
 void Draw(float elapsedSeconds)
 {
     // 毎フレームの確保を避けるため、用途別のジオメトリ用バッファを使い回す。
     static std::vector<VERTEX3D> skyGeometry;
     static std::vector<VERTEX3D> skyGlowGeometry;
-    static std::vector<VERTEX3D> opaqueGeometry;
+    std::vector<VERTEX3D>& opaqueGeometry = g_shadowCasterGeometry;
     static std::vector<VERTEX3D> glowGeometry;
     static std::array<std::vector<VERTEX3D>, kMaterialCount> materialGeometry;
     static std::vector<VERTEX3D> shadowGeometry;
@@ -3429,12 +3470,16 @@ void Draw(float elapsedSeconds)
     SetFogColor(arenaTuning.fogColor.red, arenaTuning.fogColor.green,
                 arenaTuning.fogColor.blue);
     SetFogStartEnd(arenaTuning.fogStart, arenaTuning.fogEnd);
+    // 不透明面と材質面だけライティングと影を受ける。空・発光・光だまりは
+    // 頂点色のまま描き、二重に暗くならないようにする。
+    SceneLighting::SetReceiverEnabled(true);
     DrawGeometry(opaqueGeometry);
 
     // 材質面は頂点色の上へ薄く重ね、濃さで質感を調整する。
     // 生成に失敗した場合は何も描かず、従来の頂点色描画のままになる。
     SetDrawBlendMode(DX_BLENDMODE_ALPHA, 255);
     DrawMaterialSurfaces(materialGeometry);
+    SceneLighting::SetReceiverEnabled(false);
     SetWriteZBuffer3D(FALSE);
     DrawGeometry(shadowGeometry);
     SetWriteZBuffer3D(TRUE);
@@ -3456,7 +3501,9 @@ void DrawContactShadow(const VECTOR& position, float radius)
     const TuningValues defaults;
     const TuningValues& tuning =
         g_tuningConfig != nullptr ? g_tuningConfig->GetValues() : defaults;
-    const float strength = tuning.lights.contactShadowStrength;
+    // 実影が出ている間は接地影を弱め、二重の影で足元が潰れないようにする。
+    const float strength = tuning.lights.contactShadowStrength *
+                           (SceneLighting::IsShadowActive() ? 0.45f : 1.0f);
     if (strength <= 0.01f || radius <= 0.0f) {
         return;
     }
