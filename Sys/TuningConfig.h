@@ -352,6 +352,9 @@ struct WaveTuning {
     int meleeCount = 0;
     int shooterCount = 0;
     int heavyCount = 0;
+    // -1は旧設定向けの自動編成。0以上なら設定どおり出す。
+    int shieldCount = -1;
+    int bossCount = -1;
 };
 
 /// @brief ポストプロセス用ピクセルシェーダーの設定。
@@ -462,6 +465,8 @@ struct GameplayTuning {
     int scorePerDefeat = 1000;
     int scorePerJust = 500;
     int scorePerCombo = 100;
+    float hitStopScale = 1.0f; ///< ヒットストップの長さ倍率。
+    float shakeScale = 1.0f;   ///< 画面揺れの強さ倍率。
     bool showDebugHud = false; // Debugビルドでのみ表示する
     bool showFps = false;
 };
@@ -582,7 +587,8 @@ struct TuningValues {
         {30.0f, 0.0f, -28.0f}, {-30.0f, 0.0f, -14.0f}, {-28.0f, 0.0f, 28.0f},
         {28.0f, 0.0f, 28.0f}, {0.0f, 0.45f, -31.0f},
     };
-    std::vector<WaveTuning> waves{{4, 0, 0}, {3, 2, 0}, {3, 2, 1}};
+    std::vector<WaveTuning> waves{{4, 1, 0, 0, 0}, {2, 2, 0, 2, 0},
+                                  {2, 1, 1, 1, 1}};
     ShaderTuning shader;
     UiTuning ui;
     TitleTuning title;

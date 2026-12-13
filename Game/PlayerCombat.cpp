@@ -305,6 +305,25 @@ const char* Player::GetStyleRank() const
     return "D";
 }
 
+float Player::GetStyleScoreMultiplier() const
+{
+    // 到達した最高ランクでスコア倍率が決まる。被弾で現在ランクが
+    // 落ちても、攻め切った記録は残る。
+    if (maxStylePoints_ >= 1200.0f) {
+        return 2.0f;
+    }
+    if (maxStylePoints_ >= 700.0f) {
+        return 1.5f;
+    }
+    if (maxStylePoints_ >= 350.0f) {
+        return 1.25f;
+    }
+    if (maxStylePoints_ >= 150.0f) {
+        return 1.1f;
+    }
+    return 1.0f;
+}
+
 void Player::ClearCoins()
 {
     for (Coin& coin : coins_) {
@@ -489,10 +508,17 @@ void Player::ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
     }
 
     // 強い命中ほど短く時間を止め、手応えを作る。
-    hitStopTimer_ = std::max(hitStopTimer_,
-                             wasKilled ? 0.055f : (isJust ? 0.045f : 0.018f));
+    hitStopTimer_ =
+        std::max(hitStopTimer_,
+                 (wasKilled ? 0.055f : (isJust ? 0.045f : 0.018f)) *
+                     std::clamp(tuningConfig_->GetValues()
+                                    .gameplay.hitStopScale,
+                                0.0f, 3.0f));
     if (camera_ != nullptr) {
-        camera_->AddShake(wasKilled ? 0.16f : (isReflect ? 0.10f : 0.045f));
+        camera_->AddShake((wasKilled ? 0.16f : (isReflect ? 0.10f : 0.045f)) *
+                         std::clamp(tuningConfig_->GetValues()
+                                        .gameplay.shakeScale,
+                                    0.0f, 3.0f));
     }
 }
 
@@ -847,12 +873,19 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
             if (isBossDownJust) {
                 targetEnemy->ApplyDown(4.0f);
                 damage *= 1.5f;
+                AddStylePoints(250.0f);
                 if (camera_ != nullptr) {
                     camera_->AddShake(0.22f);
                 }
             }
             ApplyShotHit(*targetEnemy, targetPosition, damage, weakGain, true,
                          isJust);
+            if (chainCount > 1) {
+                // 連鎖枚数が多いほどスタイルが伸びる。ジャスト連鎖は
+                // さらに上乗せし、枚数を稼ぐ判断へ報酬を付ける。
+                AddStylePoints(static_cast<float>(chainCount - 1) *
+                               (isJust ? 70.0f : 40.0f));
+            }
             if (isJust && chainCount > 1 && camera_ != nullptr) {
                 // 連鎖ジャストは通常ジャストより強く画面を揺らす。
                 camera_->AddShake(0.05f * static_cast<float>(chainCount));
@@ -923,8 +956,7 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
                       GetColor(140, 240, 255), 0.16f, chainWidth);
             SpawnParticles(bullet.position, GetColor(140, 240, 255), 12,
                            3.5f, 0.06f);
-            stylePoints_ += 40.0f;
-            maxStylePoints_ = std::max(maxStylePoints_, stylePoints_);
+            AddStylePoints(60.0f);
             if (audioManager_ != nullptr) {
                 audioManager_->Play(SoundEffect::Reflect, 0.8f);
             }

@@ -253,6 +253,7 @@ public:
     float GetCoinZoomRate() const;
     /// @brief スタイルポイント。時間経過で減っていく。
     float GetStylePoints() const { return stylePoints_; }
+    float GetStyleScoreMultiplier() const;
     /// @brief 戦闘中に到達した最大スタイルポイント。
     float GetMaxStylePoints() const { return maxStylePoints_; }
     /// @brief スタイルポイントに応じたランク文字（D〜S）。

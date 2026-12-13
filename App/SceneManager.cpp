@@ -149,6 +149,8 @@ void SceneManager::WaveComposition(int wave, int& meleeCount,
     meleeCount = base.meleeCount;
     shooterCount = base.shooterCount;
     heavyCount = base.heavyCount;
+    shieldCount = base.shieldCount;
+    bossCount = base.bossCount;
     if (gameMode_ == GameMode::Rush) {
         meleeCount += 2 + wave;
         shooterCount += (wave >= 2 ? 1 : 0) + (wave >= 4 ? 1 : 0);
@@ -166,17 +168,24 @@ void SceneManager::WaveComposition(int wave, int& meleeCount,
         meleeCount = std::min(meleeCount, 10);
         shooterCount = std::min(shooterCount, 5);
         heavyCount = std::min(heavyCount, 2);
+        if (shieldCount >= 0 && wave >= 3) {
+            shieldCount = std::min(shieldCount + 1, 3);
+        }
     }
+    // 旧設定（盾・ボスの指定なし）は従来の自動編成へ戻す。
     // 盾持ちは2ウェーブ目から、ボスは最終ウェーブに1体だけ出す。
-    // 総数を膨らませないよう、近接型と入れ替える形にする。
-    if (wave >= 2) {
-        shieldCount = wave >= 3 ? 2 : 1;
+    if (shieldCount < 0) {
+        shieldCount = wave >= 2 ? (wave >= 3 ? 2 : 1) : 0;
         meleeCount = std::max(0, meleeCount - shieldCount);
     }
-    if (wave >= WaveCount() && WaveCount() > 0) {
-        bossCount = 1;
-        heavyCount = std::max(0, heavyCount - 1);
+    if (bossCount < 0) {
+        bossCount = (wave >= WaveCount() && WaveCount() > 0) ? 1 : 0;
+        if (bossCount > 0) {
+            heavyCount = std::max(0, heavyCount - 1);
+        }
     }
+    shieldCount = std::clamp(shieldCount, 0, 4);
+    bossCount = std::clamp(bossCount, 0, 1);
 }
 
 int SceneManager::TotalEnemyCount() const
@@ -1526,8 +1535,9 @@ void SceneManager::DrawBattleHud() const
                          UiDraw::TextAlign::Right);
         UiDraw::DrawTextFormat(innerX, panelY + layout.Scale(32.0f),
                                UiDraw::ColorText(), UiDraw::FontRole::Body,
-                               scale, 255, UiDraw::TextAlign::Left, "%.0f PTS",
-                               stylePoints);
+                               scale, 255, UiDraw::TextAlign::Left,
+                               "%.0f PTS  SCORE x%.2f", stylePoints,
+                               player_->GetStyleScoreMultiplier());
         UiDraw::DrawGauge(innerX, panelY + layout.Scale(62.0f), innerWidth,
                           layout.Scale(12.0f), bandRate, rankColor, 250, 5);
         if (nextRankLabel != nullptr) {
@@ -1999,7 +2009,7 @@ int SceneManager::CurrentScore() const
         (defeatedCount_ * gameplay.scorePerDefeat +
          player_->GetJustCount() * gameplay.scorePerJust +
          player_->GetMaxComboCount() * gameplay.scorePerCombo) *
-        scoreMultiplier);
+        scoreMultiplier * player_->GetStyleScoreMultiplier());
 }
 
 namespace {
