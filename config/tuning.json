@@ -30,16 +30,16 @@
             "J_Sec_L_Bust2",
             "J_Sec_L_Bust2_end"
           ],
-          "stiffness": 0.75,
-          "dragPower": 0.05,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.00309505546,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": []
         },
         {
@@ -50,16 +50,16 @@
             "J_Sec_R_Bust2",
             "J_Sec_R_Bust2_end"
           ],
-          "stiffness": 0.75,
-          "dragPower": 0.05,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.00309505546,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": []
         },
         {
@@ -71,16 +71,16 @@
             "J_Sec_L_SkirtBack2_end_01",
             "J_Sec_L_SkirtBack2_end_01_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.008061547,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_L_UpperLeg",
@@ -147,16 +147,16 @@
             "J_Sec_L_SkirtFront2_end_01",
             "J_Sec_L_SkirtFront2_end_01_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.008061547,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_L_UpperLeg",
@@ -223,16 +223,16 @@
             "J_Sec_L_SkirtSide2_end_01",
             "J_Sec_L_SkirtSide2_end_01_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.008061547,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_L_UpperLeg",
@@ -299,16 +299,16 @@
             "J_Sec_R_SkirtBack2_end_01",
             "J_Sec_R_SkirtBack2_end_01_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.008061547,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_L_UpperLeg",
@@ -375,16 +375,16 @@
             "J_Sec_R_SkirtFront2_end_01",
             "J_Sec_R_SkirtFront2_end_01_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.008061547,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_L_UpperLeg",
@@ -451,16 +451,16 @@
             "J_Sec_R_SkirtSide2_end_01",
             "J_Sec_R_SkirtSide2_end_01_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.008061547,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_L_UpperLeg",
@@ -527,16 +527,16 @@
             "J_Sec_L_SkirtBack2_end_02",
             "J_Sec_L_SkirtBack2_end_02_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.008061547,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_L_UpperLeg",
@@ -603,16 +603,16 @@
             "J_Sec_L_SkirtFront2_end_02",
             "J_Sec_L_SkirtFront2_end_02_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.008061547,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_L_UpperLeg",
@@ -679,16 +679,16 @@
             "J_Sec_L_SkirtSide2_end_02",
             "J_Sec_L_SkirtSide2_end_02_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.008061547,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_L_UpperLeg",
@@ -755,16 +755,16 @@
             "J_Sec_R_SkirtBack2_end_02",
             "J_Sec_R_SkirtBack2_end_02_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.008061547,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_L_UpperLeg",
@@ -831,16 +831,16 @@
             "J_Sec_R_SkirtFront2_end_02",
             "J_Sec_R_SkirtFront2_end_02_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.008061547,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_L_UpperLeg",
@@ -907,16 +907,16 @@
             "J_Sec_R_SkirtSide2_end_02",
             "J_Sec_R_SkirtSide2_end_02_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.008061547,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_L_UpperLeg",
@@ -983,16 +983,16 @@
             "J_Sec_L_SkirtBack2_end_03",
             "J_Sec_L_SkirtBack2_end_03_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.008061547,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_L_UpperLeg",
@@ -1059,16 +1059,16 @@
             "J_Sec_L_SkirtFront2_end_03",
             "J_Sec_L_SkirtFront2_end_03_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.008061547,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_L_UpperLeg",
@@ -1135,16 +1135,16 @@
             "J_Sec_L_SkirtSide2_end_03",
             "J_Sec_L_SkirtSide2_end_03_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.008061547,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_L_UpperLeg",
@@ -1211,16 +1211,16 @@
             "J_Sec_R_SkirtBack2_end_03",
             "J_Sec_R_SkirtBack2_end_03_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.008061547,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_L_UpperLeg",
@@ -1287,16 +1287,16 @@
             "J_Sec_R_SkirtFront2_end_03",
             "J_Sec_R_SkirtFront2_end_03_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.008061547,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_L_UpperLeg",
@@ -1363,16 +1363,16 @@
             "J_Sec_R_SkirtSide2_end_03",
             "J_Sec_R_SkirtSide2_end_03_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.008061547,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_L_UpperLeg",
@@ -1439,16 +1439,16 @@
             "J_Sec_L_SkirtBack2_end_04",
             "J_Sec_L_SkirtBack2_end_04_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.008061547,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_L_UpperLeg",
@@ -1515,16 +1515,16 @@
             "J_Sec_L_SkirtFront2_end_04",
             "J_Sec_L_SkirtFront2_end_04_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.008061547,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_L_UpperLeg",
@@ -1591,16 +1591,16 @@
             "J_Sec_L_SkirtSide2_end_04",
             "J_Sec_L_SkirtSide2_end_04_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.008061547,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_L_UpperLeg",
@@ -1667,16 +1667,16 @@
             "J_Sec_R_SkirtBack2_end_04",
             "J_Sec_R_SkirtBack2_end_04_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.008061547,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_L_UpperLeg",
@@ -1743,16 +1743,16 @@
             "J_Sec_R_SkirtFront2_end_04",
             "J_Sec_R_SkirtFront2_end_04_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.008061547,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_L_UpperLeg",
@@ -1819,16 +1819,16 @@
             "J_Sec_R_SkirtSide2_end_04",
             "J_Sec_R_SkirtSide2_end_04_end"
           ],
-          "stiffness": 0.5,
-          "dragPower": 0.05,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.008061547,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_L_UpperLeg",
@@ -1895,16 +1895,16 @@
             "J_Sec_Hair3_04",
             "J_Sec_Hair3_04_end"
           ],
-          "stiffness": 0.825,
-          "dragPower": 0.4,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.00371750677,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_C_Head",
@@ -2061,16 +2061,16 @@
             "J_Sec_Hair3_03",
             "J_Sec_Hair3_03_end"
           ],
-          "stiffness": 0.8208333,
-          "dragPower": 0.4,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.00371751,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_C_Head",
@@ -2227,16 +2227,16 @@
             "J_Sec_Hair3_02",
             "J_Sec_Hair3_02_end"
           ],
-          "stiffness": 0.825,
-          "dragPower": 0.4,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.0037175098,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_C_Head",
@@ -2393,16 +2393,16 @@
             "J_Sec_Hair3_01",
             "J_Sec_Hair3_01_end"
           ],
-          "stiffness": 0.7083333,
-          "dragPower": 0.4,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.00371751,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_C_Head",
@@ -2559,16 +2559,16 @@
             "J_Sec_Hair3_05",
             "J_Sec_Hair3_05_end"
           ],
-          "stiffness": 0.7416667,
-          "dragPower": 0.4,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.00371751026,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_C_Head",
@@ -2727,16 +2727,16 @@
             "J_Sec_Hair5_06",
             "J_Sec_Hair5_06_end"
           ],
-          "stiffness": 0.6041667,
-          "dragPower": 0.4,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.0148700308,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_C_Head",
@@ -2895,16 +2895,16 @@
             "J_Sec_Hair5_07",
             "J_Sec_Hair5_07_end"
           ],
-          "stiffness": 0.6,
-          "dragPower": 0.4,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.0148700448,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_C_Head",
@@ -3063,16 +3063,16 @@
             "J_Sec_Hair5_08",
             "J_Sec_Hair5_08_end"
           ],
-          "stiffness": 0.608333349,
-          "dragPower": 0.4,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.0148700308,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_C_Head",
@@ -3229,16 +3229,16 @@
             "J_Sec_Hair3_09",
             "J_Sec_Hair3_09_end"
           ],
-          "stiffness": 0.858333349,
-          "dragPower": 0.4,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.00371750724,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_C_Head",
@@ -3395,16 +3395,16 @@
             "J_Sec_Hair3_10",
             "J_Sec_Hair3_10_end"
           ],
-          "stiffness": 0.8375,
-          "dragPower": 0.4,
-          "gravityPower": 0.0,
+          "stiffness": 1.5,
+          "dragPower": 0.6,
+          "gravityPower": 0.5,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.00371750677,
-          "angleLimitDegrees": 70.0,
+          "angleLimitDegrees": 45.0,
           "colliders": [
             {
               "bone": "J_Bip_C_Head",
@@ -3581,19 +3581,19 @@
         "sourcePath": "assets/models/imported/player_animations/Pistol_Idle_mixamo.fbx"
       },
       "shoot": {
-        "path": "",
-        "durationSeconds": 0.35,
-        "sourcePath": ""
+        "path": "assets/models/imported/player_animations/Shooting_shoot.mv1",
+        "durationSeconds": 1.167,
+        "sourcePath": "assets/models/imported/player_animations/Shooting_mixamo.fbx"
       },
       "coinThrow": {
-        "path": "",
-        "durationSeconds": 0.45,
-        "sourcePath": ""
+        "path": "assets/models/imported/player_animations/Throw_coinThrow.mv1",
+        "durationSeconds": 1.6,
+        "sourcePath": "assets/models/imported/player_animations/Throw_mixamo.fbx"
       },
       "reload": {
-        "path": "",
-        "durationSeconds": 1.35,
-        "sourcePath": ""
+        "path": "assets/models/imported/player_animations/Reloading_reload.mv1",
+        "durationSeconds": 4.3,
+        "sourcePath": "assets/models/imported/player_animations/Reloading_mixamo.fbx"
       }
     }
   },
@@ -4354,9 +4354,9 @@
     "shadowAreaSize": 64.0,
     "pointLightIntensity": 0.85,
     "pointLightRange": 30.0,
-    "brightness": 1.0,
-    "shadowStrength": 0.09375,
-    "modelRimLightStrength": 0.35,
+    "brightness": 3,
+    "shadowStrength": 0,
+    "modelRimLightStrength": 0.8958333333333333,
     "textureFilterEnabled": true
   },
   "spawnPoints": [
