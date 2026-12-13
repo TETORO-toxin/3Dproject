@@ -25,6 +25,67 @@ float DegreesToRadians(float degrees)
 // アリーナは平坦な地面（y=0）を前提とする。
 constexpr float kMinimumHeightAboveGround = 1.0f;
 constexpr float kMinimumHeightAbovePlayer = 1.55f;
+
+/// @brief レイとカプセル軸の最接近から、カメラが入れる距離を求める。
+/// @return 当たる場合は手前の距離、当たらなければ-1。
+float RaycastCapsuleDistance(const VECTOR& origin, const VECTOR& direction,
+                             float maxDistance, const VECTOR& bottom,
+                             const VECTOR& top, float radius)
+{
+    // レイ区間とカプセル軸区間の最接近パラメータを求める。
+    const VECTOR axis = VSub(top, bottom);
+    const VECTOR between = VSub(origin, bottom);
+    const float axisLengthSq = VDot(axis, axis);
+    const float directionAxis = VDot(direction, axis);
+    const float directionBetween = VDot(direction, between);
+    const float axisBetween = VDot(axis, between);
+    const float denominator = axisLengthSq - directionAxis * directionAxis;
+    float rayRate = 0.0f;
+    float axisRate = 0.0f;
+    if (denominator > 0.000001f) {
+        rayRate = (directionAxis * axisBetween -
+                   axisLengthSq * directionBetween) /
+                  denominator;
+        axisRate = (directionAxis * rayRate + axisBetween) /
+                   std::max(0.000001f, axisLengthSq);
+    }
+    axisRate = std::clamp(axisRate, 0.0f, 1.0f);
+    rayRate = directionAxis * axisRate - directionBetween;
+    rayRate = std::clamp(rayRate, 0.0f, maxDistance);
+    axisRate = axisLengthSq > 0.000001f
+                   ? std::clamp((directionAxis * rayRate + axisBetween) /
+                                    axisLengthSq,
+                                0.0f, 1.0f)
+                   : 0.0f;
+    const VECTOR rayPoint = VAdd(origin, VScale(direction, rayRate));
+    const VECTOR axisPoint = VAdd(bottom, VScale(axis, axisRate));
+    const float closestDistance = VSize(VSub(rayPoint, axisPoint));
+    const float keepOut = radius + 0.30f;
+    if (closestDistance >= keepOut) {
+        return -1.0f;
+    }
+    // 最接近点より手前でカプセルの膨らみへ入る分だけ戻す。
+    const float backOff = std::sqrt(std::max(
+        0.0f, keepOut * keepOut - closestDistance * closestDistance));
+    return std::max(0.0f, rayRate - backOff);
+}
+
+/// @brief 壁と敵カプセルのうち、最も手前の衝突距離を返す。
+float NearestObstacleDistance(
+    const VECTOR& origin, const VECTOR& direction, float maxDistance,
+    const std::vector<CameraObstacleCapsule>& capsules)
+{
+    float nearest = Arena::RaycastDistance(origin, direction, maxDistance);
+    for (const CameraObstacleCapsule& capsule : capsules) {
+        const float hit = RaycastCapsuleDistance(
+            origin, direction, maxDistance, capsule.bottom, capsule.top,
+            capsule.radius);
+        if (hit >= 0.0f && (nearest < 0.0f || hit < nearest)) {
+            nearest = hit;
+        }
+    }
+    return nearest;
+}
 } // namespace
 
 void CameraRig::ResetForBattle()
@@ -54,6 +115,7 @@ void CameraRig::ResetForBattle()
     lockOnSideOffset_ = 0.0f;
     hasLockOnSideOffset_ = false;
     hasSmoothedAim_ = false;
+    smoothedCoinZoomRate_ = 0.0f;
 }
 
 VECTOR CameraRig::GetAimDirection() const
@@ -94,6 +156,19 @@ void CameraRig::Update(const VECTOR& playerPosition,
     VECTOR desiredPosition;
     const float aimBlend = std::clamp(aimFrame.blend, 0.0f, 1.0f);
     const float aimRate = aimBlend * aimBlend * (3.0f - 2.0f * aimBlend);
+    // 空中コインを収める自動調整は急に効かせず、平滑化して上限で止める。
+    {
+        const float targetZoomRate =
+            std::clamp(aimFrame.coinZoomRate, 0.0f, 1.0f) * aimRate;
+        const float zoomBlend = 1.0f - std::exp(-5.0f * deltaTime);
+        smoothedCoinZoomRate_ +=
+            (targetZoomRate - smoothedCoinZoomRate_) * zoomBlend;
+        smoothedCoinZoomRate_ =
+            std::clamp(smoothedCoinZoomRate_, 0.0f, 1.0f);
+    }
+    const CoinTuning coinTuning = tuningConfig_ != nullptr
+                                      ? tuningConfig_->GetValues().coin
+                                      : CoinTuning{};
     const float sensitivityScale =
         1.0f + (tuning.aimSensitivityScale - 1.0f) * aimRate;
     // 反動はばねで戻し、照準だけを一時的に跳ね上げる。
@@ -294,8 +369,12 @@ void CameraRig::Update(const VECTOR& playerPosition,
             VGet(playerPosition.x,
                  playerPosition.y + smoothedAimAnchorHeight_,
                  playerPosition.z);
+        const float aimDistance =
+            tuning.aimDistance +
+            std::max(0.0f, coinTuning.autoZoomDistance) *
+                smoothedCoinZoomRate_;
         const VECTOR aimDesired = VAdd(
-            VSub(anchor, VScale(aimForward, tuning.aimDistance)),
+            VSub(anchor, VScale(aimForward, aimDistance)),
             VScale(aimRight, smoothedAimSideOffset_));
         const VECTOR aimTarget =
             VAdd(anchor, VScale(aimForward, 12.0f));
@@ -330,8 +409,9 @@ void CameraRig::Update(const VECTOR& playerPosition,
         if (desiredDistance > 0.0001f && !isFrozenAbovePlayer_) {
             const VECTOR direction =
                 VScale(toDesired, 1.0f / desiredDistance);
-            const float hitDistance = Arena::RaycastDistance(
-                pivotPosition, direction, desiredDistance);
+            const float hitDistance = NearestObstacleDistance(
+                pivotPosition, direction, desiredDistance,
+                obstacleCapsules_);
             const float allowedDistance =
                 hitDistance >= 0.0f
                     ? std::clamp(hitDistance - 0.45f, 0.35f,
@@ -410,7 +490,10 @@ void CameraRig::Update(const VECTOR& playerPosition,
                      VScale(velocity_, -damping));
             velocity_ = VAdd(velocity_, VScale(acceleration, stepTime));
             const float speed = VSize(velocity_);
-            constexpr float kMaximumCameraSpeed = 35.0f;
+            // 構え中や壁・敵に挟まれた状態では速度上限を下げ、
+            // ばねが跳ね回って暴走しないようにする。
+            const float kMaximumCameraSpeed =
+                aimRate > 0.001f ? 16.0f : 35.0f;
             if (speed > kMaximumCameraSpeed) {
                 velocity_ =
                     VScale(velocity_, kMaximumCameraSpeed / speed);
@@ -427,8 +510,9 @@ void CameraRig::Update(const VECTOR& playerPosition,
         if (cameraDistance > 0.0001f) {
             const VECTOR direction =
                 VScale(toCamera, 1.0f / cameraDistance);
-            const float hitDistance = Arena::RaycastDistance(
-                pivotPosition, direction, cameraDistance);
+            const float hitDistance = NearestObstacleDistance(
+                pivotPosition, direction, cameraDistance,
+                obstacleCapsules_);
             if (hitDistance >= 0.0f) {
                 const float safeDistance = std::clamp(
                     hitDistance - 0.45f, 0.35f, cameraDistance);
@@ -608,7 +692,9 @@ void CameraRig::Update(const VECTOR& playerPosition,
                          : tuning.normalFieldOfViewDegrees;
     const float targetFieldOfView = DegreesToRadians(
         baseFieldOfViewDegrees +
-        (tuning.aimFieldOfViewDegrees - baseFieldOfViewDegrees) * aimRate);
+        (tuning.aimFieldOfViewDegrees - baseFieldOfViewDegrees) * aimRate +
+        std::max(0.0f, coinTuning.autoZoomFieldOfViewDegrees) *
+            smoothedCoinZoomRate_);
     const float fieldOfViewBlendRate = 1.0f - std::pow(0.001f, deltaTime);
     fieldOfView_ += (targetFieldOfView - fieldOfView_) * fieldOfViewBlendRate;
     SetupCamera_Perspective(fieldOfView_);

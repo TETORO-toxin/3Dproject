@@ -870,6 +870,21 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
     aimFrame.blend = player_->GetAimBlend();
     aimFrame.anchor = player_->GetAimAnchor();
     aimFrame.sideOffset = player_->GetAimSideOffset();
+    aimFrame.coinZoomRate = player_->GetCoinZoomRate();
+    // 壁際で敵に挟まれてもカメラが暴走しないよう、敵カプセルも
+    // カメラ衝突へ含める。
+    {
+        std::vector<CameraObstacleCapsule> capsules;
+        capsules.reserve(enemies_.size());
+        for (const std::unique_ptr<Enemy>& enemy : enemies_) {
+            if (enemy && !enemy->IsDead()) {
+                capsules.push_back({enemy->GetCapsuleBottom(),
+                                    enemy->GetCapsuleTop(),
+                                    enemy->GetCapsuleRadius()});
+            }
+        }
+        camera_->SetObstacleCapsules(capsules);
+    }
     if (lockOnTarget_ != nullptr) {
         camera_->Update(playerPosition,
                         VAdd(lockOnTarget_->GetPosition(), VGet(0.0f, 1.2f, 0.0f)),
@@ -1157,7 +1172,7 @@ void SceneManager::DrawBattleHud() const
                 innerX + layout.Scale(66.0f) + i * layout.Scale(38.0f);
             const int coinCenterY = panelY + layout.Scale(76.0f);
             const bool isAvailable = i < availableCoinCount;
-            const bool isRecharging = false;
+            const bool isRecharging = i == availableCoinCount;
             // ジャスト判定中は所持コインをわずかに膨らませ、撃つ合図に重ねる。
             const int coinRadius =
                 layout.Scale(14.0f) +
@@ -1177,6 +1192,14 @@ void SceneManager::DrawBattleHud() const
             UiDraw::FontRole::Caption, scale, 230,
             UiDraw::TextAlign::Right, "%d / %d  G RELOAD",
             availableCoinCount, GameParameters::kMaxCoinCount);
+        if (availableCoinCount < GameParameters::kMaxCoinCount) {
+            // 次の1枚までの自動回復ゲージ。
+            UiDraw::DrawGauge(innerX + layout.Scale(66.0f),
+                              panelY + layout.Scale(94.0f),
+                              layout.Scale(150.0f), layout.Scale(5.0f),
+                              player_->GetCoinRechargeRate(),
+                              UiDraw::ColorGold(), 220, 3);
+        }
         if (player_->GetPendingCoinThrowCount() > 0) {
             UiDraw::DrawTextFormat(
                 panelX + panelWidth - layout.Scale(18.0f),
@@ -1381,6 +1404,9 @@ void SceneManager::DrawBattleHud() const
         UiDraw::EndElement();
     }
 
+    // 空中コインのマーカー。構えていなくても位置が分かるように出す。
+    player_->DrawCoinMarkers();
+
     // レティクル。拡散を画面上の開きへ変換し、対象と弾薬状態で色を変える。
     {
         const bool isJustWindow = player_->IsJustWindow();
@@ -1408,9 +1434,13 @@ void SceneManager::DrawBattleHud() const
         const int gap = std::clamp(
             layout.Scale(7.0f) + static_cast<int>(spreadPixels),
             layout.Scale(7.0f), layout.Scale(92.0f));
-        const int reticleAlpha =
-            player_->GetAimBlend() > 0.05f ? 245 : 205;
-        if (UiDraw::BeginElement(ui.crosshair, centerX, centerY)) {
+        // レティクルは構えたときだけ表示する。ロックオン表示は
+        // 敵HUD側で別に出るため、ここでは出さない。
+        const float aimBlend = player_->GetAimBlend();
+        const int reticleAlpha = static_cast<int>(
+            245.0f * std::clamp(aimBlend * 1.6f, 0.0f, 1.0f));
+        if (aimBlend > 0.05f &&
+            UiDraw::BeginElement(ui.crosshair, centerX, centerY)) {
             UiDraw::DrawCrosshair(centerX, centerY, gap, layout.Scale(15.0f),
                                   crosshairColor,
                                   std::max(1.8f, 2.4f * scale),

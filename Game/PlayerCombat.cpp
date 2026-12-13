@@ -143,7 +143,8 @@ bool Player::IsJustWindow() const
         hasCoin = true;
         // まとめて投げた全コインの頂点がそろう瞬間だけをジャストとする。
         if (std::abs(coin.velocity.y) >
-            GameParameters::kJustCoinVerticalSpeedThreshold) {
+            std::max(0.05f, tuningConfig_->GetValues()
+                                .coin.justVerticalSpeedThreshold)) {
             return false;
         }
     }
@@ -260,8 +261,31 @@ void Player::UpdateReticleTarget(
 
 float Player::GetCoinRechargeRate() const
 {
-    // ストック回復はアクティブリロードで行う。時間経過では回復しない。
-    return availableCoinCount_ >= GameParameters::kMaxCoinCount ? 1.0f : 0.0f;
+    if (availableCoinCount_ >= GameParameters::kMaxCoinCount) {
+        return 1.0f;
+    }
+    const float interval =
+        tuningConfig_->GetValues().coin.autoRecoverySeconds;
+    if (interval <= 0.0f) {
+        return 0.0f;
+    }
+    return std::clamp(1.0f - coinAutoRecoveryTimer_ / interval, 0.0f, 1.0f);
+}
+
+float Player::GetCoinZoomRate() const
+{
+    // プレイヤーから最も遠い空中コインまでの距離と高さで広がりを測る。
+    // 近いうちは0、離れるほど1へ近づき、構えカメラが画角と距離を広げる。
+    float spread = 0.0f;
+    for (const Coin& coin : coins_) {
+        if (!coin.isAlive) {
+            continue;
+        }
+        const float distance = VSize(VSub(coin.position, position_));
+        const float height = std::max(0.0f, coin.position.y - position_.y);
+        spread = std::max(spread, distance + height * 0.6f);
+    }
+    return std::clamp((spread - 3.5f) / 7.0f, 0.0f, 1.0f);
 }
 
 const char* Player::GetStyleRank() const
@@ -483,10 +507,10 @@ void Player::ThrowCoins(int count)
         coin.position = VAdd(basePosition,
                              VScale(right, lateralOffset * 0.22f));
         coin.velocity = VGet(
-            forward.x * GameParameters::kCoinForwardSpeed +
+            forward.x * std::max(0.0f, coinTuning.forwardSpeed) +
                 right.x * (lateralOffset + randomSpread),
-            GameParameters::kCoinUpwardSpeed,
-            forward.z * GameParameters::kCoinForwardSpeed +
+            std::max(0.5f, coinTuning.upwardSpeed),
+            forward.z * std::max(0.0f, coinTuning.forwardSpeed) +
                 right.z * (lateralOffset + randomSpread));
         coin.ageSeconds = 0.0f;
         coin.flipAngle = 0.0f;
@@ -511,8 +535,9 @@ void Player::ThrowCoins(int count)
     // 予兆音は投げた枚数分、頂点へ向けてピッチを上げながら鳴らす。
     // 頂点までの実時間は、コイン側の時間倍率で割り戻して求める。
     const float apexSeconds =
-        (GameParameters::kCoinUpwardSpeed / GameParameters::kCoinGravity) /
-        GameParameters::kCoinTimescale;
+        (std::max(0.5f, coinTuning.upwardSpeed) /
+         std::max(0.5f, coinTuning.gravity)) /
+        std::max(0.05f, coinTuning.timescale);
     omenSoundCount_ = thrownCount;
     omenSoundPlayedCount_ = 0;
     omenSoundInterval_ = apexSeconds / static_cast<float>(thrownCount + 1);
@@ -861,8 +886,26 @@ void Player::UpdateCombat(float rawDeltaTime,
                                           kStyleDecayPerSecond * rawDeltaTime);
     }
 
-    // コインストックは時間経過では回復しない。
-    // 回復はコイン専用アクティブリロードで行う。
+    // コインストックは1枚ずつ自動回復する。アクティブリロード成功の
+    // 全回復はそのまま残し、自動回復は投げ切ったときの保険にする。
+    {
+        const float interval =
+            tuningConfig_->GetValues().coin.autoRecoverySeconds;
+        if (availableCoinCount_ >= GameParameters::kMaxCoinCount ||
+            interval <= 0.0f) {
+            coinAutoRecoveryTimer_ = std::max(0.0f, interval);
+        } else {
+            if (coinAutoRecoveryTimer_ <= 0.0f ||
+                coinAutoRecoveryTimer_ > interval) {
+                coinAutoRecoveryTimer_ = interval;
+            }
+            coinAutoRecoveryTimer_ -= rawDeltaTime;
+            if (coinAutoRecoveryTimer_ <= 0.0f) {
+                ++availableCoinCount_;
+                coinAutoRecoveryTimer_ = interval;
+            }
+        }
+    }
     coinReloadResultTimer_ =
         std::max(0.0f, coinReloadResultTimer_ - rawDeltaTime);
     if (isCoinReloadActive_) {
@@ -959,12 +1002,19 @@ void Player::UpdateCombat(float rawDeltaTime,
     }
 
     // コインだけは専用倍率で進める。世界側の倍率と二重に掛けない。
-    const float coinDeltaTime = rawDeltaTime * GameParameters::kCoinTimescale;
+    // 構えスロー中はさらに落下を遅くし、狙う余裕を作る。
+    const CoinTuning& coinPhysics = tuningConfig_->GetValues().coin;
+    float coinTimescale = std::max(0.05f, coinPhysics.timescale);
+    if (IsCoinSlowMotionActive()) {
+        coinTimescale *=
+            std::clamp(coinPhysics.aimSlowTimescaleScale, 0.05f, 1.0f);
+    }
+    const float coinDeltaTime = rawDeltaTime * coinTimescale;
     for (Coin& coin : coins_) {
         if (!coin.isAlive) {
             continue;
         }
-        coin.velocity.y -= GameParameters::kCoinGravity * coinDeltaTime;
+        coin.velocity.y -= std::max(0.5f, coinPhysics.gravity) * coinDeltaTime;
         coin.position = VAdd(coin.position, VScale(coin.velocity, coinDeltaTime));
         // 回転と年齢はコインの時間倍率に合わせ、軌道と見た目をずらさない。
         coin.ageSeconds += coinDeltaTime;
@@ -994,7 +1044,7 @@ void Player::UpdateCombat(float rawDeltaTime,
             coin.sparkTimer = kCoinSparkIntervalSeconds;
             const bool isJustCoin =
                 std::abs(coin.velocity.y) <=
-                GameParameters::kJustCoinVerticalSpeedThreshold;
+                std::max(0.05f, coinPhysics.justVerticalSpeedThreshold);
             SpawnParticles(coin.position,
                            isJustCoin ? GetColor(255, 250, 215)
                                       : GetColor(255, 205, 95),

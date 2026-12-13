@@ -216,7 +216,16 @@
     "activeReloadSeconds": 0.9,
     "activeReloadJustCenter": 0.72,
     "activeReloadJustHalfWidth": 0.07,
-    "activeReloadFailRecovery": 1
+    "activeReloadFailRecovery": 1,
+    "forwardSpeed": 4.2,
+    "upwardSpeed": 7.5,
+    "gravity": 9.5,
+    "timescale": 0.55,
+    "aimSlowTimescaleScale": 0.55,
+    "justVerticalSpeedThreshold": 1.2,
+    "autoRecoverySeconds": 2.5,
+    "autoZoomFieldOfViewDegrees": 10.0,
+    "autoZoomDistance": 1.2
   },
   "audio": {
     "bgm": {
