@@ -494,6 +494,10 @@ struct GameplayTuning {
     float shootTriggerThreshold = 0.9f; ///< R2／RTの発射しきい値。ほぼ全押しで発射。
     float footstepVibrationScale = 0.5f; ///< 材質別足音振動の強さ倍率。0で無効。
     float coinThrowVibrationScale = 1.0f; ///< コイン投げ振動の強さ倍率。0で無効。
+    float triggerStiffness = 1.0f; ///< アダプティブトリガーの硬さ。0〜1、0で抵抗なし。
+    bool vibrationEnabled = true; ///< 振動全体のオン／オフ。
+    float vibrationGain = 1.0f; ///< 振動全体のゲイン。個別倍率に掛かる。
+    std::string vibrationPreset = "standard"; ///< 振動プリセット名（off/weak/standard/strong/custom）。
     bool showDebugHud = false; // Debugビルドでのみ表示する
     bool showFps = false;
 };

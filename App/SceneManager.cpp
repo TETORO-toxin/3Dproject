@@ -384,6 +384,18 @@ void SceneManager::ResetBattle()
 void SceneManager::Update()
 {
     // 入力はここで1回だけ読み、押下エッジを全消費者で共有する。
+    // フルスクリーンではDxLibが既定でカーソルを隠すため、タイトル・
+    // モード選択・リザルト等のメニューでは明示的に表示し、戦闘中だけ
+    // 非表示にする。プレビュー起動では操作のため常に表示する。
+    {
+        const bool showCursor = currentScene_ != Scene::Battle ||
+                                isTuningPreview_ || isAnimationPreview_;
+        static int previousShowCursor = -1;
+        if (previousShowCursor != (showCursor ? 1 : 0)) {
+            previousShowCursor = showCursor ? 1 : 0;
+            SetMouseDispFlag(showCursor ? TRUE : FALSE);
+        }
+    }
     const InputState input = inputPoller_.Poll(
         tuningConfig_.GetValues().gameplay.shootTriggerThreshold);
     if (input.isMutePressed) {
@@ -397,6 +409,24 @@ void SceneManager::Update()
     rawDeltaTime = std::clamp(rawDeltaTime, 0.0f, 0.05f);
     // カメラ・銃・コイン等の数値は、外部ツールの保存を実行中へ反映する。
     tuningConfig_.UpdateHotReload(rawDeltaTime);
+    // コントローラー設定（トリガーの硬さ・振動のオンオフとゲイン）は
+    // 自動保存された値をそのまま実行中へ反映する。
+    {
+        const auto& gameplay = tuningConfig_.GetValues().gameplay;
+        dualSenseFeedback_.SetSettings(gameplay.triggerStiffness,
+                                       gameplay.vibrationEnabled,
+                                       gameplay.vibrationGain);
+    }
+    const auto vibrateXbox = [this](int power, int milliseconds) {
+        const auto& gameplay = tuningConfig_.GetValues().gameplay;
+        if (!gameplay.vibrationEnabled || gameplay.vibrationGain <= 0.0f) {
+            return;
+        }
+        inputPoller_.Vibrate(
+            static_cast<int>(static_cast<float>(power) *
+                             gameplay.vibrationGain),
+            milliseconds);
+    };
 
     const bool isCoinSlowMotion =
         currentScene_ == Scene::Battle && player_->IsCoinSlowMotionActive();
@@ -424,7 +454,7 @@ void SceneManager::Update()
         if (player_->GetJustCount() > previousJustCount_) {
             shaderManager_.TriggerJustEffect();
             dualSenseFeedback_.PulseJust();
-            inputPoller_.Vibrate(650, 110);
+            vibrateXbox(650, 110);
         }
         previousJustCount_ = player_->GetJustCount();
         const float hitPoints = player_->GetHitPoints();
@@ -435,7 +465,7 @@ void SceneManager::Update()
                 (previousHitPoints_ - hitPoints) /
                 player_->GetMaxHitPoints());
             dualSenseFeedback_.PulseDamage();
-            inputPoller_.Vibrate(800, 170);
+            vibrateXbox(800, 170);
         }
         previousHitPoints_ = hitPoints;
         const float stylePoints = player_->GetStylePoints();
@@ -454,7 +484,7 @@ void SceneManager::Update()
     if (currentScene_ == Scene::Battle && player_ != nullptr) {
         if (input.isShootPressed) {
             dualSenseFeedback_.PulseShoot();
-            inputPoller_.Vibrate(300, 50);
+            vibrateXbox(300, 50);
         }
         const auto& gameplayTuning = tuningConfig_.GetValues().gameplay;
         // コイン投げ確定の瞬間（連打受付が終わって枚数が0に戻る）に、
@@ -472,7 +502,7 @@ void SceneManager::Update()
                                                          430};
             static constexpr int kCoinVibrateMs[5] = {35, 50, 70, 95, 130};
             const int coinIndex = std::clamp(coinCount, 1, 5) - 1;
-            inputPoller_.Vibrate(
+            vibrateXbox(
                 static_cast<int>(kCoinVibratePower[coinIndex] *
                                  gameplayTuning.coinThrowVibrationScale),
                 kCoinVibrateMs[coinIndex]);
@@ -531,7 +561,7 @@ void SceneManager::Update()
                 dualSenseFeedback_.PulseFootstep(
                     profile.surface, strengthRate * footstepScale,
                     isNextFootLeft_);
-                inputPoller_.Vibrate(
+                vibrateXbox(
                     static_cast<int>(profile.xboxPower * strengthRate *
                                      footstepScale),
                     profile.xboxMilliseconds);
@@ -1944,11 +1974,11 @@ void SceneManager::DrawBattleHud() const
                                  layout.Scale(12.0f), UiDraw::ColorPanel(),
                                  alpha * 2 / 3, UiDraw::ColorCyanDim(), alpha);
         UiDraw::DrawText(centerX, panelY + layout.Scale(8.0f),
-                         "F xN THROW COINS  >  HOLD RMB: SLOW  >  SHOOT AT THE PEAK: JUST CHAIN",
+                         "L1連打でコイン投げ ＞ L2長押しでスロー ＞ 頂点でR2射撃：ジャスト連鎖",
                          UiDraw::ColorGold(), UiDraw::FontRole::Caption, scale,
                          alpha, UiDraw::TextAlign::Center);
         UiDraw::DrawText(centerX, panelY + layout.Scale(30.0f),
-                         "G COIN RELOAD (STOP IN THE ZONE)   SHIELD: COIN ONLY   BOSS: JUST WHILE IT WINDS UP",
+                         "R1：コインリロード（ゾーンで止める）　盾持ちはコインのみ　ボスは溜め中にジャスト",
                          UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale,
                          alpha, UiDraw::TextAlign::Center);
         }

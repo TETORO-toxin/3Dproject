@@ -1340,6 +1340,18 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.gameplay.coinThrowVibrationScale = ReadNumber(
         gameplay, "coinThrowVibrationScale",
         values.gameplay.coinThrowVibrationScale, 0.0f, 2.0f);
+    values.gameplay.triggerStiffness = ReadNumber(
+        gameplay, "triggerStiffness",
+        values.gameplay.triggerStiffness, 0.0f, 1.0f);
+    values.gameplay.vibrationEnabled =
+        ReadBool(gameplay, "vibrationEnabled",
+                 values.gameplay.vibrationEnabled);
+    values.gameplay.vibrationGain = ReadNumber(
+        gameplay, "vibrationGain", values.gameplay.vibrationGain,
+        0.0f, 2.0f);
+    values.gameplay.vibrationPreset =
+        ReadString(gameplay, "vibrationPreset",
+                   values.gameplay.vibrationPreset);
     values.gameplay.showDebugHud =
         ReadBool(gameplay, "showDebugHud", values.gameplay.showDebugHud);
     values.gameplay.showFps =
