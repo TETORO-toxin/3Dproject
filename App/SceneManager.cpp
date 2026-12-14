@@ -117,6 +117,8 @@ SceneManager::~SceneManager()
 
 void SceneManager::Shutdown()
 {
+    // アダプティブトリガーの抵抗と振動を残さずに終了する。
+    dualSenseFeedback_.Shutdown();
     audioManager_.StopAll();
 }
 
@@ -420,6 +422,8 @@ void SceneManager::Update()
     if (player_ != nullptr) {
         if (player_->GetJustCount() > previousJustCount_) {
             shaderManager_.TriggerJustEffect();
+            dualSenseFeedback_.PulseJust();
+            inputPoller_.Vibrate(650, 110);
         }
         previousJustCount_ = player_->GetJustCount();
         const float hitPoints = player_->GetHitPoints();
@@ -429,6 +433,8 @@ void SceneManager::Update()
             shaderManager_.TriggerDamageEffect(
                 (previousHitPoints_ - hitPoints) /
                 player_->GetMaxHitPoints());
+            dualSenseFeedback_.PulseDamage();
+            inputPoller_.Vibrate(800, 170);
         }
         previousHitPoints_ = hitPoints;
         const float stylePoints = player_->GetStylePoints();
@@ -441,6 +447,19 @@ void SceneManager::Update()
             shaderManager_.TriggerStyleRankEffect();
         }
         previousStyleRank_ = styleRank;
+    }
+    // パッドのフィードバック。DualSenseはアダプティブトリガーと振動、
+    // Xbox等はDxLib経由の振動を使う。どちらも失敗しても止まらない。
+    if (currentScene_ == Scene::Battle && player_ != nullptr) {
+        if (input.isShootPressed) {
+            dualSenseFeedback_.PulseShoot();
+            inputPoller_.Vibrate(300, 50);
+        }
+        dualSenseFeedback_.Update(rawDeltaTime, input.isAimHeld,
+                                  isCoinSlowMotion, player_->IsReloading(),
+                                  player_->GetMagazineAmmo() <= 0);
+    } else {
+        dualSenseFeedback_.Update(rawDeltaTime, false, false, false, false);
     }
     if (titleScene_ != nullptr && titleScene_->ConsumeAccentEvent()) {
         shaderManager_.TriggerTitleAccentEffect();

@@ -90,6 +90,9 @@
     <ClCompile Include="Sys\FrameLimiter.cpp">
       <Filter>Sys</Filter>
     </ClCompile>
+    <ClCompile Include="Sys\DualSenseFeedback.cpp">
+      <Filter>Sys</Filter>
+    </ClCompile>
     <ClCompile Include="Sys\Input.cpp">
       <Filter>Sys</Filter>
     </ClCompile>
@@ -171,6 +174,9 @@
       <Filter>Sys</Filter>
     </ClInclude>
     <ClInclude Include="Sys\FrameLimiter.h">
+      <Filter>Sys</Filter>
+    </ClInclude>
+    <ClInclude Include="Sys\DualSenseFeedback.h">
       <Filter>Sys</Filter>
     </ClInclude>
     <ClInclude Include="Sys\Input.h">

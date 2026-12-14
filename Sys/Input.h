@@ -3,6 +3,13 @@
 
 #pragma once
 
+/// @brief 接続されているゲームパッドの種類。
+enum class PadKind {
+    None,        ///< 未接続。
+    Xbox,        ///< XInput（Xboxコントローラー等）。
+    PlayStation, ///< DirectInput（DualSense／DualShock等）。
+};
+
 /// @brief 1フレーム分の入力状態。
 /// @details 押下エッジ（*Pressed）はポーリングした瞬間に確定するため、
 ///          同じフレーム内ではこの構造体を全消費者で共有する。
@@ -56,6 +63,16 @@ struct InputState {
     int mouseY = 0;
     /// @brief ミュート切替入力（M）がこのフレームで押されたか。
     bool isMutePressed = false;
+    /// @brief ポーズ相当入力（Options／Start）がこのフレームで押されたか。
+    bool isPausePressed = false;
+    /// @brief 左トリガーの押し込み量。0.0〜1.0。
+    float leftTrigger = 0.0f;
+    /// @brief 右トリガーの押し込み量。0.0〜1.0。
+    float rightTrigger = 0.0f;
+    /// @brief 現在使っているゲームパッドの種類。
+    PadKind padKind = PadKind::None;
+    /// @brief ゲームパッドが接続されているか。
+    bool isPadConnected = false;
 };
 
 /// @brief 入力デバイスをポーリングし、前フレーム状態からエッジを判定する。
@@ -69,6 +86,11 @@ public:
 
     /// @brief 前フレーム状態を破棄する。シーン遷移直後の誤判定を防ぐ。
     void Reset();
+
+    /// @brief 現在のパッドを短く振動させる。非対応パッドでは何も起きない。
+    /// @param power 振動の強さ。0〜1000。
+    /// @param milliseconds 振動させる時間。
+    void Vibrate(int power, int milliseconds);
 
 private:
     // エッジ判定のためだけに前フレームの保持状態を覚える。
@@ -85,5 +107,12 @@ private:
     bool wasCancelHeld_ = false;
     bool wasMouseLeftHeld_ = false;
     bool wasMuteHeld_ = false;
+    bool wasPauseHeld_ = false;
     bool hasPreviousState_ = false;
+    int activePadId_ = -1; ///< 振動先として使うパッド識別子。
+    // DirectInput側がPlayStation配置だと確認できたパッド。
+    // XboxはXInputとDirectInputの両方で見えるため、トリガー軸の
+    // 静止位置（DualSenseは-1000付近）で見分けてから使う。
+    bool isPlayStationPad_[4] = {};
+
 };

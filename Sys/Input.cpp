@@ -1,5 +1,9 @@
 ﻿/// @file Input.cpp
 /// @brief 物理入力を読み取り、ゲーム側の操作へ変換する。
+/// @details XboxコントローラーはXInput、DualSense等の
+///          PlayStation系コントローラーはDirectInputで読み取り、
+///          どちらも同じ操作へ対応付ける。両方つながっている場合は
+///          実際に入力されている方を優先する。
 
 #include "Input.h"
 
@@ -12,8 +16,12 @@ namespace {
 
 /// @brief XInput標準のスティックデッドゾーン。
 constexpr int kStickDeadZone = 7849;
+/// @brief DirectInput軸（-1000〜1000）のデッドゾーン。
+constexpr int kDirectAxisDeadZone = 240;
+/// @brief トリガーを押したとみなす押し込み量。
+constexpr float kTriggerThreshold = 0.12f;
 
-/// @brief スティックの生値をデッドゾーン補正付きで-1.0〜1.0へ変換する。
+/// @brief XInputスティックの生値をデッドゾーン補正付きで-1.0〜1.0へ変換する。
 float NormalizeStickAxis(short rawValue)
 {
     const int value = static_cast<int>(rawValue);
@@ -27,10 +35,215 @@ float NormalizeStickAxis(short rawValue)
     return value < 0 ? -clamped : clamped;
 }
 
+/// @brief DirectInput軸の生値をデッドゾーン補正付きで-1.0〜1.0へ変換する。
+float NormalizeDirectAxis(int rawValue)
+{
+    const int magnitude = std::abs(rawValue);
+    if (magnitude <= kDirectAxisDeadZone) {
+        return 0.0f;
+    }
+    const float normalized =
+        static_cast<float>(magnitude - kDirectAxisDeadZone) /
+        static_cast<float>(1000 - kDirectAxisDeadZone);
+    const float clamped = std::clamp(normalized, 0.0f, 1.0f);
+    return rawValue < 0 ? -clamped : clamped;
+}
+
+/// @brief DirectInputのトリガー軸（-1000=離す、1000=全押し）を0.0〜1.0へ変換する。
+float NormalizeDirectTrigger(int rawValue)
+{
+    return std::clamp((static_cast<float>(rawValue) + 1000.0f) / 2000.0f,
+                      0.0f, 1.0f);
+}
+
 /// @brief 押下エッジを判定する。前フレームが無い場合は押下扱いにしない。
 bool WasPressed(bool isHeld, bool wasHeld, bool hasPreviousState)
 {
     return hasPreviousState && isHeld && !wasHeld;
+}
+
+/// @brief パッド1台分の入力を操作単位へ変換したもの。
+struct PadSnapshot {
+    bool isConnected = false;
+    bool isActive = false; ///< ボタン・スティック・トリガーのいずれかが入っているか。
+    int padId = -1;
+    PadKind kind = PadKind::None;
+    float moveX = 0.0f;
+    float moveY = 0.0f; ///< 前進が負。
+    float cameraX = 0.0f;
+    float cameraY = 0.0f; ///< 上が正。
+    float leftTrigger = 0.0f;
+    float rightTrigger = 0.0f;
+    bool jump = false;
+    bool dodge = false;
+    bool lockOn = false;
+    bool confirm = false;
+    bool cancel = false;
+    bool coinThrow = false;
+    bool reload = false;
+    bool coinReload = false;
+    bool aim = false;
+    bool shoot = false;
+    bool mute = false;
+    bool pause = false;
+    bool menuUp = false;
+    bool menuDown = false;
+};
+
+/// @brief 入力の有無から、使うパッドを選ぶための優先度を返す。
+/// @details XboxはXInputとDirectInputの両方で見えることがあるため、
+///          入力中ならXInput側を優先し、DualSenseだけ入力中ならそちらを使う。
+int PadPriority(const PadSnapshot& pad)
+{
+    if (!pad.isConnected) {
+        return 0;
+    }
+    if (pad.isActive) {
+        return pad.kind == PadKind::Xbox ? 4 : 3;
+    }
+    return pad.kind == PadKind::Xbox ? 2 : 1;
+}
+
+void FinishSnapshot(PadSnapshot& pad, bool triggerCountsAsActivity = true)
+{
+    pad.aim = pad.leftTrigger > kTriggerThreshold;
+    pad.shoot = pad.rightTrigger > kTriggerThreshold;
+    pad.isActive = pad.jump || pad.dodge || pad.lockOn || pad.confirm ||
+                   pad.cancel || pad.coinThrow || pad.reload ||
+                   pad.coinReload || pad.mute ||
+                   (triggerCountsAsActivity && (pad.aim || pad.shoot)) ||
+                   pad.leftTrigger > 0.8f || pad.rightTrigger > 0.8f ||
+                   pad.pause || pad.menuUp || pad.menuDown ||
+                   std::abs(pad.moveX) > 0.001f ||
+                   std::abs(pad.moveY) > 0.001f ||
+                   std::abs(pad.cameraX) > 0.001f ||
+                   std::abs(pad.cameraY) > 0.001f;
+}
+
+/// @brief XInputパッド（Xbox等）を読み取る。
+PadSnapshot ReadXboxPad(int padId)
+{
+    PadSnapshot pad;
+    XINPUT_STATE xinputState{};
+    if (GetJoypadXInputState(padId, &xinputState) != 0) {
+        return pad;
+    }
+    pad.isConnected = true;
+    pad.padId = padId;
+    pad.kind = PadKind::Xbox;
+    pad.moveX = NormalizeStickAxis(xinputState.ThumbLX);
+    pad.moveY = -NormalizeStickAxis(xinputState.ThumbLY);
+    pad.cameraX = NormalizeStickAxis(xinputState.ThumbRX);
+    pad.cameraY = NormalizeStickAxis(xinputState.ThumbRY);
+    pad.leftTrigger =
+        std::clamp(static_cast<float>(xinputState.LeftTrigger) / 255.0f,
+                   0.0f, 1.0f);
+    pad.rightTrigger =
+        std::clamp(static_cast<float>(xinputState.RightTrigger) / 255.0f,
+                   0.0f, 1.0f);
+    // XInputのボタン番号: 0〜3十字、4 Start、5 Back、6/7スティック押し込み、
+    // 8 LB、9 RB、12 A、13 B、14 X、15 Y。
+    const auto button = [&xinputState](int index) {
+        return xinputState.Buttons[index] != 0;
+    };
+    pad.jump = button(12);
+    pad.confirm = button(12) || button(4);
+    pad.dodge = button(13) || button(6);
+    pad.cancel = button(13);
+    pad.reload = button(14);
+    pad.lockOn = button(15) || button(7);
+    pad.coinThrow = button(8);
+    pad.coinReload = button(9);
+    pad.mute = button(5);
+    pad.pause = button(4);
+    pad.menuUp = button(0);
+    pad.menuDown = button(1);
+    FinishSnapshot(pad);
+    return pad;
+}
+
+/// @brief DirectInputパッド（DualSense等）をPlayStation配置で読み取る。
+/// @details DualSenseのボタン番号は 0 □、1 ×、2 ○、3 △、4 L1、5 R1、
+///          6 L2、7 R2、8 Create、9 Options、10 L3、11 R3、12 PS、
+///          13 タッチパッド。軸は X/Y=左スティック、Z/Rz=右スティック、
+///          Rx=L2、Ry=R2。USBでもBluetoothでも同じ並びになる。
+PadSnapshot ReadPlayStationPad(int padId, bool& isKnownPlayStation)
+{
+    PadSnapshot pad;
+    DINPUT_JOYSTATE directState{};
+    if (GetJoypadDirectInputState(padId, &directState) != 0) {
+        return pad;
+    }
+    if (!isKnownPlayStation) {
+        // DualSenseのトリガー軸は離すと-1000付近へ戻る。Xboxの
+        // DirectInput表示では同じ軸が右スティックで中央が静止位置のため、
+        // 静止位置かPS／タッチパッドボタンで確認できるまで使わない。
+        isKnownPlayStation = directState.Rx < -700 ||
+                             directState.Ry < -700 ||
+                             directState.Buttons[12] != 0 ||
+                             directState.Buttons[13] != 0;
+        if (!isKnownPlayStation) {
+            return pad;
+        }
+    }
+    pad.isConnected = true;
+    pad.padId = padId;
+    pad.kind = PadKind::PlayStation;
+    pad.moveX = NormalizeDirectAxis(directState.X);
+    pad.moveY = NormalizeDirectAxis(directState.Y);
+    pad.cameraX = NormalizeDirectAxis(directState.Z);
+    pad.cameraY = -NormalizeDirectAxis(directState.Rz);
+    pad.leftTrigger = NormalizeDirectTrigger(directState.Rx);
+    pad.rightTrigger = NormalizeDirectTrigger(directState.Ry);
+    const auto button = [&directState](int index) {
+        return directState.Buttons[index] != 0;
+    };
+    // トリガーは軸が取れない接続でもボタンとして拾えるよう両方見る。
+    if (button(6)) {
+        pad.leftTrigger = std::max(pad.leftTrigger, 1.0f);
+    }
+    if (button(7)) {
+        pad.rightTrigger = std::max(pad.rightTrigger, 1.0f);
+    }
+    pad.reload = button(0);                    // □
+    pad.jump = button(1);                      // ×
+    pad.confirm = button(1) || button(9) || button(13);
+    pad.dodge = button(2) || button(10);       // ○／L3
+    pad.cancel = button(2);                    // ○
+    pad.lockOn = button(3) || button(11);      // △／R3
+    pad.coinThrow = button(4);                 // L1
+    pad.coinReload = button(5);                // R1
+    pad.mute = button(8);                      // Create
+    pad.pause = button(9);                     // Options
+    // 十字キーはハットスイッチ（0=上、9000=右、18000=下、27000=左）。
+    const unsigned int pov = directState.POV[0];
+    if (pov != 0xffffffffu) {
+        pad.menuUp = pov == 0u || pov == 4500u || pov == 31500u;
+        pad.menuDown = pov == 13500u || pov == 18000u || pov == 22500u;
+    }
+    FinishSnapshot(pad, false);
+    return pad;
+}
+
+/// @brief 接続中のパッドから使う1台を選ぶ。無ければ未接続を返す。
+PadSnapshot ReadPad(bool (&isPlayStationPad)[4])
+{
+    const int padIds[] = {DX_INPUT_PAD1, DX_INPUT_PAD2, DX_INPUT_PAD3,
+                          DX_INPUT_PAD4};
+    PadSnapshot best;
+    for (int index = 0; index < 4; ++index) {
+        const int padId = padIds[index];
+        const PadSnapshot xbox = ReadXboxPad(padId);
+        if (PadPriority(xbox) > PadPriority(best)) {
+            best = xbox;
+        }
+        const PadSnapshot playStation =
+            ReadPlayStationPad(padId, isPlayStationPad[index]);
+        if (PadPriority(playStation) > PadPriority(best)) {
+            best = playStation;
+        }
+    }
+    return best;
 }
 
 } // namespace
@@ -41,16 +254,17 @@ InputState InputPoller::Poll()
 
     // パッドとキーボード・マウスは排他にせず、両方の入力を受け付ける。
     // 接続したまま放置されたパッドでキーボード操作が効かなくなるのを防ぐ。
-    XINPUT_STATE xinputState{};
-    GetJoypadXInputState(DX_INPUT_PAD1, &xinputState);
-    const int padButtons = GetJoypadInputState(DX_INPUT_PAD1);
-
-    const float padMoveX = NormalizeStickAxis(xinputState.ThumbLX);
-    const float padMoveY = -NormalizeStickAxis(xinputState.ThumbLY);
-    state.cameraStickX = NormalizeStickAxis(xinputState.ThumbRX);
-    state.cameraStickY = NormalizeStickAxis(xinputState.ThumbRY);
+    const PadSnapshot pad = ReadPad(isPlayStationPad_);
+    activePadId_ = pad.isConnected ? pad.padId : -1;
+    state.padKind = pad.kind;
+    state.isPadConnected = pad.isConnected;
+    state.leftTrigger = pad.leftTrigger;
+    state.rightTrigger = pad.rightTrigger;
+    state.cameraStickX = pad.cameraX;
+    state.cameraStickY = pad.cameraY;
     state.isCameraStickActive =
-        std::abs(state.cameraStickX) > 0.001f || std::abs(state.cameraStickY) > 0.001f;
+        std::abs(state.cameraStickX) > 0.001f ||
+        std::abs(state.cameraStickY) > 0.001f;
 
     float keyboardMoveX = 0.0f;
     float keyboardMoveY = 0.0f;
@@ -73,66 +287,56 @@ InputState InputPoller::Poll()
     }
 
     const bool isPadStickActive =
-        std::abs(padMoveX) > 0.001f || std::abs(padMoveY) > 0.001f;
-    state.moveX = isPadStickActive ? padMoveX : keyboardMoveX;
-    state.moveY = isPadStickActive ? padMoveY : keyboardMoveY;
+        std::abs(pad.moveX) > 0.001f || std::abs(pad.moveY) > 0.001f;
+    state.moveX = isPadStickActive ? pad.moveX : keyboardMoveX;
+    state.moveY = isPadStickActive ? pad.moveY : keyboardMoveY;
 
     const int mouseInput = GetMouseInput();
     const bool isMouseLeftHeld = (mouseInput & MOUSE_INPUT_LEFT) != 0;
     const bool isMouseRightHeld = (mouseInput & MOUSE_INPUT_RIGHT) != 0;
     const bool isMouseMiddleHeld = (mouseInput & MOUSE_INPUT_MIDDLE) != 0;
 
-    const bool isJumpHeld = (padButtons & PAD_INPUT_1) != 0 ||
+    const bool isJumpHeld = pad.jump ||
                             CheckHitKey(KEY_INPUT_SPACE) != 0 ||
                             CheckHitKey(KEY_INPUT_Z) != 0;
-    const bool isDodgeHeld = (padButtons & PAD_INPUT_2) != 0 ||
-                             CheckHitKey(KEY_INPUT_X) != 0;
-    const bool isLockOnHeld = (padButtons & PAD_INPUT_4) != 0 ||
-                              CheckHitKey(KEY_INPUT_Q) != 0;
+    const bool isDodgeHeld = pad.dodge || CheckHitKey(KEY_INPUT_X) != 0;
+    const bool isLockOnHeld = pad.lockOn || CheckHitKey(KEY_INPUT_Q) != 0;
     const bool isConfirmHeld = CheckHitKey(KEY_INPUT_RETURN) != 0 ||
                                CheckHitKey(KEY_INPUT_SPACE) != 0 ||
-                               (padButtons & PAD_INPUT_1) != 0;
-    const bool isMuteHeld = CheckHitKey(KEY_INPUT_M) != 0;
+                               pad.confirm;
+    const bool isMuteHeld = CheckHitKey(KEY_INPUT_M) != 0 || pad.mute;
+    const bool isPauseHeld = pad.pause;
     // メニュー移動は十字キーと左スティックの倒し込みをエッジとして扱う。
     const bool isMenuUpHeld = CheckHitKey(KEY_INPUT_W) != 0 ||
                               CheckHitKey(KEY_INPUT_UP) != 0 ||
-                              (padButtons & PAD_INPUT_UP) != 0 ||
-                              padMoveY < -0.55f;
+                              pad.menuUp || pad.moveY < -0.55f;
     const bool isMenuDownHeld = CheckHitKey(KEY_INPUT_S) != 0 ||
                                 CheckHitKey(KEY_INPUT_DOWN) != 0 ||
-                                (padButtons & PAD_INPUT_DOWN) != 0 ||
-                                padMoveY > 0.55f;
+                                pad.menuDown || pad.moveY > 0.55f;
     const bool isCancelHeld = CheckHitKey(KEY_INPUT_X) != 0 ||
                               CheckHitKey(KEY_INPUT_BACK) != 0 ||
-                              (padButtons & PAD_INPUT_2) != 0;
+                              pad.cancel;
     GetMousePoint(&state.mouseX, &state.mouseY);
 
-    // 右クリック／LTで構え、左クリック／RTで射撃する。
-    // コインはF／中クリック／LB、リロードはR／Xボタンに分け、
+    // 右クリック／LT・L2で構え、左クリック／RT・R2で射撃する。
+    // コインはF／中クリック／LB・L1、リロードはR／X・□に分け、
     // 構え・ロックオン・回避・ジャンプと競合させない。
-    constexpr int kTriggerThreshold = 30;
-    state.isAimHeld = isMouseRightHeld ||
-                      xinputState.LeftTrigger > kTriggerThreshold;
-    state.isShootHeld = isMouseLeftHeld ||
-                        xinputState.RightTrigger > kTriggerThreshold;
+    state.isAimHeld = isMouseRightHeld || pad.aim;
+    state.isShootHeld = isMouseLeftHeld || pad.shoot;
     state.isShootPressed =
         WasPressed(state.isShootHeld, wasShootHeld_, hasPreviousState_);
-    const bool isCoinThrowHeld = (padButtons & PAD_INPUT_5) != 0 ||
-                                 xinputState.Buttons[8] != 0 ||
+    const bool isCoinThrowHeld = pad.coinThrow ||
                                  CheckHitKey(KEY_INPUT_F) != 0 ||
                                  CheckHitKey(KEY_INPUT_C) != 0 ||
                                  isMouseMiddleHeld;
     state.isCoinThrowPressed =
         WasPressed(isCoinThrowHeld, wasCoinThrowHeld_, hasPreviousState_);
-    const bool isReloadHeld = (padButtons & PAD_INPUT_3) != 0 ||
-                              xinputState.Buttons[12] != 0 ||
-                              CheckHitKey(KEY_INPUT_R) != 0;
+    const bool isReloadHeld = pad.reload || CheckHitKey(KEY_INPUT_R) != 0;
     state.isReloadPressed =
         WasPressed(isReloadHeld, wasReloadHeld_, hasPreviousState_);
-    // コイン専用リロードはG／RB。銃のリロード（R／X）と分ける。
-    const bool isCoinReloadHeld = (padButtons & PAD_INPUT_6) != 0 ||
-                                  xinputState.Buttons[9] != 0 ||
-                                  CheckHitKey(KEY_INPUT_G) != 0;
+    // コイン専用リロードはG／RB・R1。銃のリロード（R／X・□）と分ける。
+    const bool isCoinReloadHeld =
+        pad.coinReload || CheckHitKey(KEY_INPUT_G) != 0;
     state.isCoinReloadPressed =
         WasPressed(isCoinReloadHeld, wasCoinReloadHeld_, hasPreviousState_);
     state.isJumpHeld = isJumpHeld;
@@ -147,6 +351,8 @@ InputState InputPoller::Poll()
     state.isMouseLeftPressed =
         WasPressed(isMouseLeftHeld, wasMouseLeftHeld_, hasPreviousState_);
     state.isMutePressed = WasPressed(isMuteHeld, wasMuteHeld_, hasPreviousState_);
+    state.isPausePressed =
+        WasPressed(isPauseHeld, wasPauseHeld_, hasPreviousState_);
 
     wasShootHeld_ = state.isShootHeld;
     wasCoinThrowHeld_ = isCoinThrowHeld;
@@ -161,6 +367,7 @@ InputState InputPoller::Poll()
     wasCancelHeld_ = isCancelHeld;
     wasMouseLeftHeld_ = isMouseLeftHeld;
     wasMuteHeld_ = isMuteHeld;
+    wasPauseHeld_ = isPauseHeld;
     hasPreviousState_ = true;
 
     return state;
@@ -181,5 +388,17 @@ void InputPoller::Reset()
     wasCancelHeld_ = false;
     wasMouseLeftHeld_ = false;
     wasMuteHeld_ = false;
+    wasPauseHeld_ = false;
     hasPreviousState_ = false;
+}
+
+void InputPoller::Vibrate(int power, int milliseconds)
+{
+    if (activePadId_ < 0) {
+        return;
+    }
+    // DualSenseはDirectInput経由では振動しないことがあるため、
+    // そちらの振動はHID出力レポート側で扱い、ここは失敗しても無視する。
+    StartJoypadVibration(activePadId_, std::clamp(power, 0, 1000),
+                         std::max(0, milliseconds), -1);
 }
