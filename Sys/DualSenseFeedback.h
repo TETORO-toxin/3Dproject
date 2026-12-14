@@ -29,6 +29,13 @@ public:
     void Update(float deltaTime, bool isAiming, bool isCoinSlowMotion,
                 bool isReloading, bool isMagazineEmpty);
 
+    /// @brief エディタのコントローラー設定を反映する。
+    /// @param triggerStiffness トリガーの硬さ。0〜1、0で抵抗なし。
+    /// @param vibrationEnabled 振動全体のオン／オフ。
+    /// @param vibrationGain 振動全体のゲイン。個別倍率に掛かる。
+    void SetSettings(float triggerStiffness, bool vibrationEnabled,
+                     float vibrationGain);
+
     /// @brief 射撃の瞬間のクリック感と軽い振動を出す。
     void PulseShoot();
     /// @brief ジャスト成功時の強い振動を出す。
@@ -88,6 +95,9 @@ private:
     unsigned int sequence_ = 0;    ///< Bluetoothレポートの連番。
     float retryTimerSeconds_ = 0.0f;
 
+    float triggerStiffness_ = 1.0f;
+    bool vibrationEnabled_ = true;
+    float vibrationGain_ = 1.0f;
     bool isAiming_ = false;
     bool isCoinSlowMotion_ = false;
     bool isReloading_ = false;

@@ -4778,6 +4778,10 @@
     "shootTriggerThreshold": 0.9,
     "footstepVibrationScale": 0.5,
     "coinThrowVibrationScale": 1.0,
+    "triggerStiffness": 1.0,
+    "vibrationEnabled": true,
+    "vibrationGain": 1.0,
+    "vibrationPreset": "standard",
     "showDebugHud": false,
     "showFps": false
   },

@@ -533,6 +533,8 @@ def default_config():
             "scorePerCombo": 100, "hitStopScale": 1.0, "shakeScale": 1.0,
             "shootTriggerThreshold": 0.9, "footstepVibrationScale": 0.5,
             "coinThrowVibrationScale": 1.0,
+            "triggerStiffness": 1.0, "vibrationEnabled": True,
+            "vibrationGain": 1.0, "vibrationPreset": "standard",
             "showDebugHud": False, "showFps": False,
         },
         "animator": {
@@ -1729,6 +1731,15 @@ class TunerApp:
         self.push_history()
         self.refresh_inspector()
 
+    def _apply_vibration_preset(self, name, enabled, gain):
+        gameplay = self.config["gameplay"]
+        gameplay["vibrationPreset"] = name
+        gameplay["vibrationEnabled"] = enabled
+        gameplay["vibrationGain"] = gain
+        self.mark_dirty()
+        self.push_history()
+        self.refresh_inspector()
+
     def _inspector_scene(self, parent):
         body = self._section(parent, "Scene")
         self._note(body, "左のHierarchyで対象を選ぶと、ここにその項目だけが"
@@ -1761,6 +1772,48 @@ class TunerApp:
         self._number_row(gameplay, "足音振動の強さ（材質別）",
                          ("gameplay", "footstepVibrationScale"), 0, 2, 0.05)
         self._number_row(gameplay, "コイン投げ振動の強さ",
+                         ("gameplay", "coinThrowVibrationScale"), 0, 2, 0.05)
+        controller = self._section(parent, "コントローラー")
+        self._note(controller, "PS5コントローラー（DualSense）の"
+                               "アダプティブトリガーと振動の設定です。"
+                               "変更は自動保存され、実行中のゲームへ"
+                               "反映されます。")
+        self._number_row(controller, "トリガーの硬さ（0で抵抗なし）",
+                         ("gameplay", "triggerStiffness"), 0, 1, 0.05)
+        self._number_row(controller, "射撃トリガーしきい値（R2）",
+                         ("gameplay", "shootTriggerThreshold"), 0.5, 1.0, 0.01)
+        preset_names = {"off": "オフ", "weak": "弱",
+                        "standard": "標準", "strong": "強",
+                        "custom": "カスタム"}
+        current_preset = preset_names.get(
+            self.config["gameplay"].get("vibrationPreset", "standard"),
+            "カスタム")
+        self._note(controller, f"振動の強さプリセット（現在: {current_preset}）")
+        preset_row = ttk.Frame(controller, style="Panel.TFrame")
+        preset_row.pack(fill=tk.X, pady=2)
+        for label, name, enabled, gain in (
+                ("オフ", "off", False, 0.0),
+                ("弱", "weak", True, 0.5),
+                ("標準", "standard", True, 1.0),
+                ("強", "strong", True, 1.5)):
+            ttk.Button(
+                preset_row, text=label,
+                command=lambda name=name, enabled=enabled, gain=gain:
+                    self._apply_vibration_preset(
+                        name, enabled, gain)).pack(side=tk.LEFT, padx=2)
+        self._number_row(controller, "振動ゲイン（全体の倍率）",
+                         ("gameplay", "vibrationGain"), 0, 2, 0.05)
+        vibration_variable = tk.BooleanVar(
+            value=bool(self.config["gameplay"]["vibrationEnabled"]))
+        ttk.Checkbutton(
+            controller, text="振動を有効にする",
+            variable=vibration_variable,
+            command=lambda: self.set_value(
+                ("gameplay", "vibrationEnabled"),
+                bool(vibration_variable.get()))).pack(anchor=tk.W)
+        self._number_row(controller, "足音振動の強さ（材質別）",
+                         ("gameplay", "footstepVibrationScale"), 0, 2, 0.05)
+        self._number_row(controller, "コイン投げ振動の強さ",
                          ("gameplay", "coinThrowVibrationScale"), 0, 2, 0.05)
         feel = self._section(parent, "手触りプリセット")
         self._note(feel, "ジャスト窓・スロー・滞空・ヒットストップ・"

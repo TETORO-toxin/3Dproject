@@ -172,13 +172,52 @@ void DualSenseFeedback::Update(float deltaTime, bool isAiming,
     SendIfChanged();
 }
 
+void DualSenseFeedback::SetSettings(float triggerStiffness,
+                                    bool vibrationEnabled,
+                                    float vibrationGain)
+{
+    triggerStiffness_ = std::clamp(triggerStiffness, 0.0f, 1.0f);
+    vibrationEnabled_ = vibrationEnabled;
+    vibrationGain_ = std::clamp(vibrationGain, 0.0f, 2.0f);
+    if (!vibrationEnabled_ || vibrationGain_ <= 0.0f) {
+        // オフにした瞬間に残っている振動も止める。
+        rumbleSeconds_ = 0.0f;
+        rumbleStrength_ = 0;
+        rumbleLeftStrength_ = 0;
+        rumbleRightStrength_ = 0;
+        echoTimerSeconds_ = 0.0f;
+        echoLeftStrength_ = 0;
+        echoRightStrength_ = 0;
+        StopFootstepWaveform();
+    }
+    SendIfChanged();
+}
+
+namespace {
+/// @brief 振動の基準強さへ全体ゲインを掛ける。
+int ScaleRumble(int strength, bool enabled, float gain)
+{
+    if (!enabled || gain <= 0.0f) {
+        return 0;
+    }
+    return std::clamp(
+        static_cast<int>(std::lround(static_cast<float>(strength) * gain)),
+        0, 255);
+}
+} // namespace
+
 void DualSenseFeedback::PulseShoot()
 {
     StopFootstepWaveform();
     shootPulseSeconds_ = 0.09f;
-    rumbleStrength_ = std::max(rumbleStrength_, 90);
-    rumbleLeftStrength_ = std::max(rumbleLeftStrength_, 90);
-    rumbleRightStrength_ = std::max(rumbleRightStrength_, 90);
+    const int scaled = ScaleRumble(90, vibrationEnabled_, vibrationGain_);
+    if (scaled <= 0 && 90 != 90) {
+        SendIfChanged();
+        return;
+    }
+    rumbleStrength_ = std::max(rumbleStrength_, scaled);
+    rumbleLeftStrength_ = std::max(rumbleLeftStrength_, scaled);
+    rumbleRightStrength_ = std::max(rumbleRightStrength_, scaled);
     rumbleSeconds_ = std::max(rumbleSeconds_, 0.05f);
     SendIfChanged();
 }
@@ -186,9 +225,14 @@ void DualSenseFeedback::PulseShoot()
 void DualSenseFeedback::PulseJust()
 {
     StopFootstepWaveform();
-    rumbleStrength_ = std::max(rumbleStrength_, 170);
-    rumbleLeftStrength_ = std::max(rumbleLeftStrength_, 170);
-    rumbleRightStrength_ = std::max(rumbleRightStrength_, 170);
+    const int scaled = ScaleRumble(170, vibrationEnabled_, vibrationGain_);
+    if (scaled <= 0 && 170 != 90) {
+        SendIfChanged();
+        return;
+    }
+    rumbleStrength_ = std::max(rumbleStrength_, scaled);
+    rumbleLeftStrength_ = std::max(rumbleLeftStrength_, scaled);
+    rumbleRightStrength_ = std::max(rumbleRightStrength_, scaled);
     rumbleSeconds_ = std::max(rumbleSeconds_, 0.12f);
     SendIfChanged();
 }
@@ -196,9 +240,14 @@ void DualSenseFeedback::PulseJust()
 void DualSenseFeedback::PulseDamage()
 {
     StopFootstepWaveform();
-    rumbleStrength_ = std::max(rumbleStrength_, 220);
-    rumbleLeftStrength_ = std::max(rumbleLeftStrength_, 220);
-    rumbleRightStrength_ = std::max(rumbleRightStrength_, 220);
+    const int scaled = ScaleRumble(220, vibrationEnabled_, vibrationGain_);
+    if (scaled <= 0 && 220 != 90) {
+        SendIfChanged();
+        return;
+    }
+    rumbleStrength_ = std::max(rumbleStrength_, scaled);
+    rumbleLeftStrength_ = std::max(rumbleLeftStrength_, scaled);
+    rumbleRightStrength_ = std::max(rumbleRightStrength_, scaled);
     rumbleSeconds_ = std::max(rumbleSeconds_, 0.18f);
     SendIfChanged();
 }
@@ -206,7 +255,10 @@ void DualSenseFeedback::PulseDamage()
 void DualSenseFeedback::PulseFootstep(FootstepSurface surface,
                                       float intensity, bool isLeftFoot)
 {
-    const float clampedIntensity = std::clamp(intensity, 0.0f, 4.0f);
+    const float clampedIntensity =
+        vibrationEnabled_
+            ? std::clamp(intensity * vibrationGain_, 0.0f, 4.0f)
+            : 0.0f;
     if (clampedIntensity <= 0.0f) {
         return;
     }
@@ -368,7 +420,10 @@ void DualSenseFeedback::StopFootstepWaveform()
 void DualSenseFeedback::PulseCoinThrow(int coinCount, float scale)
 {
     const int count = std::clamp(coinCount, 1, 5);
-    const float clampedScale = std::clamp(scale, 0.0f, 2.0f);
+    const float clampedScale =
+        vibrationEnabled_
+            ? std::clamp(scale * vibrationGain_, 0.0f, 3.0f)
+            : 0.0f;
     if (clampedScale <= 0.0f) {
         return;
     }
@@ -527,27 +582,37 @@ void DualSenseFeedback::SendIfChanged(bool force)
 
     std::uint8_t* rightTrigger = payload.data() + 10;
     std::uint8_t* leftTrigger = payload.data() + 21;
-    if (isMagazineEmpty_ || isReloading_) {
+    const auto scaledStrength = [this](int strength) {
+        return std::clamp(static_cast<int>(std::lround(
+                              static_cast<float>(strength) *
+                              triggerStiffness_)),
+                          0, 8);
+    };
+    if (triggerStiffness_ <= 0.0f) {
+        WriteOffEffect(rightTrigger);
+    } else if (isMagazineEmpty_ || isReloading_) {
         // 撃ち終わり・弾切れとリロード中は抵抗を抜いて軽くし、
         // 空撃ちの軽さで撃てない状態を指へ伝える。
         WriteOffEffect(rightTrigger);
     } else if (shootPulseSeconds_ > 0.0f) {
         // 射撃の瞬間は壁を強くしてクリック感を出す。
         // 壁の終わりを発射しきい値（ほぼ全押し）に合わせる。
-        WriteWeaponEffect(rightTrigger, 7, 9, 8);
+        WriteWeaponEffect(rightTrigger, 7, 9, scaledStrength(8));
     } else if (isAiming_) {
         // 構え中は深い位置に引き金の壁を作り、壁を押し切って
         // ほぼ全押しになった瞬間に発射する感触にする。
-        WriteWeaponEffect(rightTrigger, 7, 9, 6);
+        WriteWeaponEffect(rightTrigger, 7, 9, scaledStrength(6));
     } else {
         WriteOffEffect(rightTrigger);
     }
 
-    if (isCoinSlowMotion_) {
+    if (triggerStiffness_ <= 0.0f) {
+        WriteOffEffect(leftTrigger);
+    } else if (isCoinSlowMotion_) {
         // コイン構えのスロー中はL2の抵抗を強める。
-        WriteFeedbackEffect(leftTrigger, 1, 6);
+        WriteFeedbackEffect(leftTrigger, 1, scaledStrength(6));
     } else if (isAiming_) {
-        WriteFeedbackEffect(leftTrigger, 2, 4);
+        WriteFeedbackEffect(leftTrigger, 2, scaledStrength(4));
     } else {
         WriteOffEffect(leftTrigger);
     }

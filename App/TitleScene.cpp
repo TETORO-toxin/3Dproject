@@ -941,21 +941,20 @@ void TitleScene::DrawOverlay()
                                  layout.Scale(16.0f), UiDraw::ColorPanel(),
                                  alpha * 210 / 255, UiDraw::ColorGold(), alpha);
         const char* lines[] = {
-            "MOVE / CAMERA   WASD + MOUSE / STICKS",
-            "AIM / SHOOT     RIGHT CLICK / LEFT CLICK (LT / RT, L2 / R2)",
-            "RELOAD          R / X / SQUARE     LOCK-ON  Q / Y / TRIANGLE",
-            "DODGE / JUMP    X / SPACE (B / A, CIRCLE / CROSS)",
+            "移動／カメラ　左スティック／右スティック（WASD＋マウス）",
+            "構える／撃つ　L2長押し／R2（右クリック／左クリック）",
+            "コイン投げ　L1連打　コインリロード　R1（F連打／G）",
+            "リロード　□　ロックオン　△・R3　回避　○・L3　ジャンプ　×",
             "",
-            "HOW TO THROALL'IN",
-            "1. TAP F xN: THROW THAT MANY COINS AT ONCE",
-            "2. HOLD AIM WHILE COINS FLY: TIME SLOWS DOWN",
-            "3. SHOOT A COIN AT ITS PEAK: JUST CHAIN TO ENEMY",
-            "4. G / RB / R1: COIN RELOAD - STOP THE BAR IN THE ZONE",
-            "   SUCCESS REFILLS ALL COINS, MISS STILL GIVES ONE",
-            "SHIELD ENEMY: BULLETS BOUNCE BACK - USE COIN CHAIN",
-            "SHOOTER BULLETS: CHAIN THROUGH THEM TO REFLECT",
-            "BOSS: LAND A JUST WHILE IT WINDS UP FOR A BIG DOWN",
-            "S RANK / RUSH CLEAR UNLOCKS MORE WAVE-START COINS",
+            "遊び方",
+            "1. L1を連打した枚数のコインをまとめて投げる",
+            "2. コインが空にある間にL2で構えるとスローになる",
+            "3. 頂点のコインをR2で撃つとジャスト連鎖が敵へ届く",
+            "4. R1のコインリロードはゾーンで止めると全回復、失敗でも1枚回復",
+            "盾持ちの敵は銃弾が跳ね返る。コイン連鎖で崩そう",
+            "射撃型の弾は、連鎖を通すと跳ね返せる",
+            "ボスは溜め中にジャストを当てると大ダウンする",
+            "Sランク／ラッシュクリアで開始時のコインが増える",
         };
         for (int i = 0; i < 15; ++i) {
             UiDraw::DrawText(panelX + layout.Scale(48.0f),
@@ -964,7 +963,7 @@ void TitleScene::DrawOverlay()
                                     : UiDraw::ColorText(),
                              UiDraw::FontRole::Body, scale, alpha);
         }
-        UiDraw::DrawText(centerX, footerY, "ENTER / X : BACK",
+        UiDraw::DrawText(centerX, footerY, "×ボタン／Enter：戻る",
                          UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale,
                          200, UiDraw::TextAlign::Center);
         break;
