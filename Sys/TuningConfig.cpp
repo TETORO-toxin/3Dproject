@@ -643,6 +643,8 @@ CharacterAnimatorTuning ReadCharacterAnimator(
         ReadBool(child, "attackEnabled", fallback.isAttackEnabled);
     result.isMoveEnabled =
         ReadBool(child, "moveEnabled", fallback.isMoveEnabled);
+    result.isDashEnabled =
+        ReadBool(child, "dashEnabled", fallback.isDashEnabled);
     const JsonValue* states = FindChild(child, "states");
     result.idle = ReadAnimatorState(states, "idle", fallback.idle);
     result.move = ReadAnimatorState(states, "move", fallback.move);
@@ -654,6 +656,7 @@ CharacterAnimatorTuning ReadCharacterAnimator(
     result.coinThrow =
         ReadAnimatorState(states, "coinThrow", fallback.coinThrow);
     result.reload = ReadAnimatorState(states, "reload", fallback.reload);
+    result.dash = ReadAnimatorState(states, "dash", fallback.dash);
     return result;
 }
 
@@ -708,6 +711,8 @@ TuningValues ValuesFromJson(const JsonValue& root)
         playerAnimations, "coinThrow", values.player.coinThrow, 0.05f);
     values.player.reload =
         ReadAnimation(playerAnimations, "reload", values.player.reload, 0.05f);
+    values.player.dash =
+        ReadAnimation(playerAnimations, "dash", values.player.dash, 0.05f);
     values.player.springBones = ReadSpringBones(player);
 
     const JsonValue* enemy = FindChild(&root, "enemy");

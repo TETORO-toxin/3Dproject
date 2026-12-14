@@ -17,6 +17,7 @@ enum class AnimatorState {
     Shoot,
     CoinThrow,
     Reload,
+    Dash,
     Count,
 };
 
@@ -42,6 +43,7 @@ struct AnimatorParameters {
     bool isDodging = false;     ///< 回避中か。
     bool attackTrigger = false; ///< 攻撃開始の瞬間。
     bool isAttacking = false;   ///< 攻撃の予備動作中か。
+    bool isDashing = false;     ///< ダッシュ中か。
 };
 
 /// @brief アニメーターの評価結果。
@@ -72,7 +74,7 @@ struct AnimatorDecision {
 /// @brief セレクタ／シーケンス／条件ノードでステートを選ぶアニメーター。
 /// @details ツリーは固定ノード配列で持ち、毎フレームの確保はしない。
 ///          優先順位は上から順に
-///          回避 ＞ ジャンプ ＞ 攻撃 ＞ 空中保持 ＞ 移動 ＞ 待機。
+///          回避 ＞ ジャンプ ＞ 攻撃 ＞ 空中保持 ＞ ダッシュ ＞ 移動 ＞ 待機。
 ///          照準（Aim）は上半身レイヤーとして並行に評価する。
 ///          遷移条件のしきい値・有効無効・ブレンド・再生速度・ループは
 ///          設定（CharacterAnimatorTuning）で変えられ、実行中に反映される。

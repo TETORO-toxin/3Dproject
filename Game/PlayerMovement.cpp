@@ -165,10 +165,12 @@ void Player::PreviewPlayAnimation(int animationIndex)
         static_cast<PlayerAnimation>(animationIndex);
     const bool isLooping = animation == PlayerAnimation::Idle ||
                            animation == PlayerAnimation::Move ||
-                           animation == PlayerAnimation::Aim;
+                           animation == PlayerAnimation::Aim ||
+                           animation == PlayerAnimation::Dash;
     // タイトル・調整プレビューでもアニメーターの表示と食い違わないよう合わせる。
     animator_.Reset(static_cast<AnimatorState>(animationIndex));
-    PlayAnimation(animation, isLooping, AnimationLayer::Full);
+    PlayAnimation(ResolvePlayableAnimation(animation), isLooping,
+                  AnimationLayer::Full);
 }
 
 void Player::UpdatePreviewAnimation(float deltaTime)
@@ -382,9 +384,10 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
     parameters.isGrounded = isOnGround_;
     parameters.isAiming = isAimHeld_ || input.isShootHeld;
     parameters.isReloading = IsReloading();
-    // 回避ステートは使わない。ダッシュは移動アニメーションのまま速くする。
+    // 回避ステートは使わない。ダッシュ中は専用アニメーションへ遷移する。
     parameters.dodgeTrigger = false;
     parameters.isDodging = false;
+    parameters.isDashing = isDashing_;
     parameters.jumpTrigger = jumpTrigger;
     UpdateAnimator(deltaTime, parameters);
     UpdateAnimation(deltaTime);
