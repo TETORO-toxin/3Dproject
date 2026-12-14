@@ -337,7 +337,7 @@ private:
         /// @brief 回転軸。投げた瞬間の右方向を固定し、途中で軸をぶらさない。
         VECTOR spinAxis = VGet(1.0f, 0.0f, 0.0f);
         /// @brief 残像の履歴。固定長のリングバッファで、確保を増やさない。
-        std::array<TrailPoint, 14> trailPoints{};
+        std::array<TrailPoint, 22> trailPoints{};
         int trailPointCount = 0;      ///< 有効な履歴の数。
         int nextTrailPointIndex = 0;  ///< 次に上書きする履歴の位置。
         float trailSampleTimer = 0.0f; ///< 次の履歴を残すまでの時間。
@@ -357,6 +357,8 @@ private:
     /// @brief 自前VFXの粒の種類。描画と物理を分ける。
     enum class ParticleKind {
         Spark,  ///< 火花。加算で小さく速い。
+        Streak, ///< 伸びる火花。速度方向へ尾を引く帯で描く。
+        Shard,  ///< 光る破片。回転する細長い菱形で描く。
         Smoke,  ///< 煙。半透明で膨らみながら漂う。
         Debris, ///< 破片。重力で落ちる暗い粒。
         Dust,   ///< 環境の塵。ゆっくり漂う淡い粒。
@@ -370,6 +372,7 @@ private:
         float timer = 0.0f;
         float duration = 0.4f;
         float size = 0.06f;
+        float seed = 0.0f; ///< 破片の回転など、見た目のばらつき用。
         ParticleKind kind = ParticleKind::Spark;
     };
 
@@ -380,6 +383,21 @@ private:
         float timer = 0.0f;
         float duration = 0.35f;
         float maxRadius = 1.6f;
+        float delaySeconds = 0.0f; ///< 二重リングの後発分を遅らせる。
+        float thickness = 0.07f;   ///< 輪の帯の太さ（m）。
+        bool isFacingCamera = false; ///< 水平ではなくカメラへ向けて広がるか。
+    };
+
+    /// @brief 命中点の閃光1つ。中心の光と放射状の棘で一瞬だけ弾ける。
+    /// @details 長く残すと敵とコインを隠すため、寿命は短く保つ。
+    struct HitFlash {
+        VECTOR position = VGet(0.0f, 0.0f, 0.0f);
+        unsigned int color = 0;
+        float timer = 0.0f;
+        float duration = 0.12f;
+        float radius = 0.6f;
+        float seed = 0.0f; ///< 棘の向きを決める種。
+        int spikeCount = 6;
     };
 
     /// @brief 敵の頭上へ出すダメージ表示1つ。
@@ -410,8 +428,20 @@ private:
     void SpawnVfxParticles(const VECTOR& position, unsigned int color,
                            int count, float speed, float size,
                            ParticleKind kind);
+    /// @brief 向きを持った火花・破片を出す。命中方向へ散らすときに使う。
+    /// @param direction 散らす中心方向（正規化しなくてよい）。
+    /// @param spreadRate 0で一直線、1でほぼ全方向へ散る。
+    void SpawnDirectedParticles(const VECTOR& position, unsigned int color,
+                                int count, float speed, float size,
+                                ParticleKind kind, const VECTOR& direction,
+                                float spreadRate);
     void SpawnShockwave(const VECTOR& position, unsigned int color,
-                        float maxRadius, float duration);
+                        float maxRadius, float duration,
+                        float delaySeconds = 0.0f, float thickness = 0.07f,
+                        bool isFacingCamera = false);
+    /// @brief 命中点へ短い閃光を出す。VFX量が0なら出さない。
+    void SpawnHitFlash(const VECTOR& position, unsigned int color,
+                       float radius, float duration, int spikeCount = 6);
     float GetVfxAmount() const;
     void AddTracer(const VECTOR& from, const VECTOR& to, unsigned int color,
                    float duration, float width = 0.0f);
@@ -510,12 +540,14 @@ private:
     float hitStopTimer_ = 0.0f;
     float justFeedbackTimer_ = 0.0f;
 
-    std::array<Tracer, 16> tracers_{};
+    std::array<Tracer, 24> tracers_{};
     size_t nextTracerIndex_ = 0;
-    std::array<Particle, 320> particles_{};
+    std::array<Particle, 448> particles_{};
     size_t nextParticleIndex_ = 0;
-    std::array<ShockwaveRing, 12> shockwaves_{};
+    std::array<ShockwaveRing, 20> shockwaves_{};
     size_t nextShockwaveIndex_ = 0;
+    std::array<HitFlash, 20> hitFlashes_{};
+    size_t nextHitFlashIndex_ = 0;
     float ambientDustTimer_ = 0.0f; ///< 環境の塵を出す間隔。
     std::array<DamageNumber, 16> damageNumbers_{};
     size_t nextDamageNumberIndex_ = 0;

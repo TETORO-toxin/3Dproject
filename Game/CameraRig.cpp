@@ -207,6 +207,9 @@ void CameraRig::ResetForBattle()
     shakeTimer_ = 0.0f;
     shakeDuration_ = 0.0f;
     shakeAmount_ = 0.0f;
+    drawTargetPosition_ = targetPosition_;
+    fovPunch_ = 0.0f;
+    fovPunchVelocity_ = 0.0f;
     recoilOffset_ = 0.0f;
     recoilVelocity_ = 0.0f;
     collisionLimit_ = -1.0f;
@@ -226,12 +229,25 @@ VECTOR CameraRig::GetAimDirection() const
                               : VGet(0.0f, 0.0f, 1.0f);
 }
 
-void CameraRig::AddShake(float amount)
+void CameraRig::AddShake(float amount, float durationSeconds)
 {
     // 強い揺れを優先し、連射で揺れが際限なく積み上がらないようにする。
-    shakeAmount_ = std::max(shakeAmount_, amount);
-    shakeDuration_ = 0.16f;
-    shakeTimer_ = shakeDuration_;
+    // 弱い揺れは強い揺れの最中には割り込ませない（位相が跳んで見えるため）。
+    if (amount < shakeAmount_ && shakeTimer_ > 0.0f) {
+        return;
+    }
+    const float duration = std::clamp(durationSeconds, 0.05f, 0.45f);
+    shakeAmount_ = amount;
+    shakeDuration_ = duration;
+    shakeTimer_ = duration;
+    // 命中ごとに位相をずらし、毎回同じ方向へ跳ねる単調さを避ける。
+    shakePhaseSeed_ += 2.399963f;
+}
+
+void CameraRig::AddFovPunch(float amount)
+{
+    // 速度へ足してばねで戻す。直接画角を跳ばすと一瞬で戻って見えない。
+    fovPunchVelocity_ += std::clamp(amount, -0.08f, 0.08f) * 22.0f;
 }
 
 void CameraRig::AddRecoil(float amount)
@@ -894,24 +910,41 @@ void CameraRig::Update(const VECTOR& playerPositionInput,
             smoothedCoinZoomRate_);
     const float fieldOfViewBlendRate = 1.0f - std::pow(0.001f, deltaTime);
     fieldOfView_ += (targetFieldOfView - fieldOfView_) * fieldOfViewBlendRate;
-    SetupCamera_Perspective(fieldOfView_);
+    {
+        // 画角パンチは減衰ばねで戻す。寄り過ぎて視界が狭くならないよう上限を置く。
+        const float stiffness = 260.0f;
+        const float damping = 24.0f;
+        fovPunchVelocity_ +=
+            (-stiffness * fovPunch_ - damping * fovPunchVelocity_) * deltaTime;
+        fovPunch_ = std::clamp(fovPunch_ + fovPunchVelocity_ * deltaTime,
+                               -0.055f, 0.055f);
+    }
+    SetupCamera_Perspective(fieldOfView_ + fovPunch_);
     // 壁判定はピボット基準で積分前後に済ませてある。注視点を起点に
     // すると構え時に前方12mから測ることになり跳ねるため、ここでは
     // 行わない。
     // 揺れはばねの状態へ混ぜず、描画位置へだけ短時間加える。
     VECTOR drawPosition = position_;
+    VECTOR drawTargetPosition = targetPosition_;
     if (shakeTimer_ > 0.0f && shakeDuration_ > 0.0f) {
         const float decay = shakeTimer_ / shakeDuration_;
-        const float phase = shakeTimer_ * 95.0f;
+        // 最初に強く跳ね、後半は急速に収める。長く揺れ続けると狙いが読めない。
+        const float envelope = decay * decay * (3.0f - 2.0f * decay);
+        const float phase = shakePhaseSeed_ + shakeTimer_ * 110.0f;
         const float amplitude =
-            std::clamp(shakeAmount_, 0.0f, 0.12f) * decay;
+            std::clamp(shakeAmount_, 0.0f, 0.17f) * envelope;
         drawPosition.x += std::sin(phase) * amplitude;
-        drawPosition.y += std::cos(phase * 1.31f) * amplitude * 0.7f;
+        drawPosition.y += std::cos(phase * 1.31f) * amplitude * 0.72f;
+        // 注視点も逆位相で少しだけ動かすと、平行移動ではなく
+        // 画面そのものが弾ける揺れになる。量は位置より小さく保つ。
+        drawTargetPosition.x -= std::sin(phase) * amplitude * 0.55f;
+        drawTargetPosition.y -= std::cos(phase * 1.31f) * amplitude * 0.38f;
         shakeTimer_ = std::max(0.0f, shakeTimer_ - deltaTime);
         if (shakeTimer_ <= 0.0f) {
             shakeAmount_ = 0.0f;
         }
     }
+    drawTargetPosition_ = drawTargetPosition;
     {
         VECTOR drawVelocity = VGet(0.0f, 0.0f, 0.0f);
         resolveCameraPosition(drawPosition, drawVelocity);
@@ -930,8 +963,8 @@ void CameraRig::Update(const VECTOR& playerPositionInput,
 void CameraRig::ApplyCamera() const
 {
     SetCameraNearFar(0.1f, 1200.0f);
-    SetupCamera_Perspective(fieldOfView_);
-    SetCameraPositionAndTarget_UpVecY(drawPosition_, targetPosition_);
+    SetupCamera_Perspective(fieldOfView_ + fovPunch_);
+    SetCameraPositionAndTarget_UpVecY(drawPosition_, drawTargetPosition_);
 }
 
 VECTOR CameraRig::GetForwardXZ() const
@@ -951,6 +984,7 @@ void CameraRig::SetOrbitView(const VECTOR& position, const VECTOR& target)
     position_ = FiniteVectorOr(position, VGet(0.0f, 3.4f, -9.5f));
     drawPosition_ = position_;
     targetPosition_ = FiniteVectorOr(target, VGet(0.0f, 1.35f, 0.0f));
+    drawTargetPosition_ = targetPosition_;
     velocity_ = VGet(0.0f, 0.0f, 0.0f);
     const VECTOR forward = VSub(targetPosition_, position_);
     const float length =

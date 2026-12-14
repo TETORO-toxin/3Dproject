@@ -749,28 +749,78 @@ void Enemy::Draw() const
         DrawLine3D(corners[0], corners[2], GetColor(255, 210, 80));
         DrawLine3D(corners[1], corners[3], GetColor(255, 210, 80));
     }
-    if (downTimer_ > 0.0f) {
-        // 大ダウン中は頭上に金の輪を出し、追撃の合図にする。
-        const VECTOR center = VAdd(
-            position_, VGet(0.0f, GetModelTopOffset() + 0.55f, 0.0f));
-        constexpr int kDownSegments = 24;
-        for (int i = 0; i < kDownSegments; ++i) {
-            const float angle0 = DX_PI_F * 2.0f * i / kDownSegments;
-            const float angle1 = DX_PI_F * 2.0f * (i + 1) / kDownSegments;
-            DrawLine3D(
-                VAdd(center, VGet(std::cos(angle0) * 0.7f, 0.0f,
-                                  std::sin(angle0) * 0.7f)),
-                VAdd(center, VGet(std::cos(angle1) * 0.7f, 0.0f,
-                                  std::sin(angle1) * 0.7f)),
-                GetColor(255, 220, 90));
+    {
+        // WEAKと大ダウンは、状態が続く間ずっと足元と頭上で示す。
+        // 「今が攻めどき」が遠くからでも分かるよう、脈打つ二重の輪にする。
+        // VFX量が0のときは出さない（役割リングと頭上表示は残る）。
+        const float vfxAmount = std::clamp(
+            tuningConfig_->GetValues().shader.vfxAmount, 0.0f, 2.0f);
+        if (vfxAmount > 0.01f && (isWeak_ || downTimer_ > 0.0f)) {
+            const bool isDown = downTimer_ > 0.0f;
+            const unsigned int stateColor =
+                isDown ? GetColor(255, 110, 64) : GetColor(120, 240, 255);
+            const float pulse =
+                0.5f + 0.5f * std::sin(animationTime_ * 9.0f);
+            const int alpha = static_cast<int>(
+                std::min(1.0f, vfxAmount) * (150.0f + 80.0f * pulse));
+            SetDrawBlendMode(DX_BLENDMODE_ADD, alpha);
+            constexpr int kStateSegments = 36;
+            const float groundRadius =
+                stats.capsuleRadius + 0.55f + 0.12f * pulse;
+            for (int ringIndex = 0; ringIndex < 2; ++ringIndex) {
+                const float radius = groundRadius + ringIndex * 0.28f;
+                const float height = 0.07f + ringIndex * 0.05f;
+                for (int i = 0; i < kStateSegments; ++i) {
+                    // 破線にして回す。実線より状態表示として目に留まる。
+                    if (((i + static_cast<int>(animationTime_ * 18.0f)) % 6) >=
+                        4) {
+                        continue;
+                    }
+                    const float angle0 =
+                        DX_PI_F * 2.0f * i / kStateSegments;
+                    const float angle1 =
+                        DX_PI_F * 2.0f * (i + 1) / kStateSegments;
+                    DrawLine3D(
+                        VAdd(position_,
+                             VGet(std::cos(angle0) * radius, height,
+                                  std::sin(angle0) * radius)),
+                        VAdd(position_,
+                             VGet(std::cos(angle1) * radius, height,
+                                  std::sin(angle1) * radius)),
+                        ringIndex == 0 ? stateColor
+                                       : GetColor(255, 246, 220));
+                }
+            }
+            if (isDown) {
+                // 大ダウン中は頭上に金の輪を出し、追撃の合図にする。
+                const VECTOR center = VAdd(
+                    position_, VGet(0.0f, GetModelTopOffset() + 0.55f, 0.0f));
+                const float headRadius = 0.62f + 0.14f * pulse;
+                for (int i = 0; i < kStateSegments; ++i) {
+                    const float angle0 =
+                        DX_PI_F * 2.0f * i / kStateSegments;
+                    const float angle1 =
+                        DX_PI_F * 2.0f * (i + 1) / kStateSegments;
+                    DrawLine3D(
+                        VAdd(center, VGet(std::cos(angle0) * headRadius, 0.0f,
+                                          std::sin(angle0) * headRadius)),
+                        VAdd(center, VGet(std::cos(angle1) * headRadius, 0.0f,
+                                          std::sin(angle1) * headRadius)),
+                        GetColor(255, 220, 90));
+                }
+            }
+            SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
         }
     }
     if (hitFlashTimer_ > 0.0f) {
-        // 被弾した瞬間だけ白く光らせ、命中を目で追えるようにする。
+        // 被弾した瞬間だけ暖色に光らせる。全身を白い球で覆うと
+        // モデルとコインが見えなくなるため、薄く小さく短くする。
         const VECTOR center = GetChestPosition();
-        SetDrawBlendMode(DX_BLENDMODE_ADD, 160);
-        DrawSphere3D(center, stats.capsuleRadius + 0.1f, 12, GetColor(255, 255, 255),
-                     GetColor(255, 240, 200), TRUE);
+        const float flashRate = std::clamp(hitFlashTimer_ / 0.14f, 0.0f, 1.0f);
+        SetDrawBlendMode(DX_BLENDMODE_ADD,
+                         static_cast<int>(95.0f * flashRate));
+        DrawSphere3D(center, stats.capsuleRadius * 0.82f, 12,
+                     GetColor(255, 226, 170), GetColor(255, 190, 110), TRUE);
         SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
     }
     const EnemyTypeTuning& typeTuning = TypeTuningFor(*tuningConfig_, type_);
