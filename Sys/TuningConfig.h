@@ -581,12 +581,26 @@ struct CharacterAnimatorTuning {
     AnimatorStateTuning reload{0.12f, 1.0f, false};
 };
 
+/// @brief エディタからブレンド遷移を確認するためのプレビュー指定。
+/// @details アニメーションプレビュー起動中だけ有効で、本編の遷移には
+///          影響しない。遷移元・遷移先とブレンド率をエディタの
+///          スライダーで変えると、自動保存と実行中反映でモデルへ出る。
+struct BlendPreviewTuning {
+    bool isEnabled = false;          ///< ブレンド確認を有効にするか。
+    std::string target = "player";   ///< "player" か "enemy"。
+    std::string fromState = "idle";  ///< 遷移元ステート名。
+    std::string toState = "move";    ///< 遷移先ステート名。
+    float blendRate = 0.5f;          ///< 手動確認用のブレンド率（0〜1）。
+    bool isPlayTransition = false;   ///< 遷移を繰り返し再生するか。
+};
+
 /// @brief プレイヤーと敵のアニメーター設定。
 /// @details 敵は従来ブレンド無しで切り替えていたため、既定の
 ///          ブレンド時間は0にして見た目を変えない。
 struct AnimatorTuning {
     CharacterAnimatorTuning player;
     CharacterAnimatorTuning enemy;
+    BlendPreviewTuning blendPreview;
 
     AnimatorTuning()
     {

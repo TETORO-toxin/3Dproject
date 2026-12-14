@@ -88,6 +88,13 @@ public:
     /// @param animationIndex 0=Idle、1=Move、2=Attack。-1なら現在のまま進める。
     void UpdatePreviewAnimation(int animationIndex, float deltaTime);
 
+    /// @brief ブレンド確認用に2ステートを指定率で混ぜて表示する。
+    void SetAnimationBlendPreview(AnimatorState fromState,
+                                  AnimatorState toState, float blendRate);
+
+    /// @brief ブレンド確認を解除し、通常の遷移へ戻す。
+    void ClearAnimationBlendPreview();
+
     /// @brief アニメーションプレビュー用に操作パラメータで更新する。
     /// @details 移動入力で位置と向きを進め、攻撃トリガーで攻撃する。
     ///          ステート選択は本編と同じアニメーター評価を使う。
@@ -238,6 +245,8 @@ private:
     bool isPreviousAnimationLooping_ = true;
     float previousPlaybackSpeed_ = 1.0f;
     float blendRate_ = 1.0f;
+    bool isBlendRateManual_ = false; ///< ブレンド確認中は率を固定する。
+    EnemyAnimation previousAnimation_ = EnemyAnimation::Idle;
     float blendDurationSeconds_ = 0.0f;
     float playbackSpeedScale_ = 1.0f; ///< アニメーター設定の再生速度倍率。
     int directAnimationModelHandle_ = -1; ///< アタッチ失敗時の代替描画用（借用）。

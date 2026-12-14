@@ -4785,6 +4785,14 @@
     "showFps": false
   },
   "animator": {
+    "blendPreview": {
+      "enabled": false,
+      "target": "player",
+      "fromState": "idle",
+      "toState": "move",
+      "blendRate": 0.5,
+      "playTransition": false
+    },
     "player": {
       "moveInputThreshold": 0.01,
       "dodgeEnabled": true,

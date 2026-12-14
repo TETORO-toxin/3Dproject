@@ -540,6 +540,12 @@ def default_config():
             # 敵は従来ブレンド無しで切り替えていたため0にする。
             "player": _character_animator(0.139),
             "enemy": _character_animator(0.0),
+            # ブレンド確認（アニメーションプレビュー中だけ有効）。
+            "blendPreview": {
+                "enabled": False, "target": "player",
+                "fromState": "idle", "toState": "move",
+                "blendRate": 0.5, "playTransition": False,
+            },
         },
         "shader": {
             "enabled": True,
@@ -2303,6 +2309,65 @@ class TunerApp:
         ttk.Button(body, text="アニメーションプレビューを起動",
                    command=self.launch_animation_preview).pack(
                        anchor=tk.W, pady=4)
+        # ---- ブレンド確認（モデルを見ながら遷移を調整する） ----
+        blend = self._section(parent, "ブレンド確認（モデルで見る）")
+        self._note(blend, "アニメーションプレビューを起動した状態で"
+                          "有効にすると、選んだ2ステートを指定の"
+                          "ブレンド率で混ぜて表示します。スライダーを"
+                          "動かすと約0.5秒でプレビューへ反映されます。"
+                          "下の各ステートのブレンド時間を変えながら"
+                          "「遷移を繰り返し再生」で違和感を確認して"
+                          "ください。確認が終わったら無効に戻します"
+                          "（本編の遷移には影響しません）。")
+        blend_base = ("animator", "blendPreview")
+        self._checkbox_row(blend, "ブレンド確認を有効にする",
+                           (*blend_base, "enabled"))
+        state_choices = (
+            ("idle", "Idle（待機）"), ("move", "Move（移動）"),
+            ("jump", "Jump（ジャンプ）"), ("dodge", "Dodge（回避）"),
+            ("aim", "Aim（構え）"), ("attack", "Attack（攻撃）"),
+            ("shoot", "Shoot（射撃）"),
+            ("coinThrow", "CoinThrow（コイン投げ）"),
+            ("reload", "Reload（リロード）"),
+        )
+        key_to_label = {key: label for key, label in state_choices}
+
+        def _choice_row(parent, label, path, choices):
+            row = ttk.Frame(parent, style="Panel.TFrame")
+            row.pack(fill=tk.X, pady=1)
+            ttk.Label(row, text=label, width=16).pack(side=tk.LEFT)
+            combo = ttk.Combobox(row, values=list(choices),
+                                 state="readonly", width=22)
+            current = str(self.get_value(path))
+            combo.set(choices.get(current, next(iter(choices.values()))))
+            combo.pack(side=tk.LEFT, padx=4)
+
+            def on_selected(_event, combo=combo, path=path,
+                            choices=choices):
+                selected = combo.get()
+                for key, text in choices.items():
+                    if text == selected:
+                        self.set_value(path, key)
+                        break
+
+            combo.bind("<<ComboboxSelected>>", on_selected)
+            return combo
+
+        _choice_row(blend, "対象", (*blend_base, "target"),
+                    {"player": "Player（プレイヤー）",
+                     "enemy": "Enemy（敵）"})
+        _choice_row(blend, "遷移元", (*blend_base, "fromState"),
+                    key_to_label)
+        _choice_row(blend, "遷移先", (*blend_base, "toState"),
+                    key_to_label)
+        self._number_row(blend, "ブレンド率（0〜1）",
+                         (*blend_base, "blendRate"), 0.0, 1.0, 0.01)
+        self._checkbox_row(
+            blend, "遷移を繰り返し再生する（遷移先のブレンド時間で）",
+            (*blend_base, "playTransition"))
+        self._note(blend, "敵はIdle／Move／Attackのみ対応です。"
+                          "上半身ステート（Aim等）は全身表示で"
+                          "確認します。")
         self._note(body, "ルートモーションを有効にしたステートでは、"
                          "アニメーションの腰の移動量でキャラクターが"
                          "実際に動きます（コード側の移動は止まります）。"
