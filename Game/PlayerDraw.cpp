@@ -13,6 +13,7 @@
 #include "../Sys/TuningConfig.h"
 #include "CameraRig.h"
 #include "GameParameters.h"
+#include "SceneLighting.h"
 #include "ScreenProjection.h"
 
 namespace {
@@ -666,6 +667,8 @@ void Player::Draw() const
         // 髪・スカート等の薄い板ポリゴンは両面表示が前提のため、
         // キャラクター描画中だけ裏面カリングを切る。
         SetUseBackCulling(FALSE);
+        SceneLighting::ApplyModelShadowFloor(baseModelHandle_,
+                                             tuningConfig_->GetValues());
         // 輪郭光の近似。わずかに拡大した像を薄く加算し、
         // 暗い背景でもシルエットが読めるようにする。
         const float rimStrength = std::clamp(
@@ -1443,6 +1446,8 @@ void Player::DrawCombatEffects() const
         gunMatrix.m[3][1] = gunOrigin.y;
         gunMatrix.m[3][2] = gunOrigin.z;
         MV1SetMatrix(gunModelHandle_, gunMatrix);
+        SceneLighting::ApplyModelShadowFloor(gunModelHandle_,
+                                             tuningConfig_->GetValues());
         MV1DrawModel(gunModelHandle_);
     } else {
 

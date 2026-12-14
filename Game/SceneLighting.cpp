@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
+#include <unordered_map>
 
 #include "../Sys/DebugLog.h"
 #include "../Sys/TuningConfig.h"
@@ -41,6 +43,10 @@ bool g_shadowMapFailed = false;
 bool g_isShadowActive = false;
 bool g_isDynamicLightingActive = false;
 std::array<int, kPointLightCount> g_pointLightHandles{{-1, -1}};
+
+/// @brief マテリアルの元の環境光。影の下限を付け直すときに使う。
+/// @details 下限を下げたときにも追従できるよう、元の値を覚えておく。
+std::unordered_map<std::int64_t, COLOR_F> g_originalMaterialAmbient;
 
 /// @brief 設定のヨー・ピッチから光源へ向かう単位ベクトルを求める。
 /// @details Arena の頂点色シェーディングと同じ向きの定義にそろえる。
@@ -134,10 +140,17 @@ void Apply(const TuningValues& tuning, const VECTOR& focusPosition,
     SetLightAmbColor(ScaledColor(lights.ambientColor,
                                  0.45f * lights.ambientIntensity *
                                      brightness));
-    SetGlobalAmbientLight(ScaledColor(
-        lights.ambientColor,
-        (1.15f - 0.65f * shadowStrength) * lights.ambientIntensity *
-            brightness));
+    // 影の濃さで環境光を下げすぎると、影の中が真っ黒になって
+    // テクスチャを塗りつぶしてしまう。shadowFloor を下限にして、
+    // 影の中でも環境光が必ず残るようにする。
+    const float shadowFloor = std::clamp(lights.shadowFloor, 0.0f, 1.0f);
+    const float globalAmbientScale = std::clamp(
+        std::max((1.15f - 0.65f * shadowStrength) *
+                     lights.ambientIntensity * brightness,
+                 shadowFloor * brightness),
+        0.0f, 1.2f);
+    SetGlobalAmbientLight(
+        ScaledColor(lights.ambientColor, globalAmbientScale));
 
     if (!EnsurePointLightHandles()) {
         return;
@@ -232,6 +245,36 @@ void EndShadowPass()
 {
     if (g_isShadowActive) {
         ShadowMap_DrawEnd();
+    }
+}
+
+void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning)
+{
+    if (modelHandle == -1) {
+        return;
+    }
+    const float floorValue =
+        std::clamp(tuning.lights.shadowFloor, 0.0f, 1.0f);
+    const int materialCount = MV1GetMaterialNum(modelHandle);
+    for (int index = 0; index < materialCount; ++index) {
+        const std::int64_t key =
+            (static_cast<std::int64_t>(modelHandle) << 32) |
+            static_cast<std::uint32_t>(index);
+        const auto found = g_originalMaterialAmbient.find(key);
+        COLOR_F original;
+        if (found == g_originalMaterialAmbient.end()) {
+            original = MV1GetMaterialAmbColor(modelHandle, index);
+            g_originalMaterialAmbient.emplace(key, original);
+        } else {
+            original = found->second;
+        }
+        // 元の色味は残しつつ、各成分へ下限を付ける。環境光が黒い
+        // マテリアルでも、影の中でテクスチャの質感が残る。
+        MV1SetMaterialAmbColor(
+            modelHandle, index,
+            GetColorF(std::max(original.r, floorValue),
+                      std::max(original.g, floorValue),
+                      std::max(original.b, floorValue), original.a));
     }
 }
 

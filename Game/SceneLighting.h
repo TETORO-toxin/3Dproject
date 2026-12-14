@@ -32,6 +32,15 @@ bool BeginShadowPass(const TuningValues& tuning,
 /// @brief シャドウマップへの描画を終了する。
 void EndShadowPass();
 
+/// @brief モデルのマテリアル環境光へ下限を付け、影の中でも質感を残す。
+/// @details VRM等から変換したモデルはマテリアルの環境光が黒いことが
+///          多く、そのままだと影で拡散光が消えた部分が真っ黒になって
+///          テクスチャを塗りつぶしてしまう。元の環境光が下限より
+///          明るいマテリアルはそのまま使う。
+/// @param modelHandle 対象のモデルハンドル。
+/// @param tuning 現在の設定値（lights.shadowFloor を使う）。
+void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning);
+
 /// @brief 影を受ける描画の開始・終了。モデルとステージ不透明面で使う。
 /// @details 有効時はライティング計算とシャドウマップ適用を入れ、
 ///          無効時はどちらも切って従来の頂点色描画へ戻す。

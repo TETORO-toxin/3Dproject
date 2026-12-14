@@ -358,6 +358,7 @@ struct LightsTuning {
     float pointLightRange = 30.0f; ///< 点光源の有効距離（m）。
     float brightness = 1.15f; ///< 方向光・環境光・点光源へ掛ける全体の明るさ。
     float shadowStrength = 0.30f; ///< 影の濃さ。0で薄く、1で濃い。
+    float shadowFloor = 0.45f; ///< 影の中でも残す最小の明るさ。テクスチャを塗りつぶさない下限。
     float modelRimLightStrength = 0.35f; ///< モデル輪郭光の強さ。0で無効。
     bool textureFilterEnabled = true; ///< バイリニア補間で質感を滑らかにする。
 };

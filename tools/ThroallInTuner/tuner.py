@@ -481,6 +481,7 @@ def default_config():
             "pointLightRange": 30.0,
             "brightness": 1.15,
             "shadowStrength": 0.30,
+            "shadowFloor": 0.45,
             "modelRimLightStrength": 0.35,
             "textureFilterEnabled": True,
         },
@@ -2733,6 +2734,11 @@ class TunerApp:
                          ("lights", "brightness"), 0.2, 3, 0.05)
         self._number_row(shadow, "影の濃さ",
                          ("lights", "shadowStrength"), 0, 1, 0.01)
+        self._number_row(shadow, "影の中の最小明るさ",
+                         ("lights", "shadowFloor"), 0, 1, 0.01)
+        self._note(shadow, "影の中でもテクスチャの質感が残るよう、"
+                           "環境光の下限を決めます。0に近づくほど影が"
+                           "真っ黒に近づきます。")
         self._number_row(shadow, "モデル輪郭光の強さ",
                          ("lights", "modelRimLightStrength"), 0, 1.5, 0.05)
         self._checkbox_row(shadow, "テクスチャ補間を滑らかにする",

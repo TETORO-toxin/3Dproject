@@ -1105,6 +1105,8 @@ TuningValues ValuesFromJson(const JsonValue& root)
                                           values.lights.brightness, 0.2f, 3.0f);
     values.lights.shadowStrength = ReadNumber(
         lights, "shadowStrength", values.lights.shadowStrength, 0.0f, 1.0f);
+    values.lights.shadowFloor = ReadNumber(
+        lights, "shadowFloor", values.lights.shadowFloor, 0.0f, 1.0f);
     values.lights.modelRimLightStrength = ReadNumber(
         lights, "modelRimLightStrength",
         values.lights.modelRimLightStrength, 0.0f, 1.5f);
