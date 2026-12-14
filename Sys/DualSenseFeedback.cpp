@@ -271,15 +271,17 @@ void DualSenseFeedback::SendIfChanged(bool force)
     std::uint8_t* leftTrigger = payload.data() + 21;
     if (shootPulseSeconds_ > 0.0f) {
         // 射撃の瞬間は壁を強くしてクリック感を出す。
-        WriteWeaponEffect(rightTrigger, 2, 5, 8);
+        // 壁の終わりを発射しきい値（ほぼ全押し）に合わせる。
+        WriteWeaponEffect(rightTrigger, 7, 9, 8);
     } else if (isMagazineEmpty_) {
         // 弾切れは早い位置から重くして、撃てないことを指で伝える。
         WriteFeedbackEffect(rightTrigger, 1, 7);
     } else if (isReloading_) {
         WriteFeedbackEffect(rightTrigger, 2, 4);
     } else if (isAiming_) {
-        // 構え中は引き金の壁を作り、越えたところで発射する感触にする。
-        WriteWeaponEffect(rightTrigger, 2, 5, 6);
+        // 構え中は深い位置に引き金の壁を作り、壁を押し切って
+        // ほぼ全押しになった瞬間に発射する感触にする。
+        WriteWeaponEffect(rightTrigger, 7, 9, 6);
     } else {
         WriteOffEffect(rightTrigger);
     }

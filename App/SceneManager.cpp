@@ -384,7 +384,8 @@ void SceneManager::ResetBattle()
 void SceneManager::Update()
 {
     // 入力はここで1回だけ読み、押下エッジを全消費者で共有する。
-    const InputState input = inputPoller_.Poll();
+    const InputState input = inputPoller_.Poll(
+        tuningConfig_.GetValues().gameplay.shootTriggerThreshold);
     if (input.isMutePressed) {
         audioManager_.ToggleMute();
     }

@@ -1331,6 +1331,9 @@ TuningValues ValuesFromJson(const JsonValue& root)
         gameplay, "hitStopScale", values.gameplay.hitStopScale, 0.0f, 3.0f);
     values.gameplay.shakeScale = ReadNumber(
         gameplay, "shakeScale", values.gameplay.shakeScale, 0.0f, 3.0f);
+    values.gameplay.shootTriggerThreshold = ReadNumber(
+        gameplay, "shootTriggerThreshold",
+        values.gameplay.shootTriggerThreshold, 0.5f, 1.0f);
     values.gameplay.showDebugHud =
         ReadBool(gameplay, "showDebugHud", values.gameplay.showDebugHud);
     values.gameplay.showFps =
