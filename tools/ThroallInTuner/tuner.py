@@ -531,7 +531,8 @@ def default_config():
             "enemyDamageScale": 1.0, "playerDamageScale": 1.0,
             "scorePerDefeat": 1000, "scorePerJust": 500,
             "scorePerCombo": 100, "hitStopScale": 1.0, "shakeScale": 1.0,
-            "shootTriggerThreshold": 0.9,
+            "shootTriggerThreshold": 0.9, "footstepVibrationScale": 1.0,
+            "coinThrowVibrationScale": 1.0,
             "showDebugHud": False, "showFps": False,
         },
         "animator": {
@@ -1757,6 +1758,10 @@ class TunerApp:
                          ("gameplay", "shakeScale"), 0, 3, 0.05)
         self._number_row(gameplay, "射撃トリガーしきい値（R2／RT）",
                          ("gameplay", "shootTriggerThreshold"), 0.5, 1.0, 0.01)
+        self._number_row(gameplay, "足音振動の強さ（材質別）",
+                         ("gameplay", "footstepVibrationScale"), 0, 2, 0.05)
+        self._number_row(gameplay, "コイン投げ振動の強さ",
+                         ("gameplay", "coinThrowVibrationScale"), 0, 2, 0.05)
         feel = self._section(parent, "手触りプリセット")
         self._note(feel, "ジャスト窓・スロー・滞空・ヒットストップ・"
                          "画面揺れをまとめて切り替えます。保存すると"

@@ -4776,6 +4776,8 @@
     "hitStopScale": 1.0,
     "shakeScale": 1.0,
     "shootTriggerThreshold": 0.9,
+    "footstepVibrationScale": 1.0,
+    "coinThrowVibrationScale": 1.0,
     "showDebugHud": false,
     "showFps": false
   },

@@ -24,8 +24,8 @@ public:
     /// @param deltaTime 前フレームからの秒数。
     /// @param isAiming 構え中か（R2に引き金の抵抗、L2に構えの抵抗）。
     /// @param isCoinSlowMotion コイン構えのスローモーション中か（L2を強める）。
-    /// @param isReloading リロード中か（R2の抵抗を変える）。
-    /// @param isMagazineEmpty 弾切れか（R2を重くして空撃ちを伝える）。
+    /// @param isReloading リロード中か（R2の抵抗を抜いて軽くする）。
+    /// @param isMagazineEmpty 弾切れか（R2の抵抗を抜いて空撃ちの軽さにする）。
     void Update(float deltaTime, bool isAiming, bool isCoinSlowMotion,
                 bool isReloading, bool isMagazineEmpty);
 
@@ -35,6 +35,18 @@ public:
     void PulseJust();
     /// @brief 被弾時の振動を出す。
     void PulseDamage();
+    /// @brief 足音の微振動を出す。左右の足でモーターの偏りを変える。
+    /// @param strength 強さ。0〜255。
+    /// @param seconds 長さ（秒）。
+    /// @param isLeftFoot 左足か。左足は左モーター寄り、右足は右寄り。
+    /// @param isDoublePulse 格子などでの二度打ち（短い反響）を付けるか。
+    void PulseFootstep(int strength, float seconds, bool isLeftFoot,
+                       bool isDoublePulse);
+    /// @brief コイン投げの振動を出す。枚数が増えるほど段階的に
+    ///        強く・長く・低く（左右モーターを均して重く）なる。
+    /// @param coinCount 投げた枚数。1〜5。
+    /// @param scale 強さ倍率。0で無効。
+    void PulseCoinThrow(int coinCount, float scale);
 
     /// @brief トリガー効果と振動を解除してデバイスを閉じる。
     void Shutdown();
@@ -63,7 +75,14 @@ private:
     bool isMagazineEmpty_ = false;
     float shootPulseSeconds_ = 0.0f;
     float rumbleSeconds_ = 0.0f;
-    int rumbleStrength_ = 0; ///< 0〜255。
+    int rumbleStrength_ = 0;      ///< 0〜255。左右共通の基準。
+    int rumbleLeftStrength_ = 0;  ///< 左モーター。0〜255。
+    int rumbleRightStrength_ = 0; ///< 右モーター。0〜255。
+    // 足音・コインの反響（短い二度打ち）。タイマーが切れたら出す。
+    float echoTimerSeconds_ = 0.0f;
+    int echoLeftStrength_ = 0;
+    int echoRightStrength_ = 0;
+    float echoSeconds_ = 0.0f;
 
     std::array<std::uint8_t, 47> lastSentPayload_{};
     bool hasSentPayload_ = false;

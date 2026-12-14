@@ -3450,6 +3450,46 @@ float SupportHeight(float x, float z, float referenceY)
     return SupportHeightAt(x, z, referenceY);
 }
 
+GroundMaterial GroundMaterialAt(float x, float z, float referenceY)
+{
+    const float support = SupportHeightAt(x, z, referenceY);
+    // スロープ上は材質より傾斜の感触を優先する。
+    for (const Ramp& ramp : kRamps) {
+        if (IsInRamp(x, z, ramp) &&
+            std::abs(support - RampHeight(ramp, x, z)) < 0.05f) {
+            return GroundMaterial::Slope;
+        }
+    }
+    // 配管橋の床はグレーチング。
+    if (IsInsideRect(x, z, -14.0f, 14.0f, 1.85f, 3.35f) && support > 5.0f) {
+        return GroundMaterial::Grate;
+    }
+    // 台の上面。描画側の床材質の区画と合わせる。
+    if (IsOnCentralDais(x, z) && support > 0.6f) {
+        return GroundMaterial::DarkMetal;
+    }
+    if (IsInsideRect(x, z, 20.0f, 31.0f, -18.0f, 18.0f) && support > 1.8f) {
+        return GroundMaterial::Grate; // 東整備通路
+    }
+    if (IsInsideRect(x, z, -31.0f, -21.0f, -2.0f, 20.0f) && support > 1.0f) {
+        return GroundMaterial::RustMetal; // 西搬入ドック
+    }
+    if (IsInsideRect(x, z, -18.0f, 18.0f, 24.0f, 34.0f) && support > 0.4f) {
+        return GroundMaterial::Concrete; // 北炉前広場
+    }
+    if (IsInsideRect(x, z, -12.0f, 12.0f, -34.0f, -28.0f) && support > 0.2f) {
+        return GroundMaterial::MetalPlate; // 南搬入口の段
+    }
+    // 地面。西の排水帯は格子、その西側はコンクリート、他は鋼板。
+    if (IsInsideRect(x, z, -17.8f, -12.2f, -23.5f, 23.5f)) {
+        return GroundMaterial::Grate;
+    }
+    if (x < -18.0f) {
+        return GroundMaterial::Concrete;
+    }
+    return GroundMaterial::MetalPlate;
+}
+
 void DrawShadowCasters(const VECTOR& focusPosition, float areaSize)
 {
     if (g_shadowCasterGeometry.empty()) {

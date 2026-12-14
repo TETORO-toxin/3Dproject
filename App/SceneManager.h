@@ -171,6 +171,15 @@ private:
     float battleTimeSeconds_ = 0.0f;
     float smoothedFrameRate_ = 0.0f; ///< デバッグ表示用の平滑化したFPS。
     int previousJustCount_ = 0; ///< ポストプロセス演出の検知用。
+    // 足音・コイン投げ振動の検知用。
+    float previousPlayerX_ = 0.0f;
+    float previousPlayerY_ = 0.0f;
+    float previousPlayerZ_ = 0.0f;
+    bool hasPreviousPlayerPosition_ = false;
+    bool wasPlayerGrounded_ = true;
+    float footstepDistance_ = 0.0f; ///< 次の足音までの移動距離の累計。
+    bool isNextFootLeft_ = true;
+    int previousPendingCoinThrowCount_ = 0;
     float previousHitPoints_ = -1.0f; ///< 被弾検知用。負は未初期化。
     int previousStyleRank_ = 0; ///< スタイルランク上昇の検知用。
 };

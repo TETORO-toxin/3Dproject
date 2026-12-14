@@ -125,6 +125,28 @@ void DualSenseFeedback::Update(float deltaTime, bool isAiming,
         rumbleSeconds_ = std::max(0.0f, rumbleSeconds_ - deltaTime);
         if (rumbleSeconds_ <= 0.0f) {
             rumbleStrength_ = 0;
+            rumbleLeftStrength_ = 0;
+            rumbleRightStrength_ = 0;
+        }
+    }
+    if (echoTimerSeconds_ > 0.0f) {
+        echoTimerSeconds_ -= deltaTime;
+        if (echoTimerSeconds_ <= 0.0f &&
+            (echoLeftStrength_ > 0 || echoRightStrength_ > 0)) {
+            // 反響は元の振動より弱い場合だけ重ねる。
+            if (echoLeftStrength_ > rumbleLeftStrength_ ||
+                echoRightStrength_ > rumbleRightStrength_) {
+                rumbleLeftStrength_ =
+                    std::max(rumbleLeftStrength_, echoLeftStrength_);
+                rumbleRightStrength_ =
+                    std::max(rumbleRightStrength_, echoRightStrength_);
+                rumbleStrength_ =
+                    std::max(rumbleLeftStrength_, rumbleRightStrength_);
+                rumbleSeconds_ = std::max(rumbleSeconds_, echoSeconds_);
+            }
+            echoLeftStrength_ = 0;
+            echoRightStrength_ = 0;
+            echoSeconds_ = 0.0f;
         }
     }
 
@@ -143,6 +165,8 @@ void DualSenseFeedback::PulseShoot()
 {
     shootPulseSeconds_ = 0.09f;
     rumbleStrength_ = std::max(rumbleStrength_, 90);
+    rumbleLeftStrength_ = std::max(rumbleLeftStrength_, 90);
+    rumbleRightStrength_ = std::max(rumbleRightStrength_, 90);
     rumbleSeconds_ = std::max(rumbleSeconds_, 0.05f);
     SendIfChanged();
 }
@@ -150,6 +174,8 @@ void DualSenseFeedback::PulseShoot()
 void DualSenseFeedback::PulseJust()
 {
     rumbleStrength_ = std::max(rumbleStrength_, 170);
+    rumbleLeftStrength_ = std::max(rumbleLeftStrength_, 170);
+    rumbleRightStrength_ = std::max(rumbleRightStrength_, 170);
     rumbleSeconds_ = std::max(rumbleSeconds_, 0.12f);
     SendIfChanged();
 }
@@ -157,7 +183,76 @@ void DualSenseFeedback::PulseJust()
 void DualSenseFeedback::PulseDamage()
 {
     rumbleStrength_ = std::max(rumbleStrength_, 220);
+    rumbleLeftStrength_ = std::max(rumbleLeftStrength_, 220);
+    rumbleRightStrength_ = std::max(rumbleRightStrength_, 220);
     rumbleSeconds_ = std::max(rumbleSeconds_, 0.18f);
+    SendIfChanged();
+}
+
+void DualSenseFeedback::PulseFootstep(int strength, float seconds,
+                                      bool isLeftFoot, bool isDoublePulse)
+{
+    const int clamped = std::clamp(strength, 0, 255);
+    if (clamped <= 0 || seconds <= 0.0f) {
+        return;
+    }
+    // 被弾・ジャスト等の強い振動を足音で上書きしない。
+    if (rumbleStrength_ > clamped && rumbleSeconds_ > 0.02f) {
+        return;
+    }
+    const int mainSide = clamped;
+    const int subSide = clamped * 55 / 100;
+    rumbleLeftStrength_ = isLeftFoot ? mainSide : subSide;
+    rumbleRightStrength_ = isLeftFoot ? subSide : mainSide;
+    rumbleStrength_ = clamped;
+    rumbleSeconds_ = std::max(rumbleSeconds_, seconds);
+    if (isDoublePulse) {
+        // 格子の反響。少し遅れて弱く二度打つ。
+        echoTimerSeconds_ = 0.045f;
+        echoLeftStrength_ = rumbleLeftStrength_ * 60 / 100;
+        echoRightStrength_ = rumbleRightStrength_ * 60 / 100;
+        echoSeconds_ = seconds * 0.8f;
+    }
+    SendIfChanged();
+}
+
+void DualSenseFeedback::PulseCoinThrow(int coinCount, float scale)
+{
+    const int count = std::clamp(coinCount, 1, 5);
+    const float clampedScale = std::clamp(scale, 0.0f, 2.0f);
+    if (clampedScale <= 0.0f) {
+        return;
+    }
+    // 枚数ごとの段階カーブ。1枚は軽い金属的なチリッ、枚数が増えるほど
+    // 強さ・長さ・低さ（左右を均した重い振動と反響）が段々と増す。
+    // ジャスト連鎖（強く短い均一振動）とは波形で区別する。
+    static constexpr int kStrength[5] = {55, 80, 110, 145, 185};
+    static constexpr float kSeconds[5] = {0.035f, 0.05f, 0.07f, 0.095f, 0.13f};
+    // 低さの目安。左右モーターの均し具合（反対側の割合）で表す。
+    static constexpr int kBalancePercent[5] = {35, 50, 65, 80, 95};
+    const int index = count - 1;
+    const int strength = std::clamp(
+        static_cast<int>(kStrength[index] * clampedScale), 0, 255);
+    if (strength <= 0) {
+        return;
+    }
+    // 被弾等の強い振動中はそちらを優先する。
+    if (rumbleStrength_ > strength && rumbleSeconds_ > 0.05f) {
+        return;
+    }
+    const int subSide = strength * kBalancePercent[index] / 100;
+    // コインは左手から投げるため左寄りから始め、枚数で均していく。
+    rumbleLeftStrength_ = strength;
+    rumbleRightStrength_ = subSide;
+    rumbleStrength_ = strength;
+    rumbleSeconds_ = std::max(rumbleSeconds_, kSeconds[index]);
+    if (count >= 2) {
+        // 金属の余韻。枚数が多いほど遅く・強く反響させる。
+        echoTimerSeconds_ = 0.03f + 0.012f * static_cast<float>(index);
+        echoLeftStrength_ = strength * (30 + index * 10) / 100;
+        echoRightStrength_ = echoLeftStrength_ * kBalancePercent[index] / 100;
+        echoSeconds_ = kSeconds[index] * 0.9f;
+    }
     SendIfChanged();
 }
 
@@ -174,6 +269,12 @@ void DualSenseFeedback::Shutdown()
     shootPulseSeconds_ = 0.0f;
     rumbleSeconds_ = 0.0f;
     rumbleStrength_ = 0;
+    rumbleLeftStrength_ = 0;
+    rumbleRightStrength_ = 0;
+    echoTimerSeconds_ = 0.0f;
+    echoLeftStrength_ = 0;
+    echoRightStrength_ = 0;
+    echoSeconds_ = 0.0f;
     SendIfChanged(true);
     CloseDevice();
 }
@@ -264,20 +365,19 @@ void DualSenseFeedback::SendIfChanged(bool force)
     if (rumbleStrength_ > 0) {
         payload[0] |= 0x01 | 0x02; // 互換振動を使う。
     }
-    payload[2] = static_cast<std::uint8_t>(rumbleStrength_); // 右モーター。
-    payload[3] = static_cast<std::uint8_t>(rumbleStrength_); // 左モーター。
+    payload[2] = static_cast<std::uint8_t>(rumbleRightStrength_); // 右モーター。
+    payload[3] = static_cast<std::uint8_t>(rumbleLeftStrength_);  // 左モーター。
 
     std::uint8_t* rightTrigger = payload.data() + 10;
     std::uint8_t* leftTrigger = payload.data() + 21;
-    if (shootPulseSeconds_ > 0.0f) {
+    if (isMagazineEmpty_ || isReloading_) {
+        // 撃ち終わり・弾切れとリロード中は抵抗を抜いて軽くし、
+        // 空撃ちの軽さで撃てない状態を指へ伝える。
+        WriteOffEffect(rightTrigger);
+    } else if (shootPulseSeconds_ > 0.0f) {
         // 射撃の瞬間は壁を強くしてクリック感を出す。
         // 壁の終わりを発射しきい値（ほぼ全押し）に合わせる。
         WriteWeaponEffect(rightTrigger, 7, 9, 8);
-    } else if (isMagazineEmpty_) {
-        // 弾切れは早い位置から重くして、撃てないことを指で伝える。
-        WriteFeedbackEffect(rightTrigger, 1, 7);
-    } else if (isReloading_) {
-        WriteFeedbackEffect(rightTrigger, 2, 4);
     } else if (isAiming_) {
         // 構え中は深い位置に引き金の壁を作り、壁を押し切って
         // ほぼ全押しになった瞬間に発射する感触にする。

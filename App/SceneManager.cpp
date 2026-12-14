@@ -456,10 +456,122 @@ void SceneManager::Update()
             dualSenseFeedback_.PulseShoot();
             inputPoller_.Vibrate(300, 50);
         }
+        const auto& gameplayTuning = tuningConfig_.GetValues().gameplay;
+        // コイン投げ確定の瞬間（連打受付が終わって枚数が0に戻る）に、
+        // 枚数に応じた段階的な振動をまとめて出す。
+        const int pendingCoinThrowCount =
+            player_->GetPendingCoinThrowCount();
+        if (previousPendingCoinThrowCount_ > 0 &&
+            pendingCoinThrowCount == 0 && player_->HasCoinInAir() &&
+            !player_->IsDodging()) {
+            const int coinCount = previousPendingCoinThrowCount_;
+            dualSenseFeedback_.PulseCoinThrow(
+                coinCount, gameplayTuning.coinThrowVibrationScale);
+            // Xbox側も枚数で段階的に強く・長くする。
+            static constexpr int kCoinVibratePower[5] = {120, 180, 250, 330,
+                                                         430};
+            static constexpr int kCoinVibrateMs[5] = {35, 50, 70, 95, 130};
+            const int coinIndex = std::clamp(coinCount, 1, 5) - 1;
+            inputPoller_.Vibrate(
+                static_cast<int>(kCoinVibratePower[coinIndex] *
+                                 gameplayTuning.coinThrowVibrationScale),
+                kCoinVibrateMs[coinIndex]);
+        }
+        previousPendingCoinThrowCount_ = pendingCoinThrowCount;
+        // 材質別足音振動。移動距離で足音タイミングを作り、着地でも出す。
+        const VECTOR playerPosition = player_->GetPosition();
+        const float supportHeight = Arena::SupportHeight(
+            playerPosition.x, playerPosition.z, playerPosition.y);
+        const bool isGrounded = playerPosition.y <= supportHeight + 0.08f;
+        if (hasPreviousPlayerPosition_ && rawDeltaTime > 0.0f &&
+            !player_->IsDead()) {
+            const float moveX = playerPosition.x - previousPlayerX_;
+            const float moveZ = playerPosition.z - previousPlayerZ_;
+            const float horizontalDistance =
+                std::sqrt(moveX * moveX + moveZ * moveZ);
+            const float speed = horizontalDistance / rawDeltaTime;
+            const float fallSpeed =
+                (previousPlayerY_ - playerPosition.y) / rawDeltaTime;
+            // 材質ごとの微振動。強さ・長さ・二度打ちで差を付ける。
+            struct FootstepProfile {
+                int strength;      // DualSense 0〜255。
+                float seconds;
+                bool isDoublePulse;
+                int xboxPower;     // 0〜1000。
+            };
+            const auto profileFor = [](Arena::GroundMaterial material) {
+                switch (material) {
+                case Arena::GroundMaterial::Concrete:
+                    return FootstepProfile{42, 0.045f, false, 90};
+                case Arena::GroundMaterial::MetalPlate:
+                    return FootstepProfile{58, 0.04f, false, 130};
+                case Arena::GroundMaterial::DarkMetal:
+                    return FootstepProfile{66, 0.05f, false, 150};
+                case Arena::GroundMaterial::RustMetal:
+                    return FootstepProfile{50, 0.06f, false, 110};
+                case Arena::GroundMaterial::Grate:
+                    return FootstepProfile{74, 0.04f, true, 170};
+                case Arena::GroundMaterial::Slope:
+                    return FootstepProfile{54, 0.055f, false, 120};
+                }
+                return FootstepProfile{48, 0.045f, false, 100};
+            };
+            const float footstepScale = std::clamp(
+                gameplayTuning.footstepVibrationScale, 0.0f, 2.0f);
+            const auto emitFootstep = [&](float strengthRate,
+                                          float secondsRate) {
+                if (footstepScale <= 0.0f) {
+                    return;
+                }
+                const FootstepProfile profile = profileFor(
+                    Arena::GroundMaterialAt(playerPosition.x,
+                                            playerPosition.z,
+                                            playerPosition.y));
+                dualSenseFeedback_.PulseFootstep(
+                    static_cast<int>(profile.strength * strengthRate *
+                                     footstepScale),
+                    profile.seconds * secondsRate, isNextFootLeft_,
+                    profile.isDoublePulse);
+                inputPoller_.Vibrate(
+                    static_cast<int>(profile.xboxPower * strengthRate *
+                                     footstepScale),
+                    static_cast<int>(profile.seconds * secondsRate * 1000.0f));
+                isNextFootLeft_ = !isNextFootLeft_;
+            };
+            if (!wasPlayerGrounded_ && isGrounded && fallSpeed > 2.5f) {
+                // 着地。落下が速いほど強く、足音より少し長く。
+                const float landingRate =
+                    std::clamp(1.4f + fallSpeed * 0.12f, 1.4f, 2.6f);
+                emitFootstep(landingRate, 1.6f);
+                footstepDistance_ = 0.0f;
+            } else if (isGrounded && !player_->IsDodging() &&
+                       speed > 0.8f && speed < 20.0f) {
+                // 歩行・走行。速いほど歩幅を広く、振動も少し強くする。
+                footstepDistance_ += horizontalDistance;
+                const float strideLength =
+                    std::clamp(1.5f + speed * 0.14f, 1.6f, 3.0f);
+                if (footstepDistance_ >= strideLength) {
+                    footstepDistance_ = 0.0f;
+                    const float strengthRate =
+                        std::clamp(0.75f + speed * 0.05f, 0.75f, 1.35f);
+                    emitFootstep(strengthRate, 1.0f);
+                }
+            } else if (!isGrounded) {
+                footstepDistance_ = 0.0f;
+            }
+        }
+        previousPlayerX_ = playerPosition.x;
+        previousPlayerY_ = playerPosition.y;
+        previousPlayerZ_ = playerPosition.z;
+        hasPreviousPlayerPosition_ = true;
+        wasPlayerGrounded_ = isGrounded;
         dualSenseFeedback_.Update(rawDeltaTime, input.isAimHeld,
                                   isCoinSlowMotion, player_->IsReloading(),
                                   player_->GetMagazineAmmo() <= 0);
     } else {
+        hasPreviousPlayerPosition_ = false;
+        previousPendingCoinThrowCount_ = 0;
+        footstepDistance_ = 0.0f;
         dualSenseFeedback_.Update(rawDeltaTime, false, false, false, false);
     }
     if (titleScene_ != nullptr && titleScene_->ConsumeAccentEvent()) {

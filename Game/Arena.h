@@ -21,8 +21,22 @@ inline constexpr float kHalfSize = 34.0f;
 /// @brief 外部設定を借用する。配置と色は設定変更に追従する。
 void SetTuningConfig(const TuningConfig* tuningConfig);
 
+/// @brief 足元の材質。足音振動などの演出判定に使う。
+enum class GroundMaterial {
+    Concrete,   ///< コンクリート。
+    MetalPlate, ///< 金属床（鋼板）。
+    DarkMetal,  ///< 中央基壇の暗い金属。
+    RustMetal,  ///< 錆びた金属（西ドック）。
+    Grate,      ///< グレーチング（格子）。
+    Slope,      ///< スロープ。
+};
+
 /// @brief 指定位置の地面高さを返す。台・スロープ・通路の高さを含む。
 float GroundHeight(float x, float z);
+
+/// @brief 足元の材質を返す。描画の床材質の区画と対応する。
+/// @param referenceY 現在の足元高さ。下を通れるデッキの上下を見分ける。
+GroundMaterial GroundMaterialAt(float x, float z, float referenceY);
 
 /// @brief 現在の高さを基準に、足場になる地面高さを返す。
 /// @details 下を通れるデッキは、その上か近くにいる場合だけ足場にする。
