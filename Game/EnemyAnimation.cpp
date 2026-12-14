@@ -149,6 +149,7 @@ void Enemy::PlayAnimation(EnemyAnimation animation, bool isLooping,
     if (previousAttachedAnimationIndex_ != -1 && modelHandle_ != -1) {
         MV1DetachAnim(modelHandle_, previousAttachedAnimationIndex_);
     }
+    previousAnimation_ = currentAnimation_;
     previousAttachedAnimationIndex_ = attachedAnimationIndex_;
     previousAttachedAnimationTotalTime_ = attachedAnimationTotalTime_;
     previousAnimationTime_ = animationTime_;
@@ -312,14 +313,43 @@ void Enemy::UpdatePreviewAnimation(int animationIndex, float deltaTime)
     UpdateAnimation(deltaTime);
 }
 
+void Enemy::SetAnimationBlendPreview(AnimatorState fromState,
+                                     AnimatorState toState, float blendRate)
+{
+    const EnemyAnimation fromAnimation = ToEnemyAnimation(fromState);
+    const EnemyAnimation toAnimation = ToEnemyAnimation(toState);
+    if (currentAnimation_ != toAnimation ||
+        previousAnimation_ != fromAnimation ||
+        previousAttachedAnimationIndex_ == -1) {
+        // 同じアニメーションの付け直し防止を避けるため、遷移元を
+        // 一度別ステート経由で付けてから遷移先を重ねる。
+        if (currentAnimation_ == fromAnimation) {
+            PlayAnimation(toAnimation, true, 1.0f);
+        }
+        PlayAnimation(fromAnimation, true, 0.0f);
+        PlayAnimation(toAnimation, true, 1.0f);
+    }
+    isBlendRateManual_ = true;
+    blendRate_ = std::clamp(blendRate, 0.0f, 1.0f);
+    previousAnimatorState_ = fromState;
+}
+
+void Enemy::ClearAnimationBlendPreview()
+{
+    isBlendRateManual_ = false;
+    blendRate_ = 1.0f;
+}
+
 void Enemy::UpdateAnimation(float deltaTime)
 {
     const AnimationClip& clip = animationClips_[static_cast<size_t>(currentAnimation_)];
     animationTime_ += deltaTime * clip.playbackSpeed * playbackSpeedScale_;
-    blendRate_ = blendDurationSeconds_ <= 0.0f
-                     ? 1.0f
-                     : std::min(1.0f, blendRate_ + deltaTime /
-                                                       blendDurationSeconds_);
+    if (!isBlendRateManual_) {
+        blendRate_ = blendDurationSeconds_ <= 0.0f
+                         ? 1.0f
+                         : std::min(1.0f, blendRate_ + deltaTime /
+                                                           blendDurationSeconds_);
+    }
 
     float totalTime = attachedAnimationTotalTime_;
     if (totalTime <= 0.0f && directAnimationModelHandle_ != -1) {
@@ -355,7 +385,7 @@ void Enemy::UpdateAnimation(float deltaTime)
         MV1SetAttachAnimBlendRate(modelHandle_,
                                   previousAttachedAnimationIndex_,
                                   1.0f - easedBlend);
-        if (blendRate_ >= 1.0f) {
+        if (blendRate_ >= 1.0f && !isBlendRateManual_) {
             MV1DetachAnim(modelHandle_, previousAttachedAnimationIndex_);
             previousAttachedAnimationIndex_ = -1;
         }

@@ -1437,6 +1437,22 @@ TuningValues ValuesFromJson(const JsonValue& root)
         animator, "player", values.animator.player);
     values.animator.enemy = ReadCharacterAnimator(
         animator, "enemy", values.animator.enemy);
+    {
+        const JsonValue* blendPreview = FindChild(animator, "blendPreview");
+        BlendPreviewTuning& preview = values.animator.blendPreview;
+        preview.isEnabled =
+            ReadBool(blendPreview, "enabled", preview.isEnabled);
+        preview.target =
+            ReadString(blendPreview, "target", preview.target);
+        preview.fromState =
+            ReadString(blendPreview, "fromState", preview.fromState);
+        preview.toState =
+            ReadString(blendPreview, "toState", preview.toState);
+        preview.blendRate = ReadNumber(
+            blendPreview, "blendRate", preview.blendRate, 0.0f, 1.0f);
+        preview.isPlayTransition = ReadBool(
+            blendPreview, "playTransition", preview.isPlayTransition);
+    }
     // 旧既定値のまま保存された設定だけ、新しいモデル寸法とカメラへ移す。
     // 1つでも手で変えた値があれば、その設定を尊重して触らない。
     const bool isLegacyScaleAndCamera =

@@ -138,6 +138,15 @@ public:
     /// @brief プレビュー用にアニメーションだけを進める。
     void UpdatePreviewAnimation(float deltaTime);
 
+    /// @brief ブレンド確認用に2ステートを指定率で混ぜて表示する。
+    /// @details エディタのスライダーで率を変えながら、遷移の途中の
+    ///          ポーズをモデルで確認するためのもの。
+    void SetAnimationBlendPreview(AnimatorState fromState,
+                                  AnimatorState toState, float blendRate);
+
+    /// @brief ブレンド確認を解除し、通常の遷移へ戻す。
+    void ClearAnimationBlendPreview();
+
     /// @brief アニメーションプレビュー表示用の状態。
     struct AnimationPreviewInfo {
         const char* stateName = "Idle";
@@ -289,6 +298,7 @@ private:
         bool isCurrentLooping = true;
         bool isPreviousLooping = true;
         float blendRate = 1.0f;
+        bool isBlendRateManual = false; ///< ブレンド確認中は率を固定する。
         float blendDurationSeconds = 0.139f; ///< 遷移ブレンド時間。
         float playbackSpeed = 1.0f;          ///< 現在の再生速度倍率。
         float previousPlaybackSpeed = 1.0f;  ///< 直前の再生速度倍率。

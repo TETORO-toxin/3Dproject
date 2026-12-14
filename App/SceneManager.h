@@ -121,6 +121,8 @@ private:
     bool isAnimationPreviewEnemyTarget_ = false; ///< 操作対象が敵か。
     bool isAnimationPreviewPaused_ = false;
     float animationPreviewSpeedScale_ = 1.0f;
+    float blendPreviewTimeSeconds_ = 0.0f; ///< 遷移再生の経過時間。
+    bool wasBlendPreviewEnabled_ = false;
     float previewCameraYaw_ = 0.6f;
     float previewCameraPitch_ = 0.35f;
     float previewCameraDistance_ = 12.0f;

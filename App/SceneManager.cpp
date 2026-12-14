@@ -2668,7 +2668,75 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
     // 移動方向の基準をプレビューカメラに合わせる。
     camera_->SetOrbitView(cameraPosition, cameraTarget);
 
-    if (deltaTime > 0.0f) {
+    // エディタのブレンド確認が有効な間は、選んだ2ステートを指定率で
+    // 混ぜて表示する。スライダーとブレンド時間の変更は自動保存と
+    // 実行中反映でここへ届くため、モデルを見ながら調整できる。
+    const BlendPreviewTuning& blendPreview =
+        tuningConfig_.GetValues().animator.blendPreview;
+    if (blendPreview.isEnabled) {
+        const auto parseState = [](const std::string& name) {
+            if (name == "move") return AnimatorState::Move;
+            if (name == "jump") return AnimatorState::Jump;
+            if (name == "dodge") return AnimatorState::Dodge;
+            if (name == "aim") return AnimatorState::Aim;
+            if (name == "attack") return AnimatorState::Attack;
+            if (name == "shoot") return AnimatorState::Shoot;
+            if (name == "coinThrow") return AnimatorState::CoinThrow;
+            if (name == "reload") return AnimatorState::Reload;
+            return AnimatorState::Idle;
+        };
+        const AnimatorState fromState = parseState(blendPreview.fromState);
+        const AnimatorState toState = parseState(blendPreview.toState);
+        const bool isEnemyTarget = blendPreview.target == "enemy" &&
+                                   previewEnemy != nullptr;
+        const CharacterAnimatorTuning& characterTuning =
+            isEnemyTarget ? tuningConfig_.GetValues().animator.enemy
+                          : tuningConfig_.GetValues().animator.player;
+        const AnimatorStateTuning* stateTunings[] = {
+            &characterTuning.idle, &characterTuning.move,
+            &characterTuning.jump, &characterTuning.dodge,
+            &characterTuning.aim, &characterTuning.attack,
+            &characterTuning.shoot, &characterTuning.coinThrow,
+            &characterTuning.reload,
+        };
+        float blendRate = blendPreview.blendRate;
+        if (blendPreview.isPlayTransition) {
+            // 遷移先のブレンド時間で0から1まで進め、少し止めて繰り返す。
+            const float duration = std::max(
+                0.05f, stateTunings[static_cast<size_t>(toState)]
+                           ->blendSeconds);
+            blendPreviewTimeSeconds_ += deltaTime;
+            const float cycle = duration + 0.6f;
+            const float phase =
+                std::fmod(blendPreviewTimeSeconds_, cycle);
+            blendRate = std::clamp(phase / duration, 0.0f, 1.0f);
+        } else {
+            blendPreviewTimeSeconds_ = 0.0f;
+        }
+        if (isEnemyTarget) {
+            previewEnemy->SetAnimationBlendPreview(fromState, toState,
+                                                   blendRate);
+            player_->ClearAnimationBlendPreview();
+        } else {
+            player_->SetAnimationBlendPreview(fromState, toState,
+                                              blendRate);
+            if (previewEnemy != nullptr) {
+                previewEnemy->ClearAnimationBlendPreview();
+            }
+        }
+        if (deltaTime > 0.0f) {
+            player_->UpdatePreviewAnimation(deltaTime);
+            if (previewEnemy != nullptr) {
+                previewEnemy->UpdatePreviewAnimation(-1, deltaTime);
+            }
+        }
+    } else if (deltaTime > 0.0f) {
+        if (wasBlendPreviewEnabled_) {
+            player_->ClearAnimationBlendPreview();
+            if (previewEnemy != nullptr) {
+                previewEnemy->ClearAnimationBlendPreview();
+            }
+        }
         if (isAnimationPreviewEnemyTarget_ && previewEnemy != nullptr) {
             // 敵は移動入力と攻撃トリガーだけをアニメーターへ渡す。
             const VECTOR cameraForward = camera_->GetForwardXZ();
@@ -2703,6 +2771,7 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
             }
         }
     }
+    wasBlendPreviewEnabled_ = blendPreview.isEnabled;
 
     const TuningValues& tuning = tuningConfig_.GetValues();
     SetCameraNearFar(0.1f, 300.0f);

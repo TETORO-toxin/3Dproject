@@ -154,6 +154,29 @@ void Player::RequestUpperAction(AnimatorState state)
                   decision.upperPlaybackSpeed);
 }
 
+void Player::SetAnimationBlendPreview(AnimatorState fromState,
+                                      AnimatorState toState, float blendRate)
+{
+    const PlayerAnimation fromAnimation = ToPlayerAnimation(fromState);
+    const PlayerAnimation toAnimation = ToPlayerAnimation(toState);
+    if (lowerAnimation_.currentAnimation != toAnimation ||
+        lowerAnimation_.previousAnimation != fromAnimation ||
+        !lowerAnimation_.hasPreviousAnimation) {
+        // 遷移元を先に付けてから遷移先を重ね、2つを残す。
+        PlayAnimation(fromAnimation, true, AnimationLayer::Full, 0.0f);
+        PlayAnimation(toAnimation, true, AnimationLayer::Lower, 1.0f);
+    }
+    lowerAnimation_.isBlendRateManual = true;
+    lowerAnimation_.blendRate = std::clamp(blendRate, 0.0f, 1.0f);
+    previousAnimatorState_ = fromState;
+}
+
+void Player::ClearAnimationBlendPreview()
+{
+    lowerAnimation_.isBlendRateManual = false;
+    lowerAnimation_.blendRate = 1.0f;
+}
+
 void Player::RequestAimAnimation()
 {
     RequestUpperAction(AnimatorState::Aim);
@@ -369,12 +392,14 @@ void Player::UpdateAnimationLayer(AnimationLayerState& layerState,
     if (!layerState.hasCurrentAnimation) {
         return;
     }
-    layerState.blendRate =
-        layerState.blendDurationSeconds <= 0.0f
-            ? 1.0f
-            : std::min(1.0f, layerState.blendRate +
-                                 deltaTime /
-                                     layerState.blendDurationSeconds);
+    if (!layerState.isBlendRateManual) {
+        layerState.blendRate =
+            layerState.blendDurationSeconds <= 0.0f
+                ? 1.0f
+                : std::min(1.0f, layerState.blendRate +
+                                     deltaTime /
+                                         layerState.blendDurationSeconds);
+    }
 
     const AnimationClip& clip =
         animationClips_[static_cast<size_t>(layerState.currentAnimation)];
@@ -415,7 +440,8 @@ void Player::UpdateAnimationLayer(AnimationLayerState& layerState,
                 baseModelHandle_, layerState.previousAttachIndex,
                 1.0f - EaseBlendRate(layerState.blendRate));
         }
-        if (layerState.blendRate >= 1.0f) {
+        if (layerState.blendRate >= 1.0f &&
+            !layerState.isBlendRateManual) {
             MV1DetachAnim(baseModelHandle_, layerState.previousAttachIndex);
             layerState.previousAttachIndex = -1;
             layerState.hasPreviousAnimation = false;
