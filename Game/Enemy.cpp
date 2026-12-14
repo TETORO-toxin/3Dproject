@@ -10,6 +10,7 @@
 #include "../Sys/TuningConfig.h"
 #include "Arena.h"
 #include "NavMesh.h"
+#include "SceneLighting.h"
 
 namespace {
 
@@ -787,7 +788,9 @@ void Enemy::Draw() const
     const float rimStrength = std::clamp(
         tuningConfig_->GetValues().lights.modelRimLightStrength, 0.0f,
         1.5f);
-    const auto drawWithRim = [rimStrength, modelScale](int handle) {
+    const auto drawWithRim = [this, rimStrength, modelScale](int handle) {
+        SceneLighting::ApplyModelShadowFloor(handle,
+                                             tuningConfig_->GetValues());
         SetUseBackCulling(FALSE);
         if (rimStrength > 0.01f) {
             const float rimScale = modelScale * 1.018f;

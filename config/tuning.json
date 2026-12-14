@@ -4359,6 +4359,7 @@
     "pointLightRange": 30.0,
     "brightness": 1.15,
     "shadowStrength": 0.3,
+    "shadowFloor": 0.45,
     "modelRimLightStrength": 0.8958333333333333,
     "textureFilterEnabled": true
   },
