@@ -4361,7 +4361,9 @@
     "shadowStrength": 0.3,
     "shadowFloor": 0.45,
     "modelRimLightStrength": 0.8958333333333333,
-    "textureFilterEnabled": true
+    "textureFilterEnabled": true,
+    "materialSpecularStrength": 0.45,
+    "materialRoughness": 0.55
   },
   "spawnPoints": [
     {

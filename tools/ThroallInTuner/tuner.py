@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """THROALL`IN 外部エディタ。
 
 Unity Editor風のレイアウトで、config/tuning.json を編集する。
@@ -484,6 +484,8 @@ def default_config():
             "shadowFloor": 0.45,
             "modelRimLightStrength": 0.35,
             "textureFilterEnabled": True,
+            "materialSpecularStrength": 0.45,
+            "materialRoughness": 0.55,
         },
         "spawnPoints": [
             _vec(0, 0.8, 31), _vec(25.5, 2.4, 14),
@@ -2743,6 +2745,10 @@ class TunerApp:
                          ("lights", "modelRimLightStrength"), 0, 1.5, 0.05)
         self._checkbox_row(shadow, "テクスチャ補間を滑らかにする",
                            ("lights", "textureFilterEnabled"))
+        self._number_row(shadow, "金属感（鏡面反射の強さ）",
+                         ("lights", "materialSpecularStrength"), 0, 2, 0.05)
+        self._number_row(shadow, "材質の粗さ（低いほど鋭い光）",
+                         ("lights", "materialRoughness"), 0, 1, 0.05)
         self._note(shadow, "明るさと影の濃さは自動保存され、実行中の"
                            "ゲームへ約0.5秒で反映されます。")
         self._note(shadow, "重い場合は影の解像度を下げるか、影を切って"
@@ -3804,6 +3810,8 @@ class TunerApp:
                    command=self.load_shader_source).pack(side=tk.LEFT)
         ttk.Button(button_row, text="shaders/へ保存",
                    command=self.save_shader_source).pack(side=tk.LEFT, padx=2)
+        ttk.Button(button_row, text=".psoへコンパイル",
+                   command=self.compile_shader).pack(side=tk.LEFT, padx=2)
         ttk.Button(button_row, text="変換手順をConsoleへ",
                    command=self.log_shader_compile_steps).pack(side=tk.LEFT)
         self.load_shader_source()
@@ -6988,6 +6996,60 @@ class TunerApp:
             self.log_shader_compile_steps()
         except OSError as error:
             self.log(f"シェーダーソースを保存できません: {error}", "error")
+
+    def _find_fxc(self):
+        found = shutil.which("fxc") or shutil.which("fxc.exe")
+        if found:
+            return Path(found)
+        roots = [Path(os.environ.get("ProgramFiles(x86)", "")) /
+                 "Windows Kits" / "10" / "bin",
+                 Path(os.environ.get("ProgramFiles", "")) /
+                 "Windows Kits" / "10" / "bin"]
+        for root in roots:
+            if root.is_dir():
+                candidates = sorted(root.glob("*/x64/fxc.exe"),
+                                    reverse=True)
+                if candidates:
+                    return candidates[0]
+        return None
+
+    def compile_shader(self):
+        """fxcで .hlsl を .pso へ変換する。無ければ手順だけ出す。"""
+        self.save_shader_source()
+        source = self.config["shader"]["sourcePath"] or \
+            "shaders/postprocess.hlsl"
+        source_path = self.resolve_path(source)
+        output_path = source_path.with_suffix(".pso")
+        fxc = self._find_fxc()
+        if fxc is None:
+            self.log("fxc.exe が見つかりません。Windows SDKを入れるか、"
+                     "近似描画のまま使えます。", "warning")
+            self.log_shader_compile_steps()
+            return
+        command = [str(fxc), "/T", "ps_5_0", "/E", "main",
+                   "/Fo", str(output_path), str(source_path)]
+        try:
+            result = subprocess.run(
+                command, capture_output=True, text=True, timeout=60,
+                **self._hidden_subprocess_kwargs())
+        except (OSError, subprocess.TimeoutExpired) as error:
+            self.log(f"シェーダーのコンパイルに失敗しました: {error}",
+                     "error")
+            return
+        if result.returncode != 0 or not output_path.exists():
+            detail = (result.stdout or result.stderr or "").strip()
+            self.log(f"シェーダーのコンパイルに失敗しました: {detail}",
+                     "error")
+            return
+        try:
+            relative = output_path.relative_to(
+                self.repository_root).as_posix()
+        except ValueError:
+            relative = str(output_path)
+        self.set_value(("shader", "path"), relative,
+                       record_history=False)
+        self.log(f"シェーダーをコンパイルしました: {relative}。"
+                 "ゲーム再起動かプレビューのRキーで反映されます。", "ok")
 
     def log_shader_compile_steps(self):
         self.log("DxLibは .hlsl を直接読めません。Windows SDKの fxc で "

@@ -140,6 +140,14 @@ void Apply(const TuningValues& tuning, const VECTOR& focusPosition,
     SetLightAmbColor(ScaledColor(lights.ambientColor,
                                  0.45f * lights.ambientIntensity *
                                      brightness));
+    // PBR寄りの鏡面反射。粗さが低いほど強く鋭いハイライトにし、
+    // 金属面の光の回り込みを近似する（法線マップは生成テクスチャ側）。
+    const float roughness = std::clamp(lights.materialRoughness, 0.0f, 1.0f);
+    const float specularScale = std::clamp(lights.materialSpecularStrength,
+                                           0.0f, 2.0f) *
+                                (1.15f - roughness) * brightness;
+    SetLightSpcColor(ScaledColor(lights.directionalColor,
+                                 0.55f * specularScale));
     // 影の濃さで環境光を下げすぎると、影の中が真っ黒になって
     // テクスチャを塗りつぶしてしまう。shadowFloor を下限にして、
     // 影の中でも環境光が必ず残るようにする。
@@ -183,6 +191,15 @@ void Apply(const TuningValues& tuning, const VECTOR& focusPosition,
                               std::clamp(candidate.green * intensity, 0.0f, 1.0f),
                               std::clamp(candidate.blue * intensity, 0.0f, 1.0f),
                               1.0f));
+        SetLightSpcColorHandle(
+            handle,
+            GetColorF(std::clamp(candidate.red * intensity * 0.4f *
+                                     specularScale, 0.0f, 1.0f),
+                      std::clamp(candidate.green * intensity * 0.4f *
+                                     specularScale, 0.0f, 1.0f),
+                      std::clamp(candidate.blue * intensity * 0.4f *
+                                     specularScale, 0.0f, 1.0f),
+                      1.0f));
         SetLightAmbColorHandle(
             handle,
             GetColorF(std::clamp(candidate.red * intensity * 0.18f, 0.0f, 1.0f),

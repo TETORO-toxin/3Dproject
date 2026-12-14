@@ -1112,6 +1112,12 @@ TuningValues ValuesFromJson(const JsonValue& root)
         values.lights.modelRimLightStrength, 0.0f, 1.5f);
     values.lights.textureFilterEnabled = ReadBool(
         lights, "textureFilterEnabled", values.lights.textureFilterEnabled);
+    values.lights.materialSpecularStrength = ReadNumber(
+        lights, "materialSpecularStrength",
+        values.lights.materialSpecularStrength, 0.0f, 2.0f);
+    values.lights.materialRoughness = ReadNumber(
+        lights, "materialRoughness", values.lights.materialRoughness,
+        0.0f, 1.0f);
 
     const JsonValue* spawnPoints = FindChild(&root, "spawnPoints");
     if (spawnPoints != nullptr &&

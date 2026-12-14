@@ -84,6 +84,7 @@ private:
     int screenHandle_ = -1;
     int bloomHandle_ = -1;
     int bloomSmallHandle_ = -1;
+    int bloomTinyHandle_ = -1;
     int screenWidth_ = 0;
     int screenHeight_ = 0;
     int bloomWidth_ = 0;

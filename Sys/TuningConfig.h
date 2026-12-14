@@ -361,6 +361,8 @@ struct LightsTuning {
     float shadowFloor = 0.45f; ///< 影の中でも残す最小の明るさ。テクスチャを塗りつぶさない下限。
     float modelRimLightStrength = 0.35f; ///< モデル輪郭光の強さ。0で無効。
     bool textureFilterEnabled = true; ///< バイリニア補間で質感を滑らかにする。
+    float materialSpecularStrength = 0.45f; ///< 金属感の鏡面反射の強さ（PBR寄り近似）。
+    float materialRoughness = 0.55f; ///< 粗さ。低いほど鋭いハイライトになる。
 };
 
 /// @brief ウェーブ1つ分の敵編成。
