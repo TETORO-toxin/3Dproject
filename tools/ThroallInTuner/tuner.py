@@ -531,7 +531,7 @@ def default_config():
             "enemyDamageScale": 1.0, "playerDamageScale": 1.0,
             "scorePerDefeat": 1000, "scorePerJust": 500,
             "scorePerCombo": 100, "hitStopScale": 1.0, "shakeScale": 1.0,
-            "shootTriggerThreshold": 0.9, "footstepVibrationScale": 1.0,
+            "shootTriggerThreshold": 0.9, "footstepVibrationScale": 0.5,
             "coinThrowVibrationScale": 1.0,
             "showDebugHud": False, "showFps": False,
         },

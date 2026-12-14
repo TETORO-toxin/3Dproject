@@ -492,7 +492,7 @@ struct GameplayTuning {
     float hitStopScale = 1.0f; ///< ヒットストップの長さ倍率。
     float shakeScale = 1.0f;   ///< 画面揺れの強さ倍率。
     float shootTriggerThreshold = 0.9f; ///< R2／RTの発射しきい値。ほぼ全押しで発射。
-    float footstepVibrationScale = 1.0f; ///< 材質別足音振動の強さ倍率。0で無効。
+    float footstepVibrationScale = 0.5f; ///< 材質別足音振動の強さ倍率。0で無効。
     float coinThrowVibrationScale = 1.0f; ///< コイン投げ振動の強さ倍率。0で無効。
     bool showDebugHud = false; // Debugビルドでのみ表示する
     bool showFps = false;
