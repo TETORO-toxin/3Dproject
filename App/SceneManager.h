@@ -13,6 +13,7 @@
 #include "../Sys/AudioManager.h"
 #include "../Sys/EffectManager.h"
 #include "../Sys/ShaderManager.h"
+#include "../Sys/DualSenseFeedback.h"
 #include "../Sys/Input.h"
 #include "../Sys/TuningConfig.h"
 #include "TitleScene.h"
@@ -93,6 +94,7 @@ private:
     ShaderManager shaderManager_;
     NavMesh navMesh_;
     InputPoller inputPoller_;
+    DualSenseFeedback dualSenseFeedback_;
     TimescaleManager timescaleManager_;
     std::unique_ptr<TitleScene> titleScene_;
     std::unique_ptr<CameraRig> camera_;

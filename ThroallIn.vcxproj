@@ -44,6 +44,7 @@
     <ClCompile Include="Sys\AudioManager.cpp" />
     <ClCompile Include="Sys\EffectManager.cpp" />
     <ClCompile Include="Sys\FrameLimiter.cpp" />
+    <ClCompile Include="Sys\DualSenseFeedback.cpp" />
     <ClCompile Include="Sys\Input.cpp" />
     <ClCompile Include="Sys\ShaderManager.cpp" />
     <ClCompile Include="Sys\TuningConfig.cpp" />
@@ -73,6 +74,7 @@
     <ClInclude Include="Sys\DebugLog.h" />
     <ClInclude Include="Sys\EffectManager.h" />
     <ClInclude Include="Sys\FrameLimiter.h" />
+    <ClInclude Include="Sys\DualSenseFeedback.h" />
     <ClInclude Include="Sys\Input.h" />
     <ClInclude Include="Sys\ShaderManager.h" />
     <ClInclude Include="Sys\TuningConfig.h" />
