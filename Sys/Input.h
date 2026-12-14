@@ -82,7 +82,9 @@ class InputPoller {
 public:
     /// @brief 現在の入力を1回だけ読み取る。
     /// @return このフレームの入力状態。
-    InputState Poll();
+    /// @param shootTriggerThreshold 射撃トリガー（R2／RT）の発射しきい値。
+    ///        0.5〜1.0。ほぼ全押し（既定0.9）で発射する。
+    InputState Poll(float shootTriggerThreshold = 0.9f);
 
     /// @brief 前フレーム状態を破棄する。シーン遷移直後の誤判定を防ぐ。
     void Reset();

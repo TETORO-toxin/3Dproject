@@ -491,6 +491,7 @@ struct GameplayTuning {
     int scorePerCombo = 100;
     float hitStopScale = 1.0f; ///< ヒットストップの長さ倍率。
     float shakeScale = 1.0f;   ///< 画面揺れの強さ倍率。
+    float shootTriggerThreshold = 0.9f; ///< R2／RTの発射しきい値。ほぼ全押しで発射。
     bool showDebugHud = false; // Debugビルドでのみ表示する
     bool showFps = false;
 };

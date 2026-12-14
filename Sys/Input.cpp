@@ -18,8 +18,10 @@ namespace {
 constexpr int kStickDeadZone = 7849;
 /// @brief DirectInput軸（-1000〜1000）のデッドゾーン。
 constexpr int kDirectAxisDeadZone = 240;
-/// @brief トリガーを押したとみなす押し込み量。
-constexpr float kTriggerThreshold = 0.12f;
+/// @brief 構え（L2／LT）を押したとみなす押し込み量。
+constexpr float kAimTriggerThreshold = 0.12f;
+/// @brief 射撃（R2／RT）の既定の押し込み量。ほぼ全押しで発射する。
+constexpr float kDefaultShootTriggerThreshold = 0.9f;
 
 /// @brief XInputスティックの生値をデッドゾーン補正付きで-1.0〜1.0へ変換する。
 float NormalizeStickAxis(short rawValue)
@@ -104,10 +106,12 @@ int PadPriority(const PadSnapshot& pad)
     return pad.kind == PadKind::Xbox ? 2 : 1;
 }
 
-void FinishSnapshot(PadSnapshot& pad, bool triggerCountsAsActivity = true)
+void FinishSnapshot(PadSnapshot& pad, float shootTriggerThreshold,
+                    bool triggerCountsAsActivity = true)
 {
-    pad.aim = pad.leftTrigger > kTriggerThreshold;
-    pad.shoot = pad.rightTrigger > kTriggerThreshold;
+    pad.aim = pad.leftTrigger > kAimTriggerThreshold;
+    // 射撃は浅い引きでは発射せず、ほぼ全押しで初めて発射する。
+    pad.shoot = pad.rightTrigger >= shootTriggerThreshold;
     pad.isActive = pad.jump || pad.dodge || pad.lockOn || pad.confirm ||
                    pad.cancel || pad.coinThrow || pad.reload ||
                    pad.coinReload || pad.mute ||
@@ -121,7 +125,7 @@ void FinishSnapshot(PadSnapshot& pad, bool triggerCountsAsActivity = true)
 }
 
 /// @brief XInputパッド（Xbox等）を読み取る。
-PadSnapshot ReadXboxPad(int padId)
+PadSnapshot ReadXboxPad(int padId, float shootTriggerThreshold)
 {
     PadSnapshot pad;
     XINPUT_STATE xinputState{};
@@ -158,7 +162,7 @@ PadSnapshot ReadXboxPad(int padId)
     pad.pause = button(4);
     pad.menuUp = button(0);
     pad.menuDown = button(1);
-    FinishSnapshot(pad);
+    FinishSnapshot(pad, shootTriggerThreshold);
     return pad;
 }
 
@@ -167,7 +171,8 @@ PadSnapshot ReadXboxPad(int padId)
 ///          6 L2、7 R2、8 Create、9 Options、10 L3、11 R3、12 PS、
 ///          13 タッチパッド。軸は X/Y=左スティック、Z/Rz=右スティック、
 ///          Rx=L2、Ry=R2。USBでもBluetoothでも同じ並びになる。
-PadSnapshot ReadPlayStationPad(int padId, bool& isKnownPlayStation)
+PadSnapshot ReadPlayStationPad(int padId, bool& isKnownPlayStation,
+                               float shootTriggerThreshold)
 {
     PadSnapshot pad;
     DINPUT_JOYSTATE directState{};
@@ -198,12 +203,10 @@ PadSnapshot ReadPlayStationPad(int padId, bool& isKnownPlayStation)
     const auto button = [&directState](int index) {
         return directState.Buttons[index] != 0;
     };
-    // トリガーは軸が取れない接続でもボタンとして拾えるよう両方見る。
+    // L2はボタンでも構えとして拾う。R2はボタンが浅い引きでも
+    // 入ってしまうため使わず、アナログ軸の押し込み量だけで判定する。
     if (button(6)) {
         pad.leftTrigger = std::max(pad.leftTrigger, 1.0f);
-    }
-    if (button(7)) {
-        pad.rightTrigger = std::max(pad.rightTrigger, 1.0f);
     }
     pad.reload = button(0);                    // □
     pad.jump = button(1);                      // ×
@@ -221,24 +224,25 @@ PadSnapshot ReadPlayStationPad(int padId, bool& isKnownPlayStation)
         pad.menuUp = pov == 0u || pov == 4500u || pov == 31500u;
         pad.menuDown = pov == 13500u || pov == 18000u || pov == 22500u;
     }
-    FinishSnapshot(pad, false);
+    FinishSnapshot(pad, shootTriggerThreshold, false);
     return pad;
 }
 
 /// @brief 接続中のパッドから使う1台を選ぶ。無ければ未接続を返す。
-PadSnapshot ReadPad(bool (&isPlayStationPad)[4])
+PadSnapshot ReadPad(bool (&isPlayStationPad)[4], float shootTriggerThreshold)
 {
     const int padIds[] = {DX_INPUT_PAD1, DX_INPUT_PAD2, DX_INPUT_PAD3,
                           DX_INPUT_PAD4};
     PadSnapshot best;
     for (int index = 0; index < 4; ++index) {
         const int padId = padIds[index];
-        const PadSnapshot xbox = ReadXboxPad(padId);
+        const PadSnapshot xbox = ReadXboxPad(padId, shootTriggerThreshold);
         if (PadPriority(xbox) > PadPriority(best)) {
             best = xbox;
         }
         const PadSnapshot playStation =
-            ReadPlayStationPad(padId, isPlayStationPad[index]);
+            ReadPlayStationPad(padId, isPlayStationPad[index],
+                               shootTriggerThreshold);
         if (PadPriority(playStation) > PadPriority(best)) {
             best = playStation;
         }
@@ -248,13 +252,15 @@ PadSnapshot ReadPad(bool (&isPlayStationPad)[4])
 
 } // namespace
 
-InputState InputPoller::Poll()
+InputState InputPoller::Poll(float shootTriggerThreshold)
 {
+    shootTriggerThreshold =
+        std::clamp(shootTriggerThreshold, 0.5f, 1.0f);
     InputState state;
 
     // パッドとキーボード・マウスは排他にせず、両方の入力を受け付ける。
     // 接続したまま放置されたパッドでキーボード操作が効かなくなるのを防ぐ。
-    const PadSnapshot pad = ReadPad(isPlayStationPad_);
+    const PadSnapshot pad = ReadPad(isPlayStationPad_, shootTriggerThreshold);
     activePadId_ = pad.isConnected ? pad.padId : -1;
     state.padKind = pad.kind;
     state.isPadConnected = pad.isConnected;
