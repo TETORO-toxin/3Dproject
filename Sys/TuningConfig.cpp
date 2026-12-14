@@ -1334,6 +1334,12 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.gameplay.shootTriggerThreshold = ReadNumber(
         gameplay, "shootTriggerThreshold",
         values.gameplay.shootTriggerThreshold, 0.5f, 1.0f);
+    values.gameplay.footstepVibrationScale = ReadNumber(
+        gameplay, "footstepVibrationScale",
+        values.gameplay.footstepVibrationScale, 0.0f, 2.0f);
+    values.gameplay.coinThrowVibrationScale = ReadNumber(
+        gameplay, "coinThrowVibrationScale",
+        values.gameplay.coinThrowVibrationScale, 0.0f, 2.0f);
     values.gameplay.showDebugHud =
         ReadBool(gameplay, "showDebugHud", values.gameplay.showDebugHud);
     values.gameplay.showFps =
