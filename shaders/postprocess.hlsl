@@ -62,37 +62,48 @@ float4 main(PixelInput input) : SV_TARGET
         color = lerp(color, inner, saturate(distortion * 0.25f));
     }
 
-    // 被写界深度の近似。周辺ほど近傍サンプルを混ぜてぼかす。
+    // 被写界深度の近似。深度テクスチャが無いため、構え時に
+    // 周辺ほど円形8タップでぼかす。中心（照準付近）は残す。
     float depthOfField = saturate(g_grade2.z);
     if (depthOfField > 0.001f)
     {
-        float2 blurOffset = g_resolution.zw * (2.0f + depthOfField * 6.0f);
-        float3 blurred = color;
+        float2 blurOffset = g_resolution.zw * (2.0f + depthOfField * 7.0f);
+        float3 blurred = color * 2.0f;
         blurred += g_texture.Sample(g_sampler, distortedUv + float2(blurOffset.x, 0.0f)).rgb;
         blurred += g_texture.Sample(g_sampler, distortedUv - float2(blurOffset.x, 0.0f)).rgb;
         blurred += g_texture.Sample(g_sampler, distortedUv + float2(0.0f, blurOffset.y)).rgb;
         blurred += g_texture.Sample(g_sampler, distortedUv - float2(0.0f, blurOffset.y)).rgb;
-        blurred *= 0.2f;
-        float edgeAmount = smoothstep(0.04f, 0.45f, radius2);
-        color = lerp(color, blurred, depthOfField * edgeAmount * 0.9f);
+        blurred += g_texture.Sample(g_sampler, distortedUv + blurOffset * 0.7071f).rgb;
+        blurred += g_texture.Sample(g_sampler, distortedUv - blurOffset * 0.7071f).rgb;
+        blurred += g_texture.Sample(g_sampler, distortedUv + float2(blurOffset.x, -blurOffset.y) * 0.7071f).rgb;
+        blurred += g_texture.Sample(g_sampler, distortedUv + float2(-blurOffset.x, blurOffset.y) * 0.7071f).rgb;
+        blurred *= 0.1f;
+        float edgeAmount = smoothstep(0.03f, 0.42f, radius2);
+        color = lerp(color, blurred, depthOfField * edgeAmount * 0.92f);
     }
 
-    // 残像の近似。中心方向の像を混ぜて放射状の流れを作る。
+    // モーションブラーの近似。中心方向へ複数タップを引いて
+    // 放射状の流れを作る（速度バッファは使わない）。
     float motionBlur = saturate(g_grade2.w);
     if (motionBlur > 0.001f)
     {
-        float3 inner = g_texture.Sample(
-            g_sampler, lerp(distortedUv, float2(0.5f, 0.5f), 0.06f)).rgb;
-        color = lerp(color, inner, motionBlur * 0.35f);
+        float3 blurred = color;
+        blurred += g_texture.Sample(g_sampler, lerp(distortedUv, float2(0.5f, 0.5f), 0.02f)).rgb;
+        blurred += g_texture.Sample(g_sampler, lerp(distortedUv, float2(0.5f, 0.5f), 0.045f)).rgb;
+        blurred += g_texture.Sample(g_sampler, lerp(distortedUv, float2(0.5f, 0.5f), 0.075f)).rgb;
+        blurred *= 0.25f;
+        color = lerp(color, blurred, motionBlur * 0.55f);
     }
 
-    // トーンマッピング。露出を掛けてから肩の丸いカーブで白飛びを抑える。
+    // ACES近似トーンマッピング。露出を掛け、映画的な肩の丸みで
+    // ハイライトの白飛びと暗部の潰れを抑える。
     if (g_grade2.y > 0.001f)
     {
-        float3 exposed = color * max(g_grade2.x, 0.05f);
-        float3 mapped = exposed / (1.0f + exposed);
-        // 標準露出では元の明るさに近づくよう2倍して戻す。
-        color = lerp(color, saturate(mapped * 2.0f), saturate(g_grade2.y));
+        float3 exposed = color * max(g_grade2.x, 0.05f) * 1.35f;
+        float3 mapped = saturate(
+            (exposed * (2.51f * exposed + 0.03f)) /
+            (exposed * (2.43f * exposed + 0.59f) + 0.14f));
+        color = lerp(color, mapped, saturate(g_grade2.y));
     }
 
     // 色調補正。彩度、コントラスト、色温度、色味。

@@ -117,6 +117,10 @@ void ShaderManager::ReleaseResources()
         DeleteGraph(bloomSmallHandle_);
         bloomSmallHandle_ = -1;
     }
+    if (bloomTinyHandle_ != -1) {
+        DeleteGraph(bloomTinyHandle_);
+        bloomTinyHandle_ = -1;
+    }
     if (previousScreenHandle_ != -1) {
         DeleteGraph(previousScreenHandle_);
         previousScreenHandle_ = -1;
@@ -317,6 +321,9 @@ bool ShaderManager::EnsureBuffers(int width, int height)
     bloomSmallHandle_ =
         MakeScreen(std::max(32, bloomWidth / 2),
                    std::max(32, bloomHeight / 2), FALSE);
+    bloomTinyHandle_ =
+        MakeScreen(std::max(16, bloomWidth / 4),
+                   std::max(16, bloomHeight / 4), FALSE);
     previousScreenHandle_ = MakeScreen(bloomWidth, bloomHeight, FALSE);
     screenWidth_ = width;
     screenHeight_ = height;
@@ -430,6 +437,21 @@ void ShaderManager::DrawBloom(int width, int height, float strength)
         GraphFilter(bloomSmallHandle_, DX_GRAPH_FILTER_GAUSS, 8, 100);
         SetDrawBlendMode(DX_BLENDMODE_ADD, ToAlpha(strength * 0.6f));
         DrawExtendGraph(0, 0, width, height, bloomSmallHandle_, FALSE);
+    }
+    // 高品質では最外段を重ね、映画的な広いハレーションにする。
+    if (quality >= 2 && bloomTinyHandle_ != -1 &&
+        bloomSmallHandle_ != -1) {
+        const int tinyWidth = std::max(16, bloomWidth_ / 4);
+        const int tinyHeight = std::max(16, bloomHeight_ / 4);
+        SetDrawScreen(bloomTinyHandle_);
+        ClearDrawScreen();
+        SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+        DrawExtendGraph(0, 0, tinyWidth, tinyHeight, bloomSmallHandle_,
+                        FALSE);
+        SetDrawScreen(DX_SCREEN_BACK);
+        GraphFilter(bloomTinyHandle_, DX_GRAPH_FILTER_GAUSS, 8, 100);
+        SetDrawBlendMode(DX_BLENDMODE_ADD, ToAlpha(strength * 0.35f));
+        DrawExtendGraph(0, 0, width, height, bloomTinyHandle_, FALSE);
     }
     SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
 }
