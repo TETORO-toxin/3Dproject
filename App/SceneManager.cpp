@@ -449,7 +449,7 @@ void SceneManager::Update()
     shaderManager_.UpdateEffects(
         rawDeltaTime, isCoinSlowMotion ? 1.0f : 0.0f,
         player_ != nullptr ? player_->GetAimBlend() : 0.0f,
-        player_ != nullptr && player_->IsDodging() ? 1.0f : 0.0f);
+        player_ != nullptr ? player_->GetDashBlend() : 0.0f);
     if (player_ != nullptr) {
         if (player_->GetJustCount() > previousJustCount_) {
             shaderManager_.TriggerJustEffect();
@@ -492,8 +492,7 @@ void SceneManager::Update()
         const int pendingCoinThrowCount =
             player_->GetPendingCoinThrowCount();
         if (previousPendingCoinThrowCount_ > 0 &&
-            pendingCoinThrowCount == 0 && player_->HasCoinInAir() &&
-            !player_->IsDodging()) {
+            pendingCoinThrowCount == 0 && player_->HasCoinInAir()) {
             const int coinCount = previousPendingCoinThrowCount_;
             dualSenseFeedback_.PulseCoinThrow(
                 coinCount, gameplayTuning.coinThrowVibrationScale);
@@ -573,7 +572,7 @@ void SceneManager::Update()
                     std::clamp(1.2f + fallSpeed * 0.08f, 1.2f, 1.9f);
                 emitFootstep(landingRate);
                 footstepDistance_ = 0.0f;
-            } else if (isGrounded && !player_->IsDodging() &&
+            } else if (isGrounded &&
                        speed > 0.8f && speed < 20.0f) {
                 // 歩行・走行。速いほど歩幅を広く、振動も少し強くする。
                 footstepDistance_ += horizontalDistance;
@@ -2831,7 +2830,7 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
             : tuningConfig_.GetConfigPathString().c_str());
     UiDraw::DrawText(
         textX, panelY + layout.Scale(194.0f),
-        "WASD: move  Space: jump  X: dodge  RMB: aim  LMB: shoot",
+        "WASD: move  Space: jump  Shift/X: dash  RMB: aim  LMB: shoot",
         UiDraw::ColorText(), UiDraw::FontRole::Caption, scale);
     UiDraw::DrawText(
         textX, panelY + layout.Scale(218.0f),

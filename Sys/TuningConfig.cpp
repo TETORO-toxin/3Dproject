@@ -678,11 +678,8 @@ TuningValues ValuesFromJson(const JsonValue& root)
         player, "aimingMoveSpeed", values.player.aimingMoveSpeed, 0.0f, 50.0f);
     values.player.jumpVelocity = ReadNumber(
         player, "jumpVelocity", values.player.jumpVelocity, 0.0f, 50.0f);
-    values.player.dodgeSpeed = ReadNumber(
-        player, "dodgeSpeed", values.player.dodgeSpeed, 0.0f, 100.0f);
-    values.player.dodgeDurationSeconds = ReadNumber(
-        player, "dodgeDurationSeconds", values.player.dodgeDurationSeconds,
-        0.01f, 5.0f);
+    values.player.dashSpeedScale = ReadNumber(
+        player, "dashSpeedScale", values.player.dashSpeedScale, 1.0f, 3.0f);
     values.player.maxHitPoints = ReadNumber(
         player, "maxHitPoints", values.player.maxHitPoints, 1.0f, 100000.0f);
     values.player.capsuleRadius = ReadNumber(

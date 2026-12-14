@@ -77,7 +77,7 @@ struct PadSnapshot {
     float leftTrigger = 0.0f;
     float rightTrigger = 0.0f;
     bool jump = false;
-    bool dodge = false;
+    bool dash = false;
     bool lockOn = false;
     bool confirm = false;
     bool cancel = false;
@@ -112,7 +112,7 @@ void FinishSnapshot(PadSnapshot& pad, float shootTriggerThreshold,
     pad.aim = pad.leftTrigger > kAimTriggerThreshold;
     // 射撃は浅い引きでは発射せず、ほぼ全押しで初めて発射する。
     pad.shoot = pad.rightTrigger >= shootTriggerThreshold;
-    pad.isActive = pad.jump || pad.dodge || pad.lockOn || pad.confirm ||
+    pad.isActive = pad.jump || pad.dash || pad.lockOn || pad.confirm ||
                    pad.cancel || pad.coinThrow || pad.reload ||
                    pad.coinReload || pad.mute ||
                    (triggerCountsAsActivity && (pad.aim || pad.shoot)) ||
@@ -152,7 +152,7 @@ PadSnapshot ReadXboxPad(int padId, float shootTriggerThreshold)
     };
     pad.jump = button(12);
     pad.confirm = button(12) || button(4);
-    pad.dodge = button(13) || button(6);
+    pad.dash = button(13) || button(6);
     pad.cancel = button(13);
     pad.reload = button(14);
     pad.lockOn = button(15) || button(7);
@@ -211,7 +211,7 @@ PadSnapshot ReadPlayStationPad(int padId, bool& isKnownPlayStation,
     pad.reload = button(0);                    // □
     pad.jump = button(1);                      // ×
     pad.confirm = button(1) || button(9) || button(13);
-    pad.dodge = button(2) || button(10);       // ○／L3
+    pad.dash = button(2) || button(10);       // ○／L3
     pad.cancel = button(2);                    // ○
     pad.lockOn = button(3) || button(11);      // △／R3
     pad.coinThrow = button(4);                 // L1
@@ -305,7 +305,9 @@ InputState InputPoller::Poll(float shootTriggerThreshold)
     const bool isJumpHeld = pad.jump ||
                             CheckHitKey(KEY_INPUT_SPACE) != 0 ||
                             CheckHitKey(KEY_INPUT_Z) != 0;
-    const bool isDodgeHeld = pad.dodge || CheckHitKey(KEY_INPUT_X) != 0;
+    const bool isDashHeld = pad.dash || CheckHitKey(KEY_INPUT_X) != 0 ||
+                            CheckHitKey(KEY_INPUT_LSHIFT) != 0 ||
+                            CheckHitKey(KEY_INPUT_RSHIFT) != 0;
     const bool isLockOnHeld = pad.lockOn || CheckHitKey(KEY_INPUT_Q) != 0;
     const bool isConfirmHeld = CheckHitKey(KEY_INPUT_RETURN) != 0 ||
                                CheckHitKey(KEY_INPUT_SPACE) != 0 ||
@@ -326,7 +328,7 @@ InputState InputPoller::Poll(float shootTriggerThreshold)
 
     // 右クリック／LT・L2で構え、左クリック／RT・R2で射撃する。
     // コインはF／中クリック／LB・L1、リロードはR／X・□に分け、
-    // 構え・ロックオン・回避・ジャンプと競合させない。
+    // 構え・ロックオン・ダッシュ・ジャンプと競合させない。
     state.isAimHeld = isMouseRightHeld || pad.aim;
     state.isShootHeld = isMouseLeftHeld || pad.shoot;
     state.isShootPressed =
@@ -347,7 +349,8 @@ InputState InputPoller::Poll(float shootTriggerThreshold)
         WasPressed(isCoinReloadHeld, wasCoinReloadHeld_, hasPreviousState_);
     state.isJumpHeld = isJumpHeld;
     state.isJumpPressed = WasPressed(isJumpHeld, wasJumpHeld_, hasPreviousState_);
-    state.isDodgePressed = WasPressed(isDodgeHeld, wasDodgeHeld_, hasPreviousState_);
+    state.isDashHeld = isDashHeld;
+    state.isDashPressed = WasPressed(isDashHeld, wasDashHeld_, hasPreviousState_);
     state.isLockOnPressed = WasPressed(isLockOnHeld, wasLockOnHeld_, hasPreviousState_);
     state.isConfirmPressed = WasPressed(isConfirmHeld, wasConfirmHeld_, hasPreviousState_);
     state.isMenuUpPressed = WasPressed(isMenuUpHeld, wasMenuUpHeld_, hasPreviousState_);
@@ -365,7 +368,7 @@ InputState InputPoller::Poll(float shootTriggerThreshold)
     wasReloadHeld_ = isReloadHeld;
     wasCoinReloadHeld_ = isCoinReloadHeld;
     wasJumpHeld_ = isJumpHeld;
-    wasDodgeHeld_ = isDodgeHeld;
+    wasDashHeld_ = isDashHeld;
     wasLockOnHeld_ = isLockOnHeld;
     wasConfirmHeld_ = isConfirmHeld;
     wasMenuUpHeld_ = isMenuUpHeld;
@@ -386,7 +389,7 @@ void InputPoller::Reset()
     wasReloadHeld_ = false;
     wasCoinReloadHeld_ = false;
     wasJumpHeld_ = false;
-    wasDodgeHeld_ = false;
+    wasDashHeld_ = false;
     wasLockOnHeld_ = false;
     wasConfirmHeld_ = false;
     wasMenuUpHeld_ = false;

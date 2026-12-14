@@ -61,7 +61,7 @@ public:
     /// @brief 戦闘開始時の状態へ戻す。モデルとアニメーションは再利用する。
     void ResetForBattle();
 
-    /// @brief 移動・ジャンプ・回避を更新する。
+    /// @brief 移動・ジャンプ・ダッシュを更新する。
     /// @param deltaTime プレイヤー側の時間倍率を適用した経過秒。
     /// @param input このフレームの入力状態。
     void UpdateLogic(float deltaTime, const InputState& input);
@@ -190,8 +190,11 @@ public:
     float GetHitPoints() const { return hitPoints_; }
     float GetMaxHitPoints() const { return maxHitPoints_; }
     bool IsDead() const { return hitPoints_ <= 0.0f; }
-    bool IsDodging() const { return dodgeTimer_ > 0.0f; }
-    bool IsInvulnerable() const { return IsDodging() || hurtInvulnerableTimer_ > 0.0f; }
+    /// @brief ダッシュ中か。回避の無敵は無く、被弾無敵だけが残る。
+    bool IsDashing() const { return isDashing_; }
+    /// @brief ダッシュの入り具合（0〜1）。FOVとモーションブラーに使う。
+    float GetDashBlend() const { return dashBlend_; }
+    bool IsInvulnerable() const { return hurtInvulnerableTimer_ > 0.0f; }
     /// @brief 空中にコインがあるか。照準カメラと移動速度の判定に使う。
     bool HasCoinInAir() const;
     /// @brief コインが空中にあるときに構えている間のスローモーション中か。
@@ -478,10 +481,9 @@ private:
 
     float hitPoints_ = 100.0f;
     float maxHitPoints_ = 100.0f;
-    float dodgeTimer_ = 0.0f;
-    float dodgeCooldownTimer_ = 0.0f;
+    bool isDashing_ = false;
+    float dashBlend_ = 0.0f;
     float hurtInvulnerableTimer_ = 0.0f;
-    VECTOR dodgeDirection_ = VGet(0.0f, 0.0f, 1.0f);
 
     int baseModelHandle_ = -1; ///< AssetManager所有。解放しない。
     ModelBounds::Bounds modelBounds_; ///< 実寸計測の結果。

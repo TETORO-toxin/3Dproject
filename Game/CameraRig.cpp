@@ -907,7 +907,8 @@ void CameraRig::Update(const VECTOR& playerPositionInput,
         baseFieldOfViewDegrees +
         (tuning.aimFieldOfViewDegrees - baseFieldOfViewDegrees) * aimRate +
         std::max(0.0f, coinTuning.autoZoomFieldOfViewDegrees) *
-            smoothedCoinZoomRate_);
+            smoothedCoinZoomRate_ +
+        6.0f * std::clamp(dashRate_, 0.0f, 1.0f));
     const float fieldOfViewBlendRate = 1.0f - std::pow(0.001f, deltaTime);
     fieldOfView_ += (targetFieldOfView - fieldOfView_) * fieldOfViewBlendRate;
     {

@@ -80,8 +80,7 @@ struct PlayerTuning {
     float moveSpeed = 9.6f;
     float aimingMoveSpeed = 8.6f;
     float jumpVelocity = 10.5f;
-    float dodgeSpeed = 24.0f;
-    float dodgeDurationSeconds = 0.24f;
+    float dashSpeedScale = 1.55f; ///< ダッシュ中の移動速度倍率。
     float maxHitPoints = 100.0f;
     float capsuleRadius = 0.42f; ///< 当たり判定カプセルの半径（メートル）。
     float capsuleHeight = 1.8f;  ///< 当たり判定カプセルの全高（メートル）。
