@@ -956,7 +956,7 @@ void TitleScene::DrawOverlay()
             "ボスは溜め中にジャストを当てると大ダウンする",
             "Sランク／ラッシュクリアで開始時のコインが増える",
         };
-        for (int i = 0; i < 15; ++i) {
+        for (int i = 0; i < static_cast<int>(sizeof(lines) / sizeof(lines[0])); ++i) {
             UiDraw::DrawText(panelX + layout.Scale(48.0f),
                              panelY + layout.Scale(18.0f + i * 34.0f), lines[i],
                              i >= 5 ? UiDraw::ColorGold()
