@@ -1277,7 +1277,8 @@ class TunerApp:
         nodes = [
             ("player", "Player"), ("enemy", "Enemies"), ("gun", "Gun"),
             ("animator", "Animator"),
-            ("camera", "Camera"), ("coin", "Coin"), ("arena", "Arena"),
+            ("camera", "Camera"), ("controller", "Controller / コントローラー"),
+            ("coin", "Coin"), ("arena", "Arena"),
             ("lights", "Lights"), ("spawn", "SpawnPoints"),
             ("waves", "Waves"), ("audio", "Audio"), ("effects", "Effects"),
             ("ui", "UI"), ("title", "Title"), ("loading", "Loading"),
@@ -1346,6 +1347,7 @@ class TunerApp:
             "gun": self._inspector_gun,
             "animator": self._inspector_animator,
             "camera": self._inspector_camera,
+            "controller": self._inspector_controller,
             "coin": self._inspector_coin,
             "arena": self._inspector_arena,
             "lights": self._inspector_lights,
@@ -1740,39 +1742,7 @@ class TunerApp:
         self.push_history()
         self.refresh_inspector()
 
-    def _inspector_scene(self, parent):
-        body = self._section(parent, "Scene")
-        self._note(body, "左のHierarchyで対象を選ぶと、ここにその項目だけが"
-                         "表示されます。Sceneの上面図では柱・遮蔽物・出現地点を"
-                         "クリック選択してドラッグ移動できます。")
-        self._note(body, "数値は保存すると実行中のゲームへ反映されます。"
-                         "モデル／アニメーション／音声／エフェクトのパス変更は"
-                         "再起動かプレビューのRキーで反映されます。")
-        gameplay = self._section(parent, "ゲーム調整（スタイル・難易度・スコア）")
-        self._number_row(gameplay, "スタイルポイント倍率",
-                         ("gameplay", "stylePointScale"), 0, 10, 0.05)
-        self._number_row(gameplay, "敵HP倍率（難易度）",
-                         ("gameplay", "enemyHitPointScale"), 0.1, 10, 0.05)
-        self._number_row(gameplay, "敵攻撃力倍率（難易度）",
-                         ("gameplay", "enemyDamageScale"), 0, 10, 0.05)
-        self._number_row(gameplay, "プレイヤー与ダメージ倍率",
-                         ("gameplay", "playerDamageScale"), 0, 10, 0.05)
-        self._number_row(gameplay, "撃破スコア",
-                         ("gameplay", "scorePerDefeat"), 0, 100000, 100)
-        self._number_row(gameplay, "ジャストスコア",
-                         ("gameplay", "scorePerJust"), 0, 100000, 100)
-        self._number_row(gameplay, "コンボスコア",
-                         ("gameplay", "scorePerCombo"), 0, 100000, 100)
-        self._number_row(gameplay, "ヒットストップ倍率",
-                         ("gameplay", "hitStopScale"), 0, 3, 0.05)
-        self._number_row(gameplay, "画面揺れ倍率",
-                         ("gameplay", "shakeScale"), 0, 3, 0.05)
-        self._number_row(gameplay, "射撃トリガーしきい値（R2／RT）",
-                         ("gameplay", "shootTriggerThreshold"), 0.5, 1.0, 0.01)
-        self._number_row(gameplay, "足音振動の強さ（材質別）",
-                         ("gameplay", "footstepVibrationScale"), 0, 2, 0.05)
-        self._number_row(gameplay, "コイン投げ振動の強さ",
-                         ("gameplay", "coinThrowVibrationScale"), 0, 2, 0.05)
+    def _inspector_controller(self, parent):
         controller = self._section(parent, "コントローラー")
         self._note(controller, "PS5コントローラー（DualSense）の"
                                "アダプティブトリガーと振動の設定です。"
@@ -1814,6 +1784,40 @@ class TunerApp:
         self._number_row(controller, "足音振動の強さ（材質別）",
                          ("gameplay", "footstepVibrationScale"), 0, 2, 0.05)
         self._number_row(controller, "コイン投げ振動の強さ",
+                         ("gameplay", "coinThrowVibrationScale"), 0, 2, 0.05)
+
+    def _inspector_scene(self, parent):
+        body = self._section(parent, "Scene")
+        self._note(body, "左のHierarchyで対象を選ぶと、ここにその項目だけが"
+                         "表示されます。Sceneの上面図では柱・遮蔽物・出現地点を"
+                         "クリック選択してドラッグ移動できます。")
+        self._note(body, "数値は保存すると実行中のゲームへ反映されます。"
+                         "モデル／アニメーション／音声／エフェクトのパス変更は"
+                         "再起動かプレビューのRキーで反映されます。")
+        gameplay = self._section(parent, "ゲーム調整（スタイル・難易度・スコア）")
+        self._number_row(gameplay, "スタイルポイント倍率",
+                         ("gameplay", "stylePointScale"), 0, 10, 0.05)
+        self._number_row(gameplay, "敵HP倍率（難易度）",
+                         ("gameplay", "enemyHitPointScale"), 0.1, 10, 0.05)
+        self._number_row(gameplay, "敵攻撃力倍率（難易度）",
+                         ("gameplay", "enemyDamageScale"), 0, 10, 0.05)
+        self._number_row(gameplay, "プレイヤー与ダメージ倍率",
+                         ("gameplay", "playerDamageScale"), 0, 10, 0.05)
+        self._number_row(gameplay, "撃破スコア",
+                         ("gameplay", "scorePerDefeat"), 0, 100000, 100)
+        self._number_row(gameplay, "ジャストスコア",
+                         ("gameplay", "scorePerJust"), 0, 100000, 100)
+        self._number_row(gameplay, "コンボスコア",
+                         ("gameplay", "scorePerCombo"), 0, 100000, 100)
+        self._number_row(gameplay, "ヒットストップ倍率",
+                         ("gameplay", "hitStopScale"), 0, 3, 0.05)
+        self._number_row(gameplay, "画面揺れ倍率",
+                         ("gameplay", "shakeScale"), 0, 3, 0.05)
+        self._number_row(gameplay, "射撃トリガーしきい値（R2／RT）",
+                         ("gameplay", "shootTriggerThreshold"), 0.5, 1.0, 0.01)
+        self._number_row(gameplay, "足音振動の強さ（材質別）",
+                         ("gameplay", "footstepVibrationScale"), 0, 2, 0.05)
+        self._number_row(gameplay, "コイン投げ振動の強さ",
                          ("gameplay", "coinThrowVibrationScale"), 0, 2, 0.05)
         feel = self._section(parent, "手触りプリセット")
         self._note(feel, "ジャスト窓・スロー・滞空・ヒットストップ・"
