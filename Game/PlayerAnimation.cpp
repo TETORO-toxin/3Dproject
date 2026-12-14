@@ -32,6 +32,8 @@ PlayerAnimation ToPlayerAnimation(AnimatorState state)
         return PlayerAnimation::CoinThrow;
     case AnimatorState::Reload:
         return PlayerAnimation::Reload;
+    case AnimatorState::Dash:
+        return PlayerAnimation::Dash;
     case AnimatorState::Idle:
     case AnimatorState::Count:
     default:
@@ -79,6 +81,34 @@ void Player::PlayAnimation(PlayerAnimation animation, bool isLooping,
                     blendSeconds, playbackSpeed);
 }
 
+PlayerAnimation Player::ResolvePlayableAnimation(
+    PlayerAnimation animation) const
+{
+    // ダッシュ専用アニメーションが未設定・ボーン不一致の場合は、
+    // 移動アニメーションで代用し、従来の見た目を保つ。
+    if (animation == PlayerAnimation::Dash) {
+        const AnimationClip& clip =
+            animationClips_[static_cast<size_t>(PlayerAnimation::Dash)];
+        if (clip.modelHandle == -1 || !clip.boneMatch.isUsable) {
+            return PlayerAnimation::Move;
+        }
+    }
+    return animation;
+}
+
+float Player::LocomotionPlaybackScale(AnimatorState state,
+                                      float speed) const
+{
+    // 実速度へ再生速度を寄せ、足滑りを抑える。ダッシュは
+    // ダッシュ速度を基準にし、入り際の加速でも破綻しない幅にする。
+    const PlayerTuning& player = tuningConfig_->GetValues().player;
+    float referenceSpeed = std::max(1.0f, player.moveSpeed);
+    if (state == AnimatorState::Dash) {
+        referenceSpeed *= std::max(1.0f, player.dashSpeedScale);
+    }
+    return std::clamp(speed / referenceSpeed, 0.55f, 1.6f);
+}
+
 void Player::UpdateAnimator(float deltaTime,
                             const AnimatorParameters& parameters)
 {
@@ -95,20 +125,25 @@ void Player::UpdateAnimator(float deltaTime,
     if (decision.isStateChanged) {
         const bool isFullBody = decision.state == AnimatorState::Jump ||
                                 decision.state == AnimatorState::Dodge;
-        PlayAnimation(ToPlayerAnimation(decision.state), decision.isLooping,
-                      isFullBody ? AnimationLayer::Full
-                                 : AnimationLayer::Lower,
-                      decision.blendSeconds, decision.playbackSpeed);
+        float playbackSpeed = decision.playbackSpeed;
+        if (decision.state == AnimatorState::Move ||
+            decision.state == AnimatorState::Dash) {
+            playbackSpeed *= LocomotionPlaybackScale(decision.state,
+                                                     parameters.speed);
+        }
+        PlayAnimation(
+            ResolvePlayableAnimation(ToPlayerAnimation(decision.state)),
+            decision.isLooping,
+            isFullBody ? AnimationLayer::Full : AnimationLayer::Lower,
+            decision.blendSeconds, playbackSpeed);
     } else {
         // 設定変更を実行中へ反映するため、再生設定だけ更新する。
         lowerAnimation_.blendDurationSeconds = decision.blendSeconds;
         lowerAnimation_.playbackSpeed = decision.playbackSpeed;
-        if (decision.state == AnimatorState::Move) {
-            // 実速度へ再生速度を寄せ、足滑りを抑える。
-            const float referenceSpeed = std::max(
-                1.0f, tuningConfig_->GetValues().player.moveSpeed);
+        if (decision.state == AnimatorState::Move ||
+            decision.state == AnimatorState::Dash) {
             lowerAnimation_.playbackSpeed *=
-                std::clamp(parameters.speed / referenceSpeed, 0.55f, 1.45f);
+                LocomotionPlaybackScale(decision.state, parameters.speed);
         }
         lowerAnimation_.isCurrentLooping = decision.isLooping;
     }
@@ -157,8 +192,10 @@ void Player::RequestUpperAction(AnimatorState state)
 void Player::SetAnimationBlendPreview(AnimatorState fromState,
                                       AnimatorState toState, float blendRate)
 {
-    const PlayerAnimation fromAnimation = ToPlayerAnimation(fromState);
-    const PlayerAnimation toAnimation = ToPlayerAnimation(toState);
+    const PlayerAnimation fromAnimation =
+        ResolvePlayableAnimation(ToPlayerAnimation(fromState));
+    const PlayerAnimation toAnimation =
+        ResolvePlayableAnimation(ToPlayerAnimation(toState));
     if (lowerAnimation_.currentAnimation != toAnimation ||
         lowerAnimation_.previousAnimation != fromAnimation ||
         !lowerAnimation_.hasPreviousAnimation) {

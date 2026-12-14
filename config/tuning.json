@@ -3593,6 +3593,11 @@
         "path": "assets/models/imported/player_animations/Reloading_reload.mv1",
         "durationSeconds": 4.3,
         "sourcePath": "assets/models/imported/player_animations/Reloading_mixamo.fbx"
+      },
+      "dash": {
+        "path": "",
+        "durationSeconds": 0.8,
+        "sourcePath": ""
       }
     }
   },
@@ -4800,6 +4805,7 @@
       "aimEnabled": true,
       "attackEnabled": true,
       "moveEnabled": true,
+      "dashEnabled": true,
       "states": {
         "idle": {
           "blendSeconds": 0.139,
@@ -4872,6 +4878,14 @@
           "rootMotion": false,
           "rootMotionScale": 1.0,
           "rootMotionVertical": false
+        },
+        "dash": {
+          "blendSeconds": 0.12,
+          "playbackSpeed": 1.0,
+          "loop": true,
+          "rootMotion": false,
+          "rootMotionScale": 1.0,
+          "rootMotionVertical": false
         }
       }
     },
@@ -4882,6 +4896,7 @@
       "aimEnabled": true,
       "attackEnabled": true,
       "moveEnabled": true,
+      "dashEnabled": true,
       "states": {
         "idle": {
           "blendSeconds": 0.0,
@@ -4951,6 +4966,14 @@
           "blendSeconds": 0.0,
           "playbackSpeed": 1.0,
           "loop": false,
+          "rootMotion": false,
+          "rootMotionScale": 1.0,
+          "rootMotionVertical": false
+        },
+        "dash": {
+          "blendSeconds": 0.0,
+          "playbackSpeed": 1.0,
+          "loop": true,
           "rootMotion": false,
           "rootMotionScale": 1.0,
           "rootMotionVertical": false

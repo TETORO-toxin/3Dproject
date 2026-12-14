@@ -22,6 +22,7 @@ enum class Condition {
     Jump,         ///< ジャンプトリガー、または空中でジャンプステート保持。
     Attack,       ///< 攻撃トリガー、または攻撃の予備動作中。
     AirborneHold, ///< 空中では現在のステートを保持する。
+    Dash,         ///< 接地していてダッシュ中で移動入力がある。
     Moving,       ///< 接地していて移動入力がしきい値を超えている。
     Always,       ///< 常に成功する（待機へのフォールバック）。
 };
@@ -39,17 +40,18 @@ struct Node {
 /// @details セレクタ配下の各シーケンスが「条件 → ステート」を表す。
 ///          AirborneHold の Action は現在のステートをそのまま返すため、
 ///          state には Idle を置き、評価時に現在ステートへ読み替える。
-constexpr std::array<Node, 19> kTree = {{
-    // 0: ルートのセレクタ（回避＞ジャンプ＞攻撃＞空中保持＞移動＞待機）。
-    {NodeType::Selector, Condition::Always, AnimatorState::Idle, 1, 6},
-    // 1〜6: 各シーケンス。子は条件とアクションの2つ。
-    {NodeType::Sequence, Condition::Always, AnimatorState::Dodge, 7, 2},
-    {NodeType::Sequence, Condition::Always, AnimatorState::Jump, 9, 2},
-    {NodeType::Sequence, Condition::Always, AnimatorState::Attack, 11, 2},
-    {NodeType::Sequence, Condition::Always, AnimatorState::Idle, 13, 2},
-    {NodeType::Sequence, Condition::Always, AnimatorState::Move, 15, 2},
-    {NodeType::Sequence, Condition::Always, AnimatorState::Idle, 17, 2},
-    // 7〜18: 条件とアクションの組。
+constexpr std::array<Node, 22> kTree = {{
+    // 0: ルートのセレクタ（回避＞ジャンプ＞攻撃＞空中保持＞ダッシュ＞移動＞待機）。
+    {NodeType::Selector, Condition::Always, AnimatorState::Idle, 1, 7},
+    // 1〜7: 各シーケンス。子は条件とアクションの2つ。
+    {NodeType::Sequence, Condition::Always, AnimatorState::Dodge, 8, 2},
+    {NodeType::Sequence, Condition::Always, AnimatorState::Jump, 10, 2},
+    {NodeType::Sequence, Condition::Always, AnimatorState::Attack, 12, 2},
+    {NodeType::Sequence, Condition::Always, AnimatorState::Idle, 14, 2},
+    {NodeType::Sequence, Condition::Always, AnimatorState::Dash, 16, 2},
+    {NodeType::Sequence, Condition::Always, AnimatorState::Move, 18, 2},
+    {NodeType::Sequence, Condition::Always, AnimatorState::Idle, 20, 2},
+    // 8〜21: 条件とアクションの組。
     {NodeType::Condition, Condition::Dodge, AnimatorState::Idle, 0, 0},
     {NodeType::Action, Condition::Always, AnimatorState::Dodge, 0, 0},
     {NodeType::Condition, Condition::Jump, AnimatorState::Idle, 0, 0},
@@ -58,6 +60,8 @@ constexpr std::array<Node, 19> kTree = {{
     {NodeType::Action, Condition::Always, AnimatorState::Attack, 0, 0},
     {NodeType::Condition, Condition::AirborneHold, AnimatorState::Idle, 0, 0},
     {NodeType::Action, Condition::AirborneHold, AnimatorState::Idle, 0, 0},
+    {NodeType::Condition, Condition::Dash, AnimatorState::Idle, 0, 0},
+    {NodeType::Action, Condition::Always, AnimatorState::Dash, 0, 0},
     {NodeType::Condition, Condition::Moving, AnimatorState::Idle, 0, 0},
     {NodeType::Action, Condition::Always, AnimatorState::Move, 0, 0},
     {NodeType::Condition, Condition::Always, AnimatorState::Idle, 0, 0},
@@ -88,6 +92,10 @@ bool EvaluateCondition(Condition condition,
                (parameters.attackTrigger || parameters.isAttacking);
     case Condition::AirborneHold:
         return !parameters.isGrounded;
+    case Condition::Dash:
+        return tuning.isDashEnabled && parameters.isGrounded &&
+               parameters.isDashing &&
+               parameters.moveInput > tuning.moveInputThreshold;
     case Condition::Moving:
         return tuning.isMoveEnabled && parameters.isGrounded &&
                parameters.moveInput > tuning.moveInputThreshold;
@@ -156,6 +164,8 @@ const AnimatorStateTuning& StateTuningFor(
         return tuning.coinThrow;
     case AnimatorState::Reload:
         return tuning.reload;
+    case AnimatorState::Dash:
+        return tuning.dash;
     case AnimatorState::Idle:
     case AnimatorState::Count:
     default:
@@ -184,6 +194,8 @@ const char* AnimatorStateName(AnimatorState state)
         return "CoinThrow";
     case AnimatorState::Reload:
         return "Reload";
+    case AnimatorState::Dash:
+        return "Dash";
     case AnimatorState::Idle:
     case AnimatorState::Count:
     default:

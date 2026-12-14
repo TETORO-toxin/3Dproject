@@ -77,6 +77,7 @@ struct PlayerTuning {
     AnimationTuning shoot{"", 0.35f};
     AnimationTuning coinThrow{"", 0.45f};
     AnimationTuning reload{"", 1.35f};
+    AnimationTuning dash{"", 0.8f}; ///< 未設定時は移動へフォールバック。
     float moveSpeed = 9.6f;
     float aimingMoveSpeed = 8.6f;
     float jumpVelocity = 10.5f;
@@ -560,7 +561,7 @@ struct AnimatorStateTuning {
 
 /// @brief キャラクター1体分のアニメーター設定。
 /// @details ビヘイビアツリーの優先順位は
-///          回避＞ジャンプ＞攻撃＞空中保持＞移動＞待機で固定し、
+///          回避＞ジャンプ＞攻撃＞空中保持＞ダッシュ＞移動＞待機で固定し、
 ///          ここでは遷移条件のしきい値・有効無効と再生設定を変える。
 ///          照準（Aim）は上半身レイヤーとして並行に評価する。
 struct CharacterAnimatorTuning {
@@ -570,6 +571,7 @@ struct CharacterAnimatorTuning {
     bool isAimEnabled = true;
     bool isAttackEnabled = true;
     bool isMoveEnabled = true;
+    bool isDashEnabled = true;
     AnimatorStateTuning idle;
     AnimatorStateTuning move;
     AnimatorStateTuning jump{0.139f, 1.0f, false};
@@ -579,6 +581,7 @@ struct CharacterAnimatorTuning {
     AnimatorStateTuning shoot{0.05f, 1.0f, false};
     AnimatorStateTuning coinThrow{0.08f, 1.0f, false};
     AnimatorStateTuning reload{0.12f, 1.0f, false};
+    AnimatorStateTuning dash{0.12f, 1.0f, true};
 };
 
 /// @brief エディタからブレンド遷移を確認するためのプレビュー指定。
@@ -607,7 +610,7 @@ struct AnimatorTuning {
         AnimatorStateTuning* enemyStates[] = {
             &enemy.idle, &enemy.move, &enemy.jump,
             &enemy.dodge, &enemy.aim, &enemy.attack,
-            &enemy.shoot, &enemy.coinThrow, &enemy.reload,
+            &enemy.shoot, &enemy.coinThrow, &enemy.reload, &enemy.dash,
         };
         for (AnimatorStateTuning* state : enemyStates) {
             state->blendSeconds = 0.0f;

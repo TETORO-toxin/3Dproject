@@ -2683,6 +2683,7 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
             if (name == "shoot") return AnimatorState::Shoot;
             if (name == "coinThrow") return AnimatorState::CoinThrow;
             if (name == "reload") return AnimatorState::Reload;
+            if (name == "dash") return AnimatorState::Dash;
             return AnimatorState::Idle;
         };
         const AnimatorState fromState = parseState(blendPreview.fromState);
@@ -2697,7 +2698,7 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
             &characterTuning.jump, &characterTuning.dodge,
             &characterTuning.aim, &characterTuning.attack,
             &characterTuning.shoot, &characterTuning.coinThrow,
-            &characterTuning.reload,
+            &characterTuning.reload, &characterTuning.dash,
         };
         float blendRate = blendPreview.blendRate;
         if (blendPreview.isPlayTransition) {

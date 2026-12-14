@@ -28,6 +28,8 @@ const AnimationTuning& AnimationSourceFor(const PlayerTuning& tuning,
         return tuning.coinThrow;
     case PlayerAnimation::Reload:
         return tuning.reload;
+    case PlayerAnimation::Dash:
+        return tuning.dash;
     case PlayerAnimation::Idle:
     case PlayerAnimation::Count:
     default:
@@ -115,7 +117,7 @@ void Player::LoadModelAndAnimations(AssetManager& assetManager)
         PlayerAnimation::Idle, PlayerAnimation::Move, PlayerAnimation::Jump,
         PlayerAnimation::Dodge, PlayerAnimation::Aim,
         PlayerAnimation::Shoot, PlayerAnimation::CoinThrow,
-        PlayerAnimation::Reload,
+        PlayerAnimation::Reload, PlayerAnimation::Dash,
     };
     for (const PlayerAnimation animation : kAnimations) {
         const AnimationTuning& source = AnimationSourceFor(tuning, animation);

@@ -56,6 +56,7 @@ EnemyAnimation ToEnemyAnimation(AnimatorState state)
 {
     switch (state) {
     case AnimatorState::Move:
+    case AnimatorState::Dash:
         return EnemyAnimation::Move;
     case AnimatorState::Attack:
     case AnimatorState::Aim:

@@ -32,6 +32,7 @@ enum class PlayerAnimation {
     Shoot,
     CoinThrow,
     Reload,
+    Dash,
     Count,
 };
 
@@ -132,7 +133,7 @@ public:
         effectManager_ = effectManager;
     }
 
-    /// @brief プレビュー用にアニメーションを切り替える（0=Idle〜7=Reload）。
+    /// @brief プレビュー用にアニメーションを切り替える（0=Idle〜8=Dash）。
     void PreviewPlayAnimation(int animationIndex);
 
     /// @brief プレビュー用にアニメーションだけを進める。
@@ -318,6 +319,11 @@ private:
     void UpdateAnimator(float deltaTime,
                         const AnimatorParameters& parameters);
     /// @brief 上半身アクションをアニメーター経由で再生する。
+    /// @brief 未設定スロットを代用アニメーションへ写す（Dash→Move）。
+    PlayerAnimation ResolvePlayableAnimation(
+        PlayerAnimation animation) const;
+    /// @brief 移動・ダッシュの再生速度を実速度へ合わせる倍率。
+    float LocomotionPlaybackScale(AnimatorState state, float speed) const;
     void RequestUpperAction(AnimatorState state);
     void RequestAimAnimation();
     void StartReload();

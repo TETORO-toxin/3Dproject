@@ -229,7 +229,8 @@ def guess_animation_slot(filename, target="player"):
         ("reload", ("reload", "reloading", "magazine")),
         ("coinThrow", ("coin", "toss", "throwcoin")),
         ("shoot", ("shoot", "shooting", "fire", "firing")),
-        ("dodge", ("dodge", "roll", "evade", "dash", "sprintdodge")),
+        ("dash", ("dash", "sprint", "fastrun", "runningfast")),
+        ("dodge", ("dodge", "roll", "evade", "sprintdodge")),
         ("jump", ("jump", "leap", "falling", "fall")),
         ("aim", ("aim", "aiming", "rifle", "pistol", "gun")),
         ("attack", ("attack", "punch", "kick", "slash", "swing",
@@ -239,7 +240,7 @@ def guess_animation_slot(filename, target="player"):
         ("idle", ("idle", "stand", "standing", "breathing", "wait")),
     )
     valid = (("idle", "move", "jump", "dodge", "aim", "shoot",
-              "coinThrow", "reload")
+              "coinThrow", "reload", "dash")
              if target == "player" else ("idle", "move", "attack"))
     for slot, keywords in rules:
         if slot not in valid:
@@ -265,7 +266,7 @@ def _character_animator(blend):
     return {
         "moveInputThreshold": 0.01,
         "dodgeEnabled": True, "jumpEnabled": True, "aimEnabled": True,
-        "attackEnabled": True, "moveEnabled": True,
+        "attackEnabled": True, "moveEnabled": True, "dashEnabled": True,
         "states": {
             "idle": _animator_state(blend, True),
             "move": _animator_state(blend, True),
@@ -276,6 +277,7 @@ def _character_animator(blend):
             "shoot": _animator_state(0.05 if blend else 0.0, False),
             "coinThrow": _animator_state(0.08 if blend else 0.0, False),
             "reload": _animator_state(0.12 if blend else 0.0, False),
+            "dash": _animator_state(0.12 if blend else 0.0, True),
         },
     }
 
@@ -308,6 +310,7 @@ def default_config():
                 "shoot": _animation("", 0.35),
                 "coinThrow": _animation("", 0.45),
                 "reload": _animation("", 1.35),
+                "dash": _animation("", 0.8),
             },
         },
         "enemy": {
@@ -1910,7 +1913,8 @@ class TunerApp:
                            ("jump", "Jump"), ("dodge", "Dodge"),
                            ("aim", "Aim（構え）"), ("shoot", "Shoot（射撃）"),
                            ("coinThrow", "CoinThrow（コイン投げ）"),
-                           ("reload", "Reload（リロード）")):
+                           ("reload", "Reload（リロード）"),
+                           ("dash", "Dash（ダッシュ）")):
             self._animation_rows(parent, label, ("player", "animations", key))
         self._spring_bones_section(parent, "player")
 
@@ -2300,8 +2304,9 @@ class TunerApp:
             "  2. Sequence: ジャンプ条件 -> Jump",
             "  3. Sequence: 攻撃条件 -> Attack（敵）",
             "  4. Sequence: 空中 -> 現在ステート保持",
-            "  5. Sequence: 接地＋移動入力 -> Move",
-            "  6. Sequence: 常時 -> Idle",
+            "  5. Sequence: 接地＋ダッシュ中 -> Dash",
+            "  6. Sequence: 接地＋移動入力 -> Move",
+            "  7. Sequence: 常時 -> Idle",
             "並行: Reload > CoinThrow > Shoot > Aim（上半身）",
         )
         for line in tree_lines:
@@ -2329,6 +2334,7 @@ class TunerApp:
             ("shoot", "Shoot（射撃）"),
             ("coinThrow", "CoinThrow（コイン投げ）"),
             ("reload", "Reload（リロード）"),
+            ("dash", "Dash（ダッシュ）"),
         )
         key_to_label = {key: label for key, label in state_choices}
 
@@ -2388,6 +2394,7 @@ class TunerApp:
             ("shoot", "Shoot（射撃・上半身）"),
             ("coinThrow", "CoinThrow（コイン投げ・上半身）"),
             ("reload", "Reload（リロード・上半身）"),
+            ("dash", "Dash（ダッシュ）"),
         )
         condition_labels = (
             ("dodgeEnabled", "回避条件を有効にする"),
@@ -2395,6 +2402,7 @@ class TunerApp:
             ("aimEnabled", "照準条件を有効にする"),
             ("attackEnabled", "攻撃条件を有効にする"),
             ("moveEnabled", "移動条件を有効にする"),
+            ("dashEnabled", "ダッシュ条件を有効にする"),
         )
         for target, target_label in (("player", "Player"),
                                      ("enemy", "Enemy")):
@@ -8738,7 +8746,8 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
                    ("dodge", "回避（Dodge）"), ("aim", "構え（Aim）"),
                    ("shoot", "射撃（Shoot）"),
                    ("coinThrow", "コイン投げ（CoinThrow）"),
-                   ("reload", "リロード（Reload）")),
+                   ("reload", "リロード（Reload）"),
+                   ("dash", "ダッシュ（Dash）")),
         "enemy": (("idle", "待機（Idle）"), ("move", "移動（Move）"),
                   ("attack", "攻撃（Attack）")),
     }
