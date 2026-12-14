@@ -90,6 +90,9 @@ public:
     /// @details 位置や照準は動かさないため、狙いを崩さず命中感だけを足せる。
     void AddFovPunch(float amount);
 
+    /// @brief ダッシュの入り具合（0〜1）。画角を少し広げて速度感を出す。
+    void SetDashRate(float rate) { dashRate_ = rate; }
+
     /// @brief 射撃反動で照準を跳ね上げる。時間で元の向きへ戻る。
     void AddRecoil(float amount);
 
@@ -131,6 +134,7 @@ private:
     VECTOR drawTargetPosition_ = VGet(0.0f, 1.35f, 0.0f); ///< 揺れ込みの注視点。
     float fovPunch_ = 0.0f;       ///< 命中時の画角の押し込み量（ラジアン）。
     float fovPunchVelocity_ = 0.0f;
+    float dashRate_ = 0.0f; ///< ダッシュ中の画角拡張率。
     float recoilOffset_ = 0.0f;
     float recoilVelocity_ = 0.0f;
 

@@ -292,8 +292,7 @@ def default_config():
             "moveSpeed": 9.6,
             "aimingMoveSpeed": 8.6,
             "jumpVelocity": 10.5,
-            "dodgeSpeed": 24.0,
-            "dodgeDurationSeconds": 0.24,
+            "dashSpeedScale": 1.55,
             "maxHitPoints": 100.0,
             "capsuleRadius": 0.42,
             "capsuleHeight": 1.8,
@@ -1890,9 +1889,8 @@ class TunerApp:
                          ("player", "aimingMoveSpeed"), 0, 30, 0.1)
         self._number_row(params, "ジャンプ力",
                          ("player", "jumpVelocity"), 0, 30, 0.1)
-        self._number_row(params, "回避速度", ("player", "dodgeSpeed"), 0, 60, 0.5)
-        self._number_row(params, "回避時間（秒）",
-                         ("player", "dodgeDurationSeconds"), 0.01, 2.0, 0.01)
+        self._number_row(params, "ダッシュ速度倍率",
+                         ("player", "dashSpeedScale"), 1.0, 3.0, 0.05)
         self._number_row(params, "HP", ("player", "maxHitPoints"), 1, 10000, 1)
         self._number_row(params, "当たり判定カプセル半径",
                          ("player", "capsuleRadius"), 0.05, 3.0, 0.01)

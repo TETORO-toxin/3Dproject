@@ -213,7 +213,7 @@ float Player::GetReloadRate() const
 
 void Player::StartReload()
 {
-    if (IsDead() || IsDodging() || IsReloading() ||
+    if (IsDead() || IsReloading() ||
         magazineAmmo_ >= GetMagazineCapacity()) {
         return;
     }
@@ -845,7 +845,7 @@ void Player::ThrowCoins(int count)
 
 void Player::ToggleCoinReload()
 {
-    if (IsDead() || IsDodging()) {
+    if (IsDead()) {
         return;
     }
     if (!isCoinReloadActive_) {
@@ -1493,15 +1493,15 @@ void Player::UpdateCombat(float rawDeltaTime,
         return;
     }
 
-    if (input.isReloadPressed && !IsDodging()) {
+    if (input.isReloadPressed) {
         StartReload();
     }
-    if (input.isCoinReloadPressed && !IsDodging()) {
+    if (input.isCoinReloadPressed) {
         ToggleCoinReload();
     }
     // コイン投げは連打した枚数を数え、受付が終わったらまとめて投げる。
     // 受付は押すたびに延び、ストック上限で頭打ちになる。
-    if (input.isCoinThrowPressed && !IsDodging() &&
+    if (input.isCoinThrowPressed &&
         coinThrowCooldownTimer_ <= 0.0f) {
         const int maxPending =
             std::min(availableCoinCount_, GetMaxCoinCount());
@@ -1516,13 +1516,11 @@ void Player::UpdateCombat(float rawDeltaTime,
     }
     if (pendingCoinThrowCount_ > 0) {
         pendingCoinThrowTimer_ -= rawDeltaTime;
-        if (pendingCoinThrowTimer_ <= 0.0f || IsDodging()) {
+        if (pendingCoinThrowTimer_ <= 0.0f) {
             const int throwCount = pendingCoinThrowCount_;
             pendingCoinThrowCount_ = 0;
             pendingCoinThrowTimer_ = 0.0f;
-            if (!IsDodging()) {
-                ThrowCoins(throwCount);
-            }
+            ThrowCoins(throwCount);
         }
     }
 
@@ -1602,10 +1600,10 @@ void Player::UpdateCombat(float rawDeltaTime,
     // 1回のクリックで1回だけ撃つ。長押しでは連射せず、押し直しが要る。
     // 射撃間隔中に押した分は短時間だけ先行入力として保持し、
     // 最速の連打でも間隔を守って次の1発へつなげる。
-    if (input.isShootPressed && !IsDodging()) {
+    if (input.isShootPressed) {
         shootBufferTimer_ = 0.15f;
     }
-    if (shootBufferTimer_ > 0.0f && !IsDodging() &&
+    if (shootBufferTimer_ > 0.0f &&
         shootCooldownTimer_ <= 0.0f) {
         shootBufferTimer_ = 0.0f;
         if (IsReloading()) {

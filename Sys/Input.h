@@ -44,8 +44,10 @@ struct InputState {
     bool isJumpHeld = false;
     /// @brief ジャンプ入力がこのフレームで押されたか。
     bool isJumpPressed = false;
-    /// @brief 回避入力がこのフレームで押されたか。
-    bool isDodgePressed = false;
+    /// @brief ダッシュ入力が押されているか（○／L3／Shift／X）。
+    bool isDashHeld = false;
+    /// @brief ダッシュ入力がこのフレームで押されたか。
+    bool isDashPressed = false;
     /// @brief ロックオン切替入力がこのフレームで押されたか。
     bool isLockOnPressed = false;
     /// @brief 決定入力（Enter／Space／Aボタン）がこのフレームで押されたか。
@@ -101,7 +103,7 @@ private:
     bool wasReloadHeld_ = false;
     bool wasCoinReloadHeld_ = false;
     bool wasJumpHeld_ = false;
-    bool wasDodgeHeld_ = false;
+    bool wasDashHeld_ = false;
     bool wasLockOnHeld_ = false;
     bool wasConfirmHeld_ = false;
     bool wasMenuUpHeld_ = false;

@@ -1,5 +1,5 @@
 ﻿/// @file PlayerMovement.cpp
-/// @brief プレイヤーの移動・ジャンプ・回避と被弾処理。
+/// @brief プレイヤーの移動・ジャンプ・ダッシュと被弾処理。
 
 #include "Player.h"
 
@@ -21,7 +21,6 @@ constexpr float kGroundDeceleration = 96.0f;
 /// @brief 空中での加速・減速。地上より弱く、跳んだ勢いを残す。
 constexpr float kAirAcceleration = 30.0f;
 constexpr float kAirDeceleration = 10.0f;
-constexpr float kDodgeCooldownSeconds = 0.45f;
 constexpr float kHurtInvulnerableSeconds = 1.0f;
 /// @brief 上昇時と落下時で重力を変え、滞空感を抑えて着地を速くする。
 constexpr float kRisingGravity = -30.0f;
@@ -79,8 +78,8 @@ void Player::ResetForBattle()
     targetYaw_ = 0.0f;
     maxHitPoints_ = tuningConfig_->GetValues().player.maxHitPoints;
     hitPoints_ = maxHitPoints_;
-    dodgeTimer_ = 0.0f;
-    dodgeCooldownTimer_ = 0.0f;
+    isDashing_ = false;
+    dashBlend_ = 0.0f;
     hurtInvulnerableTimer_ = 0.0f;
 
     ClearCoins();
@@ -180,8 +179,6 @@ void Player::UpdatePreviewAnimation(float deltaTime)
 void Player::UpdateLogic(float deltaTime, const InputState& input)
 {
     const PlayerTuning& tuning = tuningConfig_->GetValues().player;
-    dodgeTimer_ = std::max(0.0f, dodgeTimer_ - deltaTime);
-    dodgeCooldownTimer_ = std::max(0.0f, dodgeCooldownTimer_ - deltaTime);
     hurtInvulnerableTimer_ = std::max(0.0f, hurtInvulnerableTimer_ - deltaTime);
 
     const VECTOR cameraForward = GetCameraForwardXZ();
@@ -195,7 +192,7 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
         desiredMove = VScale(desiredMove, 1.0f / desiredLength);
     }
     const bool isMoving = desiredLength > 0.0001f;
-    isAimHeld_ = input.isAimHeld && !IsDead() && !IsDodging();
+    isAimHeld_ = input.isAimHeld && !IsDead();
     if (isAimHeld_ && !wasAimHeld_) {
         // 構えた直後はレティクルが開いた状態から収束していく。
         reticleSpreadDegrees_ = std::max(
@@ -216,23 +213,32 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
                         ? std::min(aimTarget, aimBlend_ + maxStep)
                         : std::max(aimTarget, aimBlend_ - maxStep);
     }
-    bool dodgeTrigger = false;
     bool jumpTrigger = false;
 
-    if (input.isDodgePressed && !IsDead() && dodgeCooldownTimer_ <= 0.0f &&
-        dodgeTimer_ <= 0.0f) {
-        // 回避でリロードをキャンセルできる。弾は戻らない。
+    // ダッシュは押している間だけ。構え・射撃・空中コイン照準中は
+    // 照準を優先してダッシュしない。無敵は付かない。
+    const bool wasDashing = isDashing_;
+    isDashing_ = input.isDashHeld && isMoving && !IsDead() && !isAimHeld_ &&
+                 !input.isShootHeld && !HasCoinInAir();
+    if (isDashing_ && !wasDashing) {
+        // ダッシュ開始でリロードをキャンセルできる。弾は戻らない。
         CancelReload();
-        dodgeDirection_ = isMoving ? NormalizeXZ(desiredMove, cameraForward) : cameraForward;
-        dodgeTimer_ = tuning.dodgeDurationSeconds;
-        dodgeCooldownTimer_ = kDodgeCooldownSeconds;
         if (audioManager_ != nullptr) {
             audioManager_->Play(SoundEffect::Dodge);
         }
         if (effectManager_ != nullptr) {
             effectManager_->Play(EffectEvent::Dodge, position_, currentYaw_);
         }
-        dodgeTrigger = true;
+    }
+    {
+        const float dashTarget = isDashing_ ? 1.0f : 0.0f;
+        const float maxStep = deltaTime / 0.18f;
+        dashBlend_ = dashBlend_ < dashTarget
+                         ? std::min(dashTarget, dashBlend_ + maxStep)
+                         : std::max(dashTarget, dashBlend_ - maxStep);
+    }
+    if (camera_ != nullptr) {
+        camera_->SetDashRate(dashBlend_);
     }
 
     if (isRootMotionEnabled_ && !IsDead()) {
@@ -240,8 +246,6 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
         // 位置を動かすため、コード側の速度は止めて二重移動を防ぐ。
         // 向きは入力で変えられるため、進行方向の操舵はできる。
         horizontalVelocity_ = VGet(0.0f, 0.0f, 0.0f);
-    } else if (IsDodging()) {
-        horizontalVelocity_ = VScale(dodgeDirection_, tuning.dodgeSpeed);
     } else {
         const float aimMoveSpeed =
             tuning.moveSpeed *
@@ -251,7 +255,11 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
                 ? aimMoveSpeed
                 : (HasCoinInAir() || input.isShootHeld)
                       ? tuning.aimingMoveSpeed
-                      : tuning.moveSpeed;
+                      : tuning.moveSpeed *
+                            (1.0f + (std::clamp(tuning.dashSpeedScale, 1.0f,
+                                                3.0f) -
+                                     1.0f) *
+                                        dashBlend_);
         const VECTOR targetVelocity =
             IsDead() ? VGet(0.0f, 0.0f, 0.0f)
                      : VScale(desiredMove, moveSpeed);
@@ -289,7 +297,7 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
     const bool isAiming =
         isAimHeld_ || HasCoinInAir() || input.isShootHeld;
     const VECTOR facingDirection =
-        IsDodging() ? dodgeDirection_ : (isAiming ? cameraForward : desiredMove);
+        isAiming ? cameraForward : desiredMove;
     if (std::abs(facingDirection.x) > 0.0001f || std::abs(facingDirection.z) > 0.0001f) {
         targetYaw_ = std::atan2(facingDirection.x, facingDirection.z);
         float difference = targetYaw_ - currentYaw_;
@@ -313,8 +321,7 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
     jumpBufferTimer_ = input.isJumpPressed
                            ? kJumpBufferSeconds
                            : std::max(0.0f, jumpBufferTimer_ - deltaTime);
-    if (jumpBufferTimer_ > 0.0f && coyoteTimer_ > 0.0f && !IsDead() &&
-        !IsDodging()) {
+    if (jumpBufferTimer_ > 0.0f && coyoteTimer_ > 0.0f && !IsDead()) {
         verticalVelocity_ = tuning.jumpVelocity;
         isOnGround_ = false;
         coyoteTimer_ = 0.0f;
@@ -375,8 +382,9 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
     parameters.isGrounded = isOnGround_;
     parameters.isAiming = isAimHeld_ || input.isShootHeld;
     parameters.isReloading = IsReloading();
-    parameters.dodgeTrigger = dodgeTrigger;
-    parameters.isDodging = IsDodging();
+    // 回避ステートは使わない。ダッシュは移動アニメーションのまま速くする。
+    parameters.dodgeTrigger = false;
+    parameters.isDodging = false;
     parameters.jumpTrigger = jumpTrigger;
     UpdateAnimator(deltaTime, parameters);
     UpdateAnimation(deltaTime);
