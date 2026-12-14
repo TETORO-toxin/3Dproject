@@ -148,3 +148,4 @@ float4 main(PixelInput input) : SV_TARGET
 
     return float4(saturate(color), 1.0f);
 }
+
