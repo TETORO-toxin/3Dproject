@@ -35,13 +35,27 @@ public:
     void PulseJust();
     /// @brief 被弾時の振動を出す。
     void PulseDamage();
-    /// @brief 足音の微振動を出す。左右の足でモーターの偏りを変える。
-    /// @param strength 強さ。0〜255。
-    /// @param seconds 長さ（秒）。
-    /// @param isLeftFoot 左足か。左足は左モーター寄り、右足は右寄り。
-    /// @param isDoublePulse 格子などでの二度打ち（短い反響）を付けるか。
-    void PulseFootstep(int strength, float seconds, bool isLeftFoot,
-                       bool isDoublePulse);
+    /// @brief 足元の材質。足音振動の波形（モーター比率・立ち上がり・
+    ///        減衰・質感）を切り替えるために使う。
+    enum class FootstepSurface {
+        Concrete,   ///< コンクリート。低周波寄りで鈍く短い。
+        MetalPlate, ///< 金属床。高周波寄りで鋭く、余韻が残る。
+        DarkMetal,  ///< 暗い金属。低〜中域で重く響く。
+        RustMetal,  ///< 錆びた金属。中域で少し荒い質感。
+        Grate,      ///< グレーチング。高周波の細かいザラつき。
+        Slope,      ///< スロープ。立ち上がりが遅く滑るように長引く。
+    };
+
+    /// @brief 材質ごとの波形で足音の微振動を再生する。
+    /// @details 単発パルスではなく、Updateのたびに経過時間から
+    ///          低周波側（左モーター）と高周波側（右モーター）の
+    ///          強さを計算して送るため、材質の質感が指に伝わる。
+    /// @param surface 足元の材質。
+    /// @param intensity 強さ倍率。歩行は1前後、着地は大きめ。
+    ///                  エディタ設定の倍率もここへ含める。
+    /// @param isLeftFoot 左足か。偏りは控えめに付ける。
+    void PulseFootstep(FootstepSurface surface, float intensity,
+                       bool isLeftFoot);
     /// @brief コイン投げの振動を出す。枚数が増えるほど段階的に
     ///        強く・長く・低く（左右モーターを均して重く）なる。
     /// @param coinCount 投げた枚数。1〜5。
@@ -55,6 +69,11 @@ public:
     bool IsConnected() const { return deviceHandle_ != nullptr; }
 
 private:
+    /// @brief 足音波形の現在のモーター強さを経過時間から計算する。
+    void ApplyFootstepWaveform();
+    /// @brief 足音波形の再生を止める（強い振動に上書きされるとき等）。
+    void StopFootstepWaveform();
+
     /// @brief DualSenseを探して開く。見つからなければ何もしない。
     void TryOpenDevice();
     /// @brief 現在の希望状態を出力レポートとして送る。変化が無ければ送らない。
@@ -78,11 +97,31 @@ private:
     int rumbleStrength_ = 0;      ///< 0〜255。左右共通の基準。
     int rumbleLeftStrength_ = 0;  ///< 左モーター。0〜255。
     int rumbleRightStrength_ = 0; ///< 右モーター。0〜255。
-    // 足音・コインの反響（短い二度打ち）。タイマーが切れたら出す。
+    // コインの反響（短い二度打ち）。タイマーが切れたら出す。
     float echoTimerSeconds_ = 0.0f;
     int echoLeftStrength_ = 0;
     int echoRightStrength_ = 0;
     float echoSeconds_ = 0.0f;
+
+    // 足音波形の再生状態。材質ごとの波形パラメータと経過時間を持つ。
+    struct FootstepWaveform {
+        bool isActive = false;
+        float elapsedSeconds = 0.0f;
+        float durationSeconds = 0.0f;
+        float attackSeconds = 0.01f;   ///< ピークまでの立ち上がり。
+        float decayExponent = 2.0f;    ///< 減衰の鋭さ。大きいほど速く消える。
+        float peakLow = 0.0f;          ///< 低周波側（左）のピーク。0〜255。
+        float peakHigh = 0.0f;         ///< 高周波側（右）のピーク。0〜255。
+        float textureRateHz = 0.0f;    ///< 質感の細かい振幅変調の速さ。0で無し。
+        float textureDepth = 0.0f;     ///< 質感変調の深さ。0〜1。
+        float resonanceDelaySeconds = 0.0f; ///< 余韻の山が来る時刻。0で無し。
+        float resonanceRate = 0.0f;    ///< 余韻の山の高さ（ピーク比）。
+        float slideRate = 0.0f;        ///< 時間とともに高周波側へ寄る割合。
+        bool isLeftFoot = true;
+    };
+    FootstepWaveform footstepWaveform_{};
+    int footstepLowStrength_ = 0;  ///< 波形から計算した現在の低周波側。
+    int footstepHighStrength_ = 0; ///< 波形から計算した現在の高周波側。
 
     std::array<std::uint8_t, 47> lastSentPayload_{};
     bool hasSentPayload_ = false;

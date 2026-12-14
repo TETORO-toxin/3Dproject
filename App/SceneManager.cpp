@@ -492,34 +492,35 @@ void SceneManager::Update()
             const float speed = horizontalDistance / rawDeltaTime;
             const float fallSpeed =
                 (previousPlayerY_ - playerPosition.y) / rawDeltaTime;
-            // 材質ごとの微振動。強さ・長さ・二度打ちで差を付ける。
+            // 材質ごとの微振動。DualSenseは材質ごとの波形
+            // （モーター比率・立ち上がり・減衰・質感）で描き分け、
+            // Xboxは弱めの単発で長さだけ材質に寄せる。
             struct FootstepProfile {
-                int strength;      // DualSense 0〜255。
-                float seconds;
-                bool isDoublePulse;
-                int xboxPower;     // 0〜1000。
+                DualSenseFeedback::FootstepSurface surface;
+                int xboxPower;     // 0〜1000。従来の半分以下に抑える。
+                int xboxMilliseconds;
             };
             const auto profileFor = [](Arena::GroundMaterial material) {
+                using Surface = DualSenseFeedback::FootstepSurface;
                 switch (material) {
                 case Arena::GroundMaterial::Concrete:
-                    return FootstepProfile{42, 0.045f, false, 90};
+                    return FootstepProfile{Surface::Concrete, 45, 70};
                 case Arena::GroundMaterial::MetalPlate:
-                    return FootstepProfile{58, 0.04f, false, 130};
+                    return FootstepProfile{Surface::MetalPlate, 55, 90};
                 case Arena::GroundMaterial::DarkMetal:
-                    return FootstepProfile{66, 0.05f, false, 150};
+                    return FootstepProfile{Surface::DarkMetal, 60, 100};
                 case Arena::GroundMaterial::RustMetal:
-                    return FootstepProfile{50, 0.06f, false, 110};
+                    return FootstepProfile{Surface::RustMetal, 50, 85};
                 case Arena::GroundMaterial::Grate:
-                    return FootstepProfile{74, 0.04f, true, 170};
+                    return FootstepProfile{Surface::Grate, 48, 95};
                 case Arena::GroundMaterial::Slope:
-                    return FootstepProfile{54, 0.055f, false, 120};
+                    return FootstepProfile{Surface::Slope, 52, 130};
                 }
-                return FootstepProfile{48, 0.045f, false, 100};
+                return FootstepProfile{Surface::Concrete, 45, 70};
             };
             const float footstepScale = std::clamp(
                 gameplayTuning.footstepVibrationScale, 0.0f, 2.0f);
-            const auto emitFootstep = [&](float strengthRate,
-                                          float secondsRate) {
+            const auto emitFootstep = [&](float strengthRate) {
                 if (footstepScale <= 0.0f) {
                     return;
                 }
@@ -528,21 +529,19 @@ void SceneManager::Update()
                                             playerPosition.z,
                                             playerPosition.y));
                 dualSenseFeedback_.PulseFootstep(
-                    static_cast<int>(profile.strength * strengthRate *
-                                     footstepScale),
-                    profile.seconds * secondsRate, isNextFootLeft_,
-                    profile.isDoublePulse);
+                    profile.surface, strengthRate * footstepScale,
+                    isNextFootLeft_);
                 inputPoller_.Vibrate(
                     static_cast<int>(profile.xboxPower * strengthRate *
                                      footstepScale),
-                    static_cast<int>(profile.seconds * secondsRate * 1000.0f));
+                    profile.xboxMilliseconds);
                 isNextFootLeft_ = !isNextFootLeft_;
             };
             if (!wasPlayerGrounded_ && isGrounded && fallSpeed > 2.5f) {
                 // 着地。落下が速いほど強く、足音より少し長く。
                 const float landingRate =
-                    std::clamp(1.4f + fallSpeed * 0.12f, 1.4f, 2.6f);
-                emitFootstep(landingRate, 1.6f);
+                    std::clamp(1.2f + fallSpeed * 0.08f, 1.2f, 1.9f);
+                emitFootstep(landingRate);
                 footstepDistance_ = 0.0f;
             } else if (isGrounded && !player_->IsDodging() &&
                        speed > 0.8f && speed < 20.0f) {
@@ -553,8 +552,8 @@ void SceneManager::Update()
                 if (footstepDistance_ >= strideLength) {
                     footstepDistance_ = 0.0f;
                     const float strengthRate =
-                        std::clamp(0.75f + speed * 0.05f, 0.75f, 1.35f);
-                    emitFootstep(strengthRate, 1.0f);
+                        std::clamp(0.7f + speed * 0.04f, 0.7f, 1.2f);
+                    emitFootstep(strengthRate);
                 }
             } else if (!isGrounded) {
                 footstepDistance_ = 0.0f;

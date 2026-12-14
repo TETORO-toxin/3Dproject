@@ -4,6 +4,7 @@
 #include "DualSenseFeedback.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <vector>
 
@@ -150,6 +151,16 @@ void DualSenseFeedback::Update(float deltaTime, bool isAiming,
         }
     }
 
+    if (footstepWaveform_.isActive) {
+        footstepWaveform_.elapsedSeconds += deltaTime;
+        if (footstepWaveform_.elapsedSeconds >=
+            footstepWaveform_.durationSeconds) {
+            StopFootstepWaveform();
+        } else {
+            ApplyFootstepWaveform();
+        }
+    }
+
     if (deviceHandle_ == nullptr) {
         retryTimerSeconds_ -= deltaTime;
         if (retryTimerSeconds_ <= 0.0f) {
@@ -163,6 +174,7 @@ void DualSenseFeedback::Update(float deltaTime, bool isAiming,
 
 void DualSenseFeedback::PulseShoot()
 {
+    StopFootstepWaveform();
     shootPulseSeconds_ = 0.09f;
     rumbleStrength_ = std::max(rumbleStrength_, 90);
     rumbleLeftStrength_ = std::max(rumbleLeftStrength_, 90);
@@ -173,6 +185,7 @@ void DualSenseFeedback::PulseShoot()
 
 void DualSenseFeedback::PulseJust()
 {
+    StopFootstepWaveform();
     rumbleStrength_ = std::max(rumbleStrength_, 170);
     rumbleLeftStrength_ = std::max(rumbleLeftStrength_, 170);
     rumbleRightStrength_ = std::max(rumbleRightStrength_, 170);
@@ -182,6 +195,7 @@ void DualSenseFeedback::PulseJust()
 
 void DualSenseFeedback::PulseDamage()
 {
+    StopFootstepWaveform();
     rumbleStrength_ = std::max(rumbleStrength_, 220);
     rumbleLeftStrength_ = std::max(rumbleLeftStrength_, 220);
     rumbleRightStrength_ = std::max(rumbleRightStrength_, 220);
@@ -189,31 +203,166 @@ void DualSenseFeedback::PulseDamage()
     SendIfChanged();
 }
 
-void DualSenseFeedback::PulseFootstep(int strength, float seconds,
-                                      bool isLeftFoot, bool isDoublePulse)
+void DualSenseFeedback::PulseFootstep(FootstepSurface surface,
+                                      float intensity, bool isLeftFoot)
 {
-    const int clamped = std::clamp(strength, 0, 255);
-    if (clamped <= 0 || seconds <= 0.0f) {
+    const float clampedIntensity = std::clamp(intensity, 0.0f, 4.0f);
+    if (clampedIntensity <= 0.0f) {
         return;
     }
-    // 被弾・ジャスト等の強い振動を足音で上書きしない。
-    if (rumbleStrength_ > clamped && rumbleSeconds_ > 0.02f) {
+    // 被弾・ジャスト等の強い振動中は足音を重ねない。
+    if (rumbleStrength_ >= 60 && rumbleSeconds_ > 0.02f) {
         return;
     }
-    const int mainSide = clamped;
-    const int subSide = clamped * 55 / 100;
-    rumbleLeftStrength_ = isLeftFoot ? mainSide : subSide;
-    rumbleRightStrength_ = isLeftFoot ? subSide : mainSide;
-    rumbleStrength_ = clamped;
-    rumbleSeconds_ = std::max(rumbleSeconds_, seconds);
-    if (isDoublePulse) {
-        // 格子の反響。少し遅れて弱く二度打つ。
-        echoTimerSeconds_ = 0.045f;
-        echoLeftStrength_ = rumbleLeftStrength_ * 60 / 100;
-        echoRightStrength_ = rumbleRightStrength_ * 60 / 100;
-        echoSeconds_ = seconds * 0.8f;
+    // 材質ごとの波形。回数や間隔ではなく、低周波側（左モーター）と
+    // 高周波側（右モーター）の比率・立ち上がり・減衰・質感変調で
+    // 材質を描き分ける。ピークは従来の単発パルスの半分以下に抑え、
+    // 歩行中はかすかに伝わる程度にする。
+    FootstepWaveform waveform{};
+    waveform.isActive = true;
+    waveform.isLeftFoot = isLeftFoot;
+    switch (surface) {
+    case FootstepSurface::Concrete:
+        // 鈍く短い「ドス」。低周波が支配的で、立ち上がりも緩やか。
+        waveform.durationSeconds = 0.085f;
+        waveform.attackSeconds = 0.014f;
+        waveform.decayExponent = 1.8f;
+        waveform.peakLow = 38.0f;
+        waveform.peakHigh = 5.0f;
+        break;
+    case FootstepSurface::MetalPlate:
+        // 鋭い「カツン」と金属の余韻。高周波が支配的で、少し遅れて
+        // 小さな山（共鳴）がもう一度来る。
+        waveform.durationSeconds = 0.16f;
+        waveform.attackSeconds = 0.003f;
+        waveform.decayExponent = 1.4f;
+        waveform.peakLow = 8.0f;
+        waveform.peakHigh = 42.0f;
+        waveform.resonanceDelaySeconds = 0.065f;
+        waveform.resonanceRate = 0.35f;
+        break;
+    case FootstepSurface::DarkMetal:
+        // 重く響く金属。低〜中域で、余韻は金属床より低く長い。
+        waveform.durationSeconds = 0.14f;
+        waveform.attackSeconds = 0.008f;
+        waveform.decayExponent = 1.6f;
+        waveform.peakLow = 32.0f;
+        waveform.peakHigh = 20.0f;
+        waveform.resonanceDelaySeconds = 0.08f;
+        waveform.resonanceRate = 0.22f;
+        break;
+    case FootstepSurface::RustMetal:
+        // 中域で少し荒い。2つの速さの変調を重ねて不規則なザラつきにする。
+        waveform.durationSeconds = 0.12f;
+        waveform.attackSeconds = 0.006f;
+        waveform.decayExponent = 1.6f;
+        waveform.peakLow = 20.0f;
+        waveform.peakHigh = 28.0f;
+        // フレーム更新で潰れない速さにし、副変調と重ねて不規則にする。
+        waveform.textureRateHz = 13.0f;
+        waveform.textureDepth = 0.5f;
+        break;
+    case FootstepSurface::Grate:
+        // 高周波の細かいザラつき。短い山が連続する変調で格子を表す。
+        waveform.durationSeconds = 0.13f;
+        waveform.attackSeconds = 0.004f;
+        waveform.decayExponent = 1.2f;
+        waveform.peakLow = 5.0f;
+        waveform.peakHigh = 36.0f;
+        // フレーム更新でも山と谷が残る速さで細かく刻む。
+        waveform.textureRateHz = 21.0f;
+        waveform.textureDepth = 0.8f;
+        break;
+    case FootstepSurface::Slope:
+        // 立ち上がりが遅く長引く。時間とともに高周波側へ寄って
+        // 滑っていく感じにする。
+        waveform.durationSeconds = 0.20f;
+        waveform.attackSeconds = 0.04f;
+        waveform.decayExponent = 1.3f;
+        waveform.peakLow = 30.0f;
+        waveform.peakHigh = 15.0f;
+        waveform.slideRate = 0.5f;
+        break;
     }
+    waveform.peakLow *= clampedIntensity;
+    waveform.peakHigh *= clampedIntensity;
+    footstepWaveform_ = waveform;
+    ApplyFootstepWaveform();
     SendIfChanged();
+}
+
+void DualSenseFeedback::ApplyFootstepWaveform()
+{
+    const FootstepWaveform& waveform = footstepWaveform_;
+    if (!waveform.isActive) {
+        footstepLowStrength_ = 0;
+        footstepHighStrength_ = 0;
+        return;
+    }
+    // フレームの合間の山を取りこぼさないよう、半フレーム先を標本にする。
+    // これで金属の鋭い立ち上がりとコンクリートの鈍さが初回から分かれる。
+    const float time = std::min(waveform.elapsedSeconds + 0.008f,
+                                waveform.durationSeconds);
+    float envelope = 0.0f;
+    if (time < waveform.attackSeconds) {
+        envelope = std::pow(time / waveform.attackSeconds, 0.7f);
+    } else {
+        const float decayTime = std::max(
+            waveform.durationSeconds - waveform.attackSeconds, 0.001f);
+        const float progress =
+            std::clamp((time - waveform.attackSeconds) / decayTime,
+                       0.0f, 1.0f);
+        envelope = std::pow(1.0f - progress, waveform.decayExponent);
+    }
+    if (waveform.resonanceDelaySeconds > 0.0f) {
+        // 金属の余韻。遅れて来る小さな山をガウス型で重ねる。
+        const float offset = time - waveform.resonanceDelaySeconds;
+        const float width = 0.018f;
+        envelope += waveform.resonanceRate *
+                    std::exp(-(offset * offset) / (2.0f * width * width));
+    }
+    float texture = 1.0f;
+    if (waveform.textureRateHz > 0.0f && waveform.textureDepth > 0.0f) {
+        // 質感の振幅変調。グレーチングは規則的な細かい山、
+        // 錆びた金属は別の速さを重ねて不規則にする。
+        constexpr float kTwoPi = 6.2831853f;
+        const float mainPulse = 0.5f + 0.5f * std::sin(
+            kTwoPi * waveform.textureRateHz * time + 1.5707963f);
+        float pulse = mainPulse * mainPulse;
+        if (waveform.textureRateHz < 16.0f) {
+            const float subPulse = 0.5f + 0.5f * std::sin(
+                kTwoPi * waveform.textureRateHz * 1.53f * time + 0.7f);
+            pulse = 0.65f * pulse + 0.35f * subPulse;
+        }
+        texture = (1.0f - waveform.textureDepth) +
+                  waveform.textureDepth * pulse;
+    }
+    const float progress = waveform.durationSeconds > 0.0f
+        ? std::clamp(time / waveform.durationSeconds, 0.0f, 1.0f)
+        : 1.0f;
+    float low = waveform.peakLow * envelope * texture *
+                (1.0f - 0.3f * waveform.slideRate * progress);
+    float high = waveform.peakHigh * envelope * texture *
+                 (1.0f + waveform.slideRate * progress);
+    // 左右の足の偏りは控えめに。材質の比率を崩さない範囲に留める。
+    if (waveform.isLeftFoot) {
+        low *= 1.07f;
+        high *= 0.96f;
+    } else {
+        low *= 0.96f;
+        high *= 1.07f;
+    }
+    footstepLowStrength_ =
+        std::clamp(static_cast<int>(std::lround(low)), 0, 255);
+    footstepHighStrength_ =
+        std::clamp(static_cast<int>(std::lround(high)), 0, 255);
+}
+
+void DualSenseFeedback::StopFootstepWaveform()
+{
+    footstepWaveform_.isActive = false;
+    footstepLowStrength_ = 0;
+    footstepHighStrength_ = 0;
 }
 
 void DualSenseFeedback::PulseCoinThrow(int coinCount, float scale)
@@ -240,6 +389,7 @@ void DualSenseFeedback::PulseCoinThrow(int coinCount, float scale)
     if (rumbleStrength_ > strength && rumbleSeconds_ > 0.05f) {
         return;
     }
+    StopFootstepWaveform();
     const int subSide = strength * kBalancePercent[index] / 100;
     // コインは左手から投げるため左寄りから始め、枚数で均していく。
     rumbleLeftStrength_ = strength;
@@ -275,6 +425,7 @@ void DualSenseFeedback::Shutdown()
     echoLeftStrength_ = 0;
     echoRightStrength_ = 0;
     echoSeconds_ = 0.0f;
+    StopFootstepWaveform();
     SendIfChanged(true);
     CloseDevice();
 }
@@ -362,11 +513,17 @@ void DualSenseFeedback::SendIfChanged(bool force)
     // ライトバー等には触れないため第2フラグは0のままにする。
     std::array<std::uint8_t, 47> payload{};
     payload[0] = 0x04 | 0x08; // R2／L2トリガー効果を適用。
-    if (rumbleStrength_ > 0) {
+    // 右モーターは高周波側、左モーターは低周波側。足音波形と
+    // 射撃・被弾等の振動はモーターごとに大きい方を採る。
+    const int highStrength =
+        std::max(rumbleRightStrength_, footstepHighStrength_);
+    const int lowStrength =
+        std::max(rumbleLeftStrength_, footstepLowStrength_);
+    if (highStrength > 0 || lowStrength > 0) {
         payload[0] |= 0x01 | 0x02; // 互換振動を使う。
     }
-    payload[2] = static_cast<std::uint8_t>(rumbleRightStrength_); // 右モーター。
-    payload[3] = static_cast<std::uint8_t>(rumbleLeftStrength_);  // 左モーター。
+    payload[2] = static_cast<std::uint8_t>(highStrength); // 右（高周波）。
+    payload[3] = static_cast<std::uint8_t>(lowStrength);  // 左（低周波）。
 
     std::uint8_t* rightTrigger = payload.data() + 10;
     std::uint8_t* leftTrigger = payload.data() + 21;
