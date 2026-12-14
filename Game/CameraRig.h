@@ -82,7 +82,13 @@ public:
 
     /// @brief 射撃や命中時の小さな画面揺れを加える。
     /// @param amount 揺れの強さ。0.1前後を想定する。
-    void AddShake(float amount);
+    /// @param durationSeconds 揺れが収まるまでの時間。強い命中ほど少し長くする。
+    void AddShake(float amount, float durationSeconds = 0.16f);
+
+    /// @brief 画角を一瞬だけ押し込み、ばねで戻す。
+    /// @param amount 画角の変化量（ラジアン）。正で引き、負で寄りになる。
+    /// @details 位置や照準は動かさないため、狙いを崩さず命中感だけを足せる。
+    void AddFovPunch(float amount);
 
     /// @brief 射撃反動で照準を跳ね上げる。時間で元の向きへ戻る。
     void AddRecoil(float amount);
@@ -121,6 +127,10 @@ private:
     float shakeTimer_ = 0.0f;
     float shakeDuration_ = 0.0f;
     float shakeAmount_ = 0.0f;
+    float shakePhaseSeed_ = 0.0f; ///< 揺れごとに位相をずらし、同じ振動にしない。
+    VECTOR drawTargetPosition_ = VGet(0.0f, 1.35f, 0.0f); ///< 揺れ込みの注視点。
+    float fovPunch_ = 0.0f;       ///< 命中時の画角の押し込み量（ラジアン）。
+    float fovPunchVelocity_ = 0.0f;
     float recoilOffset_ = 0.0f;
     float recoilVelocity_ = 0.0f;
 

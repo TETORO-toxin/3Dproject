@@ -550,6 +550,101 @@ void AddSparkle(PolygonBuffer& buffer, const VECTOR& center,
                    VAdd(center, VScale(up, thickness)), viewDirection, color);
 }
 
+/// @brief 色成分を取り出す。GetColorの並びに合わせる。
+COLOR_U8 ColorFromPacked(unsigned int color)
+{
+    return MakeColor(static_cast<int>((color >> 16) & 0xFFu),
+                     static_cast<int>((color >> 8) & 0xFFu),
+                     static_cast<int>(color & 0xFFu));
+}
+
+/// @brief カメラへ向いた2軸を求める。閃光と輪の共通処理。
+void CameraFacingBasis(const VECTOR& center, const VECTOR& cameraPosition,
+                       VECTOR& right, VECTOR& up, VECTOR& viewDirection)
+{
+    viewDirection =
+        NormalizeOr(VSub(center, cameraPosition), VGet(0.0f, 0.0f, 1.0f));
+    right = NormalizeOr(VCross(VGet(0.0f, 1.0f, 0.0f), viewDirection),
+                        VGet(1.0f, 0.0f, 0.0f));
+    up = VCross(viewDirection, right);
+}
+
+/// @brief 命中点の閃光を足す。中心の円盤と放射状の棘を重ねる。
+/// @param rate 残り時間の割合。1で発生直後、0で消滅。
+void AddHitFlashShape(PolygonBuffer& buffer, const VECTOR& center,
+                      const VECTOR& cameraPosition, float radius, float rate,
+                      float seed, int spikeCount, const COLOR_U8& color)
+{
+    VECTOR right;
+    VECTOR up;
+    VECTOR viewDirection;
+    CameraFacingBasis(center, cameraPosition, right, up, viewDirection);
+    // 発生直後に最大へ弾け、すぐ縮む。中心は白く、縁は色を残す。
+    const float burst = 0.55f + 0.65f * (1.0f - rate);
+    const float discRadius = radius * 0.52f * burst;
+    const COLOR_U8 coreColor =
+        ScaleColor(MixColor(color, MakeColor(255, 252, 240), 0.75f),
+                   0.85f * rate);
+    const COLOR_U8 edgeColor = ScaleColor(color, 0.10f * rate);
+    constexpr int kDiscSegments = 20;
+    for (int i = 0; i < kDiscSegments; ++i) {
+        const float angle0 = DX_PI_F * 2.0f * i / kDiscSegments;
+        const float angle1 = DX_PI_F * 2.0f * (i + 1) / kDiscSegments;
+        const VECTOR point0 = VAdd(
+            center, VAdd(VScale(right, std::cos(angle0) * discRadius),
+                         VScale(up, std::sin(angle0) * discRadius)));
+        const VECTOR point1 = VAdd(
+            center, VAdd(VScale(right, std::cos(angle1) * discRadius),
+                         VScale(up, std::sin(angle1) * discRadius)));
+        buffer.AddTriangle(center, coreColor, point0, edgeColor, point1,
+                           edgeColor, viewDirection);
+    }
+    // 棘は長短を交互にし、少し回しながら伸ばす。単調な十字にしない。
+    for (int i = 0; i < spikeCount; ++i) {
+        const float angle = seed + DX_PI_F * 2.0f * i /
+                                       static_cast<float>(spikeCount) +
+                            (1.0f - rate) * 0.35f;
+        const VECTOR direction =
+            VAdd(VScale(right, std::cos(angle)), VScale(up, std::sin(angle)));
+        const VECTOR side =
+            VAdd(VScale(right, -std::sin(angle)), VScale(up, std::cos(angle)));
+        const float length =
+            radius * burst * (i % 2 == 0 ? 1.0f : 0.62f);
+        const float halfWidth = radius * 0.055f;
+        const VECTOR base = VAdd(center, VScale(direction, discRadius * 0.35f));
+        buffer.AddTriangle(VAdd(base, VScale(side, halfWidth)),
+                           ScaleColor(color, 0.75f * rate),
+                           VAdd(center, VScale(direction, length)),
+                           ScaleColor(color, 0.05f * rate),
+                           VSub(base, VScale(side, halfWidth)),
+                           ScaleColor(color, 0.75f * rate), viewDirection);
+    }
+}
+
+/// @brief 帯状の輪を足す。水平の地面リングとカメラ向きリングの両方に使う。
+void AddRingBand(PolygonBuffer& buffer, const VECTOR& center,
+                 const VECTOR& axisU, const VECTOR& axisV,
+                 const VECTOR& normal, float radius, float thickness,
+                 const COLOR_U8& color, int segments)
+{
+    const float innerRadius = std::max(0.0f, radius - thickness * 0.5f);
+    const float outerRadius = radius + thickness * 0.5f;
+    const COLOR_U8 innerColor = ScaleColor(color, 0.35f);
+    for (int i = 0; i < segments; ++i) {
+        const float angle0 = DX_PI_F * 2.0f * i / segments;
+        const float angle1 = DX_PI_F * 2.0f * (i + 1) / segments;
+        const auto point = [&](float r, float angle) {
+            return VAdd(center,
+                        VAdd(VScale(axisU, std::cos(angle) * r),
+                             VScale(axisV, std::sin(angle) * r)));
+        };
+        buffer.AddQuad(point(innerRadius, angle0), innerColor,
+                       point(outerRadius, angle0), color,
+                       point(outerRadius, angle1), color,
+                       point(innerRadius, angle1), innerColor, normal);
+    }
+}
+
 /// @brief 向きを持った箱を足す。銃の部品に使う。
 void AddOrientedBox(PolygonBuffer& buffer, const VECTOR& center,
                     const VECTOR& axisX, const VECTOR& axisY, const VECTOR& axisZ,
@@ -739,6 +834,11 @@ void Player::DrawCoins() const
         tuningConfig_->GetValues().coin.radius / kCoinRadius;
     const COLOR_U8 goldGlow = MakeColor(255, 196, 70);
     const COLOR_U8 paleGlow = MakeColor(255, 244, 190);
+    // 軌跡と発光も「VFXの量」と品質へ連動させる。0ならコイン本体だけ残す。
+    // スローモーション中は軌跡を少し濃くし、頂点へ向かう流れを読めるようにする。
+    const float vfxAmount = GetVfxAmount();
+    const float trailScale =
+        std::min(vfxAmount, 1.6f) * (IsCoinSlowMotionActive() ? 1.25f : 1.0f);
 
     for (const Coin& coin : coins_) {
         if (!coin.isAlive) {
@@ -770,29 +870,43 @@ void Player::DrawCoins() const
                                    ? static_cast<float>(i) /
                                          (coin.trailPointCount - 1)
                                    : 1.0f;
-            if (hasPreviousPosition) {
+            if (hasPreviousPosition && trailScale > 0.01f) {
+                // 外側の淡い光と内側の芯の二層で、太くても白飛びしない軌跡にする。
                 AddRibbonSegment(
                     trailBuffer, previousPosition, trailPoint.position,
-                    0.018f + 0.055f * rate, 0.022f + 0.055f * rate,
-                    cameraPosition, ScaleColor(goldGlow, 0.08f + 0.34f * rate),
-                    ScaleColor(goldGlow, 0.14f + 0.42f * rate));
+                    (0.045f + 0.105f * rate) * trailScale,
+                    (0.050f + 0.105f * rate) * trailScale, cameraPosition,
+                    ScaleColor(goldGlow, (0.05f + 0.16f * rate) * trailScale),
+                    ScaleColor(goldGlow, (0.08f + 0.20f * rate) * trailScale));
+                AddRibbonSegment(
+                    trailBuffer, previousPosition, trailPoint.position,
+                    (0.016f + 0.048f * rate) * trailScale,
+                    (0.020f + 0.048f * rate) * trailScale, cameraPosition,
+                    ScaleColor(paleGlow, (0.10f + 0.38f * rate) * trailScale),
+                    ScaleColor(paleGlow, (0.16f + 0.46f * rate) * trailScale));
             }
-            if (i % 3 == 0) {
+            if (i % 3 == 0 && trailScale > 0.01f) {
                 const CoinBasis trailBasis = MakeCoinBasis(
                     coin.spinAxis, trailPoint.flipAngle, trailPoint.spinAngle);
                 const float ghostScale = 0.72f + 0.24f * rate;
                 AddDisc(trailBuffer, trailPoint.position, trailBasis,
                         kCoinRadius * ghostScale * coinRadiusScale, 0.0f, 18,
-                        ScaleColor(goldGlow, 0.05f + 0.10f * rate),
-                        ScaleColor(goldGlow, 0.03f + 0.07f * rate),
-                        ScaleColor(paleGlow, 0.08f + 0.14f * rate), 0.0f);
+                        ScaleColor(goldGlow,
+                                   (0.05f + 0.10f * rate) * trailScale),
+                        ScaleColor(goldGlow,
+                                   (0.03f + 0.07f * rate) * trailScale),
+                        ScaleColor(paleGlow,
+                                   (0.08f + 0.14f * rate) * trailScale),
+                        0.0f);
                 AddAnnulus(trailBuffer, trailPoint.position, trailBasis,
                            0.25f * ghostScale * coinRadiusScale,
                            0.305f * ghostScale * coinRadiusScale, 0.0f, 18,
-                           ScaleColor(paleGlow, 0.05f + 0.13f * rate),
-                           ScaleColor(goldGlow, 0.04f + 0.10f * rate));
+                           ScaleColor(paleGlow,
+                                      (0.05f + 0.13f * rate) * trailScale),
+                           ScaleColor(goldGlow,
+                                      (0.04f + 0.10f * rate) * trailScale));
             }
-            if (i % 4 == 2) {
+            if (i % 4 == 2 && trailScale > 0.01f) {
                 // 履歴の脇へ決定的に火花を散らす。乱数状態は持たない。
                 const float sparkPhase = std::sin(i * 12.9898f + coin.ageSeconds * 3.0f);
                 const VECTOR sparkPosition = VAdd(
@@ -801,15 +915,23 @@ void Player::DrawCoins() const
                          std::sin(i * 5.117f) * 0.16f));
                 AddSparkle(trailBuffer, sparkPosition, cameraPosition,
                            0.045f + 0.035f * rate,
-                           ScaleColor(paleGlow, 0.18f + 0.30f * rate));
+                           ScaleColor(paleGlow,
+                                      (0.18f + 0.30f * rate) * trailScale));
             }
             previousPosition = trailPoint.position;
             hasPreviousPosition = true;
         }
-        if (hasPreviousPosition) {
-            AddRibbonSegment(trailBuffer, previousPosition, coin.position, 0.044f,
-                             0.030f, cameraPosition, ScaleColor(goldGlow, 0.34f),
-                             ScaleColor(paleGlow, 0.42f));
+        if (hasPreviousPosition && trailScale > 0.01f) {
+            AddRibbonSegment(trailBuffer, previousPosition, coin.position,
+                             0.085f * trailScale, 0.055f * trailScale,
+                             cameraPosition,
+                             ScaleColor(goldGlow, 0.20f * trailScale),
+                             ScaleColor(goldGlow, 0.26f * trailScale));
+            AddRibbonSegment(trailBuffer, previousPosition, coin.position,
+                             0.040f * trailScale, 0.028f * trailScale,
+                             cameraPosition,
+                             ScaleColor(paleGlow, 0.46f * trailScale),
+                             ScaleColor(paleGlow, 0.58f * trailScale));
         }
 
         if (coin.reflectCandidate != nullptr) {
@@ -1555,7 +1677,9 @@ void Player::DrawCombatEffects() const
     }
 
     {
-        // 連鎖跳弾の太い光のラインは帯ポリゴンで描く。
+        // 連鎖跳弾の光は「外側の淡い光・色の芯・白い中心」の三層で描く。
+        // 太くしても中心だけが白く、敵とコインの輪郭が残る。
+        // 光点が始点から終点へ流れることで、跳弾の向きも読める。
         static PolygonBuffer tracerBuffer;
         tracerBuffer.Clear();
         const VECTOR tracerCameraPosition =
@@ -1567,21 +1691,48 @@ void Player::DrawCombatEffects() const
             const float rate = tracer.duration > 0.0f
                                    ? tracer.timer / tracer.duration
                                    : 0.0f;
-            const COLOR_U8 core = MakeColor(
-                static_cast<int>((tracer.color >> 16) & 0xFFu),
-                static_cast<int>((tracer.color >> 8) & 0xFFu),
-                static_cast<int>(tracer.color & 0xFFu));
+            // 後半は急速に薄くし、長く画面へ残さない。
+            const float fade = rate * rate * (3.0f - 2.0f * rate);
+            const COLOR_U8 core = ColorFromPacked(tracer.color);
             AddRibbonSegment(tracerBuffer, tracer.from, tracer.to,
-                             tracer.width * rate, tracer.width * rate,
-                             tracerCameraPosition,
-                             ScaleColor(core, 0.85f * rate),
-                             ScaleColor(core, 0.85f * rate));
+                             tracer.width * 2.1f * fade,
+                             tracer.width * 2.1f * fade, tracerCameraPosition,
+                             ScaleColor(core, 0.22f * fade),
+                             ScaleColor(core, 0.22f * fade));
             AddRibbonSegment(tracerBuffer, tracer.from, tracer.to,
-                             tracer.width * 0.45f * rate,
-                             tracer.width * 0.45f * rate,
+                             tracer.width * fade, tracer.width * fade,
                              tracerCameraPosition,
-                             ScaleColor(MakeColor(255, 250, 230), rate),
-                             ScaleColor(MakeColor(255, 250, 230), rate));
+                             ScaleColor(core, 0.80f * fade),
+                             ScaleColor(core, 0.80f * fade));
+            AddRibbonSegment(tracerBuffer, tracer.from, tracer.to,
+                             tracer.width * 0.38f * fade,
+                             tracer.width * 0.38f * fade, tracerCameraPosition,
+                             ScaleColor(MakeColor(255, 252, 238), fade),
+                             ScaleColor(MakeColor(255, 252, 238), fade));
+            // 流れる光点。発生直後は始点側、消える頃には終点側へ寄る。
+            const float pulseRate = 1.0f - rate;
+            for (int i = 0; i < 3; ++i) {
+                const float centerRate =
+                    pulseRate * 0.85f + static_cast<float>(i) * 0.07f;
+                if (centerRate > 1.0f) {
+                    continue;
+                }
+                const float halfLength = 0.035f;
+                const VECTOR segmentFrom = VAdd(
+                    tracer.from,
+                    VScale(VSub(tracer.to, tracer.from),
+                           std::max(0.0f, centerRate - halfLength)));
+                const VECTOR segmentTo = VAdd(
+                    tracer.from,
+                    VScale(VSub(tracer.to, tracer.from),
+                           std::min(1.0f, centerRate + halfLength)));
+                AddRibbonSegment(
+                    tracerBuffer, segmentFrom, segmentTo,
+                    tracer.width * 0.85f * fade, tracer.width * 0.85f * fade,
+                    tracerCameraPosition,
+                    ScaleColor(MakeColor(255, 252, 238), 0.65f * fade),
+                    ScaleColor(MakeColor(255, 252, 238), 0.65f * fade));
+            }
         }
         SetUseBackCulling(FALSE);
         SetDrawBlendMode(DX_BLENDMODE_ADD, 255);
@@ -1590,49 +1741,133 @@ void Player::DrawCombatEffects() const
         SetUseBackCulling(TRUE);
     }
     for (const Tracer& tracer : tracers_) {
-        if (tracer.timer <= 0.0f) {
+        if (tracer.timer <= 0.0f || tracer.width > 0.0f) {
             continue;
         }
         const float rate = tracer.duration > 0.0f
                                ? tracer.timer / tracer.duration
                                : 0.0f;
         SetDrawBlendMode(DX_BLENDMODE_ADD,
-                         static_cast<int>(230.0f * rate));
-        if (tracer.width <= 0.0f) {
-            DrawLine3D(tracer.from, tracer.to, tracer.color);
-        }
-        DrawSphere3D(tracer.to, tracer.width > 0.0f ? 0.14f : 0.10f, 8,
-                     tracer.color, tracer.color, TRUE);
-        SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
-    }
-
-    // 衝撃波リング。広がりながら薄くなる水平の輪で描く。
-    for (const ShockwaveRing& ring : shockwaves_) {
-        if (ring.timer <= 0.0f || ring.duration <= 0.0f) {
-            continue;
-        }
-        const float rate = ring.timer / ring.duration;
-        const float radius = ring.maxRadius * (1.0f - rate * rate);
-        SetDrawBlendMode(DX_BLENDMODE_ADD,
                          static_cast<int>(200.0f * rate));
-        constexpr int kRingSegments = 36;
-        for (int i = 0; i < kRingSegments; ++i) {
-            const float angle0 =
-                DX_PI_F * 2.0f * i / kRingSegments;
-            const float angle1 =
-                DX_PI_F * 2.0f * (i + 1) / kRingSegments;
-            DrawLine3D(
-                VAdd(ring.position,
-                     VGet(std::cos(angle0) * radius, 0.0f,
-                          std::sin(angle0) * radius)),
-                VAdd(ring.position,
-                     VGet(std::cos(angle1) * radius, 0.0f,
-                          std::sin(angle1) * radius)),
-                ring.color);
-        }
+        DrawLine3D(tracer.from, tracer.to, tracer.color);
         SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
     }
 
+    {
+        // 衝撃波と閃光と光る粒は1つの頂点バッファへ集めて描く。
+        // 粒ごとに描画状態を切り替えないため、数が増えても負荷が読みやすい。
+        static PolygonBuffer vfxBuffer;
+        vfxBuffer.Clear();
+        const VECTOR vfxCameraPosition =
+            camera_ != nullptr ? camera_->GetPosition() : position_;
+        const int ringSegments =
+            tuningConfig_->GetValues().shader.quality <= 0 ? 24 : 40;
+
+        // 衝撃波リング。線ではなく帯で描き、広がりながら薄くする。
+        for (const ShockwaveRing& ring : shockwaves_) {
+            if (ring.timer <= 0.0f || ring.duration <= 0.0f ||
+                ring.delaySeconds > 0.0f) {
+                continue;
+            }
+            const float rate = ring.timer / ring.duration;
+            // 最初に速く広がり、後半はゆっくり止まる。
+            const float radius = ring.maxRadius * (1.0f - rate * rate * rate);
+            const float fade = rate * rate;
+            const COLOR_U8 ringColor =
+                ScaleColor(ColorFromPacked(ring.color), 0.85f * fade);
+            if (ring.isFacingCamera) {
+                VECTOR right;
+                VECTOR up;
+                VECTOR viewDirection;
+                CameraFacingBasis(ring.position, vfxCameraPosition, right, up,
+                                  viewDirection);
+                AddRingBand(vfxBuffer, ring.position, right, up, viewDirection,
+                            radius, ring.thickness * (0.6f + 0.4f * rate),
+                            ringColor, ringSegments);
+            } else {
+                AddRingBand(vfxBuffer, ring.position, VGet(1.0f, 0.0f, 0.0f),
+                            VGet(0.0f, 0.0f, 1.0f), VGet(0.0f, 1.0f, 0.0f),
+                            radius, ring.thickness * (0.6f + 0.4f * rate),
+                            ringColor, ringSegments);
+            }
+        }
+
+        // 命中点の閃光。中心の円盤と棘で一瞬だけ弾ける。
+        for (const HitFlash& flash : hitFlashes_) {
+            if (flash.timer <= 0.0f || flash.duration <= 0.0f) {
+                continue;
+            }
+            const float rate = flash.timer / flash.duration;
+            AddHitFlashShape(vfxBuffer, flash.position, vfxCameraPosition,
+                             flash.radius, rate, flash.seed, flash.spikeCount,
+                             ColorFromPacked(flash.color));
+        }
+
+        // 光る粒。火花は小さな十字、伸びる火花は速度方向の帯、
+        // 光る破片は回転する細長い菱形として描く。
+        for (const Particle& particle : particles_) {
+            if (particle.timer <= 0.0f) {
+                continue;
+            }
+            const float rate = particle.duration > 0.0f
+                                   ? particle.timer / particle.duration
+                                   : 0.0f;
+            const COLOR_U8 particleColor = ColorFromPacked(particle.color);
+            if (particle.kind == ParticleKind::Streak) {
+                const float speed = VSize(particle.velocity);
+                const float tailLength =
+                    std::clamp(speed * 0.045f, 0.08f, 0.55f) * rate;
+                const VECTOR tail = speed > 0.001f
+                                        ? VSub(particle.position,
+                                               VScale(particle.velocity,
+                                                      tailLength / speed))
+                                        : particle.position;
+                AddRibbonSegment(
+                    vfxBuffer, tail, particle.position, particle.size * 0.25f,
+                    particle.size, vfxCameraPosition,
+                    ScaleColor(particleColor, 0.05f * rate),
+                    ScaleColor(MixColor(particleColor,
+                                        MakeColor(255, 252, 240), 0.45f),
+                               0.90f * rate));
+            } else if (particle.kind == ParticleKind::Shard) {
+                VECTOR right;
+                VECTOR up;
+                VECTOR viewDirection;
+                CameraFacingBasis(particle.position, vfxCameraPosition, right,
+                                  up, viewDirection);
+                const float angle =
+                    particle.seed + (particle.duration - particle.timer) * 9.0f;
+                const VECTOR longAxis =
+                    VAdd(VScale(right, std::cos(angle)),
+                         VScale(up, std::sin(angle)));
+                const VECTOR shortAxis =
+                    VAdd(VScale(right, -std::sin(angle)),
+                         VScale(up, std::cos(angle)));
+                const float longSize = particle.size * 2.6f;
+                const float shortSize = particle.size * 0.55f;
+                const COLOR_U8 shardColor = ScaleColor(
+                    MixColor(particleColor, MakeColor(255, 252, 240), 0.30f),
+                    0.85f * rate);
+                vfxBuffer.AddQuad(
+                    VAdd(particle.position, VScale(longAxis, longSize)),
+                    VAdd(particle.position, VScale(shortAxis, shortSize)),
+                    VSub(particle.position, VScale(longAxis, longSize)),
+                    VSub(particle.position, VScale(shortAxis, shortSize)),
+                    viewDirection, shardColor);
+            } else if (particle.kind == ParticleKind::Spark) {
+                AddSparkle(vfxBuffer, particle.position, vfxCameraPosition,
+                           particle.size * (0.6f + 0.4f * rate),
+                           ScaleColor(particleColor, 0.85f * rate));
+            }
+        }
+        SetUseBackCulling(FALSE);
+        SetDrawBlendMode(DX_BLENDMODE_ADD, 255);
+        vfxBuffer.Draw();
+        SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+        SetUseBackCulling(TRUE);
+    }
+
+    // 煙・暗い破片・塵は加算にしない。視界を塞がないよう薄く短く描く。
     for (const Particle& particle : particles_) {
         if (particle.timer <= 0.0f) {
             continue;
@@ -1641,27 +1876,23 @@ void Player::DrawCombatEffects() const
                                ? particle.timer / particle.duration
                                : 0.0f;
         if (particle.kind == ParticleKind::Smoke) {
-            // 煙は膨らみながら薄くなる半透明の球。
             SetDrawBlendMode(DX_BLENDMODE_ALPHA,
-                             static_cast<int>(70.0f * rate));
+                             static_cast<int>(46.0f * rate));
             DrawSphere3D(particle.position,
-                         particle.size * (1.6f - rate), 8, particle.color,
-                         particle.color, TRUE);
+                         particle.size * (1.45f - 0.45f * rate), 8,
+                         particle.color, particle.color, TRUE);
         } else if (particle.kind == ParticleKind::Debris) {
             SetDrawBlendMode(DX_BLENDMODE_ALPHA,
                              static_cast<int>(235.0f * rate));
-            DrawSphere3D(particle.position, particle.size, 5,
-                         particle.color, particle.color, TRUE);
+            DrawSphere3D(particle.position, particle.size, 5, particle.color,
+                         particle.color, TRUE);
         } else if (particle.kind == ParticleKind::Dust) {
             SetDrawBlendMode(DX_BLENDMODE_ADD,
-                             static_cast<int>(60.0f * rate));
-            DrawSphere3D(particle.position, particle.size, 5,
-                         particle.color, particle.color, TRUE);
-        } else {
-            SetDrawBlendMode(DX_BLENDMODE_ADD,
-                             static_cast<int>(220.0f * rate));
-            DrawSphere3D(particle.position, particle.size, 6, particle.color,
+                             static_cast<int>(48.0f * rate));
+            DrawSphere3D(particle.position, particle.size, 5, particle.color,
                          particle.color, TRUE);
+        } else {
+            continue;
         }
         SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
     }
