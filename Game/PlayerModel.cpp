@@ -49,19 +49,35 @@ Player::Player(AssetManager& assetManager, const TuningConfig& tuningConfig)
 Player::~Player()
 {
     // モデル本体はAssetManager所有のため、アタッチ解除だけを行う。
-    if (baseModelHandle_ == -1) {
-        return;
-    }
-    const int attachIndices[] = {
-        lowerAnimation_.currentAttachIndex,
-        lowerAnimation_.previousAttachIndex,
-        upperAnimation_.currentAttachIndex,
-        upperAnimation_.previousAttachIndex,
-    };
-    for (const int attachIndex : attachIndices) {
-        if (attachIndex != -1) {
-            MV1DetachAnim(baseModelHandle_, attachIndex);
+    // 上半身は複製モデル側に付いているため、そちらで解除して破棄する。
+    if (baseModelHandle_ != -1) {
+        const int attachIndices[] = {
+            lowerAnimation_.currentAttachIndex,
+            lowerAnimation_.previousAttachIndex,
+        };
+        for (const int attachIndex : attachIndices) {
+            if (attachIndex != -1) {
+                MV1DetachAnim(baseModelHandle_, attachIndex);
+            }
         }
+    }
+    const int upperTarget = upperPoseModelHandle_ != -1
+                                ? upperPoseModelHandle_
+                                : baseModelHandle_;
+    if (upperTarget != -1) {
+        const int attachIndices[] = {
+            upperAnimation_.currentAttachIndex,
+            upperAnimation_.previousAttachIndex,
+        };
+        for (const int attachIndex : attachIndices) {
+            if (attachIndex != -1) {
+                MV1DetachAnim(upperTarget, attachIndex);
+            }
+        }
+    }
+    if (upperPoseModelHandle_ != -1) {
+        MV1DeleteModel(upperPoseModelHandle_);
+        upperPoseModelHandle_ = -1;
     }
 }
 
@@ -71,6 +87,12 @@ void Player::LoadModelAndAnimations(AssetManager& assetManager)
     baseModelHandle_ = assetManager.LoadModel(
         tuningConfig_->ResolveAssetPath(tuning.modelPath));
     modelBounds_ = ModelBounds::Measure(baseModelHandle_);
+    // 上半身アニメーションはこの複製で評価し、胸から上のボーンだけを
+    // 本体へ写す。全身ブレンドだと移動側と半々になり、構えた腕が
+    // 歩行の腕振りへ引かれて変な方向を向くため。
+    if (baseModelHandle_ != -1) {
+        upperPoseModelHandle_ = MV1DuplicateModel(baseModelHandle_);
+    }
 
     // 銃モデルは任意。空欄や読み込み失敗時はコード描画の銃へ戻す。
     const std::string& gunModelPath = tuningConfig_->GetValues().gun.modelPath;

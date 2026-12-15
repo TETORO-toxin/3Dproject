@@ -4,7 +4,9 @@
 #include "Player.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <string>
 
 #include "../Sys/DebugLog.h"
 #include "../Sys/TuningConfig.h"
@@ -62,7 +64,207 @@ float AdvanceAnimationTime(float timeSeconds,
                      : std::min(advanced, durationSeconds);
 }
 
+
+/// @brief 回転補間用のクォータニオン。
+struct BlendQuaternion {
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+    float w = 1.0f;
+};
+
+BlendQuaternion NormalizeQuaternion(BlendQuaternion q)
+{
+    const float length = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z +
+                                   q.w * q.w);
+    if (length <= 0.000001f) {
+        return {};
+    }
+    q.x /= length;
+    q.y /= length;
+    q.z /= length;
+    q.w /= length;
+    return q;
+}
+
+/// @brief DxLibの行ベクトル規約の回転行列からクォータニオンを取り出す。
+BlendQuaternion QuaternionFromMatrix(const MATRIX& matrix)
+{
+    // 行の長さ（スケール）を除いてから変換する。
+    float m[3][3];
+    for (int row = 0; row < 3; ++row) {
+        const float length = std::sqrt(matrix.m[row][0] * matrix.m[row][0] +
+                                       matrix.m[row][1] * matrix.m[row][1] +
+                                       matrix.m[row][2] * matrix.m[row][2]);
+        const float inverse = length > 0.000001f ? 1.0f / length : 0.0f;
+        for (int column = 0; column < 3; ++column) {
+            m[row][column] = matrix.m[row][column] * inverse;
+        }
+    }
+    BlendQuaternion q;
+    const float trace = m[0][0] + m[1][1] + m[2][2];
+    if (trace > 0.0f) {
+        const float scale = std::sqrt(trace + 1.0f) * 2.0f;
+        q.w = 0.25f * scale;
+        q.x = (m[1][2] - m[2][1]) / scale;
+        q.y = (m[2][0] - m[0][2]) / scale;
+        q.z = (m[0][1] - m[1][0]) / scale;
+    } else if (m[0][0] > m[1][1] && m[0][0] > m[2][2]) {
+        const float scale =
+            std::sqrt(1.0f + m[0][0] - m[1][1] - m[2][2]) * 2.0f;
+        q.w = (m[1][2] - m[2][1]) / scale;
+        q.x = 0.25f * scale;
+        q.y = (m[0][1] + m[1][0]) / scale;
+        q.z = (m[0][2] + m[2][0]) / scale;
+    } else if (m[1][1] > m[2][2]) {
+        const float scale =
+            std::sqrt(1.0f + m[1][1] - m[0][0] - m[2][2]) * 2.0f;
+        q.w = (m[2][0] - m[0][2]) / scale;
+        q.x = (m[0][1] + m[1][0]) / scale;
+        q.y = 0.25f * scale;
+        q.z = (m[1][2] + m[2][1]) / scale;
+    } else {
+        const float scale =
+            std::sqrt(1.0f + m[2][2] - m[0][0] - m[1][1]) * 2.0f;
+        q.w = (m[0][1] - m[1][0]) / scale;
+        q.x = (m[0][2] + m[2][0]) / scale;
+        q.y = (m[1][2] + m[2][1]) / scale;
+        q.z = 0.25f * scale;
+    }
+    return NormalizeQuaternion(q);
+}
+
+/// @brief クォータニオンを行ベクトル規約の回転行列へ戻す。
+MATRIX MatrixFromQuaternion(const BlendQuaternion& q)
+{
+    MATRIX result = MGetIdent();
+    const float xx = q.x * q.x;
+    const float yy = q.y * q.y;
+    const float zz = q.z * q.z;
+    const float xy = q.x * q.y;
+    const float xz = q.x * q.z;
+    const float yz = q.y * q.z;
+    const float wx = q.w * q.x;
+    const float wy = q.w * q.y;
+    const float wz = q.w * q.z;
+    result.m[0][0] = 1.0f - 2.0f * (yy + zz);
+    result.m[0][1] = 2.0f * (xy + wz);
+    result.m[0][2] = 2.0f * (xz - wy);
+    result.m[1][0] = 2.0f * (xy - wz);
+    result.m[1][1] = 1.0f - 2.0f * (xx + zz);
+    result.m[1][2] = 2.0f * (yz + wx);
+    result.m[2][0] = 2.0f * (xz + wy);
+    result.m[2][1] = 2.0f * (yz - wx);
+    result.m[2][2] = 1.0f - 2.0f * (xx + yy);
+    return result;
+}
+
+/// @brief 2つの回転を最短経路で補間する。
+BlendQuaternion SlerpQuaternion(BlendQuaternion a, BlendQuaternion b,
+                                float rate)
+{
+    a = NormalizeQuaternion(a);
+    b = NormalizeQuaternion(b);
+    float dot = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+    if (dot < 0.0f) {
+        // 同じ回転の裏表現へ寄せ、遠回りの補間を避ける。
+        b.x = -b.x;
+        b.y = -b.y;
+        b.z = -b.z;
+        b.w = -b.w;
+        dot = -dot;
+    }
+    const float t = std::clamp(rate, 0.0f, 1.0f);
+    if (dot > 0.9995f) {
+        return NormalizeQuaternion(
+            {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t,
+             a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t});
+    }
+    const float angle = std::acos(std::clamp(dot, -1.0f, 1.0f));
+    const float sine = std::sin(angle);
+    const float weightA = std::sin((1.0f - t) * angle) / sine;
+    const float weightB = std::sin(t * angle) / sine;
+    return NormalizeQuaternion(
+        {a.x * weightA + b.x * weightB, a.y * weightA + b.y * weightB,
+         a.z * weightA + b.z * weightB, a.w * weightA + b.w * weightB});
+}
+
+/// @brief ローカル行列同士を、回転は球面補間・位置と倍率は線形補間で混ぜる。
+MATRIX BlendLocalMatrix(const MATRIX& from, const MATRIX& to, float rate)
+{
+    const float t = std::clamp(rate, 0.0f, 1.0f);
+    MATRIX result = MatrixFromQuaternion(SlerpQuaternion(
+        QuaternionFromMatrix(from), QuaternionFromMatrix(to), t));
+    // 元の行の長さ（ボーンのスケール）を保つ。
+    for (int row = 0; row < 3; ++row) {
+        const float fromLength =
+            std::sqrt(from.m[row][0] * from.m[row][0] +
+                      from.m[row][1] * from.m[row][1] +
+                      from.m[row][2] * from.m[row][2]);
+        const float toLength = std::sqrt(to.m[row][0] * to.m[row][0] +
+                                         to.m[row][1] * to.m[row][1] +
+                                         to.m[row][2] * to.m[row][2]);
+        const float length = fromLength + (toLength - fromLength) * t;
+        for (int column = 0; column < 3; ++column) {
+            result.m[row][column] *= length;
+        }
+    }
+    for (int column = 0; column < 3; ++column) {
+        result.m[3][column] =
+            from.m[3][column] + (to.m[3][column] - from.m[3][column]) * t;
+    }
+    return result;
+}
+
+/// @brief フレーム名から上半身マスクの重みを決める。対象外は0。
+/// @details 胸から上へ滑らかに強くし、肩で境目を作らない。
+/// 左右の腕は同じ重みにし、片腕だけ引かれる状態を避ける。
+float UpperMaskWeightForName(const char* frameName)
+{
+    if (frameName == nullptr) {
+        return 0.0f;
+    }
+    std::string name(frameName);
+    for (char& character : name) {
+        character = static_cast<char>(
+            std::tolower(static_cast<unsigned char>(character)));
+    }
+    const auto contains = [&name](const char* keyword) {
+        return name.find(keyword) != std::string::npos;
+    };
+    // 脚・腰は下半身側のまま。名前の部分一致で誤って拾わない。
+    if (contains("hips") || contains("pelvis") || contains("upleg") ||
+        contains("leg") || contains("foot") || contains("toe") ||
+        contains("腰") || contains("足")) {
+        return 0.0f;
+    }
+    if (contains("upperchest") || contains("chest") || contains("胸")) {
+        return 0.65f;
+    }
+    if (contains("spine") || contains("背骨")) {
+        return 0.35f;
+    }
+    if (contains("neck") || contains("首")) {
+        return 0.8f;
+    }
+    if (contains("head") || contains("頭")) {
+        return 0.85f;
+    }
+    if (contains("shoulder") || contains("clavicle") || contains("肩")) {
+        return 0.9f;
+    }
+    if (contains("arm") || contains("forearm") || contains("elbow") ||
+        contains("hand") || contains("wrist") || contains("finger") ||
+        contains("thumb") || contains("index") || contains("middle") ||
+        contains("ring") || contains("pinky") || contains("腕") ||
+        contains("肘") || contains("手") || contains("指")) {
+        return 1.0f;
+    }
+    return 0.0f;
+}
+
 } // namespace
+
 
 void Player::PlayAnimation(PlayerAnimation animation, bool isLooping,
                            AnimationLayer layer, float blendSeconds,
@@ -196,6 +398,30 @@ void Player::SetAnimationBlendPreview(AnimatorState fromState,
         ResolvePlayableAnimation(ToPlayerAnimation(fromState));
     const PlayerAnimation toAnimation =
         ResolvePlayableAnimation(ToPlayerAnimation(toState));
+    const bool isUpperTarget =
+        toState == AnimatorState::Aim || toState == AnimatorState::Shoot ||
+        toState == AnimatorState::CoinThrow ||
+        toState == AnimatorState::Reload;
+    if (isUpperTarget) {
+        // 構え・射撃などは本編と同じ上半身マスクで確認する。
+        // 全身で混ぜて見ると、本編の腕の向きと食い違ってしまう。
+        if (lowerAnimation_.currentAnimation != fromAnimation ||
+            lowerAnimation_.hasPreviousAnimation) {
+            PlayAnimation(fromAnimation, true, AnimationLayer::Full, 0.0f);
+        }
+        if (upperAnimation_.currentAnimation != toAnimation ||
+            !upperAnimation_.hasCurrentAnimation) {
+            PlayAnimation(toAnimation, true, AnimationLayer::Upper, 0.0f);
+        }
+        lowerAnimation_.isBlendRateManual = false;
+        lowerAnimation_.blendRate = 1.0f;
+        isUpperPreviewManual_ = true;
+        upperPreviewWeight_ = std::clamp(blendRate, 0.0f, 1.0f);
+        previousAnimatorState_ = fromState;
+        return;
+    }
+    isUpperPreviewManual_ = false;
+    ClearUpperAnimation();
     if (lowerAnimation_.currentAnimation != toAnimation ||
         lowerAnimation_.previousAnimation != fromAnimation ||
         !lowerAnimation_.hasPreviousAnimation) {
@@ -212,6 +438,8 @@ void Player::ClearAnimationBlendPreview()
 {
     lowerAnimation_.isBlendRateManual = false;
     lowerAnimation_.blendRate = 1.0f;
+    isUpperPreviewManual_ = false;
+    ClearUpperAnimation();
 }
 
 void Player::RequestAimAnimation()
@@ -268,6 +496,18 @@ void Player::AttachAnimation(AnimationLayerState& layerState,
                              float playbackSpeed)
 {
     layerState.blendDurationSeconds = std::max(0.0f, blendSeconds);
+    // 上半身は複製モデルで評価し、後で胸から上のボーンだけを写す。
+    // 複製が作れなかった場合だけ、従来どおり本体へ直接付ける。
+    const int targetModelHandle =
+        isUpperLayer && upperPoseModelHandle_ != -1
+            ? upperPoseModelHandle_
+            : baseModelHandle_;
+    if (isUpperLayer) {
+        upperWeightTarget_ = 1.0f;
+        // 射撃のような短い遷移でも、入りで跳ねない最低限の時間を取る。
+        upperFadeSeconds_ =
+            std::clamp(blendSeconds, 0.08f, 0.35f);
+    }
     if (!isUpperLayer) {
         // 全身／下半身の切り替えではルート移動の基準を取り直し、
         // クリップ間の腰位置の差を移動として数えない。
@@ -281,9 +521,12 @@ void Player::AttachAnimation(AnimationLayerState& layerState,
         // アニメーションが無い場合も状態だけ進め、描画側の
         // 上下動・前傾の代替表示に使う。
         if (layerState.currentAttachIndex != -1 &&
-            baseModelHandle_ != -1) {
-            MV1DetachAnim(baseModelHandle_,
+            targetModelHandle != -1) {
+            MV1DetachAnim(targetModelHandle,
                           layerState.currentAttachIndex);
+        }
+        if (isUpperLayer) {
+            upperWeightTarget_ = 0.0f;
         }
         layerState.currentAnimation = animation;
         layerState.hasCurrentAnimation = true;
@@ -298,7 +541,7 @@ void Player::AttachAnimation(AnimationLayerState& layerState,
 
     // 直前のアニメーションはブレンド用に1つだけ残す。
     if (layerState.previousAttachIndex != -1) {
-        MV1DetachAnim(baseModelHandle_, layerState.previousAttachIndex);
+        MV1DetachAnim(targetModelHandle, layerState.previousAttachIndex);
     }
     layerState.previousAnimation = layerState.currentAnimation;
     layerState.hasPreviousAnimation = layerState.hasCurrentAnimation;
@@ -314,7 +557,7 @@ void Player::AttachAnimation(AnimationLayerState& layerState,
     layerState.playbackSpeed = playbackSpeed;
     layerState.currentTimeSeconds = 0.0f;
     layerState.currentAttachIndex =
-        MV1AttachAnim(baseModelHandle_, 0, clip.modelHandle, FALSE);
+        MV1AttachAnim(targetModelHandle, 0, clip.modelHandle, FALSE);
     // アタッチ成否は種別ごとに1回だけ記録する。失敗しても
     // 静止ポーズ＋代替表示で続行し、落ちない。
     static bool loggedAttachResult[static_cast<size_t>(
@@ -329,7 +572,7 @@ void Player::AttachAnimation(AnimationLayerState& layerState,
     }
     layerState.currentTotalTime =
         layerState.currentAttachIndex != -1
-            ? MV1GetAttachAnimTotalTime(baseModelHandle_, layerState.currentAttachIndex)
+            ? MV1GetAttachAnimTotalTime(targetModelHandle, layerState.currentAttachIndex)
             : 0.0f;
     layerState.blendRate =
         layerState.previousAttachIndex == -1 ||
@@ -340,21 +583,102 @@ void Player::AttachAnimation(AnimationLayerState& layerState,
 
 void Player::ClearUpperAnimation()
 {
-    if (baseModelHandle_ != -1) {
+    const int targetModelHandle = upperPoseModelHandle_ != -1
+                                      ? upperPoseModelHandle_
+                                      : baseModelHandle_;
+    if (targetModelHandle != -1) {
         if (upperAnimation_.currentAttachIndex != -1) {
-            MV1DetachAnim(baseModelHandle_, upperAnimation_.currentAttachIndex);
+            MV1DetachAnim(targetModelHandle,
+                          upperAnimation_.currentAttachIndex);
         }
         if (upperAnimation_.previousAttachIndex != -1) {
-            MV1DetachAnim(baseModelHandle_, upperAnimation_.previousAttachIndex);
+            MV1DetachAnim(targetModelHandle,
+                          upperAnimation_.previousAttachIndex);
         }
     }
     upperAnimation_ = AnimationLayerState{};
+    upperWeight_ = 0.0f;
+    upperWeightTarget_ = 0.0f;
+    ResetUpperBodyMask();
+}
+
+void Player::ResetUpperBodyMask()
+{
+    if (!isUpperMaskApplied_ || baseModelHandle_ == -1) {
+        isUpperMaskApplied_ = false;
+        return;
+    }
+    for (const UpperMaskFrame& frame : upperMaskFrames_) {
+        MV1ResetFrameUserLocalMatrix(baseModelHandle_, frame.frameIndex);
+    }
+    isUpperMaskApplied_ = false;
+}
+
+void Player::ApplyUpperBodyMask()
+{
+    if (baseModelHandle_ == -1 || upperPoseModelHandle_ == -1 ||
+        upperWeight_ <= 0.001f ||
+        !upperAnimation_.hasCurrentAnimation) {
+        ResetUpperBodyMask();
+        return;
+    }
+    if (!isUpperMaskBuilt_) {
+        isUpperMaskBuilt_ = true;
+        const int frameCount = MV1GetFrameNum(baseModelHandle_);
+        for (int frameIndex = 0; frameIndex < frameCount; ++frameIndex) {
+            const float weight = UpperMaskWeightForName(
+                MV1GetFrameName(baseModelHandle_, frameIndex));
+            if (weight > 0.0f) {
+                upperMaskFrames_.push_back({frameIndex, weight});
+            }
+        }
+        DebugLog::Write(
+            "Player: 上半身マスク対象フレーム数=%d\n",
+            static_cast<int>(upperMaskFrames_.size()));
+    }
+    if (upperMaskFrames_.empty()) {
+        return;
+    }
+    // 前フレームの上書きを外してから本体側の姿勢を読む。
+    // 上書きしたまま読むと、自分の結果を混ぜ続けてしまう。
+    ResetUpperBodyMask();
+    const float easedWeight = EaseBlendRate(upperWeight_);
+    for (const UpperMaskFrame& frame : upperMaskFrames_) {
+        const MATRIX baseLocal =
+            MV1GetFrameLocalMatrix(baseModelHandle_, frame.frameIndex);
+        const MATRIX upperLocal =
+            MV1GetFrameLocalMatrix(upperPoseModelHandle_, frame.frameIndex);
+        MV1SetFrameUserLocalMatrix(
+            baseModelHandle_, frame.frameIndex,
+            BlendLocalMatrix(baseLocal, upperLocal,
+                             easedWeight * frame.weight));
+    }
+    isUpperMaskApplied_ = true;
 }
 
 void Player::UpdateAnimation(float deltaTime)
 {
+    // 構えを離したら、上半身を即座に外さずフェードで戻す。
+    if (upperAnimation_.hasCurrentAnimation &&
+        upperAnimation_.currentAnimation == PlayerAnimation::Aim &&
+        !isAimHeld_ && !isUpperPreviewManual_) {
+        upperWeightTarget_ = 0.0f;
+    }
     UpdateAnimationLayer(lowerAnimation_, deltaTime, false);
     UpdateAnimationLayer(upperAnimation_, deltaTime, true);
+    if (isUpperPreviewManual_) {
+        upperWeight_ = upperPreviewWeight_;
+    } else if (upperWeight_ != upperWeightTarget_) {
+        const float step = deltaTime / std::max(0.01f, upperFadeSeconds_);
+        upperWeight_ = upperWeight_ < upperWeightTarget_
+                           ? std::min(upperWeightTarget_, upperWeight_ + step)
+                           : std::max(upperWeightTarget_, upperWeight_ - step);
+    }
+    if (upperWeightTarget_ <= 0.0f && upperWeight_ <= 0.001f &&
+        upperAnimation_.hasCurrentAnimation && !isUpperPreviewManual_) {
+        ClearUpperAnimation();
+    }
+    ApplyUpperBodyMask();
     // 腰の移動を正規化し、足が地面から離れないよう補正する。
     // アニメーションが無い場合は補正をゼロへ戻す。
     // ルートモーション有効時は、描画から差し引いた腰の移動量の
@@ -438,6 +762,10 @@ void Player::UpdateAnimationLayer(AnimationLayerState& layerState,
                                          layerState.blendDurationSeconds);
     }
 
+    const int targetModelHandle =
+        isUpperLayer && upperPoseModelHandle_ != -1
+            ? upperPoseModelHandle_
+            : baseModelHandle_;
     const AnimationClip& clip =
         animationClips_[static_cast<size_t>(layerState.currentAnimation)];
     layerState.currentTimeSeconds = AdvanceAnimationTime(
@@ -451,9 +779,9 @@ void Player::UpdateAnimationLayer(AnimationLayerState& layerState,
                                    : 1.0f;
         const float ratio = std::clamp(
             layerState.currentTimeSeconds / duration, 0.0f, 1.0f);
-        MV1SetAttachAnimTime(baseModelHandle_, layerState.currentAttachIndex,
+        MV1SetAttachAnimTime(targetModelHandle, layerState.currentAttachIndex,
                              ratio * layerState.currentTotalTime);
-        MV1SetAttachAnimBlendRate(baseModelHandle_, layerState.currentAttachIndex,
+        MV1SetAttachAnimBlendRate(targetModelHandle, layerState.currentAttachIndex,
                                   EaseBlendRate(layerState.blendRate));
     }
 
@@ -471,23 +799,39 @@ void Player::UpdateAnimationLayer(AnimationLayerState& layerState,
                     : 1.0f;
             const float ratio = std::clamp(
                 layerState.previousTimeSeconds / previousDuration, 0.0f, 1.0f);
-            MV1SetAttachAnimTime(baseModelHandle_, layerState.previousAttachIndex,
+            MV1SetAttachAnimTime(targetModelHandle, layerState.previousAttachIndex,
                                  ratio * layerState.previousTotalTime);
             MV1SetAttachAnimBlendRate(
-                baseModelHandle_, layerState.previousAttachIndex,
+                targetModelHandle, layerState.previousAttachIndex,
                 1.0f - EaseBlendRate(layerState.blendRate));
         }
         if (layerState.blendRate >= 1.0f &&
             !layerState.isBlendRateManual) {
-            MV1DetachAnim(baseModelHandle_, layerState.previousAttachIndex);
+            MV1DetachAnim(targetModelHandle, layerState.previousAttachIndex);
             layerState.previousAttachIndex = -1;
             layerState.hasPreviousAnimation = false;
         }
     }
 
-    // 上半身の非ループ動作（構え）が終わったら、下半身だけの表示へ戻す。
+    // 上半身の非ループ動作が終わったときの扱い。
+    // 構え続けている間は構えポーズを保持し、射撃・リロードの後は
+    // 構えへ滑らかに戻す。構えていないときはフェードで抜く。
+    // 以前はここで即座に外していたため、腕が跳ねて見えた。
     if (isUpperLayer && !layerState.isCurrentLooping &&
         layerState.currentTimeSeconds + 0.001f >= clip.durationSeconds) {
-        ClearUpperAnimation();
+        if (isUpperPreviewManual_) {
+            layerState.currentTimeSeconds = 0.0f;
+        } else if (isAimHeld_) {
+            if (layerState.currentAnimation == PlayerAnimation::Aim) {
+                // 構えクリップは短いため、保持中は頭から繰り返す。
+                // 重みは落とさないので境目で腕は跳ねない。
+                layerState.currentTimeSeconds = 0.0f;
+            } else {
+                PlayAnimation(PlayerAnimation::Aim, true,
+                              AnimationLayer::Upper, 0.12f);
+            }
+        } else {
+            upperWeightTarget_ = 0.0f;
+        }
     }
 }
