@@ -174,6 +174,7 @@ private:
     int transitionDirection_ = 1; ///< 遷移の向き。戻る場合は-1。
     State previousState_ = State::Intro; ///< 遷移元の状態。ロゴとカメラの補間に使う。
     int mainMenuIndex_ = 0;
+    int lastInputDevice_ = 0; ///< 0マウス 1キーボード 2コントローラー。ヒント表示用。
     int modeMenuIndex_ = 0;
     GameMode selectedMode_ = GameMode::Normal;
     int normalHighScore_ = 0; ///< モード選択に表示する通常ハイスコア。
