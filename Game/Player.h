@@ -333,6 +333,18 @@ private:
     void UpdateReticleTarget(
         const std::vector<std::unique_ptr<Enemy>>& enemies);
     void ClearUpperAnimation();
+    /// @brief 上半身マスクの対象フレームと重み。
+    struct UpperMaskFrame {
+        int frameIndex = -1;
+        float weight = 1.0f; ///< 胸で弱く、腕で最大になる段階的な重み。
+    };
+    /// @brief 上半身ポーズを胸から上のボーンだけへ重ねる。
+    /// @details DxLibのアタッチブレンドは全身単位のため、上半身
+    /// アニメーションは複製モデルで評価し、対象ボーンのローカル
+    /// 行列だけを回転補間して本体へ写す。下半身は移動側のまま。
+    void ApplyUpperBodyMask();
+    /// @brief 上半身マスクで上書きしたフレームを元へ戻す。
+    void ResetUpperBodyMask();
     void UpdateAnimation(float deltaTime);
     void UpdateAnimationLayer(AnimationLayerState& layerState, float deltaTime, bool isUpperLayer);
     /// @brief 飛行中のコイン1枚。
@@ -504,6 +516,7 @@ private:
     float hurtInvulnerableTimer_ = 0.0f;
 
     int baseModelHandle_ = -1; ///< AssetManager所有。解放しない。
+    int upperPoseModelHandle_ = -1; ///< 上半身ポーズ評価用の複製。所有する。
     ModelBounds::Bounds modelBounds_; ///< 実寸計測の結果。
     SpringBoneSystem springBones_; ///< 髪やスカート等の揺れもの。
     int gunModelHandle_ = -1; ///< AssetManager所有。空設定や失敗時は-1。
@@ -515,6 +528,14 @@ private:
     std::array<AnimationClip, static_cast<size_t>(PlayerAnimation::Count)> animationClips_{};
     AnimationLayerState lowerAnimation_;
     AnimationLayerState upperAnimation_;
+    std::vector<UpperMaskFrame> upperMaskFrames_; ///< 上半身マスク対象。
+    bool isUpperMaskBuilt_ = false;
+    bool isUpperMaskApplied_ = false;
+    float upperWeight_ = 0.0f;       ///< 上半身ポーズの現在の重み。
+    float upperWeightTarget_ = 0.0f; ///< フェードの到達目標。
+    float upperFadeSeconds_ = 0.14f; ///< 上半身の入り／抜け時間。
+    bool isUpperPreviewManual_ = false; ///< ブレンド確認で重みを固定中か。
+    float upperPreviewWeight_ = 0.0f;   ///< ブレンド確認の固定重み。
     BehaviorTreeAnimator animator_; ///< ステート選択はツリー評価に任せる。
     AnimatorParameters lastAnimatorParameters_{}; ///< プレビュー表示用。
     AnimatorState previousAnimatorState_ = AnimatorState::Idle;
