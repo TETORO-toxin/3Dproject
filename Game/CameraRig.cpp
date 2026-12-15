@@ -353,6 +353,16 @@ void CameraRig::Update(const VECTOR& playerPositionInput,
         (0.85f - kMinimumHeightAbovePlayer) * aimRate;
 
     if (isTrackingTarget) {
+        if (input.isMouseLookEnabled) {
+            // 追跡中も中央へ戻しておき、解除直後の視点の跳びを防ぐ。
+            int screenWidth = 1280;
+            int screenHeight = 720;
+            GetDrawScreenSize(&screenWidth, &screenHeight);
+            SetMousePoint(screenWidth / 2, screenHeight / 2);
+            hasMouseCenter_ = true;
+        } else {
+            hasMouseCenter_ = false;
+        }
         // 追跡中は対象方向を基準に肩越し位置を決める。
         VECTOR playerToTarget = VSub(targetPosition, playerPosition);
         const float distance = VSize(playerToTarget);
@@ -411,6 +421,11 @@ void CameraRig::Update(const VECTOR& playerPositionInput,
         yaw_ = std::atan2(-forwardXZ.x, -forwardXZ.z);
         pitch_ = 0.12f;
     } else {
+        if (!input.isMouseLookEnabled) {
+            // オプション表示中などはマウス固定を抜く。再開時は
+            // 中央へ戻してから視点操作を始めるため、基準を捨てる。
+            hasMouseCenter_ = false;
+        }
         if (wasTrackingTarget_) {
             // 追跡解除直後は現在の視線方向をオービット状態として引き継ぐ。
             const VECTOR viewDirection = VSub(targetPosition_, position_);
@@ -433,7 +448,16 @@ void CameraRig::Update(const VECTOR& playerPositionInput,
                         sensitivityScale * deltaTime;
                 pitch_ += -input.cameraStickY * tuning.stickPitchSpeed *
                           sensitivityScale * deltaTime;
-            } else {
+                if (input.isMouseLookEnabled) {
+                    // マウスへ戻った瞬間に視点が跳ばないよう、
+                    // スティック操作中も中央へ戻しておく。
+                    int screenWidth = 1280;
+                    int screenHeight = 720;
+                    GetDrawScreenSize(&screenWidth, &screenHeight);
+                    SetMousePoint(screenWidth / 2, screenHeight / 2);
+                    hasMouseCenter_ = true;
+                }
+            } else if (input.isMouseLookEnabled) {
                 int screenWidth = 1280;
                 int screenHeight = 720;
                 GetDrawScreenSize(&screenWidth, &screenHeight);

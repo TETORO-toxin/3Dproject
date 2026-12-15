@@ -144,6 +144,7 @@ private:
     bool previewWasMouseDragging_ = false;
     std::array<bool, 256> previewPreviousKeys_{};
     bool wasScreenshotKeyDown_ = false;
+    int previousShowCursor_ = -1; ///< カーソル表示の前フレーム状態。
     bool isBattleReady_ = false;
     bool isResultClear_ = false;
     GameMode gameMode_ = GameMode::Normal;

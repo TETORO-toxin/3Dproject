@@ -385,19 +385,8 @@ void SceneManager::ResetBattle()
 void SceneManager::Update()
 {
     // 入力はここで1回だけ読み、押下エッジを全消費者で共有する。
-    // フルスクリーンではDxLibが既定でカーソルを隠すため、タイトル・
-    // モード選択・リザルト等のメニューでは明示的に表示し、戦闘中だけ
-    // 非表示にする。プレビュー起動では操作のため常に表示する。
-    {
-        const bool showCursor = currentScene_ != Scene::Battle ||
-                                isOptionsOpen_ || isTuningPreview_ ||
-                                isAnimationPreview_;
-        static int previousShowCursor = -1;
-        if (previousShowCursor != (showCursor ? 1 : 0)) {
-            previousShowCursor = showCursor ? 1 : 0;
-            SetMouseDispFlag(showCursor ? TRUE : FALSE);
-        }
-    }
+    // 戦闘中（オプション表示中を除く）はマウスを中央固定するため、
+    // その状態を入力側へ知らせて移動検知の基準を切り替える。
     {
         const OptionsTuning& o = tuningConfig_.GetValues().options;
         InputBindings bindings;
@@ -415,7 +404,10 @@ void SceneManager::Update()
         bindings.padLockOn = o.padLockOn;
         inputPoller_.SetBindings(bindings);
     }
-    const InputState input = inputPoller_.Poll(
+    inputPoller_.SetMouseCaptureActive(
+        currentScene_ == Scene::Battle && !isOptionsOpen_ &&
+        !isTuningPreview_ && !isAnimationPreview_);
+    InputState input = inputPoller_.Poll(
         tuningConfig_.GetValues().gameplay.shootTriggerThreshold);
     if (input.isMutePressed) {
         audioManager_.ToggleMute();
@@ -452,6 +444,27 @@ void SceneManager::Update()
         audioManager_.SetVolumes(
             o.masterVolume * (isOptionsOpen_ ? 0.3f : 1.0f), o.bgmVolume,
             o.seVolume);
+    }
+    // カーソル表示とマウス入力の有効／無効を、最後に使ったデバイスで
+    // 決める。コントローラー操作中はどの画面でもカーソルを出さず、
+    // メニュー画面ではマウスのホバーやクリックも無効にする。マウスを
+    // 動かせばカーソルが戻り、戦闘中は常にマウス視点が有効で
+    // カーソルだけ隠す。プレビュー起動では操作のため常に表示する。
+    {
+        const bool isPreview = isTuningPreview_ || isAnimationPreview_;
+        const bool isBattleGameplay =
+            currentScene_ == Scene::Battle && !isOptionsOpen_ && !isPreview;
+        const bool isControllerLast =
+            input.lastInputDevice == LastInputDevice::Controller;
+        input.isMouseInputEnabled =
+            isPreview || isBattleGameplay || !isControllerLast;
+        input.isMouseLookEnabled = isBattleGameplay;
+        const bool showCursor =
+            isPreview || (!isBattleGameplay && !isControllerLast);
+        if (previousShowCursor_ != (showCursor ? 1 : 0)) {
+            previousShowCursor_ = showCursor ? 1 : 0;
+            SetMouseDispFlag(showCursor ? TRUE : FALSE);
+        }
     }
     const auto vibrateXbox = [this](int power, int milliseconds) {
         const auto& gameplay = tuningConfig_.GetValues().gameplay;
@@ -668,6 +681,9 @@ void SceneManager::Update()
             InputState neutral;
             neutral.mouseX = input.mouseX;
             neutral.mouseY = input.mouseY;
+            // オプション中はマウス固定を抜き、自由に動かせるようにする。
+            neutral.isMouseInputEnabled = false;
+            neutral.isMouseLookEnabled = false;
             UpdateBattle(neutral, 0.0f);
             DrawOptions();
         } else {
@@ -1148,7 +1164,8 @@ void SceneManager::UpdateOptions(const InputState& input)
         if (input.isCancelPressed) {
             isOptionsReturnConfirm_ = false;
             audioManager_.Play(SoundEffect::MenuCancel, 0.6f);
-        } else if (input.isConfirmPressed || input.isMouseLeftPressed) {
+        } else if (input.isConfirmPressed ||
+                   (input.isMouseInputEnabled && input.isMouseLeftPressed)) {
             if (isOptionsReturnYes_) {
                 ReturnToTitleFromOptions();
             } else {
@@ -1176,7 +1193,8 @@ void SceneManager::UpdateOptions(const InputState& input)
     const int rowHeight = layout.Scale(34.0f);
     int startRow = std::clamp(optionsIndex_ - kOptionsVisibleRows / 2, 0,
                               kOptionsRowCount - kOptionsVisibleRows);
-    if (input.mouseX >= panelX && input.mouseX < panelX + panelWidth &&
+    if (input.isMouseInputEnabled &&
+        input.mouseX >= panelX && input.mouseX < panelX + panelWidth &&
         input.mouseY >= rowTop &&
         input.mouseY < rowTop + rowHeight * kOptionsVisibleRows) {
         const int hoverRow =
@@ -1343,7 +1361,8 @@ void SceneManager::DrawOptions() const
 void SceneManager::UpdateResult(const InputState& input)
 {
     DrawResult();
-    if (input.isConfirmPressed || input.isMouseLeftPressed) {
+    if (input.isConfirmPressed ||
+        (input.isMouseInputEnabled && input.isMouseLeftPressed)) {
         audioManager_.Play(SoundEffect::UiConfirm);
         gameMode_ = titleScene_->GetSelectedMode();
         ResetBattle();
