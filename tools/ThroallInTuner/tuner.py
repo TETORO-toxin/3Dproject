@@ -629,6 +629,29 @@ def _font_group():
     }
 
 
+KEY_ICON_KEYS = (
+    ("psCross", "PS5 ×"), ("psCircle", "PS5 ○"),
+    ("psTriangle", "PS5 △"), ("psSquare", "PS5 □"),
+    ("psL1", "PS5 L1"), ("psR1", "PS5 R1"),
+    ("psL1R1", "PS5 L1／R1"), ("psL2", "PS5 L2"),
+    ("psR2", "PS5 R2"), ("psL3", "PS5 L3"), ("psR3", "PS5 R3"),
+    ("psOptions", "PS5 Options"), ("psCreate", "PS5 Create"),
+    ("psDpad", "PS5 十字キー"),
+    ("psDpadLeftRight", "PS5 十字キー ←→"),
+    ("psTouchpad", "PS5 タッチパッド"),
+    ("keyEnter", "キー Enter"), ("keyEsc", "キー ESC"),
+    ("keyArrowsUpDown", "キー ↑↓"),
+    ("keyArrowsLeftRight", "キー ←→"), ("keyQE", "キー Q／E"),
+    ("keySpace", "キー Space"), ("keyShift", "キー Shift"),
+    ("keyF", "キー F"), ("keyR", "キー R"), ("keyG", "キー G"),
+    ("keyQ", "キー Q"), ("keyWasd", "キー WASD"),
+    ("mouseClick", "マウス クリック"),
+    ("mouseTabClick", "マウス タブをクリック"),
+    ("mouseRightClick", "マウス 右クリック"),
+    ("mouseHover", "マウス ホバー"), ("mouseWheel", "マウス ホイール"),
+)
+
+
 def _ui_defaults():
     elements = {}
     for key, _label, _rect, accent in UI_ELEMENT_KEYS:
@@ -646,6 +669,8 @@ def _ui_defaults():
         "headingFont": _font_group(), "hudFont": _font_group(),
         "numbersFont": _font_group(), "captionFont": _font_group(),
         "elements": elements,
+        "keyIcons": {key: "" for key, _label in KEY_ICON_KEYS},
+        "keyIconHeightScale": 1.0,
     }
 
 
@@ -1296,7 +1321,8 @@ class TunerApp:
             ("coin", "Coin"), ("arena", "Arena"),
             ("lights", "Lights"), ("spawn", "SpawnPoints"),
             ("waves", "Waves"), ("audio", "Audio"), ("effects", "Effects"),
-            ("ui", "UI"), ("title", "Title"), ("loading", "Loading"),
+            ("ui", "UI"), ("keyicons", "KeyIcons / キー表示画像"),
+            ("title", "Title"), ("loading", "Loading"),
             ("shaders", "Shaders"), ("assets", "Assets"),
             ("build", "Build"), ("library", "Library / DxLib"),
         ]
@@ -1371,6 +1397,7 @@ class TunerApp:
             "audio": self._inspector_audio,
             "effects": self._inspector_effects,
             "ui": self._inspector_ui,
+            "keyicons": self._inspector_key_icons,
             "title": self._inspector_title,
             "loading": self._inspector_loading,
             "assets": self._inspector_assets,
@@ -3185,6 +3212,91 @@ class TunerApp:
         for key in ("loadingStart", "loadingComplete", "battleStart"):
             label = dict(AUDIO_EFFECT_KEYS)[key]
             self._audio_rows(parent, label, ("audio", "effects", key))
+
+    def attach_key_icon(self, icon_id, label):
+        """キー表示へ画像を付ける。assets/ui/key_icons へ取り込む。"""
+        try:
+            chosen = filedialog.askopenfilename(
+                parent=self.root, title=f"{label} の画像を選ぶ",
+                filetypes=[("画像", "*.png *.jpg *.jpeg *.bmp *.tga "
+                            "*.dds *.gif"), ("すべてのファイル", "*.*")])
+            if not chosen:
+                return
+            source = Path(chosen)
+            if not source.is_file():
+                self.log(f"キー表示画像の取り込み失敗: 見つかりません: "
+                         f"{chosen}", "error")
+                messagebox.showerror("キー表示画像",
+                                     f"見つかりません:\n{chosen}")
+                return
+            import_folder = (self.repository_root / "assets" / "ui" /
+                             "key_icons")
+            import_folder.mkdir(parents=True, exist_ok=True)
+            safe_stem = re.sub(r"[^A-Za-z0-9_-]+", "_",
+                               source.stem).strip("_") or icon_id
+            imported = import_folder / f"{icon_id}_{safe_stem}" \
+                f"{source.suffix.lower()}"
+            if source.resolve() != imported.resolve():
+                shutil.copy2(source, imported)
+            relative = self.to_relative_path(imported)
+            self.config.setdefault("ui", {}).setdefault(
+                "keyIcons", {})[icon_id] = relative
+            self.mark_dirty()
+            self.push_history()
+            if self.save_config(create_backup=False):
+                self.log(f"キー表示画像を付けて保存しました: {label} = "
+                         f"{relative}。実行中のゲームへ反映されます"
+                         "（同じパスの中身だけ差し替えた場合は"
+                         "再起動してください）。", "ok")
+            else:
+                self.log("キー表示画像を付けましたが、保存に失敗"
+                         "しました。", "warning")
+            self.refresh_inspector()
+        except Exception as error:  # noqa: BLE001 - 無言失敗を防ぐ
+            self.log(f"キー表示画像の取り込み失敗: {error}", "error")
+            messagebox.showerror("キー表示画像",
+                                 f"付けられませんでした。\n{error}")
+
+    def clear_key_icon(self, icon_id, label):
+        """キー表示画像の設定を外す（取り込んだ画像自体は残す）。"""
+        self.config.setdefault("ui", {}).setdefault(
+            "keyIcons", {})[icon_id] = ""
+        self.mark_dirty()
+        self.push_history()
+        self.save_config(create_backup=False)
+        self.log(f"キー表示画像を外しました: {label}。"
+                 "文字表示へ戻ります。", "ok")
+        self.refresh_inspector()
+
+    def _inspector_key_icons(self, parent):
+        body = self._section(parent, "キー表示／ボタン画像")
+        self._note(body, "タイトル／オプション／CONTROLS／確認ダイアログ／"
+                         "リザルトのキー記号ヒントへ、キーやボタンごとに"
+                         "画像を付けられます。未設定のキーは従来の"
+                         "キーキャップ風の文字表示になります。選んだ画像は"
+                         "assets/ui/key_icons へ取り込み、相対パスで"
+                         "保存します。変更は自動保存され、実行中の"
+                         "ゲームへ反映されます。")
+        self._number_row(body, "画像の高さ倍率",
+                         ("ui", "keyIconHeightScale"), 0.3, 3.0, 0.05)
+        icons = self.config.get("ui", {}).get("keyIcons") or {}
+        for icon_id, label in KEY_ICON_KEYS:
+            row = ttk.Frame(body, style="Panel.TFrame")
+            row.pack(fill=tk.X, pady=1)
+            ttk.Label(row, text=label, width=22).pack(side=tk.LEFT)
+            current = str(icons.get(icon_id) or "")
+            ttk.Label(row, text=current if current else "（文字表示）").pack(
+                side=tk.LEFT, fill=tk.X, expand=True)
+            ttk.Button(
+                row, text="画像を付ける",
+                command=lambda icon_id=icon_id, label=label:
+                    self.attach_key_icon(icon_id, label)).pack(side=tk.LEFT)
+            ttk.Button(
+                row, text="外す",
+                command=lambda icon_id=icon_id, label=label:
+                    self.clear_key_icon(icon_id, label)).pack(
+                        side=tk.LEFT, padx=2)
+
 
     def _inspector_ui(self, parent):
         body = self._section(parent, "UI全体")
