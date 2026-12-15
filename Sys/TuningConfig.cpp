@@ -1458,6 +1458,44 @@ TuningValues ValuesFromJson(const JsonValue& root)
         preview.isPlayTransition = ReadBool(
             blendPreview, "playTransition", preview.isPlayTransition);
     }
+    const JsonValue* options = FindChild(&root, "options");
+    values.options.masterVolume = ReadNumber(
+        options, "masterVolume", values.options.masterVolume, 0.0f, 1.0f);
+    values.options.bgmVolume = ReadNumber(
+        options, "bgmVolume", values.options.bgmVolume, 0.0f, 1.0f);
+    values.options.seVolume = ReadNumber(
+        options, "seVolume", values.options.seVolume, 0.0f, 1.0f);
+    values.options.keyJump =
+        ReadString(options, "keyJump", values.options.keyJump);
+    values.options.keyDash =
+        ReadString(options, "keyDash", values.options.keyDash);
+    values.options.keyCoinThrow =
+        ReadString(options, "keyCoinThrow", values.options.keyCoinThrow);
+    values.options.keyReload =
+        ReadString(options, "keyReload", values.options.keyReload);
+    values.options.keyCoinReload =
+        ReadString(options, "keyCoinReload", values.options.keyCoinReload);
+    values.options.keyLockOn =
+        ReadString(options, "keyLockOn", values.options.keyLockOn);
+    values.options.padJump = static_cast<int>(ReadNumber(
+        options, "padJump", static_cast<float>(values.options.padJump),
+        0.0f, 13.0f));
+    values.options.padDash = static_cast<int>(ReadNumber(
+        options, "padDash", static_cast<float>(values.options.padDash),
+        0.0f, 13.0f));
+    values.options.padCoinThrow = static_cast<int>(ReadNumber(
+        options, "padCoinThrow",
+        static_cast<float>(values.options.padCoinThrow), 0.0f, 13.0f));
+    values.options.padReload = static_cast<int>(ReadNumber(
+        options, "padReload", static_cast<float>(values.options.padReload),
+        0.0f, 13.0f));
+    values.options.padCoinReload = static_cast<int>(ReadNumber(
+        options, "padCoinReload",
+        static_cast<float>(values.options.padCoinReload), 0.0f, 13.0f));
+    values.options.padLockOn = static_cast<int>(ReadNumber(
+        options, "padLockOn", static_cast<float>(values.options.padLockOn),
+        0.0f, 13.0f));
+
     // 旧既定値のまま保存された設定だけ、新しいモデル寸法とカメラへ移す。
     // 1つでも手で変えた値があれば、その設定を尊重して触らない。
     const bool isLegacyScaleAndCamera =
@@ -1605,6 +1643,60 @@ bool TuningConfig::ReloadFromDisk()
         return false;
     }
     values_ = ValuesFromJson(root);
+    // ゲーム中オプションの保存（config/options.json）を上へ重ねる。
+    {
+        const std::filesystem::path optionsPath =
+            configPath_.parent_path() / "options.json";
+        std::ifstream optionsInput(optionsPath, std::ios::binary);
+        if (optionsInput) {
+            std::ostringstream optionsBuffer;
+            optionsBuffer << optionsInput.rdbuf();
+            std::string optionsText = optionsBuffer.str();
+            if (optionsText.size() >= 3 &&
+                static_cast<unsigned char>(optionsText[0]) == 0xEF &&
+                static_cast<unsigned char>(optionsText[1]) == 0xBB &&
+                static_cast<unsigned char>(optionsText[2]) == 0xBF) {
+                optionsText.erase(0, 3);
+            }
+            JsonValue optionsRoot;
+            JsonParser optionsParser(optionsText);
+            if (optionsParser.Parse(optionsRoot) &&
+                optionsRoot.type == JsonValue::Type::Object) {
+                const TuningValues saved = ValuesFromJson(optionsRoot);
+                const JsonValue* savedOptions =
+                    FindChild(&optionsRoot, "options");
+                if (savedOptions != nullptr) {
+                    values_.options = saved.options;
+                }
+                if (FindChild(&optionsRoot, "gameplay") != nullptr) {
+                    values_.gameplay.vibrationEnabled =
+                        saved.gameplay.vibrationEnabled;
+                    values_.gameplay.triggerStiffness =
+                        saved.gameplay.triggerStiffness;
+                }
+                if (FindChild(&optionsRoot, "camera") != nullptr) {
+                    values_.camera.mouseSensitivity =
+                        saved.camera.mouseSensitivity;
+                    values_.camera.stickYawSpeed =
+                        saved.camera.stickYawSpeed;
+                    values_.camera.stickPitchSpeed =
+                        saved.camera.stickPitchSpeed;
+                }
+                if (FindChild(&optionsRoot, "lights") != nullptr) {
+                    values_.lights.brightness = saved.lights.brightness;
+                }
+                if (FindChild(&optionsRoot, "shader") != nullptr) {
+                    values_.shader.motionBlurStrength =
+                        saved.shader.motionBlurStrength;
+                    values_.shader.bloomStrength =
+                        saved.shader.bloomStrength;
+                    values_.shader.depthOfFieldStrength =
+                        saved.shader.depthOfFieldStrength;
+                    values_.shader.vfxAmount = saved.shader.vfxAmount;
+                }
+            }
+        }
+    }
     DebugLog::Write(
         "TuningConfig: 読み込み path=%s brightness=%.2f shadow=%.2f "
         "ambient=%.2f\n",
@@ -1619,6 +1711,56 @@ bool TuningConfig::ReloadFromDisk()
         hasWriteTime_ = true;
     }
     return true;
+}
+
+void TuningConfig::SaveOptions() const
+{
+    std::filesystem::path optionsPath =
+        std::filesystem::path("config") / "options.json";
+    if (hasConfigPath_) {
+        optionsPath = configPath_.parent_path() / "options.json";
+    }
+    std::error_code error;
+    std::filesystem::create_directories(optionsPath.parent_path(), error);
+    std::ofstream output(optionsPath, std::ios::binary | std::ios::trunc);
+    if (!output) {
+        return;
+    }
+    const OptionsTuning& o = values_.options;
+    output << "{\n  \"options\": {\n"
+           << "    \"masterVolume\": " << o.masterVolume << ",\n"
+           << "    \"bgmVolume\": " << o.bgmVolume << ",\n"
+           << "    \"seVolume\": " << o.seVolume << ",\n"
+           << "    \"keyJump\": \"" << o.keyJump << "\",\n"
+           << "    \"keyDash\": \"" << o.keyDash << "\",\n"
+           << "    \"keyCoinThrow\": \"" << o.keyCoinThrow << "\",\n"
+           << "    \"keyReload\": \"" << o.keyReload << "\",\n"
+           << "    \"keyCoinReload\": \"" << o.keyCoinReload << "\",\n"
+           << "    \"keyLockOn\": \"" << o.keyLockOn << "\",\n"
+           << "    \"padJump\": " << o.padJump << ",\n"
+           << "    \"padDash\": " << o.padDash << ",\n"
+           << "    \"padCoinThrow\": " << o.padCoinThrow << ",\n"
+           << "    \"padReload\": " << o.padReload << ",\n"
+           << "    \"padCoinReload\": " << o.padCoinReload << ",\n"
+           << "    \"padLockOn\": " << o.padLockOn << "\n  },\n"
+           << "  \"gameplay\": { \"vibrationEnabled\": "
+           << (values_.gameplay.vibrationEnabled ? "true" : "false")
+           << ", \"triggerStiffness\": "
+           << values_.gameplay.triggerStiffness << " },\n"
+           << "  \"camera\": { \"mouseSensitivity\": "
+           << values_.camera.mouseSensitivity
+           << ", \"stickYawSpeed\": " << values_.camera.stickYawSpeed
+           << ", \"stickPitchSpeed\": " << values_.camera.stickPitchSpeed
+           << " },\n"
+           << "  \"lights\": { \"brightness\": "
+           << values_.lights.brightness << " },\n"
+           << "  \"shader\": { \"motionBlurStrength\": "
+           << values_.shader.motionBlurStrength
+           << ", \"bloomStrength\": " << values_.shader.bloomStrength
+           << ", \"depthOfFieldStrength\": "
+           << values_.shader.depthOfFieldStrength
+           << ", \"vfxAmount\": " << values_.shader.vfxAmount
+           << " }\n}\n";
 }
 
 std::string TuningConfig::ResolveAssetPath(const std::string& path) const

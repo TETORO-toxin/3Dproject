@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <string>
+
 /// @brief 接続されているゲームパッドの種類。
 enum class PadKind {
     None,        ///< 未接続。
@@ -56,6 +58,9 @@ struct InputState {
     bool isMenuUpPressed = false;
     /// @brief メニューの下移動がこのフレームで押されたか。
     bool isMenuDownPressed = false;
+    bool isMenuLeftPressed = false;
+    bool isMenuRightPressed = false;
+    bool isMouseRightPressed = false;
     /// @brief 戻る入力（X／Bボタン）がこのフレームで押されたか。
     bool isCancelPressed = false;
     /// @brief マウス左クリックがこのフレームで押されたか。
@@ -80,8 +85,25 @@ struct InputState {
 /// @brief 入力デバイスをポーリングし、前フレーム状態からエッジを判定する。
 /// @details 前フレーム状態を所有することで、隠れた静的状態を持たず、
 ///          シーン遷移時に Reset でエッジを持ち越さないようにできる。
+/// @brief キーコンフィグの割り当て。ゲーム中オプションで変更する。
+struct InputBindings {
+    std::string keyJump = "Space";
+    std::string keyDash = "Shift";
+    std::string keyCoinThrow = "F";
+    std::string keyReload = "R";
+    std::string keyCoinReload = "G";
+    std::string keyLockOn = "Q";
+    int padJump = 1;
+    int padDash = 2;
+    int padCoinThrow = 4;
+    int padReload = 0;
+    int padCoinReload = 5;
+    int padLockOn = 3;
+};
+
 class InputPoller {
 public:
+    void SetBindings(const InputBindings& bindings) { bindings_ = bindings; }
     /// @brief 現在の入力を1回だけ読み取る。
     /// @return このフレームの入力状態。
     /// @param shootTriggerThreshold 射撃トリガー（R2／RT）の発射しきい値。
@@ -108,6 +130,10 @@ private:
     bool wasConfirmHeld_ = false;
     bool wasMenuUpHeld_ = false;
     bool wasMenuDownHeld_ = false;
+    bool wasMenuLeftHeld_ = false;
+    bool wasMenuRightHeld_ = false;
+    bool wasMouseRightHeld_ = false;
+    InputBindings bindings_;
     bool wasCancelHeld_ = false;
     bool wasMouseLeftHeld_ = false;
     bool wasMuteHeld_ = false;

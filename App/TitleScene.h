@@ -26,6 +26,7 @@ enum class GameMode {
 enum class TitleAction {
     None,
     StartLoading, ///< モードが決定し、ロード開始を求める。
+    ExitGame,     ///< タイトルの「終了」が選ばれた。
 };
 
 /// @brief タイトル画面。

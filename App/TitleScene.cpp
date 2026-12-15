@@ -396,13 +396,17 @@ TitleAction TitleScene::Update(float deltaTime, const InputState& input)
     }
     case State::MainMenu: {
         const int hoverIndex =
-            HitTestMenuItem(mainMenuRects_.data(), 2, input.mouseX, input.mouseY);
+            HitTestMenuItem(mainMenuRects_.data(), 3, input.mouseX, input.mouseY);
         if (hoverIndex >= 0 && hoverIndex != mainMenuIndex_) {
             mainMenuIndex_ = hoverIndex;
             PlayMenuMoveSound();
         }
-        if (input.isMenuUpPressed || input.isMenuDownPressed) {
-            mainMenuIndex_ = (mainMenuIndex_ + 1) % 2;
+        if (input.isMenuUpPressed) {
+            mainMenuIndex_ = (mainMenuIndex_ + 2) % 3;
+            PlayMenuMoveSound();
+        }
+        if (input.isMenuDownPressed) {
+            mainMenuIndex_ = (mainMenuIndex_ + 1) % 3;
             PlayMenuMoveSound();
         }
         if (isMenuReady && isConfirm) {
@@ -411,6 +415,9 @@ TitleAction TitleScene::Update(float deltaTime, const InputState& input)
                 audioManager_->Play(SoundEffect::CoinHit, 0.7f);
             }
             SpawnSparks(VGet(0.0f, 1.8f, 0.0f), 36, 4.0f);
+            if (mainMenuIndex_ == 2) {
+                return TitleAction::ExitGame;
+            }
             transitionDirection_ = 1;
             SetState(mainMenuIndex_ == 0 ? State::ModeSelect : State::Controls);
         }
@@ -862,15 +869,15 @@ void TitleScene::DrawOverlay()
             const float menuRate = ClampRate(
                 (stateSeconds_ - 1.15f * introTimeScale) /
                 (0.6f * introTimeScale));
-            const char* labels[] = {"START", "CONTROLS"};
-            DrawMenuItems(centerX, layout.Scale(468.0f), menuRate, labels, 2,
+            const char* labels[] = {"START", "CONTROLS", "終了"};
+            DrawMenuItems(centerX, layout.Scale(468.0f), menuRate, labels, 3,
                           mainMenuIndex_, mainMenuRects_.data());
         }
         break;
     }
     case State::MainMenu: {
-        const char* labels[] = {"START", "CONTROLS"};
-        DrawMenuItems(centerX, layout.Scale(468.0f), transitionRate_, labels, 2,
+        const char* labels[] = {"START", "CONTROLS", "終了"};
+        DrawMenuItems(centerX, layout.Scale(468.0f), transitionRate_, labels, 3,
                       mainMenuIndex_, mainMenuRects_.data());
         UiDraw::DrawText(centerX, footerY,
                          "W/S or CLICK : SELECT      ENTER : CONFIRM",
@@ -945,6 +952,7 @@ void TitleScene::DrawOverlay()
             "構える／撃つ　L2長押し／R2（右クリック／左クリック）",
             "コイン投げ　L1連打　コインリロード　R1（F連打／G）",
             "リロード　□　ロックオン　△・R3　ダッシュ　○・L3（長押し）　ジャンプ　×",
+            "オプション　Optionsボタン（PCはESCキー）　ゲーム中に開ける",
             "",
             "遊び方",
             "1. L1を連打した枚数のコインをまとめて投げる",

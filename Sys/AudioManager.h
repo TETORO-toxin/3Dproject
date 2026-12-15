@@ -111,6 +111,8 @@ public:
     /// @brief マスター音量を設定する（0.0〜1.0）。
     void SetMasterVolume(float volume);
     float GetMasterVolume() const { return masterVolume_; }
+    /// @brief 全体・BGM・SEの音量（各0.0〜1.0）をまとめて設定する。
+    void SetVolumes(float master, float bgm, float se);
 
 private:
     /// @brief 効果音1種類分のボイスプール。
@@ -135,6 +137,8 @@ private:
     bool isInitialized_ = false;
     bool isMuted_ = false;
     float masterVolume_ = 0.8f;
+    float bgmVolume_ = 1.0f;
+    float seVolume_ = 1.0f;
     float elapsedSeconds_ = 0.0f;
 
     // タイトル用と戦闘用は同じ進行で同期再生し、音量だけで切り替える。

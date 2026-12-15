@@ -618,6 +618,27 @@ struct AnimatorTuning {
     }
 };
 
+/// @brief ゲーム中オプションで変える音量とキーコンフィグ。
+/// @details キー名は "Space" "Shift" "F" 等、パッドはDualSenseの
+///          ボタン番号（0 □、1 ×、2 ○、3 △、4 L1、5 R1、10 L3、11 R3）。
+struct OptionsTuning {
+    float masterVolume = 0.8f;
+    float bgmVolume = 1.0f;
+    float seVolume = 1.0f;
+    std::string keyJump = "Space";
+    std::string keyDash = "Shift";
+    std::string keyCoinThrow = "F";
+    std::string keyReload = "R";
+    std::string keyCoinReload = "G";
+    std::string keyLockOn = "Q";
+    int padJump = 1;
+    int padDash = 2;
+    int padCoinThrow = 4;
+    int padReload = 0;
+    int padCoinReload = 5;
+    int padLockOn = 3;
+};
+
 /// @brief 設定ファイル全体。既定値は従来の見た目・挙動と一致する。
 struct TuningValues {
     PlayerTuning player;
@@ -642,6 +663,7 @@ struct TuningValues {
     LoadingTuning loading;
     GameplayTuning gameplay;
     AnimatorTuning animator;
+    OptionsTuning options;
 };
 
 /// @brief `config/tuning.json` の読み込みと実行中の再読み込み。
@@ -661,6 +683,14 @@ public:
 
     /// @brief 現在の設定値。
     const TuningValues& GetValues() const { return values_; }
+
+    /// @brief ゲーム中オプションが値を書き換えるための参照。
+    TuningValues& GetMutableValues() { return values_; }
+
+    /// @brief オプションで変えた値を config/options.json へ保存する。
+    /// @details tuning.json はエディタが管理するため上書きせず、
+    ///          同じキー名の options.json を読み込み時に上へ重ねる。
+    void SaveOptions() const;
 
     /// @brief 相対パスを設定ファイルのある場所基準で解決する。
     /// @details 実行フォルダが違っても、エディタで取り込んだ
