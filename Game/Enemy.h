@@ -82,7 +82,8 @@ public:
                 float playerCapsuleRadius = 0.45f);
 
     /// @brief モデルを描画する。読み込み失敗時はワイヤーフレームで代替する。
-    void Draw() const;
+    /// @param isMonochrome WIPEOUT演出中など、白黒映画のようなモノクロで描くか。
+    void Draw(bool isMonochrome = false) const;
 
     /// @brief プレビュー用にアニメーションを切り替えて進める。
     /// @param animationIndex 0=Idle、1=Move、2=Attack。-1なら現在のまま進める。

@@ -720,7 +720,7 @@ void AddForwardPrism(PolygonBuffer& buffer, const VECTOR& startCenter,
 
 } // namespace
 
-void Player::Draw() const
+void Player::Draw(bool isMonochrome) const
 {
     const PlayerTuning& tuning = tuningConfig_->GetValues().player;
     const int drawAlpha = CalculateDrawAlpha(
@@ -764,6 +764,11 @@ void Player::Draw() const
         SetUseBackCulling(FALSE);
         SceneLighting::ApplyModelShadowFloor(baseModelHandle_,
                                              tuningConfig_->GetValues());
+        // WIPEOUT中は白黒映画のように、明暗を残したモノクロで描く。
+        // 輪郭光の加算描画も含め、破棄時に元の色へ戻る。
+        const SceneLighting::ScopedModelMonochrome monochrome(
+            isMonochrome ? baseModelHandle_ : -1);
+        (void)monochrome; // 破棄時に元の色へ戻すための保持。
         // 輪郭光の近似。わずかに拡大した像を薄く加算し、
         // 暗い背景でもシルエットが読めるようにする。
         const float rimStrength = std::clamp(
@@ -1533,7 +1538,7 @@ VECTOR Player::GetMuzzlePosition() const
     return muzzle;
 }
 
-void Player::DrawCombatEffects() const
+void Player::DrawCombatEffects(bool isMonochrome) const
 {
     const GunTuning& gunTuning = tuningConfig_->GetValues().gun;
     const GunTransform gunTransform = GetGunTransform();
@@ -1570,6 +1575,10 @@ void Player::DrawCombatEffects() const
         MV1SetMatrix(gunModelHandle_, gunMatrix);
         SceneLighting::ApplyModelShadowFloor(gunModelHandle_,
                                              tuningConfig_->GetValues());
+        // 銃もプレイヤー側として、WIPEOUT中はモノクロで描く。
+        const SceneLighting::ScopedModelMonochrome monochrome(
+            isMonochrome ? gunModelHandle_ : -1);
+        (void)monochrome; // 破棄時に元の色へ戻すための保持。
         MV1DrawModel(gunModelHandle_);
     } else {
 
@@ -1577,7 +1586,8 @@ void Player::DrawCombatEffects() const
     gunBuffer.Clear();
     const COLOR_U8 gunMetal = MakeColor(52, 58, 72);
     const COLOR_U8 gunDark = MakeColor(30, 34, 44);
-    const COLOR_U8 gunAccent = MakeColor(232, 170, 58);
+    const COLOR_U8 gunAccent = isMonochrome ? MakeColor(196, 196, 196)
+                                            : MakeColor(232, 170, 58);
 
     // 本体、レール、ハンドガード、ストック。
     AddOrientedBox(gunBuffer, gunPoint(0.38f, 1.44f, 0.38f), right, up, forward,

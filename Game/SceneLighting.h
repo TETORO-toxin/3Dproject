@@ -3,6 +3,9 @@
 
 #pragma once
 
+#include <utility>
+#include <vector>
+
 #include "DxLib.h"
 
 struct TuningValues;
@@ -40,6 +43,34 @@ void EndShadowPass();
 /// @param modelHandle 対象のモデルハンドル。
 /// @param tuning 現在の設定値（lights.shadowFloor を使う）。
 void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning);
+
+/// @brief モデルを白黒映画のようなモノクロで描くための一時差し替え。
+/// @details テクスチャは彩度だけを落とした複製へ差し替え、マテリアル色は
+///          輝度を保った灰色へ寄せる。単色で塗りつぶさないため、テクスチャの
+///          明暗とライティングの陰影・階調はそのまま残る。破棄時に元の
+///          テクスチャとマテリアル色へ必ず戻すので、演出をスキップしても
+///          色が残らない。複製テクスチャは初回だけ作って使い回す。
+class ScopedModelMonochrome {
+public:
+    explicit ScopedModelMonochrome(int modelHandle);
+    ~ScopedModelMonochrome();
+
+    ScopedModelMonochrome(const ScopedModelMonochrome&) = delete;
+    ScopedModelMonochrome& operator=(const ScopedModelMonochrome&) = delete;
+
+private:
+    struct MaterialColors {
+        COLOR_F diffuse;
+        COLOR_F ambient;
+        COLOR_F specular;
+        COLOR_F emissive;
+    };
+
+    int modelHandle_ = -1;
+    std::vector<MaterialColors> originalMaterials_;
+    // テクスチャ番号と元のグラフィックハンドルの組。
+    std::vector<std::pair<int, int>> originalTextures_;
+};
 
 /// @brief 影を受ける描画の開始・終了。モデルとステージ不透明面で使う。
 /// @details 有効時はライティング計算とシャドウマップ適用を入れ、
