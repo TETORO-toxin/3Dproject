@@ -3595,9 +3595,9 @@
         "sourcePath": "assets/models/imported/player_animations/Reloading_mixamo.fbx"
       },
       "dash": {
-        "path": "",
-        "durationSeconds": 0.8,
-        "sourcePath": ""
+        "path": "assets/models/imported/player_animations/Fast_Run_dash.mv1",
+        "durationSeconds": 0.7,
+        "sourcePath": "assets/models/imported/player_animations/Fast_Run_mixamo.fbx"
       }
     }
   },
@@ -4790,14 +4790,6 @@
     "showFps": false
   },
   "animator": {
-    "blendPreview": {
-      "enabled": false,
-      "target": "player",
-      "fromState": "idle",
-      "toState": "move",
-      "blendRate": 0.5,
-      "playTransition": false
-    },
     "player": {
       "moveInputThreshold": 0.01,
       "dodgeEnabled": true,
@@ -4979,6 +4971,14 @@
           "rootMotionVertical": false
         }
       }
+    },
+    "blendPreview": {
+      "enabled": false,
+      "target": "player",
+      "fromState": "idle",
+      "toState": "move",
+      "blendRate": 0.5,
+      "playTransition": false
     }
   },
   "shader": {
