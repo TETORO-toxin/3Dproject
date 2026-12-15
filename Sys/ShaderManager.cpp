@@ -657,8 +657,10 @@ void ShaderManager::CompositeWorld()
                 shader.depthOfFieldEnabled
                     ? aimAmount_ * shader.depthOfFieldStrength
                     : 0.0f;
+            // 品質0（軽量）ではモーションブラーを切る。
             parameters->motionBlur =
-                shader.motionBlurEnabled
+                shader.motionBlurEnabled &&
+                        std::min(shader.quality, autoQualityLevel_) >= 1
                     ? motionAmount_ * shader.motionBlurStrength
                     : 0.0f;
             UpdateShaderConstantBuffer(constantBufferHandle_);
@@ -700,7 +702,8 @@ void ShaderManager::CompositeWorld()
         DrawDepthOfField(width, height,
                          aimAmount_ * shader.depthOfFieldStrength);
     }
-    if (shader.motionBlurEnabled) {
+    if (shader.motionBlurEnabled &&
+        std::min(shader.quality, autoQualityLevel_) >= 1) {
         DrawMotionAfterimage(width, height,
                              motionAmount_ * shader.motionBlurStrength);
     }
@@ -804,9 +807,16 @@ void ShaderManager::DrawMotionAfterimage(int width, int height,
         return;
     }
     if (strength > 0.01f) {
-        SetDrawBlendMode(DX_BLENDMODE_ADD,
-                         ToAlpha(std::clamp(strength, 0.0f, 1.0f) * 0.35f));
-        DrawExtendGraph(0, 0, width, height, previousScreenHandle_, FALSE);
+        const float amount = std::clamp(strength, 0.0f, 1.0f);
+        // 前フレーム像を中心から少し拡大して重ね、放射方向へ流れる
+        // 速度感にする。カメラ回転・ダッシュ・カット切り替えで効く。
+        const int expandX =
+            static_cast<int>(amount * static_cast<float>(width) * 0.012f);
+        const int expandY =
+            static_cast<int>(amount * static_cast<float>(height) * 0.012f);
+        SetDrawBlendMode(DX_BLENDMODE_ADD, ToAlpha(amount * 0.35f));
+        DrawExtendGraph(-expandX, -expandY, width + expandX,
+                        height + expandY, previousScreenHandle_, FALSE);
         SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
     }
     // 次フレーム用に現在の世界像を保存する。
