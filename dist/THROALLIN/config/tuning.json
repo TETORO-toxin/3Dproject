@@ -12,8 +12,10 @@
     "moveSpeed": 9.6,
     "aimingMoveSpeed": 8.6,
     "jumpVelocity": 10.5,
-    "dodgeSpeed": 24.0,
-    "dodgeDurationSeconds": 0.24,
+    "dashSpeedScale": 1.55,
+    "aimUpperYawOffsetDegrees": 25.0,
+    "aimUpperPitchScale": 0.55,
+    "aimUpperTwistLimitDegrees": 60.0,
     "maxHitPoints": 100.0,
     "capsuleRadius": 0.42,
     "capsuleHeight": 1.8,
@@ -1895,16 +1897,16 @@
             "J_Sec_Hair3_04",
             "J_Sec_Hair3_04_end"
           ],
-          "stiffness": 1.5,
-          "dragPower": 0.6,
-          "gravityPower": 0.5,
+          "stiffness": 1.875,
+          "dragPower": 0.7499999999999999,
+          "gravityPower": 0.4,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.00371750677,
-          "angleLimitDegrees": 45.0,
+          "angleLimitDegrees": 36.0,
           "colliders": [
             {
               "bone": "J_Bip_C_Head",
@@ -2061,16 +2063,16 @@
             "J_Sec_Hair3_03",
             "J_Sec_Hair3_03_end"
           ],
-          "stiffness": 1.5,
-          "dragPower": 0.6,
-          "gravityPower": 0.5,
+          "stiffness": 1.875,
+          "dragPower": 0.7499999999999999,
+          "gravityPower": 0.4,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.00371751,
-          "angleLimitDegrees": 45.0,
+          "angleLimitDegrees": 36.0,
           "colliders": [
             {
               "bone": "J_Bip_C_Head",
@@ -2227,16 +2229,16 @@
             "J_Sec_Hair3_02",
             "J_Sec_Hair3_02_end"
           ],
-          "stiffness": 1.5,
-          "dragPower": 0.6,
-          "gravityPower": 0.5,
+          "stiffness": 1.875,
+          "dragPower": 0.7499999999999999,
+          "gravityPower": 0.4,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.0037175098,
-          "angleLimitDegrees": 45.0,
+          "angleLimitDegrees": 36.0,
           "colliders": [
             {
               "bone": "J_Bip_C_Head",
@@ -2393,16 +2395,16 @@
             "J_Sec_Hair3_01",
             "J_Sec_Hair3_01_end"
           ],
-          "stiffness": 1.5,
-          "dragPower": 0.6,
-          "gravityPower": 0.5,
+          "stiffness": 1.875,
+          "dragPower": 0.7499999999999999,
+          "gravityPower": 0.4,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.00371751,
-          "angleLimitDegrees": 45.0,
+          "angleLimitDegrees": 36.0,
           "colliders": [
             {
               "bone": "J_Bip_C_Head",
@@ -2559,16 +2561,16 @@
             "J_Sec_Hair3_05",
             "J_Sec_Hair3_05_end"
           ],
-          "stiffness": 1.5,
-          "dragPower": 0.6,
-          "gravityPower": 0.5,
+          "stiffness": 1.875,
+          "dragPower": 0.7499999999999999,
+          "gravityPower": 0.4,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.00371751026,
-          "angleLimitDegrees": 45.0,
+          "angleLimitDegrees": 36.0,
           "colliders": [
             {
               "bone": "J_Bip_C_Head",
@@ -2727,16 +2729,16 @@
             "J_Sec_Hair5_06",
             "J_Sec_Hair5_06_end"
           ],
-          "stiffness": 1.5,
-          "dragPower": 0.6,
-          "gravityPower": 0.5,
+          "stiffness": 1.875,
+          "dragPower": 0.7499999999999999,
+          "gravityPower": 0.4,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.0148700308,
-          "angleLimitDegrees": 45.0,
+          "angleLimitDegrees": 36.0,
           "colliders": [
             {
               "bone": "J_Bip_C_Head",
@@ -2895,16 +2897,16 @@
             "J_Sec_Hair5_07",
             "J_Sec_Hair5_07_end"
           ],
-          "stiffness": 1.5,
-          "dragPower": 0.6,
-          "gravityPower": 0.5,
+          "stiffness": 1.875,
+          "dragPower": 0.7499999999999999,
+          "gravityPower": 0.4,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.0148700448,
-          "angleLimitDegrees": 45.0,
+          "angleLimitDegrees": 36.0,
           "colliders": [
             {
               "bone": "J_Bip_C_Head",
@@ -3063,16 +3065,16 @@
             "J_Sec_Hair5_08",
             "J_Sec_Hair5_08_end"
           ],
-          "stiffness": 1.5,
-          "dragPower": 0.6,
-          "gravityPower": 0.5,
+          "stiffness": 1.875,
+          "dragPower": 0.7499999999999999,
+          "gravityPower": 0.4,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.0148700308,
-          "angleLimitDegrees": 45.0,
+          "angleLimitDegrees": 36.0,
           "colliders": [
             {
               "bone": "J_Bip_C_Head",
@@ -3229,16 +3231,16 @@
             "J_Sec_Hair3_09",
             "J_Sec_Hair3_09_end"
           ],
-          "stiffness": 1.5,
-          "dragPower": 0.6,
-          "gravityPower": 0.5,
+          "stiffness": 1.875,
+          "dragPower": 0.7499999999999999,
+          "gravityPower": 0.4,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.00371750724,
-          "angleLimitDegrees": 45.0,
+          "angleLimitDegrees": 36.0,
           "colliders": [
             {
               "bone": "J_Bip_C_Head",
@@ -3395,16 +3397,16 @@
             "J_Sec_Hair3_10",
             "J_Sec_Hair3_10_end"
           ],
-          "stiffness": 1.5,
-          "dragPower": 0.6,
-          "gravityPower": 0.5,
+          "stiffness": 1.875,
+          "dragPower": 0.7499999999999999,
+          "gravityPower": 0.4,
           "gravityDirection": {
             "x": 0.0,
             "y": -1.0,
             "z": 0.0
           },
           "hitRadius": 0.00371750677,
-          "angleLimitDegrees": 45.0,
+          "angleLimitDegrees": 36.0,
           "colliders": [
             {
               "bone": "J_Bip_C_Head",
@@ -3594,6 +3596,11 @@
         "path": "assets/models/imported/player_animations/Reloading_reload.mv1",
         "durationSeconds": 4.3,
         "sourcePath": "assets/models/imported/player_animations/Reloading_mixamo.fbx"
+      },
+      "dash": {
+        "path": "assets/models/imported/player_animations/Fast_Run_dash.mv1",
+        "durationSeconds": 0.7,
+        "sourcePath": "assets/models/imported/player_animations/Fast_Run_mixamo.fbx"
       }
     }
   },
@@ -3719,7 +3726,7 @@
     "spreadConvergencePerSecond": 2.8,
     "spreadBloomPerShotDegrees": 0.55,
     "moveSpreadDegrees": 1.4,
-    "recoilStrength": 1.0
+    "recoilStrength": 1.5104166666666665
   },
   "camera": {
     "normalDistance": 9.5,
@@ -4359,8 +4366,11 @@
     "pointLightRange": 30.0,
     "brightness": 1.15,
     "shadowStrength": 0.3,
+    "shadowFloor": 0.45,
     "modelRimLightStrength": 0.8958333333333333,
-    "textureFilterEnabled": true
+    "textureFilterEnabled": true,
+    "materialSpecularStrength": 0.45,
+    "materialRoughness": 0.55
   },
   "spawnPoints": [
     {
@@ -4473,7 +4483,7 @@
       "hasShadow": true
     },
     "captionFont": {
-      "fontFamily": "",
+      "fontFamily": "Yu Gothic UI",
       "sizeScale": 1.0,
       "thicknessScale": 1.0,
       "outlineWidth": 0.0,
@@ -4713,7 +4723,43 @@
         "fontFamily": "",
         "fontSizeScale": 1.0
       }
-    }
+    },
+    "keyIcons": {
+      "psCross": "",
+      "psCircle": "",
+      "psTriangle": "",
+      "psSquare": "",
+      "psL1": "",
+      "psR1": "",
+      "psL1R1": "",
+      "psL2": "",
+      "psR2": "",
+      "psL3": "",
+      "psR3": "",
+      "psOptions": "",
+      "psCreate": "",
+      "psDpad": "",
+      "psDpadLeftRight": "",
+      "psTouchpad": "",
+      "keyEnter": "",
+      "keyEsc": "",
+      "keyArrowsUpDown": "",
+      "keyArrowsLeftRight": "",
+      "keyQE": "",
+      "keySpace": "",
+      "keyShift": "",
+      "keyF": "",
+      "keyR": "",
+      "keyG": "",
+      "keyQ": "",
+      "keyWasd": "",
+      "mouseClick": "",
+      "mouseTabClick": "",
+      "mouseRightClick": "",
+      "mouseHover": "",
+      "mouseWheel": ""
+    },
+    "keyIconHeightScale": 1.0
   },
   "title": {
     "logoPath": "",
@@ -4772,8 +4818,32 @@
     "scorePerCombo": 100,
     "hitStopScale": 1.0,
     "shakeScale": 1.0,
+    "shootTriggerThreshold": 0.9,
+    "footstepVibrationScale": 0,
+    "coinThrowVibrationScale": 1.0,
+    "triggerStiffness": 1.4027777777777777,
+    "vibrationEnabled": true,
+    "vibrationGain": 1.0,
+    "vibrationPreset": "standard",
     "showDebugHud": false,
     "showFps": false
+  },
+  "options": {
+    "masterVolume": 0.8,
+    "bgmVolume": 1.0,
+    "seVolume": 1.0,
+    "keyJump": "Space",
+    "keyDash": "Shift",
+    "keyCoinThrow": "F",
+    "keyReload": "R",
+    "keyCoinReload": "G",
+    "keyLockOn": "Q",
+    "padJump": 1,
+    "padDash": 2,
+    "padCoinThrow": 4,
+    "padReload": 0,
+    "padCoinReload": 5,
+    "padLockOn": 3
   },
   "animator": {
     "player": {
@@ -4783,6 +4853,7 @@
       "aimEnabled": true,
       "attackEnabled": true,
       "moveEnabled": true,
+      "dashEnabled": true,
       "states": {
         "idle": {
           "blendSeconds": 0.139,
@@ -4817,7 +4888,7 @@
           "rootMotionVertical": false
         },
         "aim": {
-          "blendSeconds": 0.139,
+          "blendSeconds": 0.1,
           "playbackSpeed": 1.0,
           "loop": false,
           "rootMotion": false,
@@ -4855,6 +4926,14 @@
           "rootMotion": false,
           "rootMotionScale": 1.0,
           "rootMotionVertical": false
+        },
+        "dash": {
+          "blendSeconds": 0.12,
+          "playbackSpeed": 1.0,
+          "loop": true,
+          "rootMotion": false,
+          "rootMotionScale": 1.0,
+          "rootMotionVertical": false
         }
       }
     },
@@ -4865,6 +4944,7 @@
       "aimEnabled": true,
       "attackEnabled": true,
       "moveEnabled": true,
+      "dashEnabled": true,
       "states": {
         "idle": {
           "blendSeconds": 0.0,
@@ -4937,8 +5017,24 @@
           "rootMotion": false,
           "rootMotionScale": 1.0,
           "rootMotionVertical": false
+        },
+        "dash": {
+          "blendSeconds": 0.0,
+          "playbackSpeed": 1.0,
+          "loop": true,
+          "rootMotion": true,
+          "rootMotionScale": 1.0,
+          "rootMotionVertical": false
         }
       }
+    },
+    "blendPreview": {
+      "enabled": false,
+      "target": "player",
+      "fromState": "idle",
+      "toState": "move",
+      "blendRate": 0.5,
+      "playTransition": false
     }
   },
   "shader": {
@@ -4976,6 +5072,17 @@
     "styleEffectStrength": 1.0,
     "titleEffectStrength": 1.0,
     "vfxAmount": 1.0,
+    "wipeoutStrength": 1.0,
+    "wipeoutTextColor": {
+      "red": 255,
+      "green": 196,
+      "blue": 24
+    },
+    "wipeoutOutlineColor": {
+      "red": 24,
+      "green": 30,
+      "blue": 30
+    },
     "justInvertStrength": 1.0,
     "toneMappingEnabled": true,
     "exposure": 1.0,
