@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <string>
 #include <unordered_map>
 
 #include "../Sys/DebugLog.h"
@@ -292,6 +293,117 @@ void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning)
             GetColorF(std::max(original.r, floorValue),
                       std::max(original.g, floorValue),
                       std::max(original.b, floorValue), original.a));
+    }
+}
+
+namespace {
+
+/// @brief 色の輝度を保ったまま彩度だけを落とした灰色にする。
+/// @details 白黒映画のように明暗の階調を残すため、単色へ置き換えず
+///          各色の輝度（Rec.709）をそのまま灰色の明るさにする。
+COLOR_F ToMonochromeColor(const COLOR_F& color)
+{
+    const float luminance = std::clamp(
+        0.2126f * color.r + 0.7152f * color.g + 0.0722f * color.b,
+        0.0f, 1.0f);
+    return GetColorF(luminance, luminance, luminance, color.a);
+}
+
+/// @brief 彩度だけを落としたテクスチャ複製を返す。失敗時は-1。
+/// @details 明暗は元のテクスチャのまま残るため、影やハイライトの
+///          階調が消えない。複製は初回だけ作ってキャッシュし、
+///          演出のたびに作り直さない。失敗したものも覚えて再試行しない。
+int GetMonochromeTexture(int originalGraphHandle, const char* textureName)
+{
+    static std::unordered_map<std::string, int> monochromeCache;
+    int width = 0;
+    int height = 0;
+    if (originalGraphHandle == -1 ||
+        GetGraphSize(originalGraphHandle, &width, &height) != 0 ||
+        width <= 0 || height <= 0) {
+        return -1;
+    }
+    const std::string key = std::to_string(originalGraphHandle) + "|" +
+                            (textureName != nullptr ? textureName : "") +
+                            "|" + std::to_string(width) + "x" +
+                            std::to_string(height);
+    const auto found = monochromeCache.find(key);
+    if (found != monochromeCache.end()) {
+        return found->second;
+    }
+    int monochromeHandle = MakeScreen(width, height, TRUE);
+    if (monochromeHandle != -1 &&
+        GraphFilterBlt(originalGraphHandle, monochromeHandle,
+                       DX_GRAPH_FILTER_HSB, 0, 0, -255, 0) != 0) {
+        DeleteGraph(monochromeHandle);
+        monochromeHandle = -1;
+    }
+    if (monochromeHandle == -1) {
+        DebugLog::Write(
+            "Lighting: モノクロ用テクスチャ複製に失敗したため元の色で描きます\n");
+    }
+    monochromeCache.emplace(key, monochromeHandle);
+    return monochromeHandle;
+}
+
+} // namespace
+
+ScopedModelMonochrome::ScopedModelMonochrome(int modelHandle)
+    : modelHandle_(modelHandle)
+{
+    if (modelHandle_ == -1) {
+        return;
+    }
+    const int materialCount = MV1GetMaterialNum(modelHandle_);
+    originalMaterials_.reserve(
+        static_cast<size_t>(std::max(materialCount, 0)));
+    for (int index = 0; index < materialCount; ++index) {
+        MaterialColors original;
+        original.diffuse = MV1GetMaterialDifColor(modelHandle_, index);
+        original.ambient = MV1GetMaterialAmbColor(modelHandle_, index);
+        original.specular = MV1GetMaterialSpcColor(modelHandle_, index);
+        original.emissive = MV1GetMaterialEmiColor(modelHandle_, index);
+        originalMaterials_.push_back(original);
+        // 影の下限で付けた環境光も含め、輝度を保った灰色へ寄せる。
+        MV1SetMaterialDifColor(modelHandle_, index,
+                               ToMonochromeColor(original.diffuse));
+        MV1SetMaterialAmbColor(modelHandle_, index,
+                               ToMonochromeColor(original.ambient));
+        MV1SetMaterialSpcColor(modelHandle_, index,
+                               ToMonochromeColor(original.specular));
+        MV1SetMaterialEmiColor(modelHandle_, index,
+                               ToMonochromeColor(original.emissive));
+    }
+    const int textureCount = MV1GetTextureNum(modelHandle_);
+    for (int index = 0; index < textureCount; ++index) {
+        const int originalGraphHandle =
+            MV1GetTextureGraphHandle(modelHandle_, index);
+        const int monochromeHandle = GetMonochromeTexture(
+            originalGraphHandle, MV1GetTextureName(modelHandle_, index));
+        if (monochromeHandle == -1) {
+            continue;
+        }
+        originalTextures_.emplace_back(index, originalGraphHandle);
+        MV1SetTextureGraphHandle(modelHandle_, index, monochromeHandle);
+    }
+}
+
+ScopedModelMonochrome::~ScopedModelMonochrome()
+{
+    if (modelHandle_ == -1) {
+        return;
+    }
+    // 演出終了・スキップのどちらでも元の色へ確実に戻す。
+    for (const auto& texture : originalTextures_) {
+        MV1SetTextureGraphHandle(modelHandle_, texture.first, texture.second);
+    }
+    for (size_t index = 0; index < originalMaterials_.size(); ++index) {
+        const MaterialColors& original = originalMaterials_[index];
+        const int materialIndex = static_cast<int>(index);
+        MV1SetMaterialDifColor(modelHandle_, materialIndex, original.diffuse);
+        MV1SetMaterialAmbColor(modelHandle_, materialIndex, original.ambient);
+        MV1SetMaterialSpcColor(modelHandle_, materialIndex, original.specular);
+        MV1SetMaterialEmiColor(modelHandle_, materialIndex, original.emissive);
     }
 }
 

@@ -111,7 +111,8 @@ public:
     bool TakeDamage(float damage);
 
     /// @brief プレイヤーモデルを描画する。カメラが近すぎる場合はフェードする。
-    void Draw() const;
+    /// @param isMonochrome WIPEOUT演出中など、白黒映画のようなモノクロで描くか。
+    void Draw(bool isMonochrome = false) const;
 
     /// @brief 飛行中のコインと反射ガイドを描画する。
     void DrawCoins() const;
@@ -119,7 +120,8 @@ public:
     void DrawCoinMarkers() const;
 
     /// @brief 銃、弾道、マズルフラッシュ、破片、ダメージ表示を描画する。
-    void DrawCombatEffects() const;
+    /// @param isMonochrome 銃モデルもプレイヤー側としてモノクロで描くか。
+    void DrawCombatEffects(bool isMonochrome = false) const;
 
     /// @brief 移動方向の基準になるカメラを借用する。
     void SetCamera(CameraRig* camera) { camera_ = camera; }

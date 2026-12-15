@@ -2590,17 +2590,20 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
         // WIPEOUT文字のレイヤーはステージ・敵より前、プレイヤーより
         // 後ろ。敵を全て描いてから文字を重ね、最後にプレイヤーを
         // 描くことで、プレイヤーが文字の手前に立つ見た目にする。
+        // 敵とプレイヤーは白黒映画のようなモノクロで描く。文字の
+        // レイヤー（ステージ・敵 → 文字 → プレイヤー）は維持し、
+        // プレイヤーは文字の手前で灰色に見える。銃もプレイヤー側。
         SceneLighting::SetReceiverEnabled(true);
         for (size_t i = 0; i < enemyDrawCount; ++i) {
-            enemyDrawInfos[i].enemy->Draw();
+            enemyDrawInfos[i].enemy->Draw(true);
         }
         SceneLighting::SetReceiverEnabled(false);
         DrawWipeoutTextLayer();
         SceneLighting::SetReceiverEnabled(true);
-        player_->Draw();
+        player_->Draw(true);
         SceneLighting::SetReceiverEnabled(false);
         player_->DrawCoins();
-        player_->DrawCombatEffects();
+        player_->DrawCombatEffects(true);
     } else {
         SceneLighting::SetReceiverEnabled(true);
         for (size_t i = 0; i < enemyDrawCount; ++i) {

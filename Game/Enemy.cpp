@@ -636,12 +636,13 @@ void Enemy::Update(float deltaTime,
     UpdateAnimation(deltaTime);
 }
 
-void Enemy::Draw() const
+void Enemy::Draw(bool isMonochrome) const
 {
     const EnemyStats stats = CurrentStats();
     // 足元の色リングで役割を判別できるようにする。
     const unsigned int typeColor =
-        type_ == EnemyType::Shooter
+        isMonochrome ? GetColor(190, 190, 190)
+        : type_ == EnemyType::Shooter
             ? GetColor(0, 225, 200)
             : (type_ == EnemyType::Heavy
                    ? GetColor(255, 150, 42)
@@ -732,7 +733,9 @@ void Enemy::Draw() const
         for (int i = 0; i < 6; ++i) {
             vertices[i].pos = corners[indices[i]];
             vertices[i].norm = facing;
-            vertices[i].dif = GetColorU8(120, 28, 24, 255);
+            vertices[i].dif = isMonochrome
+                                  ? GetColorU8(72, 72, 72, 255)
+                                  : GetColorU8(120, 28, 24, 255);
             vertices[i].spc = GetColorU8(0, 0, 0, 0);
             vertices[i].u = 0.0f;
             vertices[i].v = 0.0f;
@@ -742,12 +745,13 @@ void Enemy::Draw() const
         SetUseBackCulling(FALSE);
         DrawPolygon3D(vertices, 2, DX_NONE_GRAPH, FALSE);
         SetUseBackCulling(TRUE);
+        const unsigned int shieldEdgeColor =
+            isMonochrome ? GetColor(225, 225, 225) : GetColor(255, 210, 80);
         for (int i = 0; i < 4; ++i) {
-            DrawLine3D(corners[i], corners[(i + 1) % 4],
-                       GetColor(255, 210, 80));
+            DrawLine3D(corners[i], corners[(i + 1) % 4], shieldEdgeColor);
         }
-        DrawLine3D(corners[0], corners[2], GetColor(255, 210, 80));
-        DrawLine3D(corners[1], corners[3], GetColor(255, 210, 80));
+        DrawLine3D(corners[0], corners[2], shieldEdgeColor);
+        DrawLine3D(corners[1], corners[3], shieldEdgeColor);
     }
     {
         // WEAKと大ダウンは、状態が続く間ずっと足元と頭上で示す。
@@ -758,7 +762,9 @@ void Enemy::Draw() const
         if (vfxAmount > 0.01f && (isWeak_ || downTimer_ > 0.0f)) {
             const bool isDown = downTimer_ > 0.0f;
             const unsigned int stateColor =
-                isDown ? GetColor(255, 110, 64) : GetColor(120, 240, 255);
+                isMonochrome ? GetColor(235, 235, 235)
+                : isDown     ? GetColor(255, 110, 64)
+                             : GetColor(120, 240, 255);
             const float pulse =
                 0.5f + 0.5f * std::sin(animationTime_ * 9.0f);
             const int alpha = static_cast<int>(
@@ -787,8 +793,10 @@ void Enemy::Draw() const
                         VAdd(position_,
                              VGet(std::cos(angle1) * radius, height,
                                   std::sin(angle1) * radius)),
-                        ringIndex == 0 ? stateColor
-                                       : GetColor(255, 246, 220));
+                        ringIndex == 0
+                            ? stateColor
+                            : (isMonochrome ? GetColor(210, 210, 210)
+                                            : GetColor(255, 246, 220)));
                 }
             }
             if (isDown) {
@@ -806,7 +814,8 @@ void Enemy::Draw() const
                                           std::sin(angle0) * headRadius)),
                         VAdd(center, VGet(std::cos(angle1) * headRadius, 0.0f,
                                           std::sin(angle1) * headRadius)),
-                        GetColor(255, 220, 90));
+                        isMonochrome ? GetColor(240, 240, 240)
+                                     : GetColor(255, 220, 90));
                 }
             }
             SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
@@ -817,10 +826,16 @@ void Enemy::Draw() const
         // モデルとコインが見えなくなるため、薄く小さく短くする。
         const VECTOR center = GetChestPosition();
         const float flashRate = std::clamp(hitFlashTimer_ / 0.14f, 0.0f, 1.0f);
-        SetDrawBlendMode(DX_BLENDMODE_ADD,
-                         static_cast<int>(95.0f * flashRate));
+        // モノクロ中は暖色にせず、白飛びしない薄い灰色に留める。
+        SetDrawBlendMode(
+            DX_BLENDMODE_ADD,
+            static_cast<int>((isMonochrome ? 55.0f : 95.0f) * flashRate));
         DrawSphere3D(center, stats.capsuleRadius * 0.82f, 12,
-                     GetColor(255, 226, 170), GetColor(255, 190, 110), TRUE);
+                     isMonochrome ? GetColor(235, 235, 235)
+                                  : GetColor(255, 226, 170),
+                     isMonochrome ? GetColor(190, 190, 190)
+                                  : GetColor(255, 190, 110),
+                     TRUE);
         SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
     }
     const EnemyTypeTuning& typeTuning = TypeTuningFor(*tuningConfig_, type_);
@@ -838,9 +853,15 @@ void Enemy::Draw() const
     const float rimStrength = std::clamp(
         tuningConfig_->GetValues().lights.modelRimLightStrength, 0.0f,
         1.5f);
-    const auto drawWithRim = [this, rimStrength, modelScale](int handle) {
+    const auto drawWithRim = [this, rimStrength, modelScale,
+                              isMonochrome](int handle) {
         SceneLighting::ApplyModelShadowFloor(handle,
                                              tuningConfig_->GetValues());
+        // WIPEOUT中は白黒映画のように、明暗を残したモノクロで描く。
+        // 輪郭光の加算描画も含め、破棄時に元の色へ戻る。
+        const SceneLighting::ScopedModelMonochrome monochrome(
+            isMonochrome ? handle : -1);
+        (void)monochrome; // 破棄時に元の色へ戻すための保持。
         SetUseBackCulling(FALSE);
         if (rimStrength > 0.01f) {
             const float rimScale = modelScale * 1.018f;
@@ -888,7 +909,10 @@ void Enemy::Draw() const
     // モデルが無い環境でも敵の位置が分かるよう、箱のワイヤーフレームで代替する。
     const float kHalfWidth = stats.capsuleRadius + 0.1f;
     const float kHeight = stats.capsuleHeight;
-    const unsigned int color = isWeak_ ? GetColor(255, 226, 190) : typeColor;
+    const unsigned int color =
+        isMonochrome ? GetColor(200, 200, 200)
+        : isWeak_    ? GetColor(255, 226, 190)
+                     : typeColor;
     VECTOR corners[8];
     corners[0] = VAdd(position_, VGet(-kHalfWidth, 0.0f, -kHalfWidth));
     corners[1] = VAdd(position_, VGet(kHalfWidth, 0.0f, -kHalfWidth));
