@@ -281,6 +281,8 @@ private:
     int stuckLevel_ = 0;              ///< 詰まりの段階。進めば戻る。
     float waypointTimer_ = 0.0f;      ///< 同じ経路点へ向かい続けた時間。
     size_t lastWaypointIndex_ = 0;    ///< 経路点の停滞検出用。
+    VECTOR lastDesiredDirection_{};   ///< 詰まったとき下がる向きの基準。
+    float lastTargetDistance_ = -1.0f; ///< 目標への接近が止まったかの判定用。
 
     float hitPoints_ = 100.0f;
     float maxHitPoints_ = 100.0f;
