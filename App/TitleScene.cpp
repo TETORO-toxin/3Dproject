@@ -138,21 +138,21 @@ struct LogoPose {
 /// @brief 状態ごとのロゴ配置。メニューへ進むほど小さく上へ寄る。
 LogoPose PoseForState(int stateIndex)
 {
-    // State列挙の並び（Intro, MainMenu, ModeSelect, Controls, Loading,
+    // State列挙の並び（Intro, MainMenu, ModeSelect, Loading,
     // BattleTransition）に合わせる。
     constexpr LogoPose kPoses[] = {
         {235.0f, 760.0f}, {235.0f, 760.0f}, {150.0f, 520.0f},
-        {150.0f, 520.0f}, {145.0f, 470.0f}, {235.0f, 760.0f},
+        {145.0f, 470.0f}, {235.0f, 760.0f},
     };
-    return kPoses[std::clamp(stateIndex, 0, 5)];
+    return kPoses[std::clamp(stateIndex, 0, 4)];
 }
 
 /// @brief 状態ごとのカメラ距離と高さ。
 void CameraForState(int stateIndex, float& radius, float& height)
 {
-    constexpr float kRadii[] = {17.0f, 13.0f, 9.5f, 10.5f, 11.0f, 7.0f};
-    constexpr float kHeights[] = {5.6f, 4.2f, 2.7f, 3.2f, 3.8f, 2.1f};
-    const int index = std::clamp(stateIndex, 0, 5);
+    constexpr float kRadii[] = {17.0f, 13.0f, 9.5f, 11.0f, 7.0f};
+    constexpr float kHeights[] = {5.6f, 4.2f, 2.7f, 3.8f, 2.1f};
+    const int index = std::clamp(stateIndex, 0, 4);
     radius = kRadii[index];
     height = kHeights[index];
 }
@@ -503,7 +503,14 @@ TitleAction TitleScene::Update(float deltaTime, const InputState& input)
                 return TitleAction::ExitGame;
             }
             transitionDirection_ = 1;
-            SetState(mainMenuIndex_ == 0 ? State::ModeSelect : State::Controls);
+            if (mainMenuIndex_ == 1) {
+                // チュートリアルはモード選択を挟まず、そのまま始める。
+                selectedMode_ = GameMode::Tutorial;
+                DebugLog::Write("Title: チュートリアル決定\n");
+                SetState(State::Loading);
+                return TitleAction::StartLoading;
+            }
+            SetState(State::ModeSelect);
         }
         break;
     }
@@ -556,14 +563,6 @@ TitleAction TitleScene::Update(float deltaTime, const InputState& input)
             transitionDirection_ = 1;
             SetState(State::Loading);
             return TitleAction::StartLoading;
-        }
-        break;
-    }
-    case State::Controls: {
-        if (isMenuReady && (isConfirm || input.isCancelPressed)) {
-            transitionDirection_ = -1;
-            PlayMenuCancelSound();
-            SetState(State::MainMenu);
         }
         break;
     }
@@ -966,14 +965,14 @@ void TitleScene::DrawOverlay()
             const float menuRate = ClampRate(
                 (stateSeconds_ - 1.15f * introTimeScale) /
                 (0.6f * introTimeScale));
-            const char* labels[] = {"START", "CONTROLS", "終了"};
+            const char* labels[] = {"START", "チュートリアル", "終了"};
             DrawMenuItems(centerX, layout.Scale(468.0f), menuRate, labels, 3,
                           mainMenuIndex_, mainMenuRects_.data());
         }
         break;
     }
     case State::MainMenu: {
-        const char* labels[] = {"START", "CONTROLS", "終了"};
+        const char* labels[] = {"START", "チュートリアル", "終了"};
         DrawMenuItems(centerX, layout.Scale(468.0f), transitionRate_, labels, 3,
                       mainMenuIndex_, mainMenuRects_.data());
         break;
@@ -1031,62 +1030,15 @@ void TitleScene::DrawOverlay()
         }
         break;
     }
-    case State::Controls: {
-        const int panelWidth = layout.Scale(720.0f);
-        const int panelHeight = layout.Scale(540.0f);
-        const int panelX = centerX - panelWidth / 2;
-        const int panelY = layout.Scale(190.0f);
-        const int alpha =
-            static_cast<int>(255.0f * EaseInOut(transitionRate_));
-        UiDraw::DrawSlantedPanel(panelX, panelY, panelWidth, panelHeight,
-                                 layout.Scale(16.0f), UiDraw::ColorPanel(),
-                                 alpha * 210 / 255, UiDraw::ColorGold(), alpha);
-        UiDraw::DrawText(centerX, panelY + layout.Scale(14.0f),
-                         "操作方法", UiDraw::ColorGold(),
-                         UiDraw::FontRole::Heading, scale, alpha,
-                         UiDraw::TextAlign::Center);
-        UiDraw::DrawSlantedQuad(centerX - layout.Scale(150.0f),
-                                panelY + layout.Scale(58.0f),
-                                layout.Scale(300.0f), layout.Scale(3.0f),
-                                layout.Scale(3.0f), GetColor(235, 45, 45),
-                                alpha);
-        const char* lines[] = {
-            "移動／カメラ　左スティック／右スティック（WASD＋マウス）",
-            "構える／撃つ　L2長押し／R2（右クリック／左クリック）",
-            "コイン投げ　L1連打　コインリロード　R1（F連打／G）",
-            "リロード　□　ロックオン　△・R3　ダッシュ　○・L3（長押し）　ジャンプ　×",
-            "オプション　Optionsボタン（PCはESCキー）　ゲーム中に開ける",
-            "",
-            "遊び方",
-            "1. L1を連打した枚数のコインをまとめて投げる",
-            "2. コインが空にある間にL2で構えるとスローになる",
-            "3. 頂点のコインをR2で撃つとジャスト連鎖が敵へ届く",
-            "4. R1のコインリロードはゾーンで止めると全回復、失敗でも1枚回復",
-            "盾持ちの敵は銃弾が跳ね返る。コイン連鎖で崩そう",
-            "射撃型の弾は、連鎖を通すと跳ね返せる",
-            "ボスは溜め中にジャストを当てると大ダウンする",
-            "Sランク／ラッシュクリアで開始時のコインが増える",
-        };
-        for (int i = 0; i < static_cast<int>(sizeof(lines) / sizeof(lines[0])); ++i) {
-            UiDraw::DrawText(panelX + layout.Scale(48.0f),
-                             panelY + layout.Scale(72.0f + i * 31.0f), lines[i],
-                             i >= 5 ? UiDraw::ColorGold()
-                                    : UiDraw::ColorText(),
-                             UiDraw::FontRole::Body, scale, alpha);
-        }
-        {
-            const KeyHint hints[] = {{"×", "Enter", "クリック", "戻る"}};
-            DrawKeyHints(centerX, footerY - layout.Scale(6.0f),
-                         lastInputDevice_, hints, 1, layout, tuningConfig_);
-        }
-        break;
-    }
     case State::Loading: {
         const int alpha =
             static_cast<int>(255.0f * EaseInOut(transitionRate_));
         UiDraw::DrawText(centerX, layout.Scale(292.0f),
-                         selectedMode_ == GameMode::Rush ? "RUSH MODE"
-                                                         : "NORMAL MODE",
+                         selectedMode_ == GameMode::Tutorial
+                             ? "TUTORIAL"
+                             : selectedMode_ == GameMode::Rush
+                                   ? "RUSH MODE"
+                                   : "NORMAL MODE",
                          selectedMode_ == GameMode::Rush
                              ? GetColor(255, 120, 110)
                              : UiDraw::ColorGold(),

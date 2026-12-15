@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstddef>
+#include <vector>
 
 #include "DxLib.h"
 
@@ -64,6 +65,9 @@ public:
     /// @brief 再生中エフェクトを描画する。3D描画の後、HUDの前に呼ぶ。
     void Draw();
 
+    /// @brief 再生中のエフェクトを全て止める。タイトル復帰時に使う。
+    void StopAllEffects();
+
     /// @brief Effekseerを終了する。DxLib終了前に呼ぶ。
     void Shutdown();
 
@@ -74,6 +78,7 @@ private:
     const TuningConfig* tuningConfig_ = nullptr; ///< 借用。所有者はSceneManager。
     std::array<int, static_cast<std::size_t>(EffectEvent::Count)>
         resourceHandles_{};
+    std::vector<int> playingHandles_; ///< 再生中ハンドル。全停止用に追跡する。
     bool isInitialized_ = false;
     bool isInitializeAttempted_ = false;
 };

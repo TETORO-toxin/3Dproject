@@ -211,6 +211,14 @@ public:
     float GetHitPoints() const { return hitPoints_; }
     float GetMaxHitPoints() const { return maxHitPoints_; }
     bool IsDead() const { return hitPoints_ <= 0.0f; }
+    /// @brief HPを全回復する。チュートリアルの区切りで使う。
+    void RestoreHitPoints() { hitPoints_ = maxHitPoints_; }
+    /// @brief 所持コインを指定枚数だけ減らす。チュートリアルの準備用。
+    void ConsumeCoins(int count)
+    {
+        availableCoinCount_ =
+            availableCoinCount_ > count ? availableCoinCount_ - count : 0;
+    }
     /// @brief ダッシュ中か。回避の無敵は無く、被弾無敵だけが残る。
     bool IsDashing() const { return isDashing_; }
     /// @brief ダッシュの入り具合（0〜1）。FOVとモーションブラーに使う。
