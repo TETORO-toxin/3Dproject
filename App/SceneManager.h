@@ -55,6 +55,7 @@ private:
     enum class Scene {
         Title,
         Battle,
+        Wipeout, ///< 全滅直後のWIPEOUT演出。終わるとリザルトか次ウェーブへ。
         Result,
     };
 
@@ -77,7 +78,7 @@ private:
     void LoadHighScores();
     /// @brief ハイスコアを保存する。失敗してもゲームは止めない。
     void SaveHighScores() const;
-    void UpdateResult(const InputState& input);
+    void UpdateResult(const InputState& input, float rawDeltaTime);
     void UpdateOptions(const InputState& input);
     void DrawOptions() const;
     void AdjustOption(int row, int direction);
@@ -85,7 +86,15 @@ private:
     void UpdateBattle(const InputState& input, float rawDeltaTime);
     void PruneDefeatedEnemies();
     void SpawnWave(int wave, bool playStartSound = false);
-    void EnterResult(bool isClear, bool isTimeUp = false);
+    void EnterResult(bool isClear, bool isTimeUp = false,
+                     bool playClearSound = true);
+    /// @brief 全滅直後のWIPEOUT演出を始める。
+    /// @param isFinalWave 最終ウェーブか。falseなら短い版の後に次ウェーブ。
+    /// @return 演出を再生するか。強さ0なら即座に次へ進めてfalse。
+    bool BeginWipeout(bool isFinalWave);
+    void UpdateWipeout(const InputState& input, float rawDeltaTime);
+    void FinishWipeout();
+    void DrawWipeoutOverlay() const;
     void UpdateEnemyProjectiles(float deltaTime);
     void DrawEnemyProjectiles() const;
     Enemy* FindLockOnCandidate() const;
@@ -188,6 +197,14 @@ private:
     bool isNewCoinUnlock_ = false; ///< 今回のリザルトで解放したか。
     int currentWave_ = 1;
     float waveBannerTimer_ = 0.0f;
+    float wipeoutTimer_ = 0.0f;    ///< WIPEOUT演出の経過秒。
+    float wipeoutDuration_ = 3.8f; ///< WIPEOUT演出の長さ。
+    float wipeoutStrength_ = 1.0f; ///< 開始時点の演出の強さ。
+    bool isWipeoutFinal_ = true;   ///< 最終ウェーブの演出か。
+    bool isWipeoutClearSoundPlayed_ = false; ///< 色が満ちる音を鳴らしたか。
+    VECTOR wipeoutCameraStartPosition_ = VGet(0.0f, 3.4f, -9.5f);
+    VECTOR wipeoutPlayerPosition_ = VGet(0.0f, 0.0f, 0.0f);
+    float resultRevealTimer_ = 0.0f; ///< リザルト項目の段階表示の経過秒。
     float battleTimeSeconds_ = 0.0f;
     float smoothedFrameRate_ = 0.0f; ///< デバッグ表示用の平滑化したFPS。
     int previousJustCount_ = 0; ///< ポストプロセス演出の検知用。
