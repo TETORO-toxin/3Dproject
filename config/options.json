@@ -1,0 +1,23 @@
+{
+  "options": {
+    "masterVolume": 0.8,
+    "bgmVolume": 1,
+    "seVolume": 1,
+    "keyJump": "Space",
+    "keyDash": "Shift",
+    "keyCoinThrow": "F",
+    "keyReload": "R",
+    "keyCoinReload": "G",
+    "keyLockOn": "Q",
+    "padJump": 1,
+    "padDash": 2,
+    "padCoinThrow": 4,
+    "padReload": 0,
+    "padCoinReload": 5,
+    "padLockOn": 3
+  },
+  "gameplay": { "vibrationEnabled": true, "triggerStiffness": 1 },
+  "camera": { "mouseSensitivity": 0.0028, "stickYawSpeed": 3, "stickPitchSpeed": 2.3 },
+  "lights": { "brightness": 1.15 },
+  "shader": { "motionBlurStrength": 0.55, "bloomStrength": 0.65, "depthOfFieldStrength": 0.35, "vfxAmount": 1 }
+}
