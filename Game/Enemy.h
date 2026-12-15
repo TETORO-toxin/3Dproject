@@ -273,6 +273,14 @@ private:
     float stuckCheckTimer_ = 0.0f;
     float detourTimer_ = 0.0f;   ///< 経路が無い／詰まったときの回り込み時間。
     float detourDirection_ = 1.0f;
+    VECTOR previousPlayerPosition_{}; ///< プレイヤー速度推定用。
+    VECTOR playerVelocity_{};         ///< 平滑化したプレイヤー速度。
+    bool hasPreviousPlayerPosition_ = false;
+    float backoffTimer_ = 0.0f;       ///< 詰まったとき一度下がる時間。
+    VECTOR backoffDirection_{};       ///< 下がる方向。
+    int stuckLevel_ = 0;              ///< 詰まりの段階。進めば戻る。
+    float waypointTimer_ = 0.0f;      ///< 同じ経路点へ向かい続けた時間。
+    size_t lastWaypointIndex_ = 0;    ///< 経路点の停滞検出用。
 
     float hitPoints_ = 100.0f;
     float maxHitPoints_ = 100.0f;

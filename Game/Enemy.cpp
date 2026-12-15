@@ -303,6 +303,31 @@ void Enemy::Update(float deltaTime,
 
     const VECTOR toPlayer = VSub(playerPosition, position_);
     const float playerDistance = std::sqrt(toPlayer.x * toPlayer.x + toPlayer.z * toPlayer.z);
+    // プレイヤーの速度を推定し、逃げる相手の少し先を狙って回り込む。
+    // 射撃型は射線確保を優先するため現在位置を目標にする。
+    if (hasPreviousPlayerPosition_ && deltaTime > 0.0001f) {
+        const VECTOR instantVelocity = VScale(
+            VSub(playerPosition, previousPlayerPosition_),
+            1.0f / deltaTime);
+        const float speedSquared = instantVelocity.x * instantVelocity.x +
+                                   instantVelocity.z * instantVelocity.z;
+        if (speedSquared < 225.0f) {
+            playerVelocity_.x += (instantVelocity.x - playerVelocity_.x) * 0.12f;
+            playerVelocity_.z += (instantVelocity.z - playerVelocity_.z) * 0.12f;
+        }
+    }
+    previousPlayerPosition_ = playerPosition;
+    hasPreviousPlayerPosition_ = true;
+    const EnemyStats earlyStats = CurrentStats();
+    const float leadSeconds = type_ == EnemyType::Shooter
+        ? 0.0f
+        : std::clamp(playerDistance /
+                         std::max(earlyStats.moveSpeed, 0.1f) * 0.35f,
+                     0.0f, 0.55f);
+    const VECTOR predictedPlayerPosition = VAdd(
+        playerPosition,
+        VGet(playerVelocity_.x * leadSeconds, 0.0f,
+             playerVelocity_.z * leadSeconds));
     const auto facePlayer = [this, &toPlayer, playerDistance, deltaTime]() {
         if (playerDistance <= 0.001f) {
             return;
@@ -358,8 +383,14 @@ void Enemy::Update(float deltaTime,
         }
     }
     const bool hasAttackToken = attackingCount < tokenLimit;
+    // 向きが合っていないのに攻撃を始めない。振り向きながら間合いを
+    // 詰めることで、背後を取られたときに理不尽な即攻撃にならない。
+    const float facingDifference = std::abs(NormalizeAngle(
+        std::atan2(toPlayer.x, toPlayer.z) + DX_PI_F - yaw_));
+    const bool isFacingPlayer =
+        facingDifference <= (isShooter ? 0.45f : 0.65f);
     if (!isAirborne_ && isInAttackRange && attackCooldownTimer_ <= 0.0f &&
-        hasAttackToken) {
+        hasAttackToken && isFacingPlayer) {
         attackWindupTimer_ = stats.attackWindupSeconds;
         facePlayer();
         AnimatorParameters parameters;
@@ -373,8 +404,13 @@ void Enemy::Update(float deltaTime,
 
     pathRecalculationTimer_ -= deltaTime;
     if (navMesh_ != nullptr && pathRecalculationTimer_ <= 0.0f && !isAirborne_) {
-        pathRecalculationTimer_ = kPathRecalculationInterval;
-        RequestPathTo(targetPosition_);
+        // 全員が同じフレームに探索しないよう、個体ごとにずらす。
+        const float stagger =
+            0.15f + 0.05f * static_cast<float>(
+                        static_cast<int>(std::abs(position_.x * 7.0f +
+                                                  position_.z * 13.0f)) % 5);
+        pathRecalculationTimer_ = kPathRecalculationInterval + stagger;
+        RequestPathTo(predictedPlayerPosition);
     }
 
     const bool hasSight = HasLineOfSight(position_, playerPosition);
@@ -384,7 +420,7 @@ void Enemy::Update(float deltaTime,
     // 経路を辿りつつ、歩ける直線の範囲だけ先のウェイポイントへ近道する。
     // 射線が見えるだけでは近道にしない。崖やスロープ側面を切って
     // 突っかかる原因になるため。
-    VECTOR moveTarget = targetPosition_;
+    VECTOR moveTarget = predictedPlayerPosition;
     bool hasPathTarget = false;
     if (!path_.empty() && currentPathIndex_ < path_.size()) {
         while (currentPathIndex_ < path_.size()) {
@@ -413,8 +449,35 @@ void Enemy::Update(float deltaTime,
             hasPathTarget = true;
         }
     }
-    if (canWalkToPlayer) {
-        moveTarget = playerPosition;
+    // 同じ経路点へ長く向かい続けたら、次点へ進めるか取り直す。
+    // スロープの縁で経路点に届かず止まり続ける状態を残さない。
+    if (hasPathTarget) {
+        if (currentPathIndex_ != lastWaypointIndex_) {
+            lastWaypointIndex_ = currentPathIndex_;
+            waypointTimer_ = 0.0f;
+        }
+        waypointTimer_ += deltaTime;
+        if (waypointTimer_ > 2.2f) {
+            waypointTimer_ = 0.0f;
+            if (currentPathIndex_ + 1 < path_.size()) {
+                ++currentPathIndex_;
+                moveTarget = path_[currentPathIndex_];
+            } else {
+                pathRecalculationTimer_ = 0.0f;
+                backoffTimer_ = std::max(backoffTimer_, 0.4f);
+                const float length = std::max(playerDistance, 0.001f);
+                backoffDirection_ = VGet(
+                    -toPlayer.x / length + toPlayer.z / length * detourDirection_ * 0.7f,
+                    0.0f,
+                    -toPlayer.z / length - toPlayer.x / length * detourDirection_ * 0.7f);
+                detourDirection_ = -detourDirection_;
+            }
+        }
+    } else {
+        waypointTimer_ = 0.0f;
+    }
+    if (canWalkToPlayer && std::abs(toPlayer.y) <= 0.6f) {
+        moveTarget = predictedPlayerPosition;
         hasPathTarget = true;
     } else if (navMesh_ != nullptr && !hasPathTarget) {
         // 経路が無くても止まらない。回り込み行動へ切り替える。
@@ -422,9 +485,14 @@ void Enemy::Update(float deltaTime,
     }
 
     detourTimer_ = std::max(0.0f, detourTimer_ - deltaTime);
+    backoffTimer_ = std::max(0.0f, backoffTimer_ - deltaTime);
     VECTOR desiredMove = VGet(0.0f, 0.0f, 0.0f);
     if (!isAirborne_) {
-        if (detourTimer_ > 0.0f && !canWalkToPlayer && !hasPathTarget) {
+        if (backoffTimer_ > 0.0f) {
+            // 一度下がって入り直す。スロープ側面や障害物の角で
+            // 押し合い続けるより、離れて経路を取り直す方が早い。
+            desiredMove = backoffDirection_;
+        } else if (detourTimer_ > 0.0f && !canWalkToPlayer && !hasPathTarget) {
             // 経路が無い／壁に擦り続ける場合の代替行動。
             // プレイヤー方向へ少し寄せながら横へ回り込み、経路を取り直す。
             const float length = std::max(playerDistance, 0.001f);
@@ -443,8 +511,19 @@ void Enemy::Update(float deltaTime,
                                      -forward.x * strafeDirection_);
             if (playerDistance < 11.0f) {
                 desiredMove = VAdd(VScale(forward, -1.0f), VScale(side, 0.45f));
+            } else if (playerDistance > 16.0f) {
+                desiredMove = VAdd(VScale(forward, 0.7f),
+                                   VScale(side, 0.5f));
             } else {
                 desiredMove = side;
+            }
+            // 横移動先が塞がっていたら反対へ回る。壁へ擦り続けない。
+            const VECTOR ahead = VAdd(
+                position_, VScale(side, stats.capsuleRadius + 0.8f));
+            if (Arena::IsPositionBlockedAtHeight(
+                    ahead.x, ahead.z, 0.32f, position_.y) ||
+                !HasWalkableLine(position_, ahead)) {
+                strafeDirection_ = -strafeDirection_;
             }
             if (std::abs(position_.x) > Arena::kHalfSize - 3.0f ||
                 std::abs(position_.z) > Arena::kHalfSize - 3.0f) {
@@ -462,10 +541,42 @@ void Enemy::Update(float deltaTime,
                                      -forward.x * strafeDirection_);
             const float distanceError =
                 playerDistance - stats.stopDistance;
-            desiredMove = VAdd(
-                VScale(side, 0.8f),
-                VScale(forward,
-                       std::clamp(distanceError, -0.8f, 0.8f)));
+            // 囲み位置を分担する。近接系の中で自分の順番を求め、
+            // プレイヤーの周囲へ均等に散ってから順番を待つ。
+            int slotIndex = 0;
+            int slotCount = 0;
+            for (const std::unique_ptr<Enemy>& other : neighbors) {
+                if (!other || other->IsDead() ||
+                    other->GetType() == EnemyType::Shooter) {
+                    continue;
+                }
+                if (other.get() == this) {
+                    slotIndex = slotCount;
+                }
+                ++slotCount;
+            }
+            const float slotAngle =
+                slotCount > 1
+                    ? DX_PI_F * 2.0f * static_cast<float>(slotIndex) /
+                          static_cast<float>(slotCount)
+                    : std::atan2(-toPlayer.x, -toPlayer.z);
+            const VECTOR slotPosition = VAdd(
+                playerPosition,
+                VGet(std::sin(slotAngle) * stats.stopDistance, 0.0f,
+                     std::cos(slotAngle) * stats.stopDistance));
+            const VECTOR toSlot = VSub(slotPosition, position_);
+            const float slotDistance = std::sqrt(
+                toSlot.x * toSlot.x + toSlot.z * toSlot.z);
+            if (slotCount > 1 && slotDistance > 0.45f &&
+                HasWalkableLine(position_, slotPosition)) {
+                desiredMove = VGet(toSlot.x / slotDistance, 0.0f,
+                                   toSlot.z / slotDistance);
+            } else {
+                desiredMove = VAdd(
+                    VScale(side, 0.8f),
+                    VScale(forward,
+                           std::clamp(distanceError, -0.8f, 0.8f)));
+            }
         } else if (playerDistance > stats.stopDistance ||
                    std::abs(toPlayer.y) > 0.6f) {
             // 遠い場合と高さが違う場合はNavMeshの経路（スロープ経由）を辿る。
@@ -516,7 +627,8 @@ void Enemy::Update(float deltaTime,
             Arena::ResolveCollision(position_, stats.capsuleRadius + 0.1f);
         }
         // 見通せない間は進行方向を向き、スロープを登る姿が自然に見えるようにする。
-        if (canWalkToPlayer ||
+        if (canWalkToPlayer || type_ == EnemyType::Shield ||
+            type_ == EnemyType::Boss ||
             (type_ == EnemyType::Shooter && hasSight)) {
             facePlayer();
         } else if (moveLength > 0.001f) {
@@ -603,12 +715,29 @@ void Enemy::Update(float deltaTime,
              std::abs(toPlayer.y) > 0.6f)) {
             // 有効な経路がある間は回り込みで経路を捨てず、取り直す。
             // 回り込みがスロープ側面へ突っ込む原因になっていた。
+            // 段階的に復帰する。まず経路を取り直し、続くようなら
+            // 一度下がって反対側から入り直す。
+            ++stuckLevel_;
+            if (stuckLevel_ >= 2 || !hasPathTarget) {
+                backoffTimer_ = 0.45f + 0.15f * std::min(stuckLevel_, 3);
+                const float length = std::max(playerDistance, 0.001f);
+                backoffDirection_ = VGet(
+                    -toPlayer.x / length +
+                        toPlayer.z / length * detourDirection_ * 0.8f,
+                    0.0f,
+                    -toPlayer.z / length -
+                        toPlayer.x / length * detourDirection_ * 0.8f);
+                detourDirection_ = -detourDirection_;
+                path_.clear();
+                currentPathIndex_ = 0;
+            }
             if (!hasPathTarget) {
                 detourTimer_ = 0.9f;
-                detourDirection_ = -detourDirection_;
             }
             strafeDirection_ = -strafeDirection_;
             pathRecalculationTimer_ = 0.0f;
+        } else {
+            stuckLevel_ = 0;
         }
         lastPosition_ = position_;
         stuckCheckTimer_ = 0.0f;
