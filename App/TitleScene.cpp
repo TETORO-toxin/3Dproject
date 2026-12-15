@@ -45,6 +45,71 @@ float EaseOutBack(float rate)
     return 1.0f + shifted * shifted * (2.70158f * shifted + 1.70158f);
 }
 
+// キーキャップ風の操作ヒント。最後に使ったデバイスで記号を切り替える。
+struct KeyHint {
+    const char* controllerKey;
+    const char* keyboardKey;
+    const char* mouseKey;
+    const char* label;
+};
+
+int KeyHintTextWidth(const char* text, const UiDraw::Layout& layout)
+{
+    int width = 0;
+    for (const unsigned char* p =
+             reinterpret_cast<const unsigned char*>(text);
+         *p != 0; ++p) {
+        if (*p < 0x80) {
+            width += layout.Scale(9.0f);
+        } else if ((*p & 0xC0) != 0x80) {
+            width += layout.Scale(17.0f);
+        }
+    }
+    return width;
+}
+
+/// @brief ヒント列を中央揃えで描く。device: 0マウス 1キーボード 2コントローラー。
+void DrawKeyHints(int centerX, int y, int device, const KeyHint* hints,
+                  int hintCount, const UiDraw::Layout& layout)
+{
+    const int capHeight = layout.Scale(30.0f);
+    const int gap = layout.Scale(22.0f);
+    int totalWidth = 0;
+    for (int i = 0; i < hintCount; ++i) {
+        const char* key = device == 2   ? hints[i].controllerKey
+                          : device == 0 ? hints[i].mouseKey
+                                        : hints[i].keyboardKey;
+        totalWidth += KeyHintTextWidth(key, layout) + layout.Scale(22.0f) +
+                      layout.Scale(8.0f) +
+                      KeyHintTextWidth(hints[i].label, layout);
+        if (i + 1 < hintCount) {
+            totalWidth += gap;
+        }
+    }
+    int x = centerX - totalWidth / 2;
+    for (int i = 0; i < hintCount; ++i) {
+        const char* key = device == 2   ? hints[i].controllerKey
+                          : device == 0 ? hints[i].mouseKey
+                                        : hints[i].keyboardKey;
+        const int capWidth =
+            KeyHintTextWidth(key, layout) + layout.Scale(22.0f);
+        UiDraw::DrawSlantedPanel(x, y, capWidth, capHeight,
+                                 layout.Scale(6.0f),
+                                 UiDraw::ColorPanelLight(), 235,
+                                 device == 2 ? UiDraw::ColorGold()
+                                             : UiDraw::ColorCyan(),
+                                 255);
+        UiDraw::DrawText(x + capWidth / 2, y + layout.Scale(4.0f), key,
+                         UiDraw::ColorText(), UiDraw::FontRole::Caption,
+                         1.0f, 255, UiDraw::TextAlign::Center);
+        x += capWidth + layout.Scale(8.0f);
+        UiDraw::DrawText(x, y + layout.Scale(4.0f), hints[i].label,
+                         UiDraw::ColorMuted(), UiDraw::FontRole::Caption,
+                         1.0f, 240);
+        x += KeyHintTextWidth(hints[i].label, layout) + gap;
+    }
+}
+
 /// @brief 線形補間。
 float Lerp(float from, float to, float rate)
 {
@@ -327,6 +392,7 @@ int TitleScene::HitTestMenuItem(const MenuItemRect* rects, int itemCount,
 
 TitleAction TitleScene::Update(float deltaTime, const InputState& input)
 {
+    lastInputDevice_ = static_cast<int>(input.lastInputDevice);
     elapsedSeconds_ += deltaTime;
     stateSeconds_ += deltaTime;
     transitionRate_ = ClampRate(
@@ -731,6 +797,16 @@ void TitleScene::DrawMenuItems(int centerX, int topY, float slideRate,
             UiDraw::FontRole::Heading,
             scale * 1.15f * TitleSettings().menuTextScale, alpha,
             UiDraw::TextAlign::Center);
+        if (isSelected && alpha > 200) {
+            // 選択肢のすぐ右に、今のデバイスで押すキーを記号で出す。
+            const KeyHint hints[] = {
+                {"×", "Enter", "クリック", "決定"},
+                {"十字キー", "↑↓", "ホバー", "選択"},
+            };
+            DrawKeyHints(itemX + itemWidth + layout.Scale(158.0f),
+                         itemY + layout.Scale(16.0f), lastInputDevice_,
+                         hints, 2, layout);
+        }
         (void)ease;
     }
 }
@@ -887,10 +963,6 @@ void TitleScene::DrawOverlay()
         const char* labels[] = {"START", "CONTROLS", "終了"};
         DrawMenuItems(centerX, layout.Scale(468.0f), transitionRate_, labels, 3,
                       mainMenuIndex_, mainMenuRects_.data());
-        UiDraw::DrawText(centerX, footerY,
-                         "十字キー／スティック：選択　×／Enter：決定",
-                         UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale,
-                         200, UiDraw::TextAlign::Center);
         break;
     }
     case State::ModeSelect: {
@@ -939,10 +1011,11 @@ void TitleScene::DrawOverlay()
                          UiDraw::FontRole::Body, scale,
                          static_cast<int>(255.0f * EaseInOut(transitionRate_)),
                          UiDraw::TextAlign::Center);
-        UiDraw::DrawText(centerX, footerY,
-                         "十字キー／スティック：選択　×／Enter：決定　○：戻る",
-                         UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale,
-                         200, UiDraw::TextAlign::Center);
+        {
+            const KeyHint hints[] = {{"○", "ESC", "右クリック", "戻る"}};
+            DrawKeyHints(centerX, footerY - layout.Scale(6.0f),
+                         lastInputDevice_, hints, 1, layout);
+        }
         break;
     }
     case State::Controls: {
@@ -988,9 +1061,11 @@ void TitleScene::DrawOverlay()
                                     : UiDraw::ColorText(),
                              UiDraw::FontRole::Body, scale, alpha);
         }
-        UiDraw::DrawText(centerX, footerY, "×ボタン／Enter：戻る",
-                         UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale,
-                         200, UiDraw::TextAlign::Center);
+        {
+            const KeyHint hints[] = {{"×", "Enter", "クリック", "戻る"}};
+            DrawKeyHints(centerX, footerY - layout.Scale(6.0f),
+                         lastInputDevice_, hints, 1, layout);
+        }
         break;
     }
     case State::Loading: {

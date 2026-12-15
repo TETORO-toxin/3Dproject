@@ -409,6 +409,7 @@ void SceneManager::Update()
         !isTuningPreview_ && !isAnimationPreview_);
     InputState input = inputPoller_.Poll(
         tuningConfig_.GetValues().gameplay.shootTriggerThreshold);
+    lastInputDevice_ = static_cast<int>(input.lastInputDevice);
     if (input.isMutePressed) {
         audioManager_.ToggleMute();
     }
@@ -1043,6 +1044,71 @@ const char* const kOptionsLabels[kOptionsRowCount] = {
     "PS5：リロード",      "PS5：コインリロード", "PS5：ロックオン",
     "タイトルへ戻る",
 };
+// キーキャップ風の操作ヒント。最後に使ったデバイスで記号を切り替える。
+struct KeyHint {
+    const char* controllerKey;
+    const char* keyboardKey;
+    const char* mouseKey;
+    const char* label;
+};
+
+int KeyHintTextWidth(const char* text, const UiDraw::Layout& layout)
+{
+    int width = 0;
+    for (const unsigned char* p =
+             reinterpret_cast<const unsigned char*>(text);
+         *p != 0; ++p) {
+        if (*p < 0x80) {
+            width += layout.Scale(9.0f);
+        } else if ((*p & 0xC0) != 0x80) {
+            width += layout.Scale(17.0f);
+        }
+    }
+    return width;
+}
+
+/// @brief ヒント列を中央揃えで描く。device: 0マウス 1キーボード 2コントローラー。
+void DrawKeyHints(int centerX, int y, int device, const KeyHint* hints,
+                  int hintCount, const UiDraw::Layout& layout)
+{
+    const int capHeight = layout.Scale(30.0f);
+    const int gap = layout.Scale(22.0f);
+    int totalWidth = 0;
+    for (int i = 0; i < hintCount; ++i) {
+        const char* key = device == 2   ? hints[i].controllerKey
+                          : device == 0 ? hints[i].mouseKey
+                                        : hints[i].keyboardKey;
+        totalWidth += KeyHintTextWidth(key, layout) + layout.Scale(22.0f) +
+                      layout.Scale(8.0f) +
+                      KeyHintTextWidth(hints[i].label, layout);
+        if (i + 1 < hintCount) {
+            totalWidth += gap;
+        }
+    }
+    int x = centerX - totalWidth / 2;
+    for (int i = 0; i < hintCount; ++i) {
+        const char* key = device == 2   ? hints[i].controllerKey
+                          : device == 0 ? hints[i].mouseKey
+                                        : hints[i].keyboardKey;
+        const int capWidth =
+            KeyHintTextWidth(key, layout) + layout.Scale(22.0f);
+        UiDraw::DrawSlantedPanel(x, y, capWidth, capHeight,
+                                 layout.Scale(6.0f),
+                                 UiDraw::ColorPanelLight(), 235,
+                                 device == 2 ? UiDraw::ColorGold()
+                                             : UiDraw::ColorCyan(),
+                                 255);
+        UiDraw::DrawText(x + capWidth / 2, y + layout.Scale(4.0f), key,
+                         UiDraw::ColorText(), UiDraw::FontRole::Caption,
+                         1.0f, 255, UiDraw::TextAlign::Center);
+        x += capWidth + layout.Scale(8.0f);
+        UiDraw::DrawText(x, y + layout.Scale(4.0f), hints[i].label,
+                         UiDraw::ColorMuted(), UiDraw::FontRole::Caption,
+                         1.0f, 240);
+        x += KeyHintTextWidth(hints[i].label, layout) + gap;
+    }
+}
+
 /// @brief オプションのタブ。行番号は kOptionsLabels の添字。
 struct OptionsTab {
     const char* label;
@@ -1231,7 +1297,7 @@ void SceneManager::UpdateOptions(const InputState& input)
         // ボタンの上でのみホバー選択とクリックを受け付ける。
         // ボタン外のクリックでは閉じない。
         const int dialogWidth = layout.Scale(560.0f);
-        const int dialogHeight = layout.Scale(230.0f);
+        const int dialogHeight = layout.Scale(264.0f);
         const int dialogX = layout.screenWidth / 2 - dialogWidth / 2;
         const int dialogY = layout.screenHeight / 2 - dialogHeight / 2;
         const int buttonWidth = layout.Scale(190.0f);
@@ -1606,16 +1672,18 @@ void SceneManager::DrawOptions() const
         DrawBox(trackX, thumbY, trackX + layout.Scale(5.0f),
                 thumbY + thumbHeight, UiDraw::ColorGold(), TRUE);
     }
-    UiDraw::DrawText(
-        layout.screenWidth / 2, panelY + panelHeight - layout.Scale(38.0f),
-        "L1／R1：タブ　十字キー／スティック：選択　←→：変更　ホイール：スクロール",
-        UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale, 230,
-        UiDraw::TextAlign::Center);
-    UiDraw::DrawText(
-        layout.screenWidth / 2, panelY + panelHeight - layout.Scale(62.0f),
-        "×：決定　○／ESC／Options：閉じる",
-        UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale, 230,
-        UiDraw::TextAlign::Center);
+    {
+        const KeyHint hints[] = {
+            {"L1／R1", "Q／E", "タブをクリック", "タブ"},
+            {"十字キー", "↑↓", "ホイール", "選択／スクロール"},
+            {"←→", "←→", "クリック", "変更"},
+            {"×", "Enter", "クリック", "決定"},
+            {"○／Options", "ESC", "ESC", "閉じる"},
+        };
+        DrawKeyHints(layout.screenWidth / 2,
+                     panelY + panelHeight - layout.Scale(48.0f),
+                     lastInputDevice_, hints, 5, layout);
+    }
 
     if (isOptionsReturnConfirm_) {
         SetDrawBlendMode(DX_BLENDMODE_ALPHA, 150);
@@ -1623,7 +1691,7 @@ void SceneManager::DrawOptions() const
                 GetColor(0, 0, 0), TRUE);
         SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
         const int dialogWidth = layout.Scale(560.0f);
-        const int dialogHeight = layout.Scale(230.0f);
+        const int dialogHeight = layout.Scale(264.0f);
         const int dialogX = layout.screenWidth / 2 - dialogWidth / 2;
         const int dialogY = layout.screenHeight / 2 - dialogHeight / 2;
         UiDraw::DrawSlantedPanel(dialogX, dialogY, dialogWidth, dialogHeight,
@@ -1666,6 +1734,16 @@ void SceneManager::DrawOptions() const
         };
         drawButton(yesX, "はい", isOptionsReturnYes_, UiDraw::ColorRed());
         drawButton(noX, "いいえ", !isOptionsReturnYes_, UiDraw::ColorGold());
+        {
+            const KeyHint hints[] = {
+                {"←→", "←→", "ホバー", "選択"},
+                {"×", "Enter", "クリック", "決定"},
+                {"○", "ESC", "ESC", "戻る"},
+            };
+            DrawKeyHints(layout.screenWidth / 2,
+                         dialogY + layout.Scale(216.0f), lastInputDevice_,
+                         hints, 3, layout);
+        }
     }
 }
 
@@ -2911,11 +2989,12 @@ void SceneManager::DrawResult() const
                                                  : UiDraw::ColorGold(),
                      UiDraw::FontRole::Caption, scale, 230,
                      UiDraw::TextAlign::Center);
-    UiDraw::DrawText(centerX, panelY + panelHeight - layout.Scale(46.0f),
-                     "×／Enter：タイトルへ戻る", UiDraw::ColorText(),
-                     UiDraw::FontRole::Body, scale,
-                     140 + static_cast<int>(115.0f * blink),
-                     UiDraw::TextAlign::Center);
+    (void)blink;
+    {
+        const KeyHint hints[] = {{"×", "Enter", "クリック", "タイトルへ戻る"}};
+        DrawKeyHints(centerX, panelY + panelHeight - layout.Scale(52.0f),
+                     lastInputDevice_, hints, 1, layout);
+    }
     UiDraw::EndElement();
 }
 
