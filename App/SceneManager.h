@@ -83,6 +83,8 @@ private:
     void DrawOptions() const;
     void AdjustOption(int row, int direction);
     void ReturnToTitleFromOptions();
+    /// @brief 敵・コイン・弾・エフェクト等の戦闘オブジェクトを消す。
+    void ClearBattleObjects();
     void UpdateBattle(const InputState& input, float rawDeltaTime);
     void PruneDefeatedEnemies();
     void SpawnWave(int wave, bool playStartSound = false);

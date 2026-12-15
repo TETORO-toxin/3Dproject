@@ -148,6 +148,7 @@ bool EffectManager::Play(EffectEvent event, const VECTOR& position,
     SetScalePlayingEffekseer3DEffect(playingHandle, tuning.scale,
                                      tuning.scale, tuning.scale);
     SetSpeedPlayingEffekseer3DEffect(playingHandle, tuning.speed);
+    playingHandles_.push_back(playingHandle);
     return true;
 #else
     (void)position;
@@ -162,8 +163,29 @@ void EffectManager::Update()
 #ifdef _WIN32
     if (isInitialized_) {
         UpdateEffekseer3D();
+        // 終わった再生ハンドルを溜め込まない。
+        std::vector<int> stillPlaying;
+        stillPlaying.reserve(playingHandles_.size());
+        for (const int handle : playingHandles_) {
+            if (IsEffekseer3DEffectPlaying(handle) != 0) {
+                stillPlaying.push_back(handle);
+            }
+        }
+        playingHandles_.swap(stillPlaying);
     }
 #endif
+}
+
+void EffectManager::StopAllEffects()
+{
+#ifdef _WIN32
+    if (isInitialized_) {
+        for (const int handle : playingHandles_) {
+            StopEffekseer3DEffect(handle);
+        }
+    }
+#endif
+    playingHandles_.clear();
 }
 
 void EffectManager::Draw()
@@ -189,6 +211,7 @@ void EffectManager::Shutdown()
             handle = -1;
         }
     }
+    playingHandles_.clear();
     Effkseer_End();
     isInitialized_ = false;
 #endif

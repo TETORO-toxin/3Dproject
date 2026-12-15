@@ -1323,14 +1323,36 @@ void SceneManager::AdjustOption(int row, int direction)
     audioManager_.Play(SoundEffect::MenuMove, 0.5f);
 }
 
+void SceneManager::ClearBattleObjects()
+{
+    // タイトル背景は enemies_ を描くため、戦闘の敵を残すと
+    // タイトル画面にそのまま見えてしまう。借用ポインタを先に外し、
+    // 敵・敵弾・コイン・演出をまとめて消す。
+    lockOnTarget_ = nullptr;
+    enemies_.clear();
+    enemyProjectiles_.clear();
+    if (player_ != nullptr) {
+        // コイン・弾道・パーティクル・ダメージ表示も含めて戻す。
+        player_->ResetForBattle();
+    }
+    effectManager_.StopAllEffects();
+    timescaleManager_.SetTimescaleImmediately(1.0f);
+    waveBannerTimer_ = 0.0f;
+    wipeoutTimer_ = 0.0f;
+    previousPendingCoinThrowCount_ = 0;
+    previousJustCount_ = 0;
+    hasPreviousPlayerPosition_ = false;
+    footstepDistance_ = 0.0f;
+    isBattleReady_ = false;
+    isBattlePrepared_ = false;
+}
+
 void SceneManager::ReturnToTitleFromOptions()
 {
     // 現在の結果は保存せずにタイトルへ戻る。
     isOptionsOpen_ = false;
     isOptionsReturnConfirm_ = false;
-    lockOnTarget_ = nullptr;
-    enemyProjectiles_.clear();
-    isBattleReady_ = false;
+    ClearBattleObjects();
     if (titleScene_ != nullptr) {
         titleScene_->Reset(false);
     }
@@ -1823,7 +1845,7 @@ void SceneManager::UpdateResult(const InputState& input, float rawDeltaTime)
         }
         audioManager_.Play(SoundEffect::UiConfirm);
         gameMode_ = titleScene_->GetSelectedMode();
-        ResetBattle();
+        ClearBattleObjects();
         titleScene_->Reset(false);
         titleBackdropReady_ = false;
         titleElapsedSeconds_ = 0.0f;
