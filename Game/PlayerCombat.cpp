@@ -548,6 +548,11 @@ void Player::ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
         damage *= GameParameters::kAirborneDamageMultiplier;
     }
     const bool wasKilled = enemy.ApplyHit(damage, weakGain);
+    if (isReflect) {
+        // 跳弾が敵へ届いた時点で数える。コインはこの前に消えているため、
+        // 空中コインの有無から後追いで判定すると取りこぼす。
+        ++ricochetHitCount_;
+    }
     if (audioManager_ != nullptr) {
         audioManager_->Play(wasKilled ? SoundEffect::EnemyKill
                                       : SoundEffect::EnemyHit);
@@ -1037,6 +1042,9 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
         }
         omenSoundCount_ = 0;
         omenSoundPlayedCount_ = 0;
+        if (isJust) {
+            ++justShotCount_;
+        }
 
         if (audioManager_ != nullptr) {
             audioManager_->Play(SoundEffect::CoinHit);

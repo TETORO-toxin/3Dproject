@@ -262,6 +262,10 @@ public:
     int GetComboCount() const { return comboCount_; }
     int GetMaxComboCount() const { return maxComboCount_; }
     int GetJustCount() const { return justCount_; }
+    /// @brief 跳弾が敵へ当たった累計回数。チュートリアルの達成判定に使う。
+    int GetRicochetHitCount() const { return ricochetHitCount_; }
+    /// @brief ジャストのタイミングでコインを撃った累計回数（命中は問わない）。
+    int GetJustShotCount() const { return justShotCount_; }
 
     /// @brief 現在所持しているコインの枚数。
     int GetAvailableCoinCount() const { return availableCoinCount_; }
@@ -615,6 +619,8 @@ private:
     int comboCount_ = 0;
     int maxComboCount_ = 0;
     int justCount_ = 0;
+    int ricochetHitCount_ = 0; ///< 跳弾が敵へ当たった累計回数。
+    int justShotCount_ = 0;    ///< ジャストでコインを撃った累計回数。
     float comboTimer_ = 0.0f;
     float stylePoints_ = 0.0f;
     float maxStylePoints_ = 0.0f;
