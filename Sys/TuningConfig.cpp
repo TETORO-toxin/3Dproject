@@ -1434,6 +1434,10 @@ TuningValues ValuesFromJson(const JsonValue& root)
         ReadNumber(shader, "vfxAmount", values.shader.vfxAmount, 0.0f, 2.0f);
     values.shader.wipeoutStrength = ReadNumber(
         shader, "wipeoutStrength", values.shader.wipeoutStrength, 0.0f, 2.0f);
+    values.shader.wipeoutTextColor =
+        ReadColor(shader, "wipeoutTextColor", values.shader.wipeoutTextColor);
+    values.shader.wipeoutOutlineColor = ReadColor(
+        shader, "wipeoutOutlineColor", values.shader.wipeoutOutlineColor);
     values.shader.toneMappingEnabled = ReadBool(
         shader, "toneMappingEnabled", values.shader.toneMappingEnabled);
     values.shader.exposure =
