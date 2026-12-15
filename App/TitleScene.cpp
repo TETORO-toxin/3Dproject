@@ -340,12 +340,12 @@ TitleAction TitleScene::Update(float deltaTime, const InputState& input)
     int screenHeight = 720;
     GetDrawScreenSize(&screenWidth, &screenHeight);
     const float targetParallaxX =
-        screenWidth > 0
+        input.isMouseInputEnabled && screenWidth > 0
             ? std::clamp((static_cast<float>(input.mouseX) / screenWidth - 0.5f) * 2.0f,
                          -1.0f, 1.0f)
             : 0.0f;
     const float targetParallaxY =
-        screenHeight > 0
+        input.isMouseInputEnabled && screenHeight > 0
             ? std::clamp((static_cast<float>(input.mouseY) / screenHeight - 0.5f) * 2.0f,
                          -1.0f, 1.0f)
             : 0.0f;
@@ -353,7 +353,9 @@ TitleAction TitleScene::Update(float deltaTime, const InputState& input)
     mouseParallaxX_ += (targetParallaxX - mouseParallaxX_) * parallaxBlend;
     mouseParallaxY_ += (targetParallaxY - mouseParallaxY_) * parallaxBlend;
 
-    const bool isConfirm = input.isConfirmPressed || input.isMouseLeftPressed;
+    const bool isConfirm =
+        input.isConfirmPressed ||
+        (input.isMouseInputEnabled && input.isMouseLeftPressed);
     const bool isMenuReady = transitionRate_ > 0.55f;
 
     switch (state_) {
@@ -396,7 +398,10 @@ TitleAction TitleScene::Update(float deltaTime, const InputState& input)
     }
     case State::MainMenu: {
         const int hoverIndex =
-            HitTestMenuItem(mainMenuRects_.data(), 3, input.mouseX, input.mouseY);
+            input.isMouseInputEnabled
+                ? HitTestMenuItem(mainMenuRects_.data(), 3, input.mouseX,
+                                  input.mouseY)
+                : -1;
         if (hoverIndex >= 0 && hoverIndex != mainMenuIndex_) {
             mainMenuIndex_ = hoverIndex;
             PlayMenuMoveSound();
@@ -425,7 +430,10 @@ TitleAction TitleScene::Update(float deltaTime, const InputState& input)
     }
     case State::ModeSelect: {
         const int hoverIndex =
-            HitTestMenuItem(modeMenuRects_.data(), 3, input.mouseX, input.mouseY);
+            input.isMouseInputEnabled
+                ? HitTestMenuItem(modeMenuRects_.data(), 3, input.mouseX,
+                                  input.mouseY)
+                : -1;
         if (hoverIndex >= 0 && hoverIndex != modeMenuIndex_) {
             modeMenuIndex_ = hoverIndex;
             PlayMenuMoveSound();

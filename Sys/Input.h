@@ -12,6 +12,13 @@ enum class PadKind {
     PlayStation, ///< DirectInput（DualSense／DualShock等）。
 };
 
+/// @brief 最後に使われた入力デバイス。カーソル表示の判定に使う。
+enum class LastInputDevice {
+    Mouse,      ///< マウス（初期状態もこれ。カーソルを表示する）。
+    Keyboard,   ///< キーボード（カーソルを表示する）。
+    Controller, ///< コントローラー（カーソルを隠す）。
+};
+
 /// @brief 1フレーム分の入力状態。
 /// @details 押下エッジ（*Pressed）はポーリングした瞬間に確定するため、
 ///          同じフレーム内ではこの構造体を全消費者で共有する。
@@ -76,6 +83,15 @@ struct InputState {
     float leftTrigger = 0.0f;
     /// @brief 右トリガーの押し込み量。0.0〜1.0。
     float rightTrigger = 0.0f;
+    /// @brief 最後に使われた入力デバイス。
+    LastInputDevice lastInputDevice = LastInputDevice::Mouse;
+    /// @brief メニュー画面でマウス入力を受け付けるか。
+    /// @details カーソルが隠れている間（コントローラー操作中）は
+    ///          SceneManager が false にし、ホバーやクリックを無効化する。
+    ///          戦闘中は常に true（マウス視点・射撃が有効）。
+    bool isMouseInputEnabled = true;
+    /// @brief マウス視点（中央固定）を使うか。オプション表示中は false。
+    bool isMouseLookEnabled = true;
     /// @brief 現在使っているゲームパッドの種類。
     PadKind padKind = PadKind::None;
     /// @brief ゲームパッドが接続されているか。
@@ -104,6 +120,11 @@ struct InputBindings {
 class InputPoller {
 public:
     void SetBindings(const InputBindings& bindings) { bindings_ = bindings; }
+    /// @brief 戦闘中のマウス中央固定が有効かを知らせる。
+    /// @details 固定中は中央からのずれでマウス移動を検知し、固定の
+    ///          切り替え直後の1フレームはプログラムによる移動と
+    ///          区別できないため移動検知を止める。
+    void SetMouseCaptureActive(bool isActive);
     /// @brief 現在の入力を1回だけ読み取る。
     /// @return このフレームの入力状態。
     /// @param shootTriggerThreshold 射撃トリガー（R2／RT）の発射しきい値。
@@ -139,6 +160,14 @@ private:
     bool wasMuteHeld_ = false;
     bool wasPauseHeld_ = false;
     bool hasPreviousState_ = false;
+    LastInputDevice lastInputDevice_ = LastInputDevice::Mouse;
+    bool isMouseCaptureActive_ = false;
+    bool hasPreviousMousePosition_ = false;
+    int previousMouseX_ = 0;
+    int previousMouseY_ = 0;
+    float mouseMovementAccumulator_ = 0.0f;
+    int suppressMouseMovementFrames_ = 0;
+    bool wasMouseMiddleHeldForDevice_ = false;
     int activePadId_ = -1; ///< 振動先として使うパッド識別子。
     // DirectInput側がPlayStation配置だと確認できたパッド。
     // XboxはXInputとDirectInputの両方で見えるため、トリガー軸の
