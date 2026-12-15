@@ -337,6 +337,7 @@ private:
     struct UpperMaskFrame {
         int frameIndex = -1;
         float weight = 1.0f; ///< 胸で弱く、腕で最大になる段階的な重み。
+        float twistShare = 0.0f; ///< 照準方向への上半身補正の分担率。
     };
     /// @brief 上半身ポーズを胸から上のボーンだけへ重ねる。
     /// @details DxLibのアタッチブレンドは全身単位のため、上半身

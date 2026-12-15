@@ -295,6 +295,9 @@ def default_config():
             "aimingMoveSpeed": 8.6,
             "jumpVelocity": 10.5,
             "dashSpeedScale": 1.55,
+            "aimUpperYawOffsetDegrees": 0.0,
+            "aimUpperPitchScale": 0.55,
+            "aimUpperTwistLimitDegrees": 60.0,
             "maxHitPoints": 100.0,
             "capsuleRadius": 0.42,
             "capsuleHeight": 1.8,
@@ -1937,6 +1940,14 @@ class TunerApp:
                          ("player", "jumpVelocity"), 0, 30, 0.1)
         self._number_row(params, "ダッシュ速度倍率",
                          ("player", "dashSpeedScale"), 1.0, 3.0, 0.05)
+        self._number_row(params, "構え上半身の正面補正（度）",
+                         ("player", "aimUpperYawOffsetDegrees"),
+                         -90.0, 90.0, 1.0)
+        self._number_row(params, "構え上半身の上下追従",
+                         ("player", "aimUpperPitchScale"), 0.0, 1.0, 0.05)
+        self._number_row(params, "構え上半身のねじれ上限（度）",
+                         ("player", "aimUpperTwistLimitDegrees"),
+                         0.0, 90.0, 1.0)
         self._number_row(params, "HP", ("player", "maxHitPoints"), 1, 10000, 1)
         self._number_row(params, "当たり判定カプセル半径",
                          ("player", "capsuleRadius"), 0.05, 3.0, 0.01)
