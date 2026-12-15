@@ -5033,6 +5033,7 @@
     "styleEffectStrength": 1.0,
     "titleEffectStrength": 1.0,
     "vfxAmount": 1.0,
+    "wipeoutStrength": 1.0,
     "justInvertStrength": 1.0,
     "toneMappingEnabled": true,
     "exposure": 1.0,

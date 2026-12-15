@@ -588,6 +588,7 @@ def default_config():
             "styleEffectStrength": 1.0,
             "titleEffectStrength": 1.0,
             "vfxAmount": 1.0,
+            "wipeoutStrength": 1.0,
             "justInvertStrength": 1.0,
             "toneMappingEnabled": True,
             "exposure": 1.0,
@@ -4028,6 +4029,8 @@ class TunerApp:
                          ("shader", "titleEffectStrength"), 0, 2, 0.05)
         self._number_row(events, "VFXの量（火花・煙・衝撃波）",
                          ("shader", "vfxAmount"), 0, 2, 0.05)
+        self._number_row(events, "WIPEOUT演出の強さ（0で無効）",
+                         ("shader", "wipeoutStrength"), 0, 2, 0.05)
         self._number_row(events, "ジャスト時の色反転",
                          ("shader", "justInvertStrength"), 0, 2, 0.05)
         self._checkbox_row(events, "トーンマッピング",

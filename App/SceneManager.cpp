@@ -32,6 +32,12 @@ constexpr float kLockOnReleaseDistance = 38.0f;
 /// @brief ロックオン候補にできるカメラ前方との内積の下限（約35度）。
 constexpr float kLockOnMinimumForwardDot = 0.819f;
 constexpr float kWaveBannerSeconds = 2.2f;
+/// @brief 最終ウェーブ全滅時のWIPEOUT演出の長さ。
+constexpr float kWipeoutFinalSeconds = 3.8f;
+/// @brief ウェーブクリア時の短いWIPEOUT演出の長さ。
+constexpr float kWipeoutWaveSeconds = 1.5f;
+/// @brief リザルト項目が全て出そろうまでの秒数。
+constexpr float kResultRevealSeconds = 1.7f;
 /// @brief 射撃型の弾速。見てから回避できる速さにする。
 constexpr float kEnemyProjectileSpeed = 16.0f;
 constexpr float kEnemyProjectileDamage = 10.0f;
@@ -106,6 +112,37 @@ void FormatBattleTime(char* buffer, size_t bufferSize, float seconds)
     const int minutes = static_cast<int>(clampedSeconds) / 60;
     const float remainder = clampedSeconds - static_cast<float>(minutes * 60);
     std::snprintf(buffer, bufferSize, "%d:%04.1f", minutes, remainder);
+}
+
+/// @brief 0.0〜1.0へ収める。
+float WipeoutClamp01(float value)
+{
+    return std::clamp(value, 0.0f, 1.0f);
+}
+
+/// @brief なめらかな立ち上がり（0.0〜1.0）。
+float WipeoutSmooth(float edge0, float edge1, float value)
+{
+    const float rate = WipeoutClamp01((value - edge0) / (edge1 - edge0));
+    return rate * rate * (3.0f - 2.0f * rate);
+}
+
+/// @brief 線形補間。
+float WipeoutLerp(float from, float to, float rate)
+{
+    return from + (to - from) * rate;
+}
+
+/// @brief RGB色同士の補間。
+unsigned int WipeoutColorLerp(int fromRed, int fromGreen, int fromBlue,
+                              int toRed, int toGreen, int toBlue, float rate)
+{
+    const auto channel = [rate](int from, int to) {
+        return static_cast<int>(std::lround(WipeoutLerp(
+            static_cast<float>(from), static_cast<float>(to), rate)));
+    };
+    return GetColor(channel(fromRed, toRed), channel(fromGreen, toGreen),
+                    channel(fromBlue, toBlue));
 }
 
 } // namespace
@@ -370,6 +407,8 @@ void SceneManager::ResetBattle()
     camera_->ResetForBattle();
     DebugLog::Write("Battle: カメラをリセット\n");
     defeatedCount_ = 0;
+    wipeoutTimer_ = 0.0f;
+    resultRevealTimer_ = 0.0f;
     isNewHighScore_ = false;
     isNewCoinUnlock_ = false;
     battleTimeSeconds_ = 0.0f;
@@ -466,13 +505,16 @@ void SceneManager::Update()
         const bool isPreview = isTuningPreview_ || isAnimationPreview_;
         const bool isBattleGameplay =
             currentScene_ == Scene::Battle && !isOptionsOpen_ && !isPreview;
+        // WIPEOUT演出中はカーソルを出さないが、クリックでの
+        // スキップだけは受け付ける。
+        const bool isWipeout = currentScene_ == Scene::Wipeout;
         const bool isControllerLast =
             input.lastInputDevice == LastInputDevice::Controller;
         input.isMouseInputEnabled =
-            isPreview || isBattleGameplay || !isControllerLast;
+            isPreview || isBattleGameplay || isWipeout || !isControllerLast;
         input.isMouseLookEnabled = isBattleGameplay;
         const bool showCursor =
-            isPreview || (!isBattleGameplay && !isControllerLast);
+            isPreview || (!isBattleGameplay && !isWipeout && !isControllerLast);
         if (previousShowCursor_ != (showCursor ? 1 : 0)) {
             previousShowCursor_ = showCursor ? 1 : 0;
             SetMouseDispFlag(showCursor ? TRUE : FALSE);
@@ -501,8 +543,10 @@ void SceneManager::Update()
     const MusicMode musicMode = isTuningPreview_ || isAnimationPreview_
                                     ? MusicMode::Battle
                                 : currentScene_ == Scene::Title    ? MusicMode::Title
-                                : currentScene_ == Scene::Battle ? MusicMode::Battle
-                                                                  : MusicMode::Result;
+                                : currentScene_ == Scene::Battle ||
+                                          currentScene_ == Scene::Wipeout
+                                      ? MusicMode::Battle
+                                      : MusicMode::Result;
     audioManager_.Update(rawDeltaTime, musicMode,
                          isCoinSlowMotion ? 1.0f : 0.0f);
 
@@ -706,8 +750,11 @@ void SceneManager::Update()
             UpdateBattle(input, rawDeltaTime);
         }
         break;
+    case Scene::Wipeout:
+        UpdateWipeout(input, rawDeltaTime);
+        break;
     case Scene::Result:
-        UpdateResult(input);
+        UpdateResult(input, rawDeltaTime);
         break;
     }
     shaderManager_.EndFrame(battleTimeSeconds_);
@@ -1761,11 +1808,18 @@ void SceneManager::DrawOptions() const
 }
 
 
-void SceneManager::UpdateResult(const InputState& input)
+void SceneManager::UpdateResult(const InputState& input, float rawDeltaTime)
 {
+    resultRevealTimer_ =
+        std::min(resultRevealTimer_ + rawDeltaTime, kResultRevealSeconds);
     DrawResult();
     if (input.isConfirmPressed ||
         (input.isMouseInputEnabled && input.isMouseLeftPressed)) {
+        // 項目が出そろう前の決定は、まず全項目を表示する。
+        if (resultRevealTimer_ < kResultRevealSeconds) {
+            resultRevealTimer_ = kResultRevealSeconds;
+            return;
+        }
         audioManager_.Play(SoundEffect::UiConfirm);
         gameMode_ = titleScene_->GetSelectedMode();
         ResetBattle();
@@ -1776,13 +1830,15 @@ void SceneManager::UpdateResult(const InputState& input)
     }
 }
 
-void SceneManager::EnterResult(bool isClear, bool isTimeUp)
+void SceneManager::EnterResult(bool isClear, bool isTimeUp,
+                               bool playClearSound)
 {
     if (currentScene_ == Scene::Result) {
         return;
     }
     isResultClear_ = isClear;
     isTimeUp_ = isTimeUp;
+    resultRevealTimer_ = 0.0f;
     currentScene_ = Scene::Result;
     // スコアを確定し、モード別ハイスコアを超えたら保存する。
     // プレビューでは保存しない。
@@ -1813,12 +1869,301 @@ void SceneManager::EnterResult(bool isClear, bool isTimeUp)
             }
         }
     }
-    audioManager_.Play(isClear ? SoundEffect::MissionClear
-                               : SoundEffect::GameOver);
+    // WIPEOUT演出で既に鳴らした場合は二重に鳴らさない。
+    if (!isClear || playClearSound) {
+        audioManager_.Play(isClear ? SoundEffect::MissionClear
+                                   : SoundEffect::GameOver);
+    }
     effectManager_.Play(isClear ? EffectEvent::MissionClear
                                 : EffectEvent::GameOver,
                         player_->GetPosition(), 0.0f);
 }
+
+bool SceneManager::BeginWipeout(bool isFinalWave)
+{
+    const auto& shader = tuningConfig_.GetValues().shader;
+    // エディタのWIPEOUT強さと、既存のVFX量の両方で調整できる。
+    // どちらかが0なら演出なしで次へ進む。
+    const float strength = std::clamp(shader.wipeoutStrength, 0.0f, 2.0f) *
+                           std::clamp(shader.vfxAmount, 0.0f, 1.5f);
+    if (strength <= 0.01f || isTuningPreview_ || isAnimationPreview_) {
+        if (isFinalWave) {
+            EnterResult(true);
+        } else {
+            SpawnWave(currentWave_ + 1, true);
+        }
+        return false;
+    }
+    isWipeoutFinal_ = isFinalWave;
+    wipeoutTimer_ = 0.0f;
+    wipeoutDuration_ =
+        isFinalWave ? kWipeoutFinalSeconds : kWipeoutWaveSeconds;
+    wipeoutStrength_ = strength;
+    isWipeoutClearSoundPlayed_ = false;
+    wipeoutCameraStartPosition_ = camera_->GetPosition();
+    wipeoutPlayerPosition_ = player_->GetPosition();
+    lockOnTarget_ = nullptr;
+    currentScene_ = Scene::Wipeout;
+    // 全滅の瞬間の衝撃。文字に色が満ちる音は少し遅らせて重ねる。
+    audioManager_.Play(SoundEffect::JustReflect, 0.85f);
+    effectManager_.Play(EffectEvent::MissionClear, player_->GetPosition(),
+                        0.0f);
+    camera_->AddShake(0.10f * std::min(strength, 1.5f), 0.35f);
+    camera_->AddFovPunch(-0.05f * std::min(strength, 1.5f));
+    dualSenseFeedback_.PulseJust();
+    const auto& gameplay = tuningConfig_.GetValues().gameplay;
+    if (gameplay.vibrationEnabled && gameplay.vibrationGain > 0.0f) {
+        inputPoller_.Vibrate(
+            static_cast<int>(650.0f * gameplay.vibrationGain), 140);
+    }
+    return true;
+}
+
+void SceneManager::FinishWipeout()
+{
+    wipeoutTimer_ = 0.0f;
+    if (isWipeoutFinal_) {
+        // クリア音は演出中に鳴らしているため二重に鳴らさない。
+        // 早くスキップしてまだ鳴っていない場合だけここで鳴らす。
+        EnterResult(true, false, !isWipeoutClearSoundPlayed_);
+        DrawResult();
+    } else {
+        currentScene_ = Scene::Battle;
+        SpawnWave(currentWave_ + 1, true);
+        // 空のフレームを挟まないよう、そのまま1フレーム描く。
+        InputState neutral;
+        neutral.isMouseInputEnabled = false;
+        neutral.isMouseLookEnabled = false;
+        UpdateBattle(neutral, 0.0f);
+    }
+}
+
+void SceneManager::UpdateWipeout(const InputState& input, float rawDeltaTime)
+{
+    wipeoutTimer_ += rawDeltaTime;
+    const float progress =
+        wipeoutDuration_ > 0.0f ? wipeoutTimer_ / wipeoutDuration_ : 1.0f;
+    // 文字に色が満ちる瞬間にクリア音を重ねる。
+    if (!isWipeoutClearSoundPlayed_ && progress >= 0.14f) {
+        isWipeoutClearSoundPlayed_ = true;
+        audioManager_.Play(isWipeoutFinal_ ? SoundEffect::MissionClear
+                                           : SoundEffect::StyleRankUp,
+                           0.9f);
+    }
+    const bool isSkipPressed =
+        input.isConfirmPressed || input.isCancelPressed ||
+        input.isPausePressed ||
+        (input.isMouseInputEnabled && input.isMouseLeftPressed);
+    if ((wipeoutTimer_ > 0.35f && isSkipPressed) || progress >= 1.0f) {
+        FinishWipeout();
+        return;
+    }
+    // 世界はほぼ止めたまま描き、カメラだけが回り込む。
+    // 演出の重ね描きはUpdateBattleの末尾で行う。
+    InputState neutral;
+    neutral.mouseX = input.mouseX;
+    neutral.mouseY = input.mouseY;
+    neutral.isMouseInputEnabled = false;
+    neutral.isMouseLookEnabled = false;
+    UpdateBattle(neutral, rawDeltaTime * 0.055f);
+}
+
+void SceneManager::DrawWipeoutOverlay() const
+{
+    const UiDraw::Layout layout = UiDraw::GetLayout();
+    const float progress = wipeoutDuration_ > 0.0f
+                               ? WipeoutClamp01(wipeoutTimer_ /
+                                                wipeoutDuration_)
+                               : 1.0f;
+    const float strength = std::clamp(wipeoutStrength_, 0.0f, 2.0f);
+    const int width = layout.screenWidth;
+    const int height = layout.screenHeight;
+
+    // 脱色の近似。灰色〜暗い青緑を薄く重ね、後半は黄色〜
+    // マスタード色調へ移してから抜けていく。
+    const float desaturateRate =
+        WipeoutSmooth(0.0f, 0.05f, progress) *
+        (1.0f - WipeoutSmooth(0.62f, 0.95f, progress));
+    const int desaturateAlpha = std::clamp(
+        static_cast<int>(125.0f * desaturateRate * std::min(strength, 1.4f)),
+        0, 200);
+    if (desaturateAlpha > 0) {
+        SetDrawBlendMode(DX_BLENDMODE_ALPHA, desaturateAlpha);
+        DrawBox(0, 0, width, height, GetColor(64, 82, 80), TRUE);
+        SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    }
+    const float mustardRate = WipeoutSmooth(0.22f, 0.55f, progress) *
+                              (1.0f - WipeoutSmooth(0.80f, 1.0f, progress));
+    const int mustardAlpha = std::clamp(
+        static_cast<int>(78.0f * mustardRate * std::min(strength, 1.4f)), 0,
+        160);
+    if (mustardAlpha > 0) {
+        SetDrawBlendMode(DX_BLENDMODE_ALPHA, mustardAlpha);
+        DrawBox(0, 0, width, height, GetColor(196, 142, 28), TRUE);
+        SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    }
+
+    // 横方向グリッチと走査線。冒頭だけ強く、色が満ちると収まる。
+    const float glitchRate =
+        (1.0f - WipeoutSmooth(0.05f, 0.30f, progress)) *
+        std::min(strength, 1.5f);
+    if (glitchRate > 0.02f) {
+        const int frame = static_cast<int>(wipeoutTimer_ * 24.0f);
+        for (int i = 0; i < 14; ++i) {
+            const unsigned int hash =
+                static_cast<unsigned int>(frame * 2654435761u +
+                                          static_cast<unsigned int>(i) *
+                                              40503u);
+            const int barY = static_cast<int>(hash % static_cast<unsigned int>(
+                                                      std::max(height, 1)));
+            const int barHeight = 2 + static_cast<int>((hash >> 8) % 9u);
+            const int barX = static_cast<int>((hash >> 16) % 160u) - 80;
+            const int alpha = std::clamp(
+                static_cast<int>(90.0f * glitchRate), 0, 160);
+            SetDrawBlendMode(DX_BLENDMODE_ALPHA, alpha);
+            DrawBox(barX, barY, barX + width, barY + barHeight,
+                    i % 3 == 0 ? GetColor(0, 215, 190)
+                    : i % 3 == 1 ? GetColor(255, 72, 40)
+                                 : GetColor(240, 240, 230),
+                    TRUE);
+        }
+        SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+        const int scanAlpha =
+            std::clamp(static_cast<int>(30.0f * glitchRate), 0, 60);
+        SetDrawBlendMode(DX_BLENDMODE_ALPHA, scanAlpha);
+        for (int y = 0; y < height; y += 4) {
+            DrawBox(0, y, width, y + 1, GetColor(0, 0, 0), TRUE);
+        }
+        SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    }
+
+    // 巨大なWIPEOUT文字。最初は薄い輪郭だけ、約0.5秒で左から
+    // 虹色に色づき、鮮やかな黄色〜オレンジへ落ち着く。後半は
+    // 暗いシルエットになって薄れる。
+    const char* const kText = "WIPEOUT";
+    constexpr int kLetterCount = 7;
+    const float punchRate =
+        1.0f + 0.045f * (1.0f - WipeoutSmooth(0.10f, 0.30f, progress)) *
+                   std::min(strength, 1.5f);
+    const float fontScale =
+        (static_cast<float>(height) * 0.32f / 56.0f) * punchRate;
+    int letterWidths[kLetterCount];
+    int lettersWidth = 0;
+    for (int i = 0; i < kLetterCount; ++i) {
+        const char letter[2] = {kText[i], '\0'};
+        letterWidths[i] =
+            UiDraw::TextWidth(letter, UiDraw::FontRole::Hero, fontScale);
+        lettersWidth += letterWidths[i];
+    }
+    // 画面幅いっぱいに広げ、両端が少し切れるくらいの迫力にする。
+    const float targetWidth = static_cast<float>(width) * 1.02f;
+    const float tracking =
+        std::max(0.0f, (targetWidth - static_cast<float>(lettersWidth)) /
+                           static_cast<float>(kLetterCount - 1));
+    const int totalWidth = lettersWidth +
+                           static_cast<int>(tracking *
+                                            static_cast<float>(
+                                                kLetterCount - 1));
+    const int textHeight = static_cast<int>(56.0f * fontScale);
+    const int textX = width / 2 - totalWidth / 2;
+    const int textY = height / 2 - textHeight / 2;
+    const float fillRate = WipeoutSmooth(0.10f, 0.26f, progress);
+    const float fadeRate = WipeoutSmooth(0.74f, 1.0f, progress);
+    const int baseAlpha = std::clamp(
+        static_cast<int>(255.0f * WipeoutSmooth(0.0f, 0.04f, progress) *
+                         (1.0f - 0.75f * fadeRate)),
+        0, 255);
+    // イタリック風の傾きは、横帯ごとに描画位置をずらして作る。
+    constexpr int kSliceCount = 8;
+    const float shear = static_cast<float>(textHeight) * 0.16f;
+    const int glitchFrame = static_cast<int>(wipeoutTimer_ * 24.0f);
+    for (int slice = 0; slice < kSliceCount; ++slice) {
+        const int sliceTop = textY + textHeight * slice / kSliceCount;
+        const int sliceBottom =
+            textY + textHeight * (slice + 1) / kSliceCount + 2;
+        SetDrawArea(0, sliceTop, width, sliceBottom);
+        const float sliceRate =
+            (static_cast<float>(slice) + 0.5f) /
+            static_cast<float>(kSliceCount);
+        int sliceGlitchX = 0;
+        if (glitchRate > 0.05f) {
+            const unsigned int hash =
+                static_cast<unsigned int>(glitchFrame * 2246822519u +
+                                          static_cast<unsigned int>(slice) *
+                                              3266489917u);
+            sliceGlitchX = static_cast<int>(
+                (static_cast<float>(hash % 41u) - 20.0f) * glitchRate);
+        }
+        const int drawX = textX +
+                          static_cast<int>(shear * (1.0f - sliceRate)) +
+                          sliceGlitchX;
+        int letterX = drawX;
+        for (int i = 0; i < kLetterCount; ++i) {
+            const char letter[2] = {kText[i], '\0'};
+            // 輪郭。色が満ちる前から薄く見せ、満ちた後も縁として残す。
+            const int outlineAlpha = std::clamp(
+                static_cast<int>(static_cast<float>(baseAlpha) *
+                                 (fillRate < 1.0f ? 0.55f : 0.35f)),
+                0, 255);
+            const int outlineOffset =
+                std::max(2, static_cast<int>(fontScale * 0.7f));
+            for (int offsetIndex = 0; offsetIndex < 4; ++offsetIndex) {
+                const int offsetX = offsetIndex == 0   ? -outlineOffset
+                                    : offsetIndex == 1 ? outlineOffset
+                                                       : 0;
+                const int offsetY = offsetIndex == 2   ? -outlineOffset
+                                    : offsetIndex == 3 ? outlineOffset
+                                                       : 0;
+                UiDraw::DrawText(letterX + offsetX, textY + offsetY, letter,
+                                 GetColor(24, 30, 30), UiDraw::FontRole::Hero,
+                                 fontScale, outlineAlpha);
+            }
+            // 色満ち。文字ごとに順に色づき、虹色から黄色へ寄る。
+            const float letterFill = WipeoutClamp01(
+                fillRate * static_cast<float>(kLetterCount) -
+                static_cast<float>(i));
+            if (letterFill > 0.0f) {
+                const float settleRate =
+                    WipeoutSmooth(0.20f, 0.42f, progress);
+                // 虹色の各成分を黄色〜オレンジへ寄せる。
+                static constexpr int kRainbow[7][3] = {
+                    {255, 70, 60},  {255, 140, 40}, {255, 220, 60},
+                    {90, 230, 110}, {60, 200, 255}, {90, 110, 255},
+                    {220, 90, 255},
+                };
+                unsigned int color =
+                    WipeoutColorLerp(kRainbow[i][0], kRainbow[i][1],
+                                         kRainbow[i][2], 255, 196, 24,
+                                         settleRate);
+                // 後半は暗いシルエットへ落とす。虹色はこの頃には
+                // 黄色へ収束しているため、黄色からの補間で近似する。
+                if (fadeRate > 0.0f) {
+                    color = WipeoutColorLerp(255, 196, 24, 30, 28, 24,
+                                             fadeRate);
+                }
+                const int letterAlpha = std::clamp(
+                    static_cast<int>(static_cast<float>(baseAlpha) *
+                                     letterFill),
+                    0, 255);
+                UiDraw::DrawText(letterX, textY, letter, color,
+                                 UiDraw::FontRole::Hero, fontScale,
+                                 letterAlpha);
+            }
+            letterX += letterWidths[i] + static_cast<int>(tracking);
+        }
+    }
+    SetDrawArea(0, 0, width, height);
+
+    // スキップ案内は少し遅れて小さく出す。
+    if (progress > 0.22f && progress < 0.92f) {
+        const KeyHint hints[] = {
+            {"×", "Enter", "クリック", "スキップ"},
+        };
+        DrawKeyHints(width / 2, height - layout.Scale(64.0f),
+                     lastInputDevice_, hints, 1, layout, &tuningConfig_);
+    }
+}
+
 
 void SceneManager::PruneDefeatedEnemies()
 {
@@ -1880,7 +2225,7 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
     }
     battleTimeSeconds_ += rawDeltaTime;
     // ラッシュモードは制限時間を超えたら時間切れで終了する。
-    if (gameMode_ == GameMode::Rush &&
+    if (gameMode_ == GameMode::Rush && currentScene_ != Scene::Wipeout &&
         battleTimeSeconds_ >=
         tuningConfig_.GetValues().title.rushTimeLimitSeconds) {
         EnterResult(false, true);
@@ -1956,11 +2301,12 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
 
     waveBannerTimer_ = std::max(0.0f, waveBannerTimer_ - rawDeltaTime);
     PruneDefeatedEnemies();
-    if (enemies_.empty()) {
+    if (enemies_.empty() && currentScene_ == Scene::Battle) {
+        // 全滅したら即リザルトへ行かず、WIPEOUT演出を挟む。
+        // 演出中はこのまま世界の描画へ進み、末尾で重ね描きする。
         if (currentWave_ < WaveCount()) {
-            SpawnWave(currentWave_ + 1, true);
-        } else {
-            EnterResult(true);
+            BeginWipeout(false);
+        } else if (!BeginWipeout(true)) {
             DrawResult();
             return;
         }
@@ -2023,7 +2369,53 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
     // 連鎖の反射先候補として保持し、コインが無くなれば追跡へ戻る。
     const bool coinAimPriority =
         player_->HasCoinInAir() && aimFrame.blend > 0.05f;
-    if (lockOnTarget_ != nullptr && !coinAimPriority) {
+    if (currentScene_ == Scene::Wipeout) {
+        // 演出中は低位置からプレイヤーの周りを回り込みながら寄る。
+        const float progress =
+            wipeoutDuration_ > 0.0f
+                ? WipeoutClamp01(wipeoutTimer_ / wipeoutDuration_)
+                : 1.0f;
+        const float eased = WipeoutSmooth(0.0f, 1.0f, progress);
+        const VECTOR center = wipeoutPlayerPosition_;
+        const float startOffsetX =
+            wipeoutCameraStartPosition_.x - center.x;
+        const float startOffsetZ =
+            wipeoutCameraStartPosition_.z - center.z;
+        const float startRadius = std::clamp(
+            std::sqrt(startOffsetX * startOffsetX +
+                      startOffsetZ * startOffsetZ),
+            5.0f, 11.0f);
+        const float startAngle = std::atan2(startOffsetX, startOffsetZ);
+        const float angle =
+            startAngle + eased * (isWipeoutFinal_ ? 0.85f : 0.45f);
+        float radius = WipeoutLerp(startRadius,
+                                   isWipeoutFinal_ ? 5.2f : 7.0f, eased);
+        const VECTOR target =
+            VAdd(center, VGet(0.0f, 1.25f, 0.0f));
+        const VECTOR direction =
+            VGet(std::sin(angle), 0.0f, std::cos(angle));
+        // 壁へめり込まないよう、障害物があれば手前で止める。
+        const float hitDistance =
+            Arena::RaycastDistance(target, direction, radius);
+        if (hitDistance > 0.0f) {
+            radius = std::clamp(hitDistance - 0.3f, 1.8f, radius);
+        }
+        const float cameraHeight = WipeoutLerp(
+            wipeoutCameraStartPosition_.y, center.y + 1.15f, eased);
+        // 全滅直後の衝撃だけ、短く小さく揺らす。
+        const float shakeRate =
+            std::exp(-wipeoutTimer_ * 6.0f) *
+            std::min(wipeoutStrength_, 1.5f);
+        const float shakeX =
+            std::sin(wipeoutTimer_ * 71.0f) * 0.07f * shakeRate;
+        const float shakeY =
+            std::cos(wipeoutTimer_ * 83.0f) * 0.05f * shakeRate;
+        const VECTOR cameraPosition = VGet(
+            center.x + direction.x * radius + shakeX,
+            cameraHeight + shakeY, center.z + direction.z * radius);
+        camera_->SetOrbitView(cameraPosition, target);
+        camera_->ApplyCamera();
+    } else if (lockOnTarget_ != nullptr && !coinAimPriority) {
         camera_->Update(playerPosition,
                         VAdd(lockOnTarget_->GetPosition(), VGet(0.0f, 1.2f, 0.0f)),
                         true, input, rawDeltaTime, aimFrame);
@@ -2073,8 +2465,9 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
     }
     UpdateEnemyProjectiles(enemyDeltaTime);
     PruneDefeatedEnemies();
-    if (enemies_.empty() && currentWave_ < WaveCount() && !player_->IsDead()) {
-        SpawnWave(currentWave_ + 1, true);
+    if (enemies_.empty() && currentWave_ < WaveCount() && !player_->IsDead() &&
+        currentScene_ == Scene::Battle) {
+        BeginWipeout(false);
     }
 
     // 敵の描画順とHUD表示可否を、カメラからの深度で決める。
@@ -2149,7 +2542,8 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
     // しないと初期カメラで投影され、敵HUDが画面端へ寄ったり消えたりする。
     camera_->ApplyCamera();
     // 敵HUDはモデル描画の後に出し、頭上表示が体に隠れないようにする。
-    {
+    // WIPEOUT演出中はHUDを全て消す。
+    if (currentScene_ != Scene::Wipeout) {
         int screenWidth = 0;
         int screenHeight = 0;
         GetDrawScreenSize(&screenWidth, &screenHeight);
@@ -2168,15 +2562,21 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
             }
         }
     }
-    for (const std::unique_ptr<Enemy>& enemy : enemies_) {
-        EnemyHud::DrawBossBar(*enemy);
+    if (currentScene_ != Scene::Wipeout) {
+        for (const std::unique_ptr<Enemy>& enemy : enemies_) {
+            EnemyHud::DrawBossBar(*enemy);
+        }
+        DrawBattleHud();
     }
-    DrawBattleHud();
 
-    if (enemies_.empty() && currentWave_ >= WaveCount()) {
-        EnterResult(true);
-    } else if (player_->IsDead()) {
+    if (enemies_.empty() && currentWave_ >= WaveCount() &&
+        currentScene_ == Scene::Battle) {
+        BeginWipeout(true);
+    } else if (player_->IsDead() && currentScene_ == Scene::Battle) {
         EnterResult(false);
+    }
+    if (currentScene_ == Scene::Wipeout) {
+        DrawWipeoutOverlay();
     }
 }
 
@@ -2875,6 +3275,15 @@ void SceneManager::DrawResult() const
     const int centerY = layout.screenHeight / 2;
     const unsigned int accentColor =
         isResultClear_ ? UiDraw::ColorCyan() : UiDraw::ColorMagenta();
+    // WIPEOUT演出から自然につながるよう、項目を順に出す。
+    const float reveal = resultRevealTimer_;
+    const auto revealAlpha = [reveal](float startSeconds) {
+        return std::clamp(
+            static_cast<int>(255.0f *
+                             WipeoutSmooth(startSeconds,
+                                           startSeconds + 0.25f, reveal)),
+            0, 255);
+    };
 
     // 背景は暗い青灰色に落とし、結果パネルだけが浮くようにする。
     DrawBox(0, 0, layout.screenWidth, layout.screenHeight, GetColor(12, 6, 5),
@@ -2912,14 +3321,15 @@ void SceneManager::DrawResult() const
                      isResultClear_ ? "MISSION CLEAR" : "GAME OVER",
                      isResultClear_ ? UiDraw::ColorCyan()
                                     : UiDraw::ColorMagenta(),
-                     UiDraw::FontRole::Hero, scale, 255,
+                     UiDraw::FontRole::Hero, scale, revealAlpha(0.0f),
                      UiDraw::TextAlign::Center);
     UiDraw::DrawText(centerX, panelY + layout.Scale(102.0f),
                      isResultClear_ ? "A L L   W A V E S   C L E A R E D"
                      : isTimeUp_ ? "T I M E   U P"
                                     : "S I G N A L   L O S T",
                      UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale,
-                     240, UiDraw::TextAlign::Center);
+                     revealAlpha(0.08f) * 240 / 255,
+                     UiDraw::TextAlign::Center);
     UiDraw::DrawSlantedQuad(centerX - layout.Scale(170.0f),
                             panelY + layout.Scale(132.0f), layout.Scale(340.0f),
                             layout.Scale(3.0f), layout.Scale(3.0f), accentColor,
@@ -2933,15 +3343,28 @@ void SceneManager::DrawResult() const
     char timeBuffer[32];
     FormatBattleTime(timeBuffer, sizeof(timeBuffer), battleTimeSeconds_);
 
+    int statRowIndex = 0;
     const auto drawStatRow = [&](const char* label, const char* value) {
-        UiDraw::DrawText(labelX, rowY + layout.Scale(6.0f), label,
-                         UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale);
-        UiDraw::DrawText(valueX, rowY, value, UiDraw::ColorText(),
-                         UiDraw::FontRole::Heading, scale, 255,
-                         UiDraw::TextAlign::Right);
-        UiDraw::DrawSlantedQuad(labelX, rowY + layout.Scale(34.0f),
-                                valueX - labelX, layout.Scale(2.0f),
-                                layout.Scale(2.0f), UiDraw::ColorCyanDim(), 110);
+        const int alpha =
+            revealAlpha(0.18f + static_cast<float>(statRowIndex) * 0.12f);
+        ++statRowIndex;
+        if (alpha > 0) {
+            // 右から少し滑り込みながら現れる。
+            const int slideX = static_cast<int>(
+                (1.0f - static_cast<float>(alpha) / 255.0f) *
+                static_cast<float>(layout.Scale(26.0f)));
+            UiDraw::DrawText(labelX + slideX, rowY + layout.Scale(6.0f),
+                             label, UiDraw::ColorMuted(),
+                             UiDraw::FontRole::Caption, scale, alpha);
+            UiDraw::DrawText(valueX + slideX, rowY, value,
+                             UiDraw::ColorText(), UiDraw::FontRole::Heading,
+                             scale, alpha, UiDraw::TextAlign::Right);
+            UiDraw::DrawSlantedQuad(labelX + slideX,
+                                    rowY + layout.Scale(34.0f),
+                                    valueX - labelX, layout.Scale(2.0f),
+                                    layout.Scale(2.0f),
+                                    UiDraw::ColorCyanDim(), alpha * 110 / 255);
+        }
         rowY += rowHeight;
     };
     char valueBuffer[48];
@@ -2975,23 +3398,30 @@ void SceneManager::DrawResult() const
     const unsigned int rankColor = StyleRankColor(maxStylePoints);
     const int rankCenterX = panelX + layout.Scale(548.0f);
     const int rankCenterY = panelY + layout.Scale(266.0f);
-    UiDraw::DrawDiamond(rankCenterX, rankCenterY, layout.Scale(82.0f),
-                        rankColor, false, std::max(2.0f, 3.0f * scale), 240);
-    UiDraw::DrawDiamond(rankCenterX, rankCenterY, layout.Scale(68.0f),
-                        UiDraw::ColorCyanDim(), false,
-                        std::max(1.2f, 1.6f * scale), 160);
-    UiDraw::DrawText(rankCenterX, rankCenterY - layout.Scale(34.0f),
-                     StyleRankLabel(maxStylePoints), rankColor,
-                     UiDraw::FontRole::Hero, scale, 255,
-                     UiDraw::TextAlign::Center);
-    UiDraw::DrawText(rankCenterX, rankCenterY + layout.Scale(96.0f),
-                     "STYLE RANK", UiDraw::ColorMuted(),
-                     UiDraw::FontRole::Caption, scale, 240,
-                     UiDraw::TextAlign::Center);
-    UiDraw::DrawTextFormat(rankCenterX, rankCenterY + layout.Scale(142.0f),
-                           UiDraw::ColorText(), UiDraw::FontRole::Body, scale,
-                           255, UiDraw::TextAlign::Center, "%.0f PTS",
-                           maxStylePoints);
+    const int rankAlpha = revealAlpha(1.05f);
+    if (rankAlpha > 0) {
+        UiDraw::DrawDiamond(rankCenterX, rankCenterY, layout.Scale(82.0f),
+                            rankColor, false,
+                            std::max(2.0f, 3.0f * scale),
+                            rankAlpha * 240 / 255);
+        UiDraw::DrawDiamond(rankCenterX, rankCenterY, layout.Scale(68.0f),
+                            UiDraw::ColorCyanDim(), false,
+                            std::max(1.2f, 1.6f * scale),
+                            rankAlpha * 160 / 255);
+        UiDraw::DrawText(rankCenterX, rankCenterY - layout.Scale(34.0f),
+                         StyleRankLabel(maxStylePoints), rankColor,
+                         UiDraw::FontRole::Hero, scale, rankAlpha,
+                         UiDraw::TextAlign::Center);
+        UiDraw::DrawText(rankCenterX, rankCenterY + layout.Scale(96.0f),
+                         "STYLE RANK", UiDraw::ColorMuted(),
+                         UiDraw::FontRole::Caption, scale,
+                         rankAlpha * 240 / 255, UiDraw::TextAlign::Center);
+        UiDraw::DrawTextFormat(rankCenterX,
+                               rankCenterY + layout.Scale(142.0f),
+                               UiDraw::ColorText(), UiDraw::FontRole::Body,
+                               scale, rankAlpha, UiDraw::TextAlign::Center,
+                               "%.0f PTS", maxStylePoints);
+    }
 
     // 戻り方の案内は点滅させ、入力待ちであることを伝える。
     const float blink =
@@ -3000,10 +3430,11 @@ void SceneManager::DrawResult() const
                      gameMode_ == GameMode::Rush ? "RUSH MODE" : "NORMAL MODE",
                      gameMode_ == GameMode::Rush ? GetColor(255, 120, 110)
                                                  : UiDraw::ColorGold(),
-                     UiDraw::FontRole::Caption, scale, 230,
+                     UiDraw::FontRole::Caption, scale,
+                     revealAlpha(1.30f) * 230 / 255,
                      UiDraw::TextAlign::Center);
     (void)blink;
-    {
+    if (revealAlpha(1.45f) > 0) {
         const KeyHint hints[] = {{"×", "Enter", "クリック", "タイトルへ戻る"}};
         DrawKeyHints(centerX, panelY + panelHeight - layout.Scale(52.0f),
                      lastInputDevice_, hints, 1, layout, &tuningConfig_);
