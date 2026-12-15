@@ -55,7 +55,7 @@ private:
     enum class Scene {
         Title,
         Battle,
-        Wipeout, ///< 全滅直後のWIPEOUT演出。終わるとリザルトか次ウェーブへ。
+        Wipeout, ///< 最後のボス撃破直後のWIPEOUT演出。終わるとリザルトへ。
         Result,
     };
 
@@ -88,13 +88,17 @@ private:
     void SpawnWave(int wave, bool playStartSound = false);
     void EnterResult(bool isClear, bool isTimeUp = false,
                      bool playClearSound = true);
-    /// @brief 全滅直後のWIPEOUT演出を始める。
-    /// @param isFinalWave 最終ウェーブか。falseなら短い版の後に次ウェーブ。
-    /// @return 演出を再生するか。強さ0なら即座に次へ進めてfalse。
-    bool BeginWipeout(bool isFinalWave);
+    /// @brief 現在のウェーブにボスが含まれるか。
+    bool CurrentWaveHasBoss() const;
+    /// @brief 最後のボスを倒した直後のWIPEOUT演出を始める。
+    /// @return 演出を再生するか。強さ0なら即座にリザルトへ進めてfalse。
+    bool BeginWipeout();
     void UpdateWipeout(const InputState& input, float rawDeltaTime);
     void FinishWipeout();
-    void DrawWipeoutOverlay() const;
+    /// @brief WIPEOUT文字をステージ・敵の後、プレイヤーの前に描く。
+    void DrawWipeoutTextLayer() const;
+    /// @brief フェードアウトとスキップ案内を最前面に描く。
+    void DrawWipeoutForeground() const;
     void UpdateEnemyProjectiles(float deltaTime);
     void DrawEnemyProjectiles() const;
     Enemy* FindLockOnCandidate() const;
@@ -198,9 +202,8 @@ private:
     int currentWave_ = 1;
     float waveBannerTimer_ = 0.0f;
     float wipeoutTimer_ = 0.0f;    ///< WIPEOUT演出の経過秒。
-    float wipeoutDuration_ = 3.8f; ///< WIPEOUT演出の長さ。
+    float wipeoutDuration_ = 5.6f; ///< WIPEOUT演出の長さ。
     float wipeoutStrength_ = 1.0f; ///< 開始時点の演出の強さ。
-    bool isWipeoutFinal_ = true;   ///< 最終ウェーブの演出か。
     bool isWipeoutClearSoundPlayed_ = false; ///< 色が満ちる音を鳴らしたか。
     VECTOR wipeoutCameraStartPosition_ = VGet(0.0f, 3.4f, -9.5f);
     VECTOR wipeoutPlayerPosition_ = VGet(0.0f, 0.0f, 0.0f);

@@ -410,7 +410,9 @@ struct ShaderTuning {
     float styleEffectStrength = 1.0f;
     float titleEffectStrength = 1.0f;
     float vfxAmount = 1.0f; ///< 自前VFX（火花・煙・衝撃波・塵）の量。0で無効。
-    float wipeoutStrength = 1.0f; ///< 全滅時のWIPEOUT演出の強さ。0で無効。
+    float wipeoutStrength = 1.0f; ///< ボス撃破時のWIPEOUT演出の強さ。0で無効。
+    TuningColor wipeoutTextColor{255, 196, 24}; ///< WIPEOUT文字の色（色が満ちた後）。
+    TuningColor wipeoutOutlineColor{24, 30, 30}; ///< WIPEOUT文字の輪郭とシルエットの色。
     float justInvertStrength = 1.0f; ///< ジャスト時の色反転の強さ。
     bool toneMappingEnabled = true; ///< 露出とトーンカーブの色調。
     float exposure = 1.0f; ///< 露出。1で標準、上げると明るく白飛びしにくい。

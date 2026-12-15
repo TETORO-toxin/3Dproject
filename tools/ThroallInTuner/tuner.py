@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """THROALL`IN 外部エディタ。
 
 Unity Editor風のレイアウトで、config/tuning.json を編集する。
@@ -589,6 +589,8 @@ def default_config():
             "titleEffectStrength": 1.0,
             "vfxAmount": 1.0,
             "wipeoutStrength": 1.0,
+            "wipeoutTextColor": _color(255, 196, 24),
+            "wipeoutOutlineColor": _color(24, 30, 30),
             "justInvertStrength": 1.0,
             "toneMappingEnabled": True,
             "exposure": 1.0,
@@ -4029,8 +4031,12 @@ class TunerApp:
                          ("shader", "titleEffectStrength"), 0, 2, 0.05)
         self._number_row(events, "VFXの量（火花・煙・衝撃波）",
                          ("shader", "vfxAmount"), 0, 2, 0.05)
-        self._number_row(events, "WIPEOUT演出の強さ（0で無効）",
+        self._number_row(events, "WIPEOUT演出の強さ（0で無効・最後のボスのみ）",
                          ("shader", "wipeoutStrength"), 0, 2, 0.05)
+        self._color_row(events, "WIPEOUT文字の色",
+                        ("shader", "wipeoutTextColor"))
+        self._color_row(events, "WIPEOUT文字の輪郭色",
+                        ("shader", "wipeoutOutlineColor"))
         self._number_row(events, "ジャスト時の色反転",
                          ("shader", "justInvertStrength"), 0, 2, 0.05)
         self._checkbox_row(events, "トーンマッピング",

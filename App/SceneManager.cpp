@@ -32,10 +32,10 @@ constexpr float kLockOnReleaseDistance = 38.0f;
 /// @brief ロックオン候補にできるカメラ前方との内積の下限（約35度）。
 constexpr float kLockOnMinimumForwardDot = 0.819f;
 constexpr float kWaveBannerSeconds = 2.2f;
-/// @brief 最終ウェーブ全滅時のWIPEOUT演出の長さ。
-constexpr float kWipeoutFinalSeconds = 3.8f;
-/// @brief ウェーブクリア時の短いWIPEOUT演出の長さ。
-constexpr float kWipeoutWaveSeconds = 1.5f;
+/// @brief 最後のボス撃破時のWIPEOUT演出の長さ。
+///        複数カットのカメラ切り替えと、最後のズーム＋
+///        フェードアウトまで含める。
+constexpr float kWipeoutSeconds = 5.6f;
 /// @brief リザルト項目が全て出そろうまでの秒数。
 constexpr float kResultRevealSeconds = 1.7f;
 /// @brief 射撃型の弾速。見てから回避できる速さにする。
@@ -1879,7 +1879,19 @@ void SceneManager::EnterResult(bool isClear, bool isTimeUp,
                         player_->GetPosition(), 0.0f);
 }
 
-bool SceneManager::BeginWipeout(bool isFinalWave)
+bool SceneManager::CurrentWaveHasBoss() const
+{
+    int meleeCount = 0;
+    int shooterCount = 0;
+    int heavyCount = 0;
+    int shieldCount = 0;
+    int bossCount = 0;
+    WaveComposition(currentWave_, meleeCount, shooterCount, heavyCount,
+                    shieldCount, bossCount);
+    return bossCount > 0;
+}
+
+bool SceneManager::BeginWipeout()
 {
     const auto& shader = tuningConfig_.GetValues().shader;
     // エディタのWIPEOUT強さと、既存のVFX量の両方で調整できる。
@@ -1887,17 +1899,11 @@ bool SceneManager::BeginWipeout(bool isFinalWave)
     const float strength = std::clamp(shader.wipeoutStrength, 0.0f, 2.0f) *
                            std::clamp(shader.vfxAmount, 0.0f, 1.5f);
     if (strength <= 0.01f || isTuningPreview_ || isAnimationPreview_) {
-        if (isFinalWave) {
-            EnterResult(true);
-        } else {
-            SpawnWave(currentWave_ + 1, true);
-        }
+        EnterResult(true);
         return false;
     }
-    isWipeoutFinal_ = isFinalWave;
     wipeoutTimer_ = 0.0f;
-    wipeoutDuration_ =
-        isFinalWave ? kWipeoutFinalSeconds : kWipeoutWaveSeconds;
+    wipeoutDuration_ = kWipeoutSeconds;
     wipeoutStrength_ = strength;
     isWipeoutClearSoundPlayed_ = false;
     wipeoutCameraStartPosition_ = camera_->GetPosition();
@@ -1922,20 +1928,10 @@ bool SceneManager::BeginWipeout(bool isFinalWave)
 void SceneManager::FinishWipeout()
 {
     wipeoutTimer_ = 0.0f;
-    if (isWipeoutFinal_) {
-        // クリア音は演出中に鳴らしているため二重に鳴らさない。
-        // 早くスキップしてまだ鳴っていない場合だけここで鳴らす。
-        EnterResult(true, false, !isWipeoutClearSoundPlayed_);
-        DrawResult();
-    } else {
-        currentScene_ = Scene::Battle;
-        SpawnWave(currentWave_ + 1, true);
-        // 空のフレームを挟まないよう、そのまま1フレーム描く。
-        InputState neutral;
-        neutral.isMouseInputEnabled = false;
-        neutral.isMouseLookEnabled = false;
-        UpdateBattle(neutral, 0.0f);
-    }
+    // クリア音は演出中に鳴らしているため二重に鳴らさない。
+    // 早くスキップしてまだ鳴っていない場合だけここで鳴らす。
+    EnterResult(true, false, !isWipeoutClearSoundPlayed_);
+    DrawResult();
 }
 
 void SceneManager::UpdateWipeout(const InputState& input, float rawDeltaTime)
@@ -1946,9 +1942,7 @@ void SceneManager::UpdateWipeout(const InputState& input, float rawDeltaTime)
     // 文字に色が満ちる瞬間にクリア音を重ねる。
     if (!isWipeoutClearSoundPlayed_ && progress >= 0.14f) {
         isWipeoutClearSoundPlayed_ = true;
-        audioManager_.Play(isWipeoutFinal_ ? SoundEffect::MissionClear
-                                           : SoundEffect::StyleRankUp,
-                           0.9f);
+        audioManager_.Play(SoundEffect::MissionClear, 0.9f);
     }
     const bool isSkipPressed =
         input.isConfirmPressed || input.isCancelPressed ||
@@ -1959,7 +1953,7 @@ void SceneManager::UpdateWipeout(const InputState& input, float rawDeltaTime)
         return;
     }
     // 世界はほぼ止めたまま描き、カメラだけが回り込む。
-    // 演出の重ね描きはUpdateBattleの末尾で行う。
+    // 文字はUpdateBattle内でプレイヤーの前に、フェードと案内は末尾で描く。
     InputState neutral;
     neutral.mouseX = input.mouseX;
     neutral.mouseY = input.mouseY;
@@ -1968,7 +1962,7 @@ void SceneManager::UpdateWipeout(const InputState& input, float rawDeltaTime)
     UpdateBattle(neutral, rawDeltaTime * 0.055f);
 }
 
-void SceneManager::DrawWipeoutOverlay() const
+void SceneManager::DrawWipeoutTextLayer() const
 {
     const UiDraw::Layout layout = UiDraw::GetLayout();
     const float progress = wipeoutDuration_ > 0.0f
@@ -2068,7 +2062,7 @@ void SceneManager::DrawWipeoutOverlay() const
     const int textX = width / 2 - totalWidth / 2;
     const int textY = height / 2 - textHeight / 2;
     const float fillRate = WipeoutSmooth(0.10f, 0.26f, progress);
-    const float fadeRate = WipeoutSmooth(0.74f, 1.0f, progress);
+    const float fadeRate = WipeoutSmooth(0.66f, 0.88f, progress);
     const int baseAlpha = std::clamp(
         static_cast<int>(255.0f * WipeoutSmooth(0.0f, 0.04f, progress) *
                          (1.0f - 0.75f * fadeRate)),
@@ -2114,9 +2108,12 @@ void SceneManager::DrawWipeoutOverlay() const
                 const int offsetY = offsetIndex == 2   ? -outlineOffset
                                     : offsetIndex == 3 ? outlineOffset
                                                        : 0;
-                UiDraw::DrawText(letterX + offsetX, textY + offsetY, letter,
-                                 GetColor(24, 30, 30), UiDraw::FontRole::Hero,
-                                 fontScale, outlineAlpha);
+                const TuningColor& outline =
+                    tuningConfig_.GetValues().shader.wipeoutOutlineColor;
+                UiDraw::DrawText(
+                    letterX + offsetX, textY + offsetY, letter,
+                    GetColor(outline.red, outline.green, outline.blue),
+                    UiDraw::FontRole::Hero, fontScale, outlineAlpha);
             }
             // 色満ち。文字ごとに順に色づき、虹色から黄色へ寄る。
             const float letterFill = WipeoutClamp01(
@@ -2131,15 +2128,21 @@ void SceneManager::DrawWipeoutOverlay() const
                     {90, 230, 110}, {60, 200, 255}, {90, 110, 255},
                     {220, 90, 255},
                 };
-                unsigned int color =
-                    WipeoutColorLerp(kRainbow[i][0], kRainbow[i][1],
-                                         kRainbow[i][2], 255, 196, 24,
-                                         settleRate);
-                // 後半は暗いシルエットへ落とす。虹色はこの頃には
-                // 黄色へ収束しているため、黄色からの補間で近似する。
+                const TuningColor& textColor =
+                    tuningConfig_.GetValues().shader.wipeoutTextColor;
+                const TuningColor& outlineColor =
+                    tuningConfig_.GetValues().shader.wipeoutOutlineColor;
+                unsigned int color = WipeoutColorLerp(
+                    kRainbow[i][0], kRainbow[i][1], kRainbow[i][2],
+                    textColor.red, textColor.green, textColor.blue,
+                    settleRate);
+                // 後半は輪郭色のシルエットへ落とす。虹色はこの頃には
+                // 文字色へ収束しているため、文字色からの補間で近似する。
                 if (fadeRate > 0.0f) {
-                    color = WipeoutColorLerp(255, 196, 24, 30, 28, 24,
-                                             fadeRate);
+                    color = WipeoutColorLerp(
+                        textColor.red, textColor.green, textColor.blue,
+                        outlineColor.red, outlineColor.green,
+                        outlineColor.blue, fadeRate);
                 }
                 const int letterAlpha = std::clamp(
                     static_cast<int>(static_cast<float>(baseAlpha) *
@@ -2153,13 +2156,33 @@ void SceneManager::DrawWipeoutOverlay() const
         }
     }
     SetDrawArea(0, 0, width, height);
+}
 
+void SceneManager::DrawWipeoutForeground() const
+{
+    const UiDraw::Layout layout = UiDraw::GetLayout();
+    const float progress = wipeoutDuration_ > 0.0f
+                               ? WipeoutClamp01(wipeoutTimer_ /
+                                                wipeoutDuration_)
+                               : 1.0f;
+    // 最後はプレイヤーへズームしながら黒へフェードアウトし、
+    // そのままリザルト画面へつなぐ。プレイヤーも含めて覆うため
+    // 最前面で描く。
+    const float fadeOutRate = WipeoutSmooth(0.86f, 1.0f, progress);
+    if (fadeOutRate > 0.0f) {
+        SetDrawBlendMode(DX_BLENDMODE_ALPHA,
+                         static_cast<int>(255.0f * fadeOutRate));
+        DrawBox(0, 0, layout.screenWidth, layout.screenHeight,
+                GetColor(0, 0, 0), TRUE);
+        SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    }
     // スキップ案内は少し遅れて小さく出す。
-    if (progress > 0.22f && progress < 0.92f) {
+    if (progress > 0.14f && progress < 0.84f) {
         const KeyHint hints[] = {
             {"×", "Enter", "クリック", "スキップ"},
         };
-        DrawKeyHints(width / 2, height - layout.Scale(64.0f),
+        DrawKeyHints(layout.screenWidth / 2,
+                     layout.screenHeight - layout.Scale(64.0f),
                      lastInputDevice_, hints, 1, layout, &tuningConfig_);
     }
 }
@@ -2302,11 +2325,17 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
     waveBannerTimer_ = std::max(0.0f, waveBannerTimer_ - rawDeltaTime);
     PruneDefeatedEnemies();
     if (enemies_.empty() && currentScene_ == Scene::Battle) {
-        // 全滅したら即リザルトへ行かず、WIPEOUT演出を挟む。
-        // 演出中はこのまま世界の描画へ進み、末尾で重ね描きする。
         if (currentWave_ < WaveCount()) {
-            BeginWipeout(false);
-        } else if (!BeginWipeout(true)) {
+            // ウェーブクリアでは演出を出さず、そのまま次へ進む。
+            SpawnWave(currentWave_ + 1, true);
+        } else if (CurrentWaveHasBoss()) {
+            // WIPEOUT演出は最後のボスを倒したときだけ。
+            if (!BeginWipeout()) {
+                DrawResult();
+                return;
+            }
+        } else {
+            EnterResult(true);
             DrawResult();
             return;
         }
@@ -2370,12 +2399,13 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
     const bool coinAimPriority =
         player_->HasCoinInAir() && aimFrame.blend > 0.05f;
     if (currentScene_ == Scene::Wipeout) {
-        // 演出中は低位置からプレイヤーの周りを回り込みながら寄る。
+        // 演出中はカメラを複数カットで切り替える。各カット内では
+        // ゆっくり動き、カットの境目で角度・距離・高さが跳ぶ。
+        // 最後のカットはプレイヤーへズームし、フェードアウトへつなぐ。
         const float progress =
             wipeoutDuration_ > 0.0f
                 ? WipeoutClamp01(wipeoutTimer_ / wipeoutDuration_)
                 : 1.0f;
-        const float eased = WipeoutSmooth(0.0f, 1.0f, progress);
         const VECTOR center = wipeoutPlayerPosition_;
         const float startOffsetX =
             wipeoutCameraStartPosition_.x - center.x;
@@ -2386,22 +2416,63 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
                       startOffsetZ * startOffsetZ),
             5.0f, 11.0f);
         const float startAngle = std::atan2(startOffsetX, startOffsetZ);
+        // カット定義: 開始進行率、角度のずれ（開始・終了）、
+        // 距離（開始・終了）、高さ（開始・終了）、注視点の高さ。
+        struct WipeoutCut {
+            float startProgress;
+            float angleFrom;
+            float angleTo;
+            float radiusFrom;
+            float radiusTo;
+            float heightFrom;
+            float heightTo;
+            float targetHeight;
+        };
+        const WipeoutCut cuts[] = {
+            // 1: 低位置から回り込みながら寄る。
+            {0.00f, 0.0f, 0.55f, startRadius, 6.4f,
+             wipeoutCameraStartPosition_.y - center.y, 1.15f, 1.25f},
+            // 2: 反対側の斜め前から近くで捉える。
+            {0.20f, 2.35f, 2.75f, 4.6f, 4.0f, 1.0f, 1.35f, 1.30f},
+            // 3: 高い位置へ引いて全体と文字を見せる。
+            {0.40f, -1.15f, -0.65f, 8.6f, 7.6f, 3.6f, 3.0f, 1.10f},
+            // 4: 横から低く、ゆっくり回り込む。
+            {0.60f, 1.25f, 1.70f, 5.4f, 4.7f, 0.85f, 1.05f, 1.35f},
+            // 5: 正面寄りからプレイヤーへズームする。
+            {0.80f, 0.35f, 0.12f, 4.8f, 1.9f, 1.45f, 1.55f, 1.45f},
+        };
+        constexpr int kCutCount =
+            static_cast<int>(sizeof(cuts) / sizeof(cuts[0]));
+        int cutIndex = 0;
+        for (int i = 0; i < kCutCount; ++i) {
+            if (progress >= cuts[i].startProgress) {
+                cutIndex = i;
+            }
+        }
+        const WipeoutCut& cut = cuts[cutIndex];
+        const float cutEnd = cutIndex + 1 < kCutCount
+                                 ? cuts[cutIndex + 1].startProgress
+                                 : 1.0f;
+        const float cutRate = WipeoutSmooth(
+            cut.startProgress, cutEnd, progress);
         const float angle =
-            startAngle + eased * (isWipeoutFinal_ ? 0.85f : 0.45f);
-        float radius = WipeoutLerp(startRadius,
-                                   isWipeoutFinal_ ? 5.2f : 7.0f, eased);
+            startAngle + WipeoutLerp(cut.angleFrom, cut.angleTo, cutRate);
+        float radius =
+            WipeoutLerp(cut.radiusFrom, cut.radiusTo, cutRate);
         const VECTOR target =
-            VAdd(center, VGet(0.0f, 1.25f, 0.0f));
+            VAdd(center, VGet(0.0f, cut.targetHeight, 0.0f));
         const VECTOR direction =
             VGet(std::sin(angle), 0.0f, std::cos(angle));
         // 壁へめり込まないよう、障害物があれば手前で止める。
+        // プレイヤーの内側へも入らないよう最小距離を保つ。
         const float hitDistance =
             Arena::RaycastDistance(target, direction, radius);
         if (hitDistance > 0.0f) {
             radius = std::clamp(hitDistance - 0.3f, 1.8f, radius);
         }
-        const float cameraHeight = WipeoutLerp(
-            wipeoutCameraStartPosition_.y, center.y + 1.15f, eased);
+        radius = std::max(radius, 1.8f);
+        const float cameraHeight =
+            center.y + WipeoutLerp(cut.heightFrom, cut.heightTo, cutRate);
         // 全滅直後の衝撃だけ、短く小さく揺らす。
         const float shakeRate =
             std::exp(-wipeoutTimer_ * 6.0f) *
@@ -2467,7 +2538,7 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
     PruneDefeatedEnemies();
     if (enemies_.empty() && currentWave_ < WaveCount() && !player_->IsDead() &&
         currentScene_ == Scene::Battle) {
-        BeginWipeout(false);
+        SpawnWave(currentWave_ + 1, true);
     }
 
     // 敵の描画順とHUD表示可否を、カメラからの深度で決める。
@@ -2515,23 +2586,40 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
                   return left.depth > right.depth;
               });
     // モデルだけライティングと影を受ける。コインと演出は発光表現のため外す。
-    SceneLighting::SetReceiverEnabled(true);
-    for (size_t i = 0; i < enemyDrawCount; ++i) {
-        if (enemyDrawInfos[i].depth > playerDepth) {
+    if (currentScene_ == Scene::Wipeout) {
+        // WIPEOUT文字のレイヤーはステージ・敵より前、プレイヤーより
+        // 後ろ。敵を全て描いてから文字を重ね、最後にプレイヤーを
+        // 描くことで、プレイヤーが文字の手前に立つ見た目にする。
+        SceneLighting::SetReceiverEnabled(true);
+        for (size_t i = 0; i < enemyDrawCount; ++i) {
             enemyDrawInfos[i].enemy->Draw();
         }
-    }
-    player_->Draw();
-    SceneLighting::SetReceiverEnabled(false);
-    player_->DrawCoins();
-    player_->DrawCombatEffects();
-    SceneLighting::SetReceiverEnabled(true);
-    for (size_t i = 0; i < enemyDrawCount; ++i) {
-        if (enemyDrawInfos[i].depth <= playerDepth) {
-            enemyDrawInfos[i].enemy->Draw();
+        SceneLighting::SetReceiverEnabled(false);
+        DrawWipeoutTextLayer();
+        SceneLighting::SetReceiverEnabled(true);
+        player_->Draw();
+        SceneLighting::SetReceiverEnabled(false);
+        player_->DrawCoins();
+        player_->DrawCombatEffects();
+    } else {
+        SceneLighting::SetReceiverEnabled(true);
+        for (size_t i = 0; i < enemyDrawCount; ++i) {
+            if (enemyDrawInfos[i].depth > playerDepth) {
+                enemyDrawInfos[i].enemy->Draw();
+            }
         }
+        player_->Draw();
+        SceneLighting::SetReceiverEnabled(false);
+        player_->DrawCoins();
+        player_->DrawCombatEffects();
+        SceneLighting::SetReceiverEnabled(true);
+        for (size_t i = 0; i < enemyDrawCount; ++i) {
+            if (enemyDrawInfos[i].depth <= playerDepth) {
+                enemyDrawInfos[i].enemy->Draw();
+            }
+        }
+        SceneLighting::SetReceiverEnabled(false);
     }
-    SceneLighting::SetReceiverEnabled(false);
     DrawEnemyProjectiles();
     effectManager_.Update();
     effectManager_.Draw();
@@ -2571,12 +2659,18 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
 
     if (enemies_.empty() && currentWave_ >= WaveCount() &&
         currentScene_ == Scene::Battle) {
-        BeginWipeout(true);
+        if (CurrentWaveHasBoss()) {
+            BeginWipeout();
+        } else {
+            EnterResult(true);
+            DrawResult();
+            return;
+        }
     } else if (player_->IsDead() && currentScene_ == Scene::Battle) {
         EnterResult(false);
     }
     if (currentScene_ == Scene::Wipeout) {
-        DrawWipeoutOverlay();
+        DrawWipeoutForeground();
     }
 }
 

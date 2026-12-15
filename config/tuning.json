@@ -1,4 +1,4 @@
-{
+﻿{
   "player": {
     "modelPath": "assets/models/imported/AvatarSample_M/AvatarSample_M.mv1",
     "modelSourcePath": "assets/models/imported/AvatarSample_M/AvatarSample_M.vrm",
@@ -5034,6 +5034,8 @@
     "titleEffectStrength": 1.0,
     "vfxAmount": 1.0,
     "wipeoutStrength": 1.0,
+    "wipeoutTextColor": {"red": 255, "green": 196, "blue": 24},
+    "wipeoutOutlineColor": {"red": 24, "green": 30, "blue": 30},
     "justInvertStrength": 1.0,
     "toneMappingEnabled": true,
     "exposure": 1.0,
