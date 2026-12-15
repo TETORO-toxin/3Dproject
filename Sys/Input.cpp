@@ -90,6 +90,11 @@ struct PadSnapshot {
     bool pause = false;
     bool menuUp = false;
     bool menuDown = false;
+    bool menuLeft = false;
+    bool menuRight = false;
+    /// @brief デバイス切替の判定に使う、はっきりした操作があったか。
+    /// @details スティックのドリフトやトリガーの浅い触れでは立てない。
+    bool isDeviceActive = false;
     bool buttons[16] = {}; ///< PSボタン番号で引くための生状態。
 };
 
@@ -123,6 +128,16 @@ void FinishSnapshot(PadSnapshot& pad, float shootTriggerThreshold,
                    std::abs(pad.moveY) > 0.001f ||
                    std::abs(pad.cameraX) > 0.001f ||
                    std::abs(pad.cameraY) > 0.001f;
+    bool anyButton = false;
+    for (bool buttonState : pad.buttons) {
+        anyButton = anyButton || buttonState;
+    }
+    pad.isDeviceActive =
+        anyButton || pad.menuUp || pad.menuDown || pad.menuLeft ||
+        pad.menuRight || pad.leftTrigger > 0.25f ||
+        pad.rightTrigger > 0.25f ||
+        std::hypot(pad.moveX, pad.moveY) > 0.30f ||
+        std::hypot(pad.cameraX, pad.cameraY) > 0.30f;
 }
 
 /// @brief XInputパッド（Xbox等）を読み取る。
@@ -151,6 +166,9 @@ PadSnapshot ReadXboxPad(int padId, float shootTriggerThreshold)
     const auto button = [&xinputState](int index) {
         return xinputState.Buttons[index] != 0;
     };
+    for (int i = 0; i < 16; ++i) {
+        pad.buttons[i] = button(i);
+    }
     pad.jump = button(12);
     pad.confirm = button(12) || button(4);
     pad.dash = button(13) || button(6);
@@ -163,6 +181,8 @@ PadSnapshot ReadXboxPad(int padId, float shootTriggerThreshold)
     pad.pause = button(4);
     pad.menuUp = button(0);
     pad.menuDown = button(1);
+    pad.menuLeft = button(2);
+    pad.menuRight = button(3);
     FinishSnapshot(pad, shootTriggerThreshold);
     return pad;
 }
@@ -227,6 +247,8 @@ PadSnapshot ReadPlayStationPad(int padId, bool& isKnownPlayStation,
     if (pov != 0xffffffffu) {
         pad.menuUp = pov == 0u || pov == 4500u || pov == 31500u;
         pad.menuDown = pov == 13500u || pov == 18000u || pov == 22500u;
+        pad.menuLeft = pov == 22500u || pov == 27000u || pov == 31500u;
+        pad.menuRight = pov == 4500u || pov == 9000u || pov == 13500u;
     }
     FinishSnapshot(pad, shootTriggerThreshold, false);
     return pad;
@@ -419,10 +441,10 @@ InputState InputPoller::Poll(float shootTriggerThreshold)
 
     const bool isMenuLeftHeld = CheckHitKey(KEY_INPUT_A) != 0 ||
                                 CheckHitKey(KEY_INPUT_LEFT) != 0 ||
-                                pad.moveX < -0.55f;
+                                pad.menuLeft || pad.moveX < -0.55f;
     const bool isMenuRightHeld = CheckHitKey(KEY_INPUT_D) != 0 ||
                                  CheckHitKey(KEY_INPUT_RIGHT) != 0 ||
-                                 pad.moveX > 0.55f;
+                                 pad.menuRight || pad.moveX > 0.55f;
     state.isMenuLeftPressed =
         WasPressed(isMenuLeftHeld, wasMenuLeftHeld_, hasPreviousState_);
     state.isMenuRightPressed =
@@ -449,7 +471,75 @@ InputState InputPoller::Poll(float shootTriggerThreshold)
     wasPauseHeld_ = isPauseHeld;
     hasPreviousState_ = true;
 
+    // 最後に使ったデバイスを判定する。コントローラーの操作を最優先にし、
+    // 次にマウスのクリック／移動、最後にキーボードを見る。微小な移動や
+    // スティックのドリフトで頻繁に切り替わらないよう、移動量は
+    // 蓄積してしきい値を超えたときだけマウス操作とみなす。
+    float mouseMovement = 0.0f;
+    if (suppressMouseMovementFrames_ > 0) {
+        --suppressMouseMovementFrames_;
+        mouseMovementAccumulator_ = 0.0f;
+    } else if (isMouseCaptureActive_) {
+        // 中央固定中は中央からのずれがそのまま移動量になる。
+        int screenWidth = 1280;
+        int screenHeight = 720;
+        GetDrawScreenSize(&screenWidth, &screenHeight);
+        mouseMovement = std::hypot(
+            static_cast<float>(state.mouseX - screenWidth / 2),
+            static_cast<float>(state.mouseY - screenHeight / 2));
+    } else if (hasPreviousMousePosition_) {
+        mouseMovement = std::hypot(
+            static_cast<float>(state.mouseX - previousMouseX_),
+            static_cast<float>(state.mouseY - previousMouseY_));
+    }
+    previousMouseX_ = state.mouseX;
+    previousMouseY_ = state.mouseY;
+    hasPreviousMousePosition_ = true;
+    mouseMovementAccumulator_ =
+        mouseMovementAccumulator_ * 0.6f + mouseMovement;
+    const bool isMouseActive =
+        state.isMouseLeftPressed || state.isMouseRightPressed ||
+        WasPressed(isMouseMiddleHeld, wasMouseMiddleHeldForDevice_,
+                   hasPreviousState_) ||
+        mouseMovementAccumulator_ >= 8.0f;
+    if (isMouseActive) {
+        mouseMovementAccumulator_ = 0.0f;
+    }
+    wasMouseMiddleHeldForDevice_ = isMouseMiddleHeld;
+    const bool isKeyboardActive =
+        keyboardMoveX != 0.0f || keyboardMoveY != 0.0f ||
+        CheckHitKey(KEY_INPUT_ESCAPE) != 0 ||
+        CheckHitKey(KEY_INPUT_RETURN) != 0 ||
+        CheckHitKey(KEY_INPUT_SPACE) != 0 ||
+        IsBoundKeyHeld(bindings_.keyJump) ||
+        IsBoundKeyHeld(bindings_.keyDash) ||
+        IsBoundKeyHeld(bindings_.keyCoinThrow) ||
+        IsBoundKeyHeld(bindings_.keyReload) ||
+        IsBoundKeyHeld(bindings_.keyCoinReload) ||
+        IsBoundKeyHeld(bindings_.keyLockOn);
+    if (pad.isDeviceActive) {
+        lastInputDevice_ = LastInputDevice::Controller;
+    } else if (isMouseActive) {
+        lastInputDevice_ = LastInputDevice::Mouse;
+    } else if (isKeyboardActive) {
+        lastInputDevice_ = LastInputDevice::Keyboard;
+    }
+    state.lastInputDevice = lastInputDevice_;
+
     return state;
+}
+
+void InputPoller::SetMouseCaptureActive(bool isActive)
+{
+    if (isMouseCaptureActive_ == isActive) {
+        return;
+    }
+    isMouseCaptureActive_ = isActive;
+    // 固定の開始・解除直後はカーソル位置がプログラム側で動くため、
+    // その移動をマウス操作と誤判定しないよう1フレーム止める。
+    suppressMouseMovementFrames_ = 1;
+    mouseMovementAccumulator_ = 0.0f;
+    hasPreviousMousePosition_ = false;
 }
 
 void InputPoller::Reset()
@@ -472,6 +562,9 @@ void InputPoller::Reset()
     wasMuteHeld_ = false;
     wasPauseHeld_ = false;
     hasPreviousState_ = false;
+    hasPreviousMousePosition_ = false;
+    mouseMovementAccumulator_ = 0.0f;
+    // 最後に使ったデバイスはシーン遷移でも引き継ぐ。
 }
 
 void InputPoller::Vibrate(int power, int milliseconds)
