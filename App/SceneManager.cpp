@@ -1466,7 +1466,6 @@ void SceneManager::SpawnTutorialEnemy(int enemyTypeIndex)
         enemy->ApplyHit(enemy->GetMaxHitPoints() * 0.62f, 0.0f);
     }
     enemies_.push_back(std::move(enemy));
-    tutorialPrevEnemyHitPoints_ = -1.0f;
     DebugLog::Write("Tutorial: 敵を配置 step=%d type=%d\n", tutorialStep_,
                     enemyTypeIndex);
 }
@@ -1478,9 +1477,10 @@ void SceneManager::StartTutorialStep(int step)
     tutorialProgress_ = 0.0f;
     tutorialCount_ = 0;
     tutorialFlagA_ = false;
-    tutorialRicochetWindow_ = 0.0f;
-    tutorialPrevEnemyHitPoints_ = -1.0f;
-    tutorialPrevJustCount_ = player_ != nullptr ? player_->GetJustCount() : 0;
+    tutorialPrevRicochetHitCount_ =
+        player_ != nullptr ? player_->GetRicochetHitCount() : 0;
+    tutorialPrevJustShotCount_ =
+        player_ != nullptr ? player_->GetJustShotCount() : 0;
     tutorialHasCameraYaw_ = false;
     tutorialHasPlayerPosition_ = false;
     waveBannerTimer_ = 0.0f;
@@ -1603,26 +1603,14 @@ void SceneManager::UpdateTutorial(const InputState& input, float rawDeltaTime)
         tutorialHasCameraYaw_ = true;
     }
 
-    // 敵HPの減少で命中を検知する。コインを撃った直後の減少を跳弾命中とみなす。
-    float enemyHitPoints = 0.0f;
-    for (const std::unique_ptr<Enemy>& enemy : enemies_) {
-        enemyHitPoints += std::max(0.0f, enemy->GetHitPoints());
-    }
-    const float enemyDamage =
-        tutorialPrevEnemyHitPoints_ >= 0.0f
-            ? std::max(0.0f, tutorialPrevEnemyHitPoints_ - enemyHitPoints)
-            : 0.0f;
-    tutorialPrevEnemyHitPoints_ = enemyHitPoints;
-    if (input.isShootPressed && player_->HasCoinInAir()) {
-        tutorialRicochetWindow_ = 0.6f;
-    } else {
-        tutorialRicochetWindow_ =
-            std::max(0.0f, tutorialRicochetWindow_ - rawDeltaTime);
-    }
-    const bool isRicochetHit =
-        tutorialRicochetWindow_ > 0.0f && enemyDamage > 0.01f;
-    const bool isJustShot = input.isShootPressed && player_->HasCoinInAir() &&
-                            player_->IsJustWindow();
+    // 跳弾命中とジャスト射撃は、発生した側の累計回数との差で判定する。
+    // 判定は描画側で戦闘更新の後に走るため、その時点では撃たれたコインは
+    // 消えており、入力と空中コインの有無から推測すると命中を取りこぼす。
+    const int ricochetHitCount =
+        std::max(0, player_->GetRicochetHitCount() -
+                        tutorialPrevRicochetHitCount_);
+    const bool isJustShot =
+        player_->GetJustShotCount() > tutorialPrevJustShotCount_;
 
     // コインが尽きて練習できなくならないよう、操作ステップでは補充する。
     if (tutorialStep_ >= 5 && tutorialStep_ <= 7 &&
@@ -1681,7 +1669,8 @@ void SceneManager::UpdateTutorial(const InputState& input, float rawDeltaTime)
         }
         break;
     case 6: // 跳弾（近接型が的）
-        if (isRicochetHit) {
+        tutorialCount_ = ricochetHitCount;
+        if (ricochetHitCount >= 1) {
             AdvanceTutorialStep();
         } else if (enemies_.empty()) {
             // 通常射撃で倒してしまったら、的を出し直す。
@@ -1693,16 +1682,10 @@ void SceneManager::UpdateTutorial(const InputState& input, float rawDeltaTime)
         }
         break;
     case 7: // ジャスト
-        if (isJustShot ||
-            player_->GetJustCount() > tutorialPrevJustCount_) {
+        // ジャストが難しければ、跳弾3回でも進めるようにする。
+        tutorialCount_ = ricochetHitCount;
+        if (isJustShot || tutorialCount_ >= 3) {
             AdvanceTutorialStep();
-        } else if (isRicochetHit) {
-            // ジャストが難しければ、跳弾3回でも進めるようにする。
-            ++tutorialCount_;
-            tutorialRicochetWindow_ = 0.0f;
-            if (tutorialCount_ >= 3) {
-                AdvanceTutorialStep();
-            }
         } else if (enemies_.empty()) {
             tutorialProgress_ += rawDeltaTime;
             if (tutorialProgress_ >= 1.0f) {
@@ -1869,6 +1852,10 @@ void SceneManager::DrawTutorialGuide() const
     case 5:
         std::snprintf(progressBuffer, sizeof(progressBuffer),
                       "連打 %d 枚（2枚以上）", tutorialCount_);
+        break;
+    case 6:
+        std::snprintf(progressBuffer, sizeof(progressBuffer),
+                      "跳弾 %d / 1 回", std::min(tutorialCount_, 1));
         break;
     case 7:
         std::snprintf(progressBuffer, sizeof(progressBuffer),

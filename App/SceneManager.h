@@ -252,9 +252,8 @@ private:
     int tutorialCount_ = 0;             ///< 回数の進み具合。
     bool tutorialFlagA_ = false;        ///< ステップ内の達成フラグ。
     float tutorialMessageTimer_ = 0.0f; ///< STEP CLEAR表示の残り秒。
-    float tutorialRicochetWindow_ = 0.0f; ///< コイン射撃直後の命中判定窓。
-    float tutorialPrevEnemyHitPoints_ = -1.0f; ///< 敵HP合計の前フレーム値。
-    int tutorialPrevJustCount_ = 0;     ///< ジャスト回数のステップ開始値。
+    int tutorialPrevRicochetHitCount_ = 0; ///< 跳弾命中回数のステップ開始値。
+    int tutorialPrevJustShotCount_ = 0;    ///< ジャスト射撃回数のステップ開始値。
     float tutorialPrevCameraYaw_ = 0.0f; ///< カメラ向きの前フレーム値。
     bool tutorialHasCameraYaw_ = false;
     VECTOR tutorialPrevPlayerPosition_ = VGet(0.0f, 0.0f, 0.0f);
