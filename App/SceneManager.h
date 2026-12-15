@@ -47,6 +47,9 @@ public:
     /// @brief 終了前にBGMと効果音を全て止める。
     void Shutdown();
 
+    /// @brief タイトルの「終了」が選ばれたか。メインループが見る。
+    bool IsExitRequested() const { return isExitRequested_; }
+
 private:
     /// @brief 現在のシーン。
     enum class Scene {
@@ -75,6 +78,10 @@ private:
     /// @brief ハイスコアを保存する。失敗してもゲームは止めない。
     void SaveHighScores() const;
     void UpdateResult(const InputState& input);
+    void UpdateOptions(const InputState& input);
+    void DrawOptions() const;
+    void AdjustOption(int row, int direction);
+    void ReturnToTitleFromOptions();
     void UpdateBattle(const InputState& input, float rawDeltaTime);
     void PruneDefeatedEnemies();
     void SpawnWave(int wave, bool playStartSound = false);
@@ -113,6 +120,11 @@ private:
     std::vector<EnemyProjectile> enemyProjectiles_;
 
     Scene currentScene_ = Scene::Title;
+    bool isExitRequested_ = false;
+    bool isOptionsOpen_ = false;      ///< ゲーム中オプション表示中（ポーズ）。
+    int optionsIndex_ = 0;            ///< オプションの選択行。
+    bool isOptionsReturnConfirm_ = false; ///< タイトルへ戻る確認中。
+    bool isOptionsReturnYes_ = false;     ///< 確認で「はい」を選んでいるか。
     Enemy* lockOnTarget_ = nullptr; ///< 借用。敵の削除時に必ず解除する。
     unsigned int previousTimeMilliseconds_ = 0;
     bool isInitialized_ = false;

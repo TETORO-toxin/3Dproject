@@ -90,6 +90,7 @@ struct PadSnapshot {
     bool pause = false;
     bool menuUp = false;
     bool menuDown = false;
+    bool buttons[16] = {}; ///< PSボタン番号で引くための生状態。
 };
 
 /// @brief 入力の有無から、使うパッドを選ぶための優先度を返す。
@@ -208,6 +209,9 @@ PadSnapshot ReadPlayStationPad(int padId, bool& isKnownPlayStation,
     if (button(6)) {
         pad.leftTrigger = std::max(pad.leftTrigger, 1.0f);
     }
+    for (int i = 0; i < 14; ++i) {
+        pad.buttons[i] = button(i);
+    }
     pad.reload = button(0);                    // □
     pad.jump = button(1);                      // ×
     pad.confirm = button(1) || button(9) || button(13);
@@ -252,6 +256,48 @@ PadSnapshot ReadPad(bool (&isPlayStationPad)[4], float shootTriggerThreshold)
 
 } // namespace
 
+namespace {
+/// @brief キー名をDxLibのキーコードへ変換する。不明なら-1。
+int KeyCodeForName(const std::string& name)
+{
+    if (name == "Space") return KEY_INPUT_SPACE;
+    if (name == "Shift") return KEY_INPUT_LSHIFT;
+    if (name == "Enter") return KEY_INPUT_RETURN;
+    if (name == "Tab") return KEY_INPUT_TAB;
+    if (name.size() == 1) {
+        const char c = name[0];
+        if (c >= 'A' && c <= 'Z') {
+            static const int kCodes[] = {
+                KEY_INPUT_A, KEY_INPUT_B, KEY_INPUT_C, KEY_INPUT_D,
+                KEY_INPUT_E, KEY_INPUT_F, KEY_INPUT_G, KEY_INPUT_H,
+                KEY_INPUT_I, KEY_INPUT_J, KEY_INPUT_K, KEY_INPUT_L,
+                KEY_INPUT_M, KEY_INPUT_N, KEY_INPUT_O, KEY_INPUT_P,
+                KEY_INPUT_Q, KEY_INPUT_R, KEY_INPUT_S, KEY_INPUT_T,
+                KEY_INPUT_U, KEY_INPUT_V, KEY_INPUT_W, KEY_INPUT_X,
+                KEY_INPUT_Y, KEY_INPUT_Z};
+            return kCodes[c - 'A'];
+        }
+        if (c >= '0' && c <= '9') {
+            static const int kCodes[] = {
+                KEY_INPUT_0, KEY_INPUT_1, KEY_INPUT_2, KEY_INPUT_3,
+                KEY_INPUT_4, KEY_INPUT_5, KEY_INPUT_6, KEY_INPUT_7,
+                KEY_INPUT_8, KEY_INPUT_9};
+            return kCodes[c - '0'];
+        }
+    }
+    return -1;
+}
+bool IsBoundKeyHeld(const std::string& name)
+{
+    if (name == "Shift") {
+        return CheckHitKey(KEY_INPUT_LSHIFT) != 0 ||
+               CheckHitKey(KEY_INPUT_RSHIFT) != 0;
+    }
+    const int code = KeyCodeForName(name);
+    return code >= 0 && CheckHitKey(code) != 0;
+}
+} // namespace
+
 InputState InputPoller::Poll(float shootTriggerThreshold)
 {
     shootTriggerThreshold =
@@ -260,7 +306,20 @@ InputState InputPoller::Poll(float shootTriggerThreshold)
 
     // パッドとキーボード・マウスは排他にせず、両方の入力を受け付ける。
     // 接続したまま放置されたパッドでキーボード操作が効かなくなるのを防ぐ。
-    const PadSnapshot pad = ReadPad(isPlayStationPad_, shootTriggerThreshold);
+    PadSnapshot pad = ReadPad(isPlayStationPad_, shootTriggerThreshold);
+    if (pad.kind == PadKind::PlayStation) {
+        const auto bound = [&pad](int index) {
+            return index >= 0 && index < 16 && pad.buttons[index];
+        };
+        pad.jump = bound(bindings_.padJump);
+        pad.dash = bound(bindings_.padDash) || pad.buttons[10];
+        pad.coinThrow = bound(bindings_.padCoinThrow);
+        pad.reload = bound(bindings_.padReload);
+        pad.coinReload = bound(bindings_.padCoinReload);
+        pad.lockOn = bound(bindings_.padLockOn) || pad.buttons[11];
+        pad.confirm = pad.jump || pad.buttons[9] || pad.buttons[13];
+        pad.cancel = pad.buttons[2];
+    }
     activePadId_ = pad.isConnected ? pad.padId : -1;
     state.padKind = pad.kind;
     state.isPadConnected = pad.isConnected;
@@ -302,18 +361,14 @@ InputState InputPoller::Poll(float shootTriggerThreshold)
     const bool isMouseRightHeld = (mouseInput & MOUSE_INPUT_RIGHT) != 0;
     const bool isMouseMiddleHeld = (mouseInput & MOUSE_INPUT_MIDDLE) != 0;
 
-    const bool isJumpHeld = pad.jump ||
-                            CheckHitKey(KEY_INPUT_SPACE) != 0 ||
-                            CheckHitKey(KEY_INPUT_Z) != 0;
-    const bool isDashHeld = pad.dash || CheckHitKey(KEY_INPUT_X) != 0 ||
-                            CheckHitKey(KEY_INPUT_LSHIFT) != 0 ||
-                            CheckHitKey(KEY_INPUT_RSHIFT) != 0;
-    const bool isLockOnHeld = pad.lockOn || CheckHitKey(KEY_INPUT_Q) != 0;
+    const bool isJumpHeld = pad.jump || IsBoundKeyHeld(bindings_.keyJump);
+    const bool isDashHeld = pad.dash || IsBoundKeyHeld(bindings_.keyDash);
+    const bool isLockOnHeld = pad.lockOn || IsBoundKeyHeld(bindings_.keyLockOn);
     const bool isConfirmHeld = CheckHitKey(KEY_INPUT_RETURN) != 0 ||
                                CheckHitKey(KEY_INPUT_SPACE) != 0 ||
                                pad.confirm;
     const bool isMuteHeld = CheckHitKey(KEY_INPUT_M) != 0 || pad.mute;
-    const bool isPauseHeld = pad.pause;
+    const bool isPauseHeld = pad.pause || CheckHitKey(KEY_INPUT_ESCAPE) != 0;
     // メニュー移動は十字キーと左スティックの倒し込みをエッジとして扱う。
     const bool isMenuUpHeld = CheckHitKey(KEY_INPUT_W) != 0 ||
                               CheckHitKey(KEY_INPUT_UP) != 0 ||
@@ -334,17 +389,16 @@ InputState InputPoller::Poll(float shootTriggerThreshold)
     state.isShootPressed =
         WasPressed(state.isShootHeld, wasShootHeld_, hasPreviousState_);
     const bool isCoinThrowHeld = pad.coinThrow ||
-                                 CheckHitKey(KEY_INPUT_F) != 0 ||
-                                 CheckHitKey(KEY_INPUT_C) != 0 ||
+                                 IsBoundKeyHeld(bindings_.keyCoinThrow) ||
                                  isMouseMiddleHeld;
     state.isCoinThrowPressed =
         WasPressed(isCoinThrowHeld, wasCoinThrowHeld_, hasPreviousState_);
-    const bool isReloadHeld = pad.reload || CheckHitKey(KEY_INPUT_R) != 0;
+    const bool isReloadHeld = pad.reload || IsBoundKeyHeld(bindings_.keyReload);
     state.isReloadPressed =
         WasPressed(isReloadHeld, wasReloadHeld_, hasPreviousState_);
     // コイン専用リロードはG／RB・R1。銃のリロード（R／X・□）と分ける。
     const bool isCoinReloadHeld =
-        pad.coinReload || CheckHitKey(KEY_INPUT_G) != 0;
+        pad.coinReload || IsBoundKeyHeld(bindings_.keyCoinReload);
     state.isCoinReloadPressed =
         WasPressed(isCoinReloadHeld, wasCoinReloadHeld_, hasPreviousState_);
     state.isJumpHeld = isJumpHeld;
@@ -362,6 +416,22 @@ InputState InputPoller::Poll(float shootTriggerThreshold)
     state.isMutePressed = WasPressed(isMuteHeld, wasMuteHeld_, hasPreviousState_);
     state.isPausePressed =
         WasPressed(isPauseHeld, wasPauseHeld_, hasPreviousState_);
+
+    const bool isMenuLeftHeld = CheckHitKey(KEY_INPUT_A) != 0 ||
+                                CheckHitKey(KEY_INPUT_LEFT) != 0 ||
+                                pad.moveX < -0.55f;
+    const bool isMenuRightHeld = CheckHitKey(KEY_INPUT_D) != 0 ||
+                                 CheckHitKey(KEY_INPUT_RIGHT) != 0 ||
+                                 pad.moveX > 0.55f;
+    state.isMenuLeftPressed =
+        WasPressed(isMenuLeftHeld, wasMenuLeftHeld_, hasPreviousState_);
+    state.isMenuRightPressed =
+        WasPressed(isMenuRightHeld, wasMenuRightHeld_, hasPreviousState_);
+    state.isMouseRightPressed =
+        WasPressed(isMouseRightHeld, wasMouseRightHeld_, hasPreviousState_);
+    wasMenuLeftHeld_ = isMenuLeftHeld;
+    wasMenuRightHeld_ = isMenuRightHeld;
+    wasMouseRightHeld_ = isMouseRightHeld;
 
     wasShootHeld_ = state.isShootHeld;
     wasCoinThrowHeld_ = isCoinThrowHeld;
@@ -394,6 +464,9 @@ void InputPoller::Reset()
     wasConfirmHeld_ = false;
     wasMenuUpHeld_ = false;
     wasMenuDownHeld_ = false;
+    wasMenuLeftHeld_ = false;
+    wasMenuRightHeld_ = false;
+    wasMouseRightHeld_ = false;
     wasCancelHeld_ = false;
     wasMouseLeftHeld_ = false;
     wasMuteHeld_ = false;
