@@ -620,6 +620,28 @@ void Player::AttachAnimation(AnimationLayerState& layerState,
             : 0.0f;
 }
 
+void Player::ReleaseAimForWipeout()
+{
+    // 構え状態を解除する。演出中は世界がスローモーションで進むため、
+    // 通常のフェードに任せると構えが長く残ってしまう。
+    isAimDirectionFrozen_ = true;
+    isAimHeld_ = false;
+    wasAimHeld_ = false;
+    aimBlend_ = 0.0f;
+    // 上半身ポーズは決めポーズとして残すが、照準方向へのねじり補正は
+    // ApplyUpperBodyMask 側で止めるため、演出カメラを追わない。
+}
+
+void Player::EndWipeoutPose()
+{
+    isAimDirectionFrozen_ = false;
+    isAimHeld_ = false;
+    wasAimHeld_ = false;
+    aimBlend_ = 0.0f;
+    // 残した上半身ポーズは通常のフェードで戻す。
+    upperWeightTarget_ = 0.0f;
+}
+
 void Player::ClearUpperAnimation()
 {
     const int targetModelHandle = upperPoseModelHandle_ != -1
@@ -690,8 +712,11 @@ void Player::ApplyUpperBodyMask()
     const PlayerTuning& playerTuning = tuningConfig_->GetValues().player;
     float aimYawCorrection =
         playerTuning.aimUpperYawOffsetDegrees * DX_PI_F / 180.0f;
-    float aimPitchCorrection = 0.0f;
-    if (camera_ != nullptr) {
+    float aimPitchCorrection =
+        playerTuning.aimUpperPitchOffsetDegrees * DX_PI_F / 180.0f;
+    // WIPEOUT演出中は演出カメラの向きへ上半身をねじらない。
+    // カットの切り替えでカメラが跳んでも、腕と胸は決めポーズのまま。
+    if (camera_ != nullptr && !isAimDirectionFrozen_) {
         const VECTOR cameraForward = camera_->GetForwardXZ();
         const float cameraYaw =
             std::atan2(cameraForward.x, cameraForward.z);

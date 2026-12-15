@@ -62,6 +62,15 @@ public:
     /// @brief 戦闘開始時の状態へ戻す。モデルとアニメーションは再利用する。
     void ResetForBattle();
 
+    /// @brief WIPEOUT演出用に構えを解除し、照準方向への追従を止める。
+    /// @details 演出カメラが回り込んでも、プレイヤーの向きと上半身が
+    ///          照準方向へ引かれないよう固定する。上半身ポーズ自体は
+    ///          決めポーズとして残し、ねじり補正だけを止める。
+    void ReleaseAimForWipeout();
+
+    /// @brief WIPEOUT演出の固定を解き、通常の構え処理へ戻す。
+    void EndWipeoutPose();
+
     /// @brief 移動・ジャンプ・ダッシュを更新する。
     /// @param deltaTime プレイヤー側の時間倍率を適用した経過秒。
     /// @param input このフレームの入力状態。
@@ -570,6 +579,7 @@ private:
     bool isAimHeld_ = false;
     bool wasAimHeld_ = false;
     float aimBlend_ = 0.0f;
+    bool isAimDirectionFrozen_ = false; ///< WIPEOUT演出中は照準追従を止める。
     float reticleSpreadDegrees_ = 3.2f;
     ReticleTarget reticleTarget_ = ReticleTarget::None;
     int magazineAmmo_ = 6;

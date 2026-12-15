@@ -90,6 +90,7 @@ void Player::ResetForBattle()
     isAimHeld_ = false;
     wasAimHeld_ = false;
     aimBlend_ = 0.0f;
+    isAimDirectionFrozen_ = false;
     reticleSpreadDegrees_ =
         tuningConfig_->GetValues().gun.hipSpreadDegrees;
     reticleTarget_ = ReticleTarget::None;
@@ -194,7 +195,7 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
         desiredMove = VScale(desiredMove, 1.0f / desiredLength);
     }
     const bool isMoving = desiredLength > 0.0001f;
-    isAimHeld_ = input.isAimHeld && !IsDead();
+    isAimHeld_ = input.isAimHeld && !IsDead() && !isAimDirectionFrozen_;
     if (isAimHeld_ && !wasAimHeld_) {
         // 構えた直後はレティクルが開いた状態から収束していく。
         reticleSpreadDegrees_ = std::max(
@@ -296,8 +297,10 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
         }
     }
 
-    const bool isAiming =
-        isAimHeld_ || HasCoinInAir() || input.isShootHeld;
+    // WIPEOUT演出中は空中コインが残っていても照準方向へ向かない。
+    // 演出カメラの切り替えにプレイヤーの向きが付いてこないようにする。
+    const bool isAiming = !isAimDirectionFrozen_ &&
+        (isAimHeld_ || HasCoinInAir() || input.isShootHeld);
     const VECTOR facingDirection =
         isAiming ? cameraForward : desiredMove;
     if (std::abs(facingDirection.x) > 0.0001f || std::abs(facingDirection.z) > 0.0001f) {
@@ -382,7 +385,8 @@ void Player::UpdateLogic(float deltaTime, const InputState& input)
     }
     parameters.moveInput = std::min(1.0f, desiredLength);
     parameters.isGrounded = isOnGround_;
-    parameters.isAiming = isAimHeld_ || input.isShootHeld;
+    parameters.isAiming =
+        !isAimDirectionFrozen_ && (isAimHeld_ || input.isShootHeld);
     parameters.isReloading = IsReloading();
     // 回避ステートは使わない。ダッシュ中は専用アニメーションへ遷移する。
     parameters.dodgeTrigger = false;

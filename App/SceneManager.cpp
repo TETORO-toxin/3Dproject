@@ -550,11 +550,40 @@ void SceneManager::Update()
     audioManager_.Update(rawDeltaTime, musicMode,
                          isCoinSlowMotion ? 1.0f : 0.0f);
 
+    // モーションブラー量はダッシュだけでなく、カメラ回転と移動速度からも
+    // 作る。WIPEOUTのカット切り替えでは向きが跳ぶため、その瞬間に
+    // 速度感が出る。HUDや文字は合成後に描くためぼけない。
+    float cameraMotionAmount = 0.0f;
+    if (camera_ != nullptr && rawDeltaTime > 0.0001f) {
+        VECTOR forward = camera_->GetForwardVector();
+        const float forwardLength = VSize(forward);
+        if (forwardLength > 0.0001f) {
+            forward = VScale(forward, 1.0f / forwardLength);
+            if (hasPreviousCameraPose_) {
+                const float dot = std::clamp(
+                    VDot(forward, previousCameraForward_), -1.0f, 1.0f);
+                const float angularSpeed =
+                    std::acos(dot) / rawDeltaTime; // rad/s
+                const float cameraSpeed =
+                    VSize(VSub(camera_->GetPosition(),
+                               previousCameraPosition_)) /
+                    rawDeltaTime; // m/s
+                cameraMotionAmount = std::clamp(
+                    (angularSpeed - 0.35f) / 2.2f +
+                        std::max(0.0f, cameraSpeed - 6.0f) / 18.0f,
+                    0.0f, 1.0f);
+            }
+            previousCameraForward_ = forward;
+            previousCameraPosition_ = camera_->GetPosition();
+            hasPreviousCameraPose_ = true;
+        }
+    }
     // ポストプロセスの演出量を進め、発生イベントを検知する。
     shaderManager_.UpdateEffects(
         rawDeltaTime, isCoinSlowMotion ? 1.0f : 0.0f,
         player_ != nullptr ? player_->GetAimBlend() : 0.0f,
-        player_ != nullptr ? player_->GetDashBlend() : 0.0f);
+        std::max(player_ != nullptr ? player_->GetDashBlend() : 0.0f,
+                 cameraMotionAmount));
     if (player_ != nullptr) {
         if (player_->GetJustCount() > previousJustCount_) {
             shaderManager_.TriggerJustEffect();
@@ -699,7 +728,9 @@ void SceneManager::Update()
         previousPlayerZ_ = playerPosition.z;
         hasPreviousPlayerPosition_ = true;
         wasPlayerGrounded_ = isGrounded;
-        dualSenseFeedback_.Update(rawDeltaTime, input.isAimHeld,
+        dualSenseFeedback_.Update(
+            rawDeltaTime,
+            currentScene_ != Scene::Wipeout && input.isAimHeld,
                                   isCoinSlowMotion, player_->IsReloading(),
                                   player_->GetMagazineAmmo() <= 0);
     } else {
@@ -1910,6 +1941,9 @@ bool SceneManager::BeginWipeout()
     wipeoutCameraStartPosition_ = camera_->GetPosition();
     wipeoutPlayerPosition_ = player_->GetPosition();
     lockOnTarget_ = nullptr;
+    // 構えたまま倒すと照準追従が演出カメラへ付いてくるため、
+    // 演出開始時に構えを解除して向きを固定する。
+    player_->ReleaseAimForWipeout();
     currentScene_ = Scene::Wipeout;
     // 全滅の瞬間の衝撃。文字に色が満ちる音は少し遅らせて重ねる。
     audioManager_.Play(SoundEffect::JustReflect, 0.85f);
@@ -1929,6 +1963,7 @@ bool SceneManager::BeginWipeout()
 void SceneManager::FinishWipeout()
 {
     wipeoutTimer_ = 0.0f;
+    player_->EndWipeoutPose();
     // クリア音は演出中に鳴らしているため二重に鳴らさない。
     // 早くスキップしてまだ鳴っていない場合だけここで鳴らす。
     EnterResult(true, false, !isWipeoutClearSoundPlayed_);

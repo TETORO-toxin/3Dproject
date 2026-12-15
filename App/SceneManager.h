@@ -211,6 +211,9 @@ private:
     float battleTimeSeconds_ = 0.0f;
     float smoothedFrameRate_ = 0.0f; ///< デバッグ表示用の平滑化したFPS。
     int previousJustCount_ = 0; ///< ポストプロセス演出の検知用。
+    VECTOR previousCameraForward_ = VGet(0.0f, 0.0f, 1.0f);
+    VECTOR previousCameraPosition_ = VGet(0.0f, 0.0f, 0.0f);
+    bool hasPreviousCameraPose_ = false; ///< モーションブラー量の算出用。
     // 足音・コイン投げ振動の検知用。
     float previousPlayerX_ = 0.0f;
     float previousPlayerY_ = 0.0f;
