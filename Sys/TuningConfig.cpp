@@ -683,6 +683,15 @@ TuningValues ValuesFromJson(const JsonValue& root)
         player, "jumpVelocity", values.player.jumpVelocity, 0.0f, 50.0f);
     values.player.dashSpeedScale = ReadNumber(
         player, "dashSpeedScale", values.player.dashSpeedScale, 1.0f, 3.0f);
+    values.player.aimUpperYawOffsetDegrees = ReadNumber(
+        player, "aimUpperYawOffsetDegrees",
+        values.player.aimUpperYawOffsetDegrees, -90.0f, 90.0f);
+    values.player.aimUpperPitchScale = ReadNumber(
+        player, "aimUpperPitchScale", values.player.aimUpperPitchScale,
+        0.0f, 1.0f);
+    values.player.aimUpperTwistLimitDegrees = ReadNumber(
+        player, "aimUpperTwistLimitDegrees",
+        values.player.aimUpperTwistLimitDegrees, 0.0f, 90.0f);
     values.player.maxHitPoints = ReadNumber(
         player, "maxHitPoints", values.player.maxHitPoints, 1.0f, 100000.0f);
     values.player.capsuleRadius = ReadNumber(

@@ -238,20 +238,23 @@ float UpperMaskWeightForName(const char* frameName)
         contains("腰") || contains("足")) {
         return 0.0f;
     }
+    // 胸・背骨の重みが弱いと構えクリップの胸の向きが移動側へ
+    // 引かれ、腕だけが正面から外れる。境目は背骨で作り、胸から
+    // 上はほぼ構えポーズそのままにする。
     if (contains("upperchest") || contains("chest") || contains("胸")) {
-        return 0.65f;
+        return 0.92f;
     }
     if (contains("spine") || contains("背骨")) {
-        return 0.35f;
+        return 0.55f;
     }
     if (contains("neck") || contains("首")) {
-        return 0.8f;
+        return 0.9f;
     }
     if (contains("head") || contains("頭")) {
-        return 0.85f;
+        return 0.9f;
     }
     if (contains("shoulder") || contains("clavicle") || contains("肩")) {
-        return 0.9f;
+        return 1.0f;
     }
     if (contains("arm") || contains("forearm") || contains("elbow") ||
         contains("hand") || contains("wrist") || contains("finger") ||
@@ -261,6 +264,42 @@ float UpperMaskWeightForName(const char* frameName)
         return 1.0f;
     }
     return 0.0f;
+}
+
+/// @brief 照準方向への上半身補正を背骨と胸で分担する割合。
+/// @details 親子で重なるため、合計が1になるよう分ける。
+float UpperTwistShareForName(const char* frameName)
+{
+    if (frameName == nullptr) {
+        return 0.0f;
+    }
+    std::string name(frameName);
+    for (char& character : name) {
+        character = static_cast<char>(
+            std::tolower(static_cast<unsigned char>(character)));
+    }
+    if (name.find("upperchest") != std::string::npos ||
+        name.find("chest") != std::string::npos ||
+        name.find("胸") != std::string::npos) {
+        return 0.6f;
+    }
+    if (name.find("spine") != std::string::npos ||
+        name.find("背骨") != std::string::npos) {
+        return 0.4f;
+    }
+    return 0.0f;
+}
+
+/// @brief 角度差を -π〜π へ丸める。
+float WrapAngle(float angle)
+{
+    while (angle > DX_PI_F) {
+        angle -= DX_PI_F * 2.0f;
+    }
+    while (angle < -DX_PI_F) {
+        angle += DX_PI_F * 2.0f;
+    }
+    return angle;
 }
 
 } // namespace
@@ -629,7 +668,9 @@ void Player::ApplyUpperBodyMask()
             const float weight = UpperMaskWeightForName(
                 MV1GetFrameName(baseModelHandle_, frameIndex));
             if (weight > 0.0f) {
-                upperMaskFrames_.push_back({frameIndex, weight});
+                const float twistShare = UpperTwistShareForName(
+                    MV1GetFrameName(baseModelHandle_, frameIndex));
+                upperMaskFrames_.push_back({frameIndex, weight, twistShare});
             }
         }
         DebugLog::Write(
@@ -643,15 +684,48 @@ void Player::ApplyUpperBodyMask()
     // 上書きしたまま読むと、自分の結果を混ぜ続けてしまう。
     ResetUpperBodyMask();
     const float easedWeight = EaseBlendRate(upperWeight_);
+    // 上半身を照準方向へ向ける補正。モデル全体の向き（currentYaw_）は
+    // 移動や旋回の遅れで照準からずれるため、その差を背骨と胸へ分けて
+    // ねじる。上下も照準の仰角へ割合分だけ追従させる。
+    const PlayerTuning& playerTuning = tuningConfig_->GetValues().player;
+    float aimYawCorrection =
+        playerTuning.aimUpperYawOffsetDegrees * DX_PI_F / 180.0f;
+    float aimPitchCorrection = 0.0f;
+    if (camera_ != nullptr) {
+        const VECTOR cameraForward = camera_->GetForwardXZ();
+        const float cameraYaw =
+            std::atan2(cameraForward.x, cameraForward.z);
+        const float twistLimit =
+            std::clamp(playerTuning.aimUpperTwistLimitDegrees, 0.0f, 90.0f) *
+            DX_PI_F / 180.0f;
+        aimYawCorrection += std::clamp(WrapAngle(cameraYaw - currentYaw_),
+                                       -twistLimit, twistLimit);
+        const VECTOR aimDirection = camera_->GetAimDirection();
+        const float aimLength = VSize(aimDirection);
+        if (aimLength > 0.0001f) {
+            const float aimPitch = std::asin(std::clamp(
+                aimDirection.y / aimLength, -1.0f, 1.0f));
+            aimPitchCorrection = aimPitch *
+                std::clamp(playerTuning.aimUpperPitchScale, 0.0f, 1.0f);
+        }
+    }
     for (const UpperMaskFrame& frame : upperMaskFrames_) {
         const MATRIX baseLocal =
             MV1GetFrameLocalMatrix(baseModelHandle_, frame.frameIndex);
         const MATRIX upperLocal =
             MV1GetFrameLocalMatrix(upperPoseModelHandle_, frame.frameIndex);
-        MV1SetFrameUserLocalMatrix(
-            baseModelHandle_, frame.frameIndex,
-            BlendLocalMatrix(baseLocal, upperLocal,
-                             easedWeight * frame.weight));
+        MATRIX blended = BlendLocalMatrix(baseLocal, upperLocal,
+                                          easedWeight * frame.weight);
+        if (frame.twistShare > 0.0f) {
+            const float share = easedWeight * frame.twistShare;
+            // 親空間で回すため、補正行列を左から掛ける。
+            const MATRIX correction = MMult(
+                MGetRotX(aimPitchCorrection * share),
+                MGetRotY(aimYawCorrection * share));
+            blended = MMult(correction, blended);
+        }
+        MV1SetFrameUserLocalMatrix(baseModelHandle_, frame.frameIndex,
+                                   blended);
     }
     isUpperMaskApplied_ = true;
 }
