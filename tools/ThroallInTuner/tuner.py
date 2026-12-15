@@ -296,6 +296,7 @@ def default_config():
             "jumpVelocity": 10.5,
             "dashSpeedScale": 1.55,
             "aimUpperYawOffsetDegrees": 0.0,
+            "aimUpperPitchOffsetDegrees": 0.0,
             "aimUpperPitchScale": 0.55,
             "aimUpperTwistLimitDegrees": 60.0,
             "maxHitPoints": 100.0,
@@ -1940,12 +1941,20 @@ class TunerApp:
                          ("player", "jumpVelocity"), 0, 30, 0.1)
         self._number_row(params, "ダッシュ速度倍率",
                          ("player", "dashSpeedScale"), 1.0, 3.0, 0.05)
-        self._number_row(params, "構え上半身の正面補正（度）",
+        aim_arm = self._section(parent, "構えの腕の向き")
+        self._note(aim_arm, "構えたときの上半身・腕の向きを調整します。"
+                            "左右と上下は度数で、プラスとマイナスで"
+                            "向きが反転します。変更は自動保存され、"
+                            "実行中のゲームへ反映されます。")
+        self._number_row(aim_arm, "左右の向き（度）",
                          ("player", "aimUpperYawOffsetDegrees"),
                          -90.0, 90.0, 1.0)
-        self._number_row(params, "構え上半身の上下追従",
+        self._number_row(aim_arm, "上下の向き（度）",
+                         ("player", "aimUpperPitchOffsetDegrees"),
+                         -60.0, 60.0, 1.0)
+        self._number_row(aim_arm, "照準上下への追従",
                          ("player", "aimUpperPitchScale"), 0.0, 1.0, 0.05)
-        self._number_row(params, "構え上半身のねじれ上限（度）",
+        self._number_row(aim_arm, "ねじれ上限（度）",
                          ("player", "aimUpperTwistLimitDegrees"),
                          0.0, 90.0, 1.0)
         self._number_row(params, "HP", ("player", "maxHitPoints"), 1, 10000, 1)

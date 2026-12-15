@@ -686,6 +686,9 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.player.aimUpperYawOffsetDegrees = ReadNumber(
         player, "aimUpperYawOffsetDegrees",
         values.player.aimUpperYawOffsetDegrees, -90.0f, 90.0f);
+    values.player.aimUpperPitchOffsetDegrees = ReadNumber(
+        player, "aimUpperPitchOffsetDegrees",
+        values.player.aimUpperPitchOffsetDegrees, -60.0f, 60.0f);
     values.player.aimUpperPitchScale = ReadNumber(
         player, "aimUpperPitchScale", values.player.aimUpperPitchScale,
         0.0f, 1.0f);

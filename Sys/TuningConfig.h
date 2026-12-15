@@ -84,6 +84,7 @@ struct PlayerTuning {
     float jumpVelocity = 10.5f;
     float dashSpeedScale = 1.55f; ///< ダッシュ中の移動速度倍率。
     float aimUpperYawOffsetDegrees = 0.0f; ///< 構え上半身の正面ずれ補正（度）。
+    float aimUpperPitchOffsetDegrees = 0.0f; ///< 構え上半身の上下の向き補正（度）。
     float aimUpperPitchScale = 0.55f; ///< 照準上下へ上半身が追従する割合。
     float aimUpperTwistLimitDegrees = 60.0f; ///< 上半身ねじれ補正の上限（度）。
     float maxHitPoints = 100.0f;

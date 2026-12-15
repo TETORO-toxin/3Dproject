@@ -690,7 +690,8 @@ void Player::ApplyUpperBodyMask()
     const PlayerTuning& playerTuning = tuningConfig_->GetValues().player;
     float aimYawCorrection =
         playerTuning.aimUpperYawOffsetDegrees * DX_PI_F / 180.0f;
-    float aimPitchCorrection = 0.0f;
+    float aimPitchCorrection =
+        playerTuning.aimUpperPitchOffsetDegrees * DX_PI_F / 180.0f;
     if (camera_ != nullptr) {
         const VECTOR cameraForward = camera_->GetForwardXZ();
         const float cameraYaw =
@@ -705,7 +706,7 @@ void Player::ApplyUpperBodyMask()
         if (aimLength > 0.0001f) {
             const float aimPitch = std::asin(std::clamp(
                 aimDirection.y / aimLength, -1.0f, 1.0f));
-            aimPitchCorrection = aimPitch *
+            aimPitchCorrection += aimPitch *
                 std::clamp(playerTuning.aimUpperPitchScale, 0.0f, 1.0f);
         }
     }
