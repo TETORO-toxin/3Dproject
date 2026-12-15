@@ -384,7 +384,7 @@ ScopedModelMonochrome::ScopedModelMonochrome(int modelHandle)
             continue;
         }
         originalTextures_.emplace_back(index, originalGraphHandle);
-        MV1SetTextureGraphHandle(modelHandle_, index, monochromeHandle);
+        MV1SetTextureGraphHandle(modelHandle_, index, monochromeHandle, TRUE);
     }
 }
 
@@ -395,7 +395,7 @@ ScopedModelMonochrome::~ScopedModelMonochrome()
     }
     // 演出終了・スキップのどちらでも元の色へ確実に戻す。
     for (const auto& texture : originalTextures_) {
-        MV1SetTextureGraphHandle(modelHandle_, texture.first, texture.second);
+        MV1SetTextureGraphHandle(modelHandle_, texture.first, texture.second, TRUE);
     }
     for (size_t index = 0; index < originalMaterials_.size(); ++index) {
         const MaterialColors& original = originalMaterials_[index];

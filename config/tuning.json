@@ -1,4 +1,4 @@
-﻿{
+{
   "player": {
     "modelPath": "assets/models/imported/AvatarSample_M/AvatarSample_M.mv1",
     "modelSourcePath": "assets/models/imported/AvatarSample_M/AvatarSample_M.vrm",
@@ -4480,7 +4480,7 @@
       "hasShadow": true
     },
     "captionFont": {
-      "fontFamily": "",
+      "fontFamily": "Yu Gothic UI",
       "sizeScale": 1.0,
       "thicknessScale": 1.0,
       "outlineWidth": 0.0,
@@ -4720,7 +4720,43 @@
         "fontFamily": "",
         "fontSizeScale": 1.0
       }
-    }
+    },
+    "keyIcons": {
+      "psCross": "",
+      "psCircle": "",
+      "psTriangle": "",
+      "psSquare": "",
+      "psL1": "",
+      "psR1": "",
+      "psL1R1": "",
+      "psL2": "",
+      "psR2": "",
+      "psL3": "",
+      "psR3": "",
+      "psOptions": "",
+      "psCreate": "",
+      "psDpad": "",
+      "psDpadLeftRight": "",
+      "psTouchpad": "",
+      "keyEnter": "",
+      "keyEsc": "",
+      "keyArrowsUpDown": "",
+      "keyArrowsLeftRight": "",
+      "keyQE": "",
+      "keySpace": "",
+      "keyShift": "",
+      "keyF": "",
+      "keyR": "",
+      "keyG": "",
+      "keyQ": "",
+      "keyWasd": "",
+      "mouseClick": "",
+      "mouseTabClick": "",
+      "mouseRightClick": "",
+      "mouseHover": "",
+      "mouseWheel": ""
+    },
+    "keyIconHeightScale": 1.0
   },
   "title": {
     "logoPath": "",
@@ -4990,7 +5026,7 @@
       }
     },
     "blendPreview": {
-      "enabled": false,
+      "enabled": true,
       "target": "player",
       "fromState": "idle",
       "toState": "move",
@@ -5034,8 +5070,16 @@
     "titleEffectStrength": 1.0,
     "vfxAmount": 1.0,
     "wipeoutStrength": 1.0,
-    "wipeoutTextColor": {"red": 255, "green": 196, "blue": 24},
-    "wipeoutOutlineColor": {"red": 24, "green": 30, "blue": 30},
+    "wipeoutTextColor": {
+      "red": 255,
+      "green": 196,
+      "blue": 24
+    },
+    "wipeoutOutlineColor": {
+      "red": 24,
+      "green": 30,
+      "blue": 30
+    },
     "justInvertStrength": 1.0,
     "toneMappingEnabled": true,
     "exposure": 1.0,
