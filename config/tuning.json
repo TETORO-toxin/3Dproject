@@ -13,7 +13,7 @@
     "aimingMoveSpeed": 8.6,
     "jumpVelocity": 10.5,
     "dashSpeedScale": 1.55,
-    "aimUpperYawOffsetDegrees": 0.0,
+    "aimUpperYawOffsetDegrees": 25.0,
     "aimUpperPitchScale": 0.55,
     "aimUpperTwistLimitDegrees": 60.0,
     "maxHitPoints": 100.0,
@@ -3726,7 +3726,7 @@
     "spreadConvergencePerSecond": 2.8,
     "spreadBloomPerShotDegrees": 0.55,
     "moveSpreadDegrees": 1.4,
-    "recoilStrength": 1.0
+    "recoilStrength": 1.5104166666666665
   },
   "camera": {
     "normalDistance": 9.5,
@@ -4821,7 +4821,7 @@
     "shootTriggerThreshold": 0.9,
     "footstepVibrationScale": 0,
     "coinThrowVibrationScale": 1.0,
-    "triggerStiffness": 1.0,
+    "triggerStiffness": 1.4027777777777777,
     "vibrationEnabled": true,
     "vibrationGain": 1.0,
     "vibrationPreset": "standard",
@@ -5022,7 +5022,7 @@
           "blendSeconds": 0.0,
           "playbackSpeed": 1.0,
           "loop": true,
-          "rootMotion": false,
+          "rootMotion": true,
           "rootMotionScale": 1.0,
           "rootMotionVertical": false
         }
