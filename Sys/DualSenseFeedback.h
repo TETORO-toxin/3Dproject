@@ -30,7 +30,7 @@ public:
                 bool isReloading, bool isMagazineEmpty);
 
     /// @brief エディタのコントローラー設定を反映する。
-    /// @param triggerStiffness トリガーの硬さ。0〜1、0で抵抗なし。
+    /// @param triggerStiffness トリガーの硬さ。0〜2、0で抵抗なし、1が標準、2が最大。
     /// @param vibrationEnabled 振動全体のオン／オフ。
     /// @param vibrationGain 振動全体のゲイン。個別倍率に掛かる。
     void SetSettings(float triggerStiffness, bool vibrationEnabled,

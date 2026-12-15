@@ -176,7 +176,7 @@ void DualSenseFeedback::SetSettings(float triggerStiffness,
                                     bool vibrationEnabled,
                                     float vibrationGain)
 {
-    triggerStiffness_ = std::clamp(triggerStiffness, 0.0f, 1.0f);
+    triggerStiffness_ = std::clamp(triggerStiffness, 0.0f, 2.0f);
     vibrationEnabled_ = vibrationEnabled;
     vibrationGain_ = std::clamp(vibrationGain, 0.0f, 2.0f);
     if (!vibrationEnabled_ || vibrationGain_ <= 0.0f) {
@@ -588,6 +588,13 @@ void DualSenseFeedback::SendIfChanged(bool force)
                               triggerStiffness_)),
                           0, 8);
     };
+    // 硬さ1.0が従来の標準。1.0を超える分は強さを上限8へ寄せるだけでなく、
+    // 抵抗の開始位置を手前へ広げることで、最大強度に達した後も
+    // 重い引きが長く続く感触にする。壁の終わりは発射しきい値側へ固定する。
+    const int rightWallStartZone =
+        triggerStiffness_ >= 1.85f ? 5 : (triggerStiffness_ >= 1.5f ? 6 : 7);
+    const int leftAimStartZone = triggerStiffness_ >= 1.5f ? 1 : 2;
+    const int leftCoinSlowStartZone = triggerStiffness_ >= 1.5f ? 0 : 1;
     if (triggerStiffness_ <= 0.0f) {
         WriteOffEffect(rightTrigger);
     } else if (isMagazineEmpty_ || isReloading_) {
@@ -597,11 +604,13 @@ void DualSenseFeedback::SendIfChanged(bool force)
     } else if (shootPulseSeconds_ > 0.0f) {
         // 射撃の瞬間は壁を強くしてクリック感を出す。
         // 壁の終わりを発射しきい値（ほぼ全押し）に合わせる。
-        WriteWeaponEffect(rightTrigger, 7, 9, scaledStrength(8));
+        WriteWeaponEffect(rightTrigger, rightWallStartZone, 9,
+                          scaledStrength(8));
     } else if (isAiming_) {
         // 構え中は深い位置に引き金の壁を作り、壁を押し切って
         // ほぼ全押しになった瞬間に発射する感触にする。
-        WriteWeaponEffect(rightTrigger, 7, 9, scaledStrength(6));
+        WriteWeaponEffect(rightTrigger, rightWallStartZone, 9,
+                          scaledStrength(6));
     } else {
         WriteOffEffect(rightTrigger);
     }
@@ -610,9 +619,11 @@ void DualSenseFeedback::SendIfChanged(bool force)
         WriteOffEffect(leftTrigger);
     } else if (isCoinSlowMotion_) {
         // コイン構えのスロー中はL2の抵抗を強める。
-        WriteFeedbackEffect(leftTrigger, 1, scaledStrength(6));
+        WriteFeedbackEffect(leftTrigger, leftCoinSlowStartZone,
+                            scaledStrength(6));
     } else if (isAiming_) {
-        WriteFeedbackEffect(leftTrigger, 2, scaledStrength(4));
+        WriteFeedbackEffect(leftTrigger, leftAimStartZone,
+                            scaledStrength(4));
     } else {
         WriteOffEffect(leftTrigger);
     }
