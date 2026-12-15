@@ -4885,7 +4885,7 @@
           "rootMotionVertical": false
         },
         "aim": {
-          "blendSeconds": 0.139,
+          "blendSeconds": 0.1,
           "playbackSpeed": 1.0,
           "loop": false,
           "rootMotion": false,
@@ -5026,7 +5026,7 @@
       }
     },
     "blendPreview": {
-      "enabled": true,
+      "enabled": false,
       "target": "player",
       "fromState": "idle",
       "toState": "move",
