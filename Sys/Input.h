@@ -67,6 +67,12 @@ struct InputState {
     bool isMenuDownPressed = false;
     bool isMenuLeftPressed = false;
     bool isMenuRightPressed = false;
+    /// @brief タブ切替（L1／Q）がこのフレームで押されたか。
+    bool isTabLeftPressed = false;
+    /// @brief タブ切替（R1／E）がこのフレームで押されたか。
+    bool isTabRightPressed = false;
+    /// @brief マウスホイールの回転量。奥が正、手前（下スクロール）が負。
+    int mouseWheelDelta = 0;
     bool isMouseRightPressed = false;
     /// @brief 戻る入力（X／Bボタン）がこのフレームで押されたか。
     bool isCancelPressed = false;
@@ -153,6 +159,8 @@ private:
     bool wasMenuDownHeld_ = false;
     bool wasMenuLeftHeld_ = false;
     bool wasMenuRightHeld_ = false;
+    bool wasTabLeftHeld_ = false;
+    bool wasTabRightHeld_ = false;
     bool wasMouseRightHeld_ = false;
     InputBindings bindings_;
     bool wasCancelHeld_ = false;

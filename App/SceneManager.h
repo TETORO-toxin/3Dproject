@@ -122,7 +122,11 @@ private:
     Scene currentScene_ = Scene::Title;
     bool isExitRequested_ = false;
     bool isOptionsOpen_ = false;      ///< ゲーム中オプション表示中（ポーズ）。
-    int optionsIndex_ = 0;            ///< オプションの選択行。
+    int optionsIndex_ = 0;            ///< オプションの選択行（全体の行番号）。
+    int optionsTab_ = 0;              ///< オプションの表示中タブ。
+    int optionsScroll_ = 0;           ///< タブ内の先頭表示位置（ホイールで動く）。
+    int suppressOptionsInputFrames_ = 0; ///< 開いた直後の入力を捨てるフレーム数。
+    float optionsToggleCooldownSeconds_ = 0.0f; ///< 開閉の二重判定防止。
     bool isOptionsReturnConfirm_ = false; ///< タイトルへ戻る確認中。
     bool isOptionsReturnYes_ = false;     ///< 確認で「はい」を選んでいるか。
     Enemy* lockOnTarget_ = nullptr; ///< 借用。敵の削除時に必ず解除する。

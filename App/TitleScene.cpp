@@ -888,7 +888,7 @@ void TitleScene::DrawOverlay()
         DrawMenuItems(centerX, layout.Scale(468.0f), transitionRate_, labels, 3,
                       mainMenuIndex_, mainMenuRects_.data());
         UiDraw::DrawText(centerX, footerY,
-                         "W/S or CLICK : SELECT      ENTER : CONFIRM",
+                         "十字キー／スティック：選択　×／Enter：決定",
                          UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale,
                          200, UiDraw::TextAlign::Center);
         break;
@@ -940,7 +940,7 @@ void TitleScene::DrawOverlay()
                          static_cast<int>(255.0f * EaseInOut(transitionRate_)),
                          UiDraw::TextAlign::Center);
         UiDraw::DrawText(centerX, footerY,
-                         "W/S or CLICK : SELECT      ENTER : CONFIRM      X : BACK",
+                         "十字キー／スティック：選択　×／Enter：決定　○：戻る",
                          UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale,
                          200, UiDraw::TextAlign::Center);
         break;
@@ -955,6 +955,15 @@ void TitleScene::DrawOverlay()
         UiDraw::DrawSlantedPanel(panelX, panelY, panelWidth, panelHeight,
                                  layout.Scale(16.0f), UiDraw::ColorPanel(),
                                  alpha * 210 / 255, UiDraw::ColorGold(), alpha);
+        UiDraw::DrawText(centerX, panelY + layout.Scale(14.0f),
+                         "操作方法", UiDraw::ColorGold(),
+                         UiDraw::FontRole::Heading, scale, alpha,
+                         UiDraw::TextAlign::Center);
+        UiDraw::DrawSlantedQuad(centerX - layout.Scale(150.0f),
+                                panelY + layout.Scale(58.0f),
+                                layout.Scale(300.0f), layout.Scale(3.0f),
+                                layout.Scale(3.0f), GetColor(235, 45, 45),
+                                alpha);
         const char* lines[] = {
             "移動／カメラ　左スティック／右スティック（WASD＋マウス）",
             "構える／撃つ　L2長押し／R2（右クリック／左クリック）",
@@ -974,7 +983,7 @@ void TitleScene::DrawOverlay()
         };
         for (int i = 0; i < static_cast<int>(sizeof(lines) / sizeof(lines[0])); ++i) {
             UiDraw::DrawText(panelX + layout.Scale(48.0f),
-                             panelY + layout.Scale(18.0f + i * 34.0f), lines[i],
+                             panelY + layout.Scale(72.0f + i * 31.0f), lines[i],
                              i >= 5 ? UiDraw::ColorGold()
                                     : UiDraw::ColorText(),
                              UiDraw::FontRole::Body, scale, alpha);

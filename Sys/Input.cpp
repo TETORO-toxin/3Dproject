@@ -92,6 +92,8 @@ struct PadSnapshot {
     bool menuDown = false;
     bool menuLeft = false;
     bool menuRight = false;
+    bool tabLeft = false;
+    bool tabRight = false;
     /// @brief デバイス切替の判定に使う、はっきりした操作があったか。
     /// @details スティックのドリフトやトリガーの浅い触れでは立てない。
     bool isDeviceActive = false;
@@ -170,7 +172,7 @@ PadSnapshot ReadXboxPad(int padId, float shootTriggerThreshold)
         pad.buttons[i] = button(i);
     }
     pad.jump = button(12);
-    pad.confirm = button(12) || button(4);
+    pad.confirm = button(12); // Startはポーズ専用。決定に含めると開いた直後に閉じる。
     pad.dash = button(13) || button(6);
     pad.cancel = button(13);
     pad.reload = button(14);
@@ -183,6 +185,8 @@ PadSnapshot ReadXboxPad(int padId, float shootTriggerThreshold)
     pad.menuDown = button(1);
     pad.menuLeft = button(2);
     pad.menuRight = button(3);
+    pad.tabLeft = button(8);  // LB
+    pad.tabRight = button(9); // RB
     FinishSnapshot(pad, shootTriggerThreshold);
     return pad;
 }
@@ -234,7 +238,7 @@ PadSnapshot ReadPlayStationPad(int padId, bool& isKnownPlayStation,
     }
     pad.reload = button(0);                    // □
     pad.jump = button(1);                      // ×
-    pad.confirm = button(1) || button(9) || button(13);
+    pad.confirm = button(1) || button(13); // Optionsはポーズ専用。決定に含めると開いた直後に閉じる。
     pad.dash = button(2) || button(10);       // ○／L3
     pad.cancel = button(2);                    // ○
     pad.lockOn = button(3) || button(11);      // △／R3
@@ -250,6 +254,8 @@ PadSnapshot ReadPlayStationPad(int padId, bool& isKnownPlayStation,
         pad.menuLeft = pov == 22500u || pov == 27000u || pov == 31500u;
         pad.menuRight = pov == 4500u || pov == 9000u || pov == 13500u;
     }
+    pad.tabLeft = button(4);  // L1
+    pad.tabRight = button(5); // R1
     FinishSnapshot(pad, shootTriggerThreshold, false);
     return pad;
 }
@@ -339,7 +345,7 @@ InputState InputPoller::Poll(float shootTriggerThreshold)
         pad.reload = bound(bindings_.padReload);
         pad.coinReload = bound(bindings_.padCoinReload);
         pad.lockOn = bound(bindings_.padLockOn) || pad.buttons[11];
-        pad.confirm = pad.jump || pad.buttons[9] || pad.buttons[13];
+        pad.confirm = pad.jump || pad.buttons[13]; // Optionsはポーズ専用。
         pad.cancel = pad.buttons[2];
     }
     activePadId_ = pad.isConnected ? pad.padId : -1;
@@ -402,6 +408,8 @@ InputState InputPoller::Poll(float shootTriggerThreshold)
                               CheckHitKey(KEY_INPUT_BACK) != 0 ||
                               pad.cancel;
     GetMousePoint(&state.mouseX, &state.mouseY);
+    // ホイールは前回呼び出しからの回転量。毎フレーム1回だけ読む。
+    state.mouseWheelDelta = GetMouseWheelRotVol();
 
     // 右クリック／LT・L2で構え、左クリック／RT・R2で射撃する。
     // コインはF／中クリック／LB・L1、リロードはR／X・□に分け、
@@ -451,6 +459,16 @@ InputState InputPoller::Poll(float shootTriggerThreshold)
         WasPressed(isMenuRightHeld, wasMenuRightHeld_, hasPreviousState_);
     state.isMouseRightPressed =
         WasPressed(isMouseRightHeld, wasMouseRightHeld_, hasPreviousState_);
+    const bool isTabLeftHeld = pad.tabLeft ||
+                               CheckHitKey(KEY_INPUT_Q) != 0;
+    const bool isTabRightHeld = pad.tabRight ||
+                                CheckHitKey(KEY_INPUT_E) != 0;
+    state.isTabLeftPressed =
+        WasPressed(isTabLeftHeld, wasTabLeftHeld_, hasPreviousState_);
+    state.isTabRightPressed =
+        WasPressed(isTabRightHeld, wasTabRightHeld_, hasPreviousState_);
+    wasTabLeftHeld_ = isTabLeftHeld;
+    wasTabRightHeld_ = isTabRightHeld;
     wasMenuLeftHeld_ = isMenuLeftHeld;
     wasMenuRightHeld_ = isMenuRightHeld;
     wasMouseRightHeld_ = isMouseRightHeld;
@@ -556,6 +574,8 @@ void InputPoller::Reset()
     wasMenuDownHeld_ = false;
     wasMenuLeftHeld_ = false;
     wasMenuRightHeld_ = false;
+    wasTabLeftHeld_ = false;
+    wasTabRightHeld_ = false;
     wasMouseRightHeld_ = false;
     wasCancelHeld_ = false;
     wasMouseLeftHeld_ = false;

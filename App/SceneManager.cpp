@@ -429,12 +429,23 @@ void SceneManager::Update()
                                        gameplay.vibrationGain);
     }
     // オプションの開閉（ESC／Optionsボタン）。戦闘中だけ開ける。
+    // 開閉直後は短い間隔を空け、同じ押下が開閉の両方に
+    // 判定されて一瞬で閉じることがないようにする。
+    optionsToggleCooldownSeconds_ =
+        std::max(0.0f, optionsToggleCooldownSeconds_ - rawDeltaTime);
     if (currentScene_ == Scene::Battle && !isTuningPreview_ &&
         !isAnimationPreview_ && input.isPausePressed &&
-        !isOptionsReturnConfirm_) {
+        !isOptionsReturnConfirm_ &&
+        optionsToggleCooldownSeconds_ <= 0.0f) {
         isOptionsOpen_ = !isOptionsOpen_;
+        optionsToggleCooldownSeconds_ = 0.25f;
         if (isOptionsOpen_) {
             optionsIndex_ = 0;
+            optionsTab_ = 0;
+            optionsScroll_ = 0;
+            // 開いたフレームの入力（決定など）をオプション側で
+            // 受け取らないよう、最初の1フレームは捨てる。
+            suppressOptionsInputFrames_ = 1;
         }
         audioManager_.Play(SoundEffect::UiConfirm, 0.6f);
     }
@@ -677,7 +688,11 @@ void SceneManager::Update()
         if (isOptionsOpen_) {
             // ポーズ中は時間を進めずに戦闘画面だけ描き直し、
             // その上へオプションを重ねる。
-            UpdateOptions(input);
+            if (suppressOptionsInputFrames_ > 0) {
+                --suppressOptionsInputFrames_;
+            } else {
+                UpdateOptions(input);
+            }
             InputState neutral;
             neutral.mouseX = input.mouseX;
             neutral.mouseY = input.mouseY;
@@ -1016,7 +1031,7 @@ void SceneManager::UpdateLoading(float deltaTime)
 namespace {
 /// @brief オプションの行数。描画と入力で同じ数を使う。
 constexpr int kOptionsRowCount = 25;
-constexpr int kOptionsVisibleRows = 13;
+constexpr int kOptionsVisibleRows = 9;
 const char* const kOptionsLabels[kOptionsRowCount] = {
     "ゲームに戻る",       "全体音量",           "BGM音量",
     "SE音量",             "カメラ感度",         "モーションブラー",
@@ -1028,6 +1043,52 @@ const char* const kOptionsLabels[kOptionsRowCount] = {
     "PS5：リロード",      "PS5：コインリロード", "PS5：ロックオン",
     "タイトルへ戻る",
 };
+/// @brief オプションのタブ。行番号は kOptionsLabels の添字。
+struct OptionsTab {
+    const char* label;
+    const int* rows;
+    int rowCount;
+};
+const int kOptionsGameRows[] = {0, 24};
+const int kOptionsAudioRows[] = {1, 2, 3};
+const int kOptionsVideoRows[] = {5, 6, 7, 8, 9};
+const int kOptionsControlRows[] = {4, 12, 13, 14, 15, 16, 17,
+                                   18, 19, 20, 21, 22, 23};
+const int kOptionsControllerRows[] = {10, 11};
+const OptionsTab kOptionsTabs[] = {
+    {"ゲーム", kOptionsGameRows, 2},
+    {"音量", kOptionsAudioRows, 3},
+    {"映像", kOptionsVideoRows, 5},
+    {"操作", kOptionsControlRows, 13},
+    {"コントローラー", kOptionsControllerRows, 2},
+};
+constexpr int kOptionsTabCount =
+    static_cast<int>(sizeof(kOptionsTabs) / sizeof(kOptionsTabs[0]));
+
+/// @brief タブを範囲内へ丸めて返す。
+const OptionsTab& OptionsTabAt(int tab)
+{
+    return kOptionsTabs[std::clamp(tab, 0, kOptionsTabCount - 1)];
+}
+
+/// @brief 行がタブ内の何番目か。無ければ0。
+int OptionsRowPosition(const OptionsTab& tab, int row)
+{
+    for (int i = 0; i < tab.rowCount; ++i) {
+        if (tab.rows[i] == row) {
+            return i;
+        }
+    }
+    return 0;
+}
+
+/// @brief スクロール位置を表示可能な範囲へ丸める。
+int ClampOptionsScroll(const OptionsTab& tab, int scroll)
+{
+    return std::clamp(scroll, 0,
+                      std::max(0, tab.rowCount - kOptionsVisibleRows));
+}
+
 const char* const kKeyChoices[] = {
     "Space", "Shift", "Enter", "Tab", "Q", "E", "R", "F", "G", "C",
     "X",     "Z",     "V",     "B",   "N", "M", "1", "2", "3", "4",
@@ -1155,52 +1216,149 @@ void SceneManager::ReturnToTitleFromOptions()
 
 void SceneManager::UpdateOptions(const InputState& input)
 {
+    const UiDraw::Layout layout = UiDraw::GetLayout();
+    const int panelWidth = layout.Scale(760.0f);
+    const int panelX = layout.screenWidth / 2 - panelWidth / 2;
+    const int panelY = layout.Scale(56.0f);
+    const int tabTop = panelY + layout.Scale(74.0f);
+    const int tabHeight = layout.Scale(44.0f);
+    const int tabWidth = (panelWidth - layout.Scale(48.0f)) / kOptionsTabCount;
+    const int rowTop = panelY + layout.Scale(140.0f);
+    const int rowHeight = layout.Scale(44.0f);
+
     if (isOptionsReturnConfirm_) {
-        if (input.isMenuLeftPressed || input.isMenuRightPressed ||
-            input.isMenuUpPressed || input.isMenuDownPressed) {
-            isOptionsReturnYes_ = !isOptionsReturnYes_;
+        // 「はい」「いいえ」は左右で明示的に選び、マウスは
+        // ボタンの上でのみホバー選択とクリックを受け付ける。
+        // ボタン外のクリックでは閉じない。
+        const int dialogWidth = layout.Scale(560.0f);
+        const int dialogHeight = layout.Scale(230.0f);
+        const int dialogX = layout.screenWidth / 2 - dialogWidth / 2;
+        const int dialogY = layout.screenHeight / 2 - dialogHeight / 2;
+        const int buttonWidth = layout.Scale(190.0f);
+        const int buttonHeight = layout.Scale(56.0f);
+        const int buttonY = dialogY + layout.Scale(146.0f);
+        const int yesX = layout.screenWidth / 2 - layout.Scale(110.0f) -
+                         buttonWidth / 2;
+        const int noX = layout.screenWidth / 2 + layout.Scale(110.0f) -
+                        buttonWidth / 2;
+        const auto isInside = [&input](int x, int y, int width, int height) {
+            return input.mouseX >= x && input.mouseX < x + width &&
+                   input.mouseY >= y && input.mouseY < y + height;
+        };
+        if (input.isMenuLeftPressed) {
+            isOptionsReturnYes_ = true;
             audioManager_.Play(SoundEffect::MenuMove, 0.5f);
+        }
+        if (input.isMenuRightPressed) {
+            isOptionsReturnYes_ = false;
+            audioManager_.Play(SoundEffect::MenuMove, 0.5f);
+        }
+        if (input.isMouseInputEnabled) {
+            if (isInside(yesX, buttonY, buttonWidth, buttonHeight)) {
+                isOptionsReturnYes_ = true;
+                if (input.isMouseLeftPressed) {
+                    ReturnToTitleFromOptions();
+                    return;
+                }
+            } else if (isInside(noX, buttonY, buttonWidth, buttonHeight)) {
+                isOptionsReturnYes_ = false;
+                if (input.isMouseLeftPressed) {
+                    isOptionsReturnConfirm_ = false;
+                    audioManager_.Play(SoundEffect::MenuCancel, 0.6f);
+                    return;
+                }
+            }
         }
         if (input.isCancelPressed) {
             isOptionsReturnConfirm_ = false;
             audioManager_.Play(SoundEffect::MenuCancel, 0.6f);
-        } else if (input.isConfirmPressed ||
-                   (input.isMouseInputEnabled && input.isMouseLeftPressed)) {
+        } else if (input.isConfirmPressed) {
             if (isOptionsReturnYes_) {
                 ReturnToTitleFromOptions();
             } else {
                 isOptionsReturnConfirm_ = false;
+                audioManager_.Play(SoundEffect::MenuCancel, 0.6f);
             }
         }
         return;
     }
+
+    optionsTab_ = std::clamp(optionsTab_, 0, kOptionsTabCount - 1);
+    const auto switchTab = [this](int tab) {
+        optionsTab_ = (tab % kOptionsTabCount + kOptionsTabCount) %
+                      kOptionsTabCount;
+        const OptionsTab& next = OptionsTabAt(optionsTab_);
+        optionsIndex_ = next.rowCount > 0 ? next.rows[0] : 0;
+        optionsScroll_ = 0;
+        audioManager_.Play(SoundEffect::MenuMove, 0.5f);
+    };
+    if (input.isTabLeftPressed) {
+        switchTab(optionsTab_ - 1);
+    }
+    if (input.isTabRightPressed) {
+        switchTab(optionsTab_ + 1);
+    }
+    // マウスでタブを選ぶ。
+    if (input.isMouseInputEnabled && input.isMouseLeftPressed &&
+        input.mouseY >= tabTop && input.mouseY < tabTop + tabHeight &&
+        input.mouseX >= panelX + layout.Scale(24.0f) &&
+        input.mouseX < panelX + layout.Scale(24.0f) +
+                           tabWidth * kOptionsTabCount) {
+        const int clickedTab =
+            (input.mouseX - panelX - layout.Scale(24.0f)) /
+            std::max(1, tabWidth);
+        if (clickedTab >= 0 && clickedTab < kOptionsTabCount &&
+            clickedTab != optionsTab_) {
+            switchTab(clickedTab);
+            return;
+        }
+    }
+
+    const OptionsTab& tab = OptionsTabAt(optionsTab_);
+    if (tab.rowCount <= 0) {
+        return;
+    }
+    int position = OptionsRowPosition(tab, optionsIndex_);
+    // 上下移動はタブ内だけを回り、選択行が見えるようスクロールを追従させる。
     if (input.isMenuUpPressed) {
-        optionsIndex_ =
-            (optionsIndex_ + kOptionsRowCount - 1) % kOptionsRowCount;
+        position = (position + tab.rowCount - 1) % tab.rowCount;
+        optionsIndex_ = tab.rows[position];
         audioManager_.Play(SoundEffect::MenuMove, 0.5f);
     }
     if (input.isMenuDownPressed) {
-        optionsIndex_ = (optionsIndex_ + 1) % kOptionsRowCount;
+        position = (position + 1) % tab.rowCount;
+        optionsIndex_ = tab.rows[position];
         audioManager_.Play(SoundEffect::MenuMove, 0.5f);
     }
-    // マウスで表示中の行を選ぶ。左クリックは増やす／決定、
-    // 右クリックは減らす。
-    const UiDraw::Layout layout = UiDraw::GetLayout();
-    const int panelWidth = layout.Scale(640.0f);
-    const int panelX = layout.screenWidth / 2 - panelWidth / 2;
-    const int panelY = layout.Scale(90.0f);
-    const int rowTop = panelY + layout.Scale(84.0f);
-    const int rowHeight = layout.Scale(34.0f);
-    int startRow = std::clamp(optionsIndex_ - kOptionsVisibleRows / 2, 0,
-                              kOptionsRowCount - kOptionsVisibleRows);
+    if (input.isMenuUpPressed || input.isMenuDownPressed) {
+        if (position < optionsScroll_) {
+            optionsScroll_ = position;
+        }
+        if (position >= optionsScroll_ + kOptionsVisibleRows) {
+            optionsScroll_ = position - kOptionsVisibleRows + 1;
+        }
+    }
+    // スクロールはマウスホイールだけ。カーソルの位置では動かさない。
+    if (input.isMouseInputEnabled && input.mouseWheelDelta != 0) {
+        optionsScroll_ = ClampOptionsScroll(
+            tab, optionsScroll_ - input.mouseWheelDelta);
+    }
+    optionsScroll_ = ClampOptionsScroll(tab, optionsScroll_);
+
+    // マウスで表示中の行を選ぶ。ホバーではスクロールしない。
+    // 左クリックは増やす／決定、右クリックは減らす。
+    const int visibleCount =
+        std::min(kOptionsVisibleRows, tab.rowCount - optionsScroll_);
     if (input.isMouseInputEnabled &&
-        input.mouseX >= panelX && input.mouseX < panelX + panelWidth &&
+        input.mouseX >= panelX + layout.Scale(24.0f) &&
+        input.mouseX < panelX + panelWidth - layout.Scale(24.0f) &&
         input.mouseY >= rowTop &&
-        input.mouseY < rowTop + rowHeight * kOptionsVisibleRows) {
-        const int hoverRow =
-            startRow + (input.mouseY - rowTop) / std::max(1, rowHeight);
-        if (hoverRow >= 0 && hoverRow < kOptionsRowCount) {
-            optionsIndex_ = hoverRow;
+        input.mouseY < rowTop + rowHeight * std::max(0, visibleCount)) {
+        const int hoverPosition =
+            optionsScroll_ +
+            (input.mouseY - rowTop) / std::max(1, rowHeight);
+        if (hoverPosition >= 0 && hoverPosition < tab.rowCount) {
+            optionsIndex_ = tab.rows[hoverPosition];
             if (input.isMouseLeftPressed) {
                 if (optionsIndex_ == 0) {
                     isOptionsOpen_ = false;
@@ -1246,37 +1404,97 @@ void SceneManager::DrawOptions() const
 {
     const UiDraw::Layout layout = UiDraw::GetLayout();
     const float scale = 1.0f;
-    SetDrawBlendMode(DX_BLENDMODE_ALPHA, 170);
+    SetDrawBlendMode(DX_BLENDMODE_ALPHA, 180);
     DrawBox(0, 0, layout.screenWidth, layout.screenHeight,
-            GetColor(0, 0, 0), TRUE);
+            GetColor(4, 6, 10), TRUE);
     SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
-    const int panelWidth = layout.Scale(640.0f);
-    const int panelHeight = layout.Scale(600.0f);
+    const int panelWidth = layout.Scale(760.0f);
+    const int panelHeight = layout.Scale(608.0f);
     const int panelX = layout.screenWidth / 2 - panelWidth / 2;
-    const int panelY = layout.Scale(90.0f);
+    const int panelY = layout.Scale(56.0f);
+    // 奥行き用のずらした影パネルと、上端の警告色ライン。
+    UiDraw::DrawSlantedPanel(panelX - layout.Scale(14.0f),
+                             panelY + layout.Scale(14.0f), panelWidth,
+                             panelHeight, layout.Scale(18.0f),
+                             UiDraw::ColorPanelLight(), 60,
+                             UiDraw::ColorCyanDim(), 80);
     UiDraw::DrawSlantedPanel(panelX, panelY, panelWidth, panelHeight,
-                             layout.Scale(16.0f), UiDraw::ColorPanel(), 230,
+                             layout.Scale(18.0f), UiDraw::ColorPanel(), 238,
                              UiDraw::ColorGold(), 255);
-    UiDraw::DrawText(layout.screenWidth / 2, panelY + layout.Scale(24.0f),
-                     "オプション", UiDraw::ColorGold(),
-                     UiDraw::FontRole::Heading, scale, 255,
-                     UiDraw::TextAlign::Center);
+    UiDraw::DrawSlantedQuad(panelX + layout.Scale(60.0f), panelY,
+                            panelWidth - layout.Scale(120.0f),
+                            layout.Scale(4.0f), layout.Scale(4.0f),
+                            GetColor(235, 45, 45), 235);
+    UiDraw::DrawText(panelX + layout.Scale(40.0f),
+                     panelY + layout.Scale(18.0f), "オプション",
+                     UiDraw::ColorGold(), UiDraw::FontRole::Heading, scale,
+                     255);
+    UiDraw::DrawText(panelX + panelWidth - layout.Scale(40.0f),
+                     panelY + layout.Scale(28.0f), "一時停止中",
+                     UiDraw::ColorCyan(), UiDraw::FontRole::Caption, scale,
+                     230, UiDraw::TextAlign::Right);
+
+    // タブ。現在タブは金の下線と明るい地で一目で分かるようにする。
+    const int tabTop = panelY + layout.Scale(74.0f);
+    const int tabHeight = layout.Scale(44.0f);
+    const int tabWidth = (panelWidth - layout.Scale(48.0f)) / kOptionsTabCount;
+    const int currentTab = std::clamp(optionsTab_, 0, kOptionsTabCount - 1);
+    for (int i = 0; i < kOptionsTabCount; ++i) {
+        const int tabX = panelX + layout.Scale(24.0f) + i * tabWidth;
+        const bool isCurrent = i == currentTab;
+        UiDraw::DrawSlantedPanel(
+            tabX + layout.Scale(3.0f), tabTop, tabWidth - layout.Scale(6.0f),
+            tabHeight, layout.Scale(8.0f),
+            isCurrent ? GetColor(46, 14, 16) : UiDraw::ColorPanelLight(),
+            isCurrent ? 235 : 130,
+            isCurrent ? UiDraw::ColorGold() : UiDraw::ColorCyanDim(),
+            isCurrent ? 255 : 150);
+        if (isCurrent) {
+            UiDraw::DrawSlantedQuad(
+                tabX + layout.Scale(14.0f),
+                tabTop + tabHeight - layout.Scale(5.0f),
+                tabWidth - layout.Scale(28.0f), layout.Scale(3.0f),
+                layout.Scale(3.0f), GetColor(235, 45, 45), 255);
+        }
+        UiDraw::DrawText(tabX + tabWidth / 2, tabTop + layout.Scale(9.0f),
+                         kOptionsTabs[i].label,
+                         isCurrent ? UiDraw::ColorGold() : UiDraw::ColorMuted(),
+                         UiDraw::FontRole::Body, scale, 255,
+                         UiDraw::TextAlign::Center);
+    }
+
     const TuningValues& values = tuningConfig_.GetValues();
     const auto percent = [](float value) {
         return std::to_string(static_cast<int>(value * 100.0f + 0.5f)) + "%";
     };
     std::string valueTexts[kOptionsRowCount];
+    float sliderRates[kOptionsRowCount];
+    for (float& rate : sliderRates) {
+        rate = -1.0f;
+    }
     valueTexts[1] = percent(values.options.masterVolume);
+    sliderRates[1] = values.options.masterVolume;
     valueTexts[2] = percent(values.options.bgmVolume);
+    sliderRates[2] = values.options.bgmVolume;
     valueTexts[3] = percent(values.options.seVolume);
+    sliderRates[3] = values.options.seVolume;
     valueTexts[4] = percent(values.camera.mouseSensitivity / 0.0028f);
+    sliderRates[4] =
+        std::clamp(values.camera.mouseSensitivity / 0.01f, 0.0f, 1.0f);
     valueTexts[5] = percent(values.shader.motionBlurStrength);
+    sliderRates[5] = values.shader.motionBlurStrength;
     valueTexts[6] = percent(values.lights.brightness);
+    sliderRates[6] =
+        std::clamp((values.lights.brightness - 0.3f) / 1.7f, 0.0f, 1.0f);
     valueTexts[7] = percent(values.shader.bloomStrength);
+    sliderRates[7] = std::clamp(values.shader.bloomStrength / 2.0f, 0.0f, 1.0f);
     valueTexts[8] = percent(values.shader.depthOfFieldStrength);
+    sliderRates[8] = values.shader.depthOfFieldStrength;
     valueTexts[9] = percent(values.shader.vfxAmount);
+    sliderRates[9] = std::clamp(values.shader.vfxAmount / 2.0f, 0.0f, 1.0f);
     valueTexts[10] = values.gameplay.vibrationEnabled ? "オン" : "オフ";
     valueTexts[11] = percent(values.gameplay.triggerStiffness);
+    sliderRates[11] = values.gameplay.triggerStiffness;
     valueTexts[12] = values.options.keyJump;
     valueTexts[13] = values.options.keyDash;
     valueTexts[14] = values.options.keyCoinThrow;
@@ -1290,73 +1508,167 @@ void SceneManager::DrawOptions() const
     valueTexts[22] = PadChoiceLabel(values.options.padCoinReload);
     valueTexts[23] = PadChoiceLabel(values.options.padLockOn);
 
-    const int rowTop = panelY + layout.Scale(84.0f);
-    const int rowHeight = layout.Scale(34.0f);
-    const int startRow = std::clamp(
-        optionsIndex_ - kOptionsVisibleRows / 2, 0,
-        kOptionsRowCount - kOptionsVisibleRows);
+    const OptionsTab& tab = OptionsTabAt(currentTab);
+    const int scroll = ClampOptionsScroll(tab, optionsScroll_);
+    const int rowTop = panelY + layout.Scale(140.0f);
+    const int rowHeight = layout.Scale(44.0f);
     for (int visible = 0; visible < kOptionsVisibleRows; ++visible) {
-        const int row = startRow + visible;
+        const int position = scroll + visible;
+        if (position < 0 || position >= tab.rowCount) {
+            continue;
+        }
+        const int row = tab.rows[position];
         if (row < 0 || row >= kOptionsRowCount) {
             continue;
         }
         const int y = rowTop + visible * rowHeight;
-        if (row == optionsIndex_) {
-            SetDrawBlendMode(DX_BLENDMODE_ALPHA, 90);
-            DrawBox(panelX + layout.Scale(24.0f), y - layout.Scale(2.0f),
-                    panelX + panelWidth - layout.Scale(24.0f),
-                    y + rowHeight - layout.Scale(4.0f),
-                    UiDraw::ColorGold(), TRUE);
-            SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+        const bool isSelected = row == optionsIndex_;
+        if (isSelected) {
+            UiDraw::DrawSlantedPanel(
+                panelX + layout.Scale(28.0f), y - layout.Scale(3.0f),
+                panelWidth - layout.Scale(56.0f), rowHeight - layout.Scale(4.0f),
+                layout.Scale(8.0f), GetColor(46, 14, 16), 220,
+                UiDraw::ColorGold(), 255);
+            UiDraw::DrawDiamond(panelX + layout.Scale(52.0f),
+                                y + rowHeight / 2 - layout.Scale(4.0f),
+                                layout.Scale(8.0f), UiDraw::ColorGold(), true,
+                                2.0f, 255);
         }
-        UiDraw::DrawText(panelX + layout.Scale(48.0f), y,
+        UiDraw::DrawText(panelX + layout.Scale(76.0f), y + layout.Scale(4.0f),
                          kOptionsLabels[row],
-                         row == optionsIndex_ ? UiDraw::ColorGold()
-                                              : UiDraw::ColorText(),
+                         isSelected ? UiDraw::ColorGold()
+                                    : UiDraw::ColorText(),
                          UiDraw::FontRole::Body, scale, 255);
+        // 数値項目はスライダーバーで量が見えるようにする。
+        if (sliderRates[row] >= 0.0f) {
+            const int barX = panelX + layout.Scale(360.0f);
+            const int barWidth = layout.Scale(220.0f);
+            const int barY = y + layout.Scale(14.0f);
+            const int barHeight = layout.Scale(10.0f);
+            DrawBox(barX, barY, barX + barWidth, barY + barHeight,
+                    UiDraw::ColorPanelLight(), TRUE);
+            const int filled = static_cast<int>(
+                barWidth * std::clamp(sliderRates[row], 0.0f, 1.0f));
+            if (filled > 0) {
+                DrawBox(barX, barY, barX + filled, barY + barHeight,
+                        isSelected ? UiDraw::ColorGold()
+                                   : UiDraw::ColorCyan(),
+                        TRUE);
+            }
+            DrawBox(barX + filled - layout.Scale(3.0f),
+                    barY - layout.Scale(4.0f),
+                    barX + filled + layout.Scale(3.0f),
+                    barY + barHeight + layout.Scale(4.0f),
+                    UiDraw::ColorText(), TRUE);
+        }
+        if (row == 10) {
+            // 振動オン／オフは状態色のピルで示す。
+            const bool isOn = values.gameplay.vibrationEnabled;
+            UiDraw::DrawSlantedPanel(
+                panelX + panelWidth - layout.Scale(190.0f),
+                y + layout.Scale(2.0f), layout.Scale(120.0f),
+                layout.Scale(32.0f), layout.Scale(8.0f),
+                isOn ? GetColor(8, 52, 54) : GetColor(40, 40, 46), 235,
+                isOn ? UiDraw::ColorCyan() : UiDraw::ColorMuted(), 255);
+        }
         if (!valueTexts[row].empty()) {
-            UiDraw::DrawText(panelX + panelWidth - layout.Scale(48.0f), y,
-                             valueTexts[row].c_str(), UiDraw::ColorText(),
-                             UiDraw::FontRole::Body, scale, 255,
-                             UiDraw::TextAlign::Right);
+            const bool isToggle = row == 10;
+            UiDraw::DrawText(
+                isToggle ? panelX + panelWidth - layout.Scale(130.0f)
+                         : panelX + panelWidth - layout.Scale(76.0f),
+                y + layout.Scale(4.0f), valueTexts[row].c_str(),
+                isSelected ? UiDraw::ColorGold() : UiDraw::ColorText(),
+                UiDraw::FontRole::Body, scale, 255,
+                isToggle ? UiDraw::TextAlign::Center
+                         : UiDraw::TextAlign::Right);
+            if (!isToggle) {
+                UiDraw::DrawText(panelX + panelWidth - layout.Scale(52.0f),
+                                 y + layout.Scale(4.0f), "›",
+                                 UiDraw::ColorMuted(), UiDraw::FontRole::Body,
+                                 scale, 220, UiDraw::TextAlign::Center);
+            }
         }
     }
+    // スクロールバー（項目が多いタブだけ）。
+    if (tab.rowCount > kOptionsVisibleRows) {
+        const int trackX = panelX + panelWidth - layout.Scale(18.0f);
+        const int trackHeight = rowHeight * kOptionsVisibleRows;
+        DrawBox(trackX, rowTop, trackX + layout.Scale(5.0f),
+                rowTop + trackHeight, UiDraw::ColorPanelLight(), TRUE);
+        const int thumbHeight = std::max(
+            layout.Scale(36.0f),
+            trackHeight * kOptionsVisibleRows / tab.rowCount);
+        const int maxScroll = tab.rowCount - kOptionsVisibleRows;
+        const int thumbY = rowTop + (maxScroll > 0
+                                         ? (trackHeight - thumbHeight) *
+                                               scroll / maxScroll
+                                         : 0);
+        DrawBox(trackX, thumbY, trackX + layout.Scale(5.0f),
+                thumbY + thumbHeight, UiDraw::ColorGold(), TRUE);
+    }
     UiDraw::DrawText(
-        layout.screenWidth / 2, panelY + panelHeight - layout.Scale(40.0f),
-        "十字キー／スティック：選択　←→：変更　×：決定　○／ESC／Options：閉じる",
-        UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale, 220,
+        layout.screenWidth / 2, panelY + panelHeight - layout.Scale(38.0f),
+        "L1／R1：タブ　十字キー／スティック：選択　←→：変更　ホイール：スクロール",
+        UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale, 230,
+        UiDraw::TextAlign::Center);
+    UiDraw::DrawText(
+        layout.screenWidth / 2, panelY + panelHeight - layout.Scale(62.0f),
+        "×：決定　○／ESC／Options：閉じる",
+        UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale, 230,
         UiDraw::TextAlign::Center);
 
     if (isOptionsReturnConfirm_) {
+        SetDrawBlendMode(DX_BLENDMODE_ALPHA, 150);
+        DrawBox(0, 0, layout.screenWidth, layout.screenHeight,
+                GetColor(0, 0, 0), TRUE);
+        SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
         const int dialogWidth = layout.Scale(560.0f);
-        const int dialogHeight = layout.Scale(210.0f);
+        const int dialogHeight = layout.Scale(230.0f);
         const int dialogX = layout.screenWidth / 2 - dialogWidth / 2;
         const int dialogY = layout.screenHeight / 2 - dialogHeight / 2;
         UiDraw::DrawSlantedPanel(dialogX, dialogY, dialogWidth, dialogHeight,
                                  layout.Scale(14.0f), UiDraw::ColorPanel(),
-                                 245, UiDraw::ColorRed(), 255);
+                                 248, UiDraw::ColorRed(), 255);
+        UiDraw::DrawSlantedQuad(dialogX + layout.Scale(50.0f), dialogY,
+                                dialogWidth - layout.Scale(100.0f),
+                                layout.Scale(4.0f), layout.Scale(4.0f),
+                                GetColor(235, 45, 45), 255);
         UiDraw::DrawText(layout.screenWidth / 2,
-                         dialogY + layout.Scale(36.0f),
+                         dialogY + layout.Scale(30.0f),
                          "タイトルへ戻りますか？", UiDraw::ColorText(),
                          UiDraw::FontRole::Heading, scale, 255,
                          UiDraw::TextAlign::Center);
         UiDraw::DrawText(layout.screenWidth / 2,
-                         dialogY + layout.Scale(86.0f),
+                         dialogY + layout.Scale(82.0f),
                          "タイトルへ戻ると現在の結果は保存されません",
                          UiDraw::ColorRed(), UiDraw::FontRole::Body, scale,
                          255, UiDraw::TextAlign::Center);
-        UiDraw::DrawText(
-            layout.screenWidth / 2 - layout.Scale(90.0f),
-            dialogY + layout.Scale(140.0f), "はい",
-            isOptionsReturnYes_ ? UiDraw::ColorGold() : UiDraw::ColorMuted(),
-            UiDraw::FontRole::Body, scale, 255, UiDraw::TextAlign::Center);
-        UiDraw::DrawText(
-            layout.screenWidth / 2 + layout.Scale(90.0f),
-            dialogY + layout.Scale(140.0f), "いいえ",
-            !isOptionsReturnYes_ ? UiDraw::ColorGold() : UiDraw::ColorMuted(),
-            UiDraw::FontRole::Body, scale, 255, UiDraw::TextAlign::Center);
+        const int buttonWidth = layout.Scale(190.0f);
+        const int buttonHeight = layout.Scale(56.0f);
+        const int buttonY = dialogY + layout.Scale(146.0f);
+        const int yesX = layout.screenWidth / 2 - layout.Scale(110.0f) -
+                         buttonWidth / 2;
+        const int noX = layout.screenWidth / 2 + layout.Scale(110.0f) -
+                        buttonWidth / 2;
+        const auto drawButton = [&](int x, const char* label, bool isSelected,
+                                    unsigned int accent) {
+            UiDraw::DrawSlantedPanel(
+                x, buttonY, buttonWidth, buttonHeight, layout.Scale(10.0f),
+                isSelected ? GetColor(46, 14, 16) : UiDraw::ColorPanelLight(),
+                isSelected ? 245 : 150,
+                isSelected ? accent : UiDraw::ColorCyanDim(),
+                isSelected ? 255 : 160);
+            UiDraw::DrawText(x + buttonWidth / 2,
+                             buttonY + layout.Scale(12.0f), label,
+                             isSelected ? accent : UiDraw::ColorMuted(),
+                             UiDraw::FontRole::Body, scale, 255,
+                             UiDraw::TextAlign::Center);
+        };
+        drawButton(yesX, "はい", isOptionsReturnYes_, UiDraw::ColorRed());
+        drawButton(noX, "いいえ", !isOptionsReturnYes_, UiDraw::ColorGold());
     }
 }
+
 
 void SceneManager::UpdateResult(const InputState& input)
 {
@@ -2600,7 +2912,7 @@ void SceneManager::DrawResult() const
                      UiDraw::FontRole::Caption, scale, 230,
                      UiDraw::TextAlign::Center);
     UiDraw::DrawText(centerX, panelY + panelHeight - layout.Scale(46.0f),
-                     "PRESS ENTER TO RETURN TO TITLE", UiDraw::ColorText(),
+                     "×／Enter：タイトルへ戻る", UiDraw::ColorText(),
                      UiDraw::FontRole::Body, scale,
                      140 + static_cast<int>(115.0f * blink),
                      UiDraw::TextAlign::Center);
