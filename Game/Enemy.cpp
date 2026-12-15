@@ -122,6 +122,7 @@ Enemy::Enemy(AssetManager& assetManager, const VECTOR& position, EnemyType type,
     // 出現直後に即攻撃しないよう、最初の攻撃まで猶予を持たせる。
     attackCooldownTimer_ = 1.8f;
     strafeDirection_ = position.x >= 0.0f ? 1.0f : -1.0f;
+    lastPosition_ = position;
     // 設定モデルが読めない場合は、従来モデルへ戻して戦闘を続けられるようにする。
     const int baseModel = assetManager.LoadFirstAvailableModel(
         std::vector<std::string>{
@@ -240,12 +241,16 @@ bool Enemy::HasWalkableLine(const VECTOR& from, const VECTOR& to) const
         const float sampleY = from.y + (to.y - from.y) * ratio;
         const float support =
             Arena::SupportHeight(sampleX, sampleZ, sampleY);
-        if (std::abs(support - previousSupport) > 0.42f ||
-            support > sampleY + 0.55f) {
+        // スロープを登る勾配はサンプル間隔（約0.25m）で最大0.09m程度。
+        // それを超える高さの跳びは側面を切っているため近道にしない。
+        // 緩い判定だと入口の端を斜めに切って側面衝突に押し戻され、
+        // 入口の角で止まり続ける。
+        if (std::abs(support - previousSupport) > 0.16f ||
+            support > sampleY + 0.35f) {
             return false;
         }
         if (i < sampleCount &&
-            Arena::IsPositionBlockedAtHeight(sampleX, sampleZ, 0.32f,
+            Arena::IsPositionBlockedAtHeight(sampleX, sampleZ, 0.45f,
                                              support)) {
             return false;
         }
@@ -417,6 +422,40 @@ void Enemy::Update(float deltaTime,
     const bool canWalkToPlayer =
         HasWalkableLine(position_, playerPosition);
 
+    // 詰まったら一度下がって横へ回り、経路を取り直す。横方向は
+    // 足場の低い側（スロープなら入口側）を選び、角から離れる。
+    const auto startBackoff = [this](const VECTOR& forward) {
+        const float length = std::sqrt(forward.x * forward.x +
+                                       forward.z * forward.z);
+        const VECTOR normalizedForward =
+            length > 0.001f
+                ? VGet(forward.x / length, 0.0f, forward.z / length)
+                : VGet(0.0f, 0.0f, 1.0f);
+        VECTOR tangent = VGet(normalizedForward.z * detourDirection_, 0.0f,
+                              -normalizedForward.x * detourDirection_);
+        const VECTOR sideA = VAdd(position_, VScale(tangent, 1.4f));
+        const VECTOR sideB = VSub(position_, VScale(tangent, 1.4f));
+        const float heightA =
+            Arena::SupportHeight(sideA.x, sideA.z, position_.y);
+        const float heightB =
+            Arena::SupportHeight(sideB.x, sideB.z, position_.y);
+        if (heightB < heightA - 0.05f) {
+            tangent = VScale(tangent, -1.0f);
+        } else if (std::abs(heightA - heightB) <= 0.05f) {
+            detourDirection_ = -detourDirection_;
+        }
+        backoffDirection_ = VAdd(VScale(normalizedForward, -0.7f), tangent);
+        backoffTimer_ =
+            0.55f + 0.15f * static_cast<float>(std::min(stuckLevel_, 3));
+        path_.clear();
+        currentPathIndex_ = 0;
+        waypointTimer_ = 0.0f;
+        lastTargetDistance_ = -1.0f;
+        // 下がり切ってから経路を取り直す。角の位置で取り直すと
+        // 同じ入口の端を狙い続けてしまう。
+        pathRecalculationTimer_ = backoffTimer_;
+    };
+
     // 経路を辿りつつ、歩ける直線の範囲だけ先のウェイポイントへ近道する。
     // 射線が見えるだけでは近道にしない。崖やスロープ側面を切って
     // 突っかかる原因になるため。
@@ -427,8 +466,10 @@ void Enemy::Update(float deltaTime,
             const VECTOR waypoint = path_[currentPathIndex_];
             const float offsetX = waypoint.x - position_.x;
             const float offsetZ = waypoint.z - position_.z;
+            // 入口の端の経路点は衝突半径の分だけ中心へ届かないことが
+            // あるため、到達判定はセル間隔より少し小さめに留める。
             const float arrivalRadius =
-                currentPathIndex_ == 0 ? 0.7f : 0.45f;
+                currentPathIndex_ == 0 ? 0.7f : 0.6f;
             if (offsetX * offsetX + offsetZ * offsetZ >
                 arrivalRadius * arrivalRadius) {
                 break;
@@ -440,7 +481,10 @@ void Enemy::Update(float deltaTime,
             const size_t lastCheckedIndex =
                 std::min(path_.size() - 1, currentPathIndex_ + 4);
             for (size_t i = currentPathIndex_; i <= lastCheckedIndex; ++i) {
-                if (HasWalkableLine(position_, path_[i])) {
+                // 高さの違う経路点への近道は入口を飛ばす原因になる。
+                // スロープは経路点を辿って中央から登らせる。
+                if (std::abs(path_[i].y - position_.y) <= 0.5f &&
+                    HasWalkableLine(position_, path_[i])) {
                     bestIndex = i;
                 }
             }
@@ -457,21 +501,12 @@ void Enemy::Update(float deltaTime,
             waypointTimer_ = 0.0f;
         }
         waypointTimer_ += deltaTime;
-        if (waypointTimer_ > 2.2f) {
-            waypointTimer_ = 0.0f;
-            if (currentPathIndex_ + 1 < path_.size()) {
-                ++currentPathIndex_;
-                moveTarget = path_[currentPathIndex_];
-            } else {
-                pathRecalculationTimer_ = 0.0f;
-                backoffTimer_ = std::max(backoffTimer_, 0.4f);
-                const float length = std::max(playerDistance, 0.001f);
-                backoffDirection_ = VGet(
-                    -toPlayer.x / length + toPlayer.z / length * detourDirection_ * 0.7f,
-                    0.0f,
-                    -toPlayer.z / length - toPlayer.x / length * detourDirection_ * 0.7f);
-                detourDirection_ = -detourDirection_;
-            }
+        if (waypointTimer_ > 1.6f && backoffTimer_ <= 0.0f) {
+            // 次の経路点へ進めると入口を飛ばして側面へ突っ込む。
+            // 下がって横へ回り、入口から取り直す。
+            ++stuckLevel_;
+            startBackoff(VSub(moveTarget, position_));
+            hasPathTarget = false;
         }
     } else {
         waypointTimer_ = 0.0f;
@@ -613,6 +648,11 @@ void Enemy::Update(float deltaTime,
 
     const float moveLength =
         std::sqrt(desiredMove.x * desiredMove.x + desiredMove.z * desiredMove.z);
+    if (moveLength > 0.001f && backoffTimer_ <= 0.0f) {
+        lastDesiredDirection_ =
+            VGet(desiredMove.x / moveLength, 0.0f,
+                 desiredMove.z / moveLength);
+    }
     const bool isMoving = moveLength > 0.0001f && !isAirborne_;
     if (isMoving) {
         if (!isRootMotionEnabled_) {
@@ -703,43 +743,36 @@ void Enemy::Update(float deltaTime,
         Arena::ResolveCollision(position_, stats.capsuleRadius + 0.1f);
     }
 
-    // 詰まり検出。動こうとしているのに進んでいなければ回り込みへ切り替え、
-    // 経路も取り直す。壁に擦り続けて止まる状態を残さない。
+    // 詰まり検出。動こうとしているのに進んでいない、または目標へ
+    // 近づいていない場合は、すぐに下がって横へ回り経路を取り直す。
+    // 経路が有効でも入口の角で押し戻され続けることがあるため、
+    // 経路の有無で復帰を遅らせない。
     stuckCheckTimer_ += deltaTime;
-    if (stuckCheckTimer_ >= 0.8f) {
+    if (stuckCheckTimer_ >= 0.5f) {
         const float movedX = position_.x - lastPosition_.x;
         const float movedZ = position_.z - lastPosition_.z;
-        if (isMoving && !isRootMotionEnabled_ &&
-            movedX * movedX + movedZ * movedZ < 0.04f &&
+        const float movedSquared = movedX * movedX + movedZ * movedZ;
+        const float targetOffsetX = moveTarget.x - position_.x;
+        const float targetOffsetZ = moveTarget.z - position_.z;
+        const float targetDistance = std::sqrt(
+            targetOffsetX * targetOffsetX + targetOffsetZ * targetOffsetZ);
+        const bool isNotProgressing =
+            lastTargetDistance_ > 1.0f && targetDistance > 1.0f &&
+            targetDistance > lastTargetDistance_ - 0.05f &&
+            movedSquared < 0.25f;
+        if (isMoving && !isRootMotionEnabled_ && backoffTimer_ <= 0.0f &&
+            !isInAttackRange &&
+            (movedSquared < 0.04f || isNotProgressing) &&
             (playerDistance > stats.stopDistance ||
              std::abs(toPlayer.y) > 0.6f)) {
-            // 有効な経路がある間は回り込みで経路を捨てず、取り直す。
-            // 回り込みがスロープ側面へ突っ込む原因になっていた。
-            // 段階的に復帰する。まず経路を取り直し、続くようなら
-            // 一度下がって反対側から入り直す。
             ++stuckLevel_;
-            if (stuckLevel_ >= 2 || !hasPathTarget) {
-                backoffTimer_ = 0.45f + 0.15f * std::min(stuckLevel_, 3);
-                const float length = std::max(playerDistance, 0.001f);
-                backoffDirection_ = VGet(
-                    -toPlayer.x / length +
-                        toPlayer.z / length * detourDirection_ * 0.8f,
-                    0.0f,
-                    -toPlayer.z / length -
-                        toPlayer.x / length * detourDirection_ * 0.8f);
-                detourDirection_ = -detourDirection_;
-                path_.clear();
-                currentPathIndex_ = 0;
-            }
-            if (!hasPathTarget) {
-                detourTimer_ = 0.9f;
-            }
+            startBackoff(lastDesiredDirection_);
             strafeDirection_ = -strafeDirection_;
-            pathRecalculationTimer_ = 0.0f;
-        } else {
+        } else if (movedSquared >= 0.25f && !isNotProgressing) {
             stuckLevel_ = 0;
         }
         lastPosition_ = position_;
+        lastTargetDistance_ = targetDistance;
         stuckCheckTimer_ = 0.0f;
     }
 

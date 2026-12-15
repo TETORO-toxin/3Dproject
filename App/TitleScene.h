@@ -18,8 +18,9 @@ struct InputState;
 
 /// @brief 選択できるゲームモード。
 enum class GameMode {
-    Normal, ///< 設定どおりのウェーブ編成で戦う通常モード。
-    Rush,   ///< 敵が増え、制限時間内に5ウェーブを突破するラッシュモード。
+    Normal,   ///< 設定どおりのウェーブ編成で戦う通常モード。
+    Rush,     ///< 敵が増え、制限時間内に5ウェーブを突破するラッシュモード。
+    Tutorial, ///< 遊び方と操作方法を段階的に覚えるチュートリアル。
 };
 
 /// @brief タイトル画面からSceneManagerへの通知。
@@ -121,9 +122,8 @@ private:
     /// @brief タイトル画面の状態。
     enum class State {
         Intro,            ///< 起動時のロゴ登場。
-        MainMenu,         ///< START／CONTROLS。
+        MainMenu,         ///< START／チュートリアル／終了。
         ModeSelect,       ///< 通常／ラッシュ／戻る。
-        Controls,         ///< 操作説明。
         Loading,          ///< ロード中。
         BattleTransition, ///< 戦闘への遷移。
     };

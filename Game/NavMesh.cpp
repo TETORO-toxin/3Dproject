@@ -223,9 +223,30 @@ std::vector<VECTOR> NavMesh::FindPath(const VECTOR& start,
                 continue; // 崖。スロープ経由の経路を探す。
             }
             const int next = ToIndex(nextX, nextZ);
+            // 崖際とスロープ側面の端のセルは避け、入口の中央を通る
+            // 経路を選ぶ。端のセルは衝突半径の分だけ中心へ届かず、
+            // 入口の角で押し戻され続ける原因になる。
+            float edgePenalty = 0.0f;
+            const float nextHeight = CellHeight(nextX, nextZ);
+            constexpr int kSideDirections[4][2] = {
+                {1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+            for (const auto& side : kSideDirections) {
+                const int sideX = nextX + side[0];
+                const int sideZ = nextZ + side[1];
+                if (!IsWalkable(sideX, sideZ) ||
+                    std::abs(CellHeight(sideX, sideZ) - nextHeight) >
+                        kMaxStepHeight) {
+                    edgePenalty = std::max(edgePenalty, 0.35f);
+                } else if (nextHeight > 0.18f &&
+                           CellHeight(sideX, sideZ) < 0.05f &&
+                           nextHeight - CellHeight(sideX, sideZ) > 0.18f) {
+                    // スロープ側面の端。外側は地面だが高さが跳ぶ。
+                    edgePenalty = std::max(edgePenalty, 0.45f);
+                }
+            }
             const float stepCost =
                 ((direction[0] != 0 && direction[1] != 0) ? 1.4142f : 1.0f) +
-                heightDifference * 0.5f;
+                heightDifference * 0.5f + edgePenalty;
             const float tentativeCost = costFromStart_[current] + stepCost;
             if (tentativeCost < costFromStart_[next]) {
                 costFromStart_[next] = tentativeCost;

@@ -131,6 +131,19 @@ bool EffectManager::Play(EffectEvent event, const VECTOR& position,
     if (playingHandle == -1) {
         return false;
     }
+    // タイトル復帰時にまとめて止められるよう、再生ハンドルを追跡する。
+    // 終わった分は溜め込みすぎないよう、増えたら掃除する。
+    if (playingHandles_.size() >= 256) {
+        std::vector<int> alive;
+        alive.reserve(playingHandles_.size());
+        for (const int handle : playingHandles_) {
+            if (IsEffekseer3DEffectPlaying(handle) == 0) {
+                alive.push_back(handle);
+            }
+        }
+        playingHandles_.swap(alive);
+    }
+    playingHandles_.push_back(playingHandle);
     // オフセットは向きに合わせて回す。x=右、y=上、z=前。
     const VECTOR forward = VGet(std::sin(yawRadians), 0.0f,
                                 std::cos(yawRadians));
@@ -177,8 +190,23 @@ void EffectManager::Draw()
 #endif
 }
 
+void EffectManager::StopAllEffects()
+{
+#ifdef _WIN32
+    if (isInitialized_) {
+        for (const int handle : playingHandles_) {
+            if (IsEffekseer3DEffectPlaying(handle) == 0) {
+                StopEffekseer3DEffect(handle);
+            }
+        }
+    }
+#endif
+    playingHandles_.clear();
+}
+
 void EffectManager::Shutdown()
 {
+    StopAllEffects();
 #ifdef _WIN32
     if (!isInitialized_) {
         return;

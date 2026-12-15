@@ -162,6 +162,10 @@ void SceneManager::Shutdown()
 
 int SceneManager::WaveCount() const
 {
+    if (gameMode_ == GameMode::Tutorial) {
+        // チュートリアルにウェーブは無い。表示と判定の分母用に1とする。
+        return 1;
+    }
     if (gameMode_ == GameMode::Rush) {
         return std::clamp(tuningConfig_.GetValues().title.rushWaveCount, 1, 20);
     }
@@ -179,7 +183,8 @@ void SceneManager::WaveComposition(int wave, int& meleeCount,
     shieldCount = 0;
     bossCount = 0;
     const std::vector<WaveTuning>& waves = tuningConfig_.GetValues().waves;
-    if (waves.empty() || wave < 1) {
+    if (gameMode_ == GameMode::Tutorial || waves.empty() || wave < 1) {
+        // チュートリアルの敵はステップごとに個別に出す。
         return;
     }
     // ラッシュは設定の最終ウェーブを土台に、ウェーブが進むほど敵を増やす。
@@ -230,6 +235,10 @@ void SceneManager::WaveComposition(int wave, int& meleeCount,
 
 int SceneManager::TotalEnemyCount() const
 {
+    if (gameMode_ == GameMode::Tutorial) {
+        // 近接・射撃・盾・大型・ボスなど、ステップで出す敵の目安。
+        return 6;
+    }
     int total = 0;
     for (int wave = 1; wave <= WaveCount(); ++wave) {
         int meleeCount = 0;
@@ -303,6 +312,9 @@ void SceneManager::Initialize(bool isTuningPreview, bool isAnimationPreview)
         ResetPreview();
     } else {
         ResetBattle();
+        // タイトル背景に戦闘の敵は出さない。開始時にロード中の
+        // ResetBattleで改めて湧かせるため、ここで消しておく。
+        ClearBattleObjects();
     }
 }
 
@@ -414,6 +426,20 @@ void SceneManager::ResetBattle()
     battleTimeSeconds_ = 0.0f;
     isResultClear_ = false;
     isTimeUp_ = false;
+    if (IsTutorialMode()) {
+        // チュートリアルはウェーブを湧かせず、ステップ0から始める。
+        lockOnTarget_ = nullptr;
+        enemies_.clear();
+        enemyProjectiles_.clear();
+        currentWave_ = 1;
+        waveBannerTimer_ = 0.0f;
+        player_->TopUpCoinsTo(player_->GetMaxCoinCount());
+        StartTutorialStep(0);
+        isBattleReady_ = true;
+        previousTimeMilliseconds_ = GetNowCount();
+        DebugLog::Write("Tutorial: 開始\n");
+        return;
+    }
     SpawnWave(1);
     DebugLog::Write("Battle: ResetBattle完了 enemies=%d\n",
                     static_cast<int>(enemies_.size()));
@@ -814,9 +840,6 @@ void SceneManager::UpdateTitle(const InputState& input, float deltaTime)
         camera_->ResetForBattle();
         player_->SetPreviewPose(VGet(0.0f, 0.0f, -16.0f), 0.0f);
         player_->PreviewPlayAnimation(0);
-        for (const std::unique_ptr<Enemy>& enemy : enemies_) {
-            enemy->UpdatePreviewAnimation(0, 0.0f);
-        }
     }
     const TitleAction action = titleScene_->Update(deltaTime, input);
     try {
@@ -861,9 +884,8 @@ void SceneManager::UpdateTitle(const InputState& input, float deltaTime)
     if (SceneLighting::BeginShadowPass(tuning, VGet(0.0f, 1.2f, -5.0f))) {
         Arena::DrawShadowCasters(VGet(0.0f, 1.2f, -5.0f),
                                  tuning.lights.shadowAreaSize);
-        for (const std::unique_ptr<Enemy>& enemy : enemies_) {
-            enemy->Draw();
-        }
+        // 戦闘の敵はタイトル背景へ描かない。消し忘れがあっても
+        // ここで止まるよう、描画側でも防御する。
         player_->Draw();
         SceneLighting::EndShadowPass();
         shaderManager_.RestoreWorldDrawScreen();
@@ -880,10 +902,6 @@ void SceneManager::UpdateTitle(const InputState& input, float deltaTime)
         std::sin(titleElapsedSeconds_ * 0.35f) * 0.45f);
     player_->UpdatePreviewAnimation(deltaTime);
     SceneLighting::SetReceiverEnabled(true);
-    for (const std::unique_ptr<Enemy>& enemy : enemies_) {
-        enemy->UpdatePreviewAnimation(-1, deltaTime);
-        enemy->Draw();
-    }
     player_->Draw();
     SceneLighting::SetReceiverEnabled(false);
     titleScene_->DrawWorldEffects();
@@ -1354,14 +1372,42 @@ void SceneManager::AdjustOption(int row, int direction)
     audioManager_.Play(SoundEffect::MenuMove, 0.5f);
 }
 
-void SceneManager::ReturnToTitleFromOptions()
+void SceneManager::ClearBattleObjects()
+{
+    // 借用ポインタを先に外し、敵・敵弾・コイン・弾道・パーティクル・
+    // ダメージ表示・Effekseerエフェクトをまとめて消す。タイトルへ戻る
+    // 全経路（オプション・リザルト・WIPEOUT後・チュートリアル途中）で
+    // 必ずここを通す。次に始める敵はロード中のResetBattleで湧かせる。
+    lockOnTarget_ = nullptr;
+    enemies_.clear();
+    enemyProjectiles_.clear();
+    if (player_ != nullptr) {
+        player_->EndWipeoutPose();
+        // コイン・弾道・パーティクル・ダメージ表示も含めて戻す。
+        player_->ResetForBattle();
+    }
+    effectManager_.StopAllEffects();
+    timescaleManager_.SetTimescaleImmediately(1.0f);
+    waveBannerTimer_ = 0.0f;
+    wipeoutTimer_ = 0.0f;
+    previousPendingCoinThrowCount_ = 0;
+    previousJustCount_ = 0;
+    previousHitPoints_ = -1.0f;
+    hasPreviousPlayerPosition_ = false;
+    footstepDistance_ = 0.0f;
+    isBattleReady_ = false;
+    isBattlePrepared_ = false;
+}
+
+void SceneManager::ReturnToTitle()
 {
     // 現在の結果は保存せずにタイトルへ戻る。
     isOptionsOpen_ = false;
     isOptionsReturnConfirm_ = false;
-    lockOnTarget_ = nullptr;
-    enemyProjectiles_.clear();
-    isBattleReady_ = false;
+    isLoading_ = false;
+    isBattleTransition_ = false;
+    asyncLoadItems_.clear();
+    ClearBattleObjects();
     if (titleScene_ != nullptr) {
         titleScene_->Reset(false);
     }
@@ -1370,6 +1416,499 @@ void SceneManager::ReturnToTitleFromOptions()
     currentScene_ = Scene::Title;
     inputPoller_.Reset();
 }
+
+void SceneManager::ReturnToTitleFromOptions()
+{
+    ReturnToTitle();
+}
+
+// ---------------------------------------------------------------------------
+// チュートリアル
+// 初めてのプレイヤーが、移動からコイン連鎖、敵の特性までを実際に
+// やりながら覚えられるよう、達成したら次へ進むステップ形式にする。
+// オプションの開き方は本編と同じで、クリア時はWIPEOUT演出を出す。
+// スコアとハイスコアには影響しない（EnterResult側で保存を止める）。
+// ---------------------------------------------------------------------------
+
+namespace {
+
+/// @brief チュートリアルのステップ数。
+constexpr int kTutorialStepCount = 13;
+/// @brief 最後のステップ（ボス）の番号。
+constexpr int kTutorialBossStep = kTutorialStepCount - 1;
+
+} // namespace
+
+void SceneManager::SpawnTutorialEnemy(int enemyTypeIndex)
+{
+    const EnemyType type =
+        static_cast<EnemyType>(std::clamp(enemyTypeIndex, 0, 4));
+    // プレイヤーの正面、少し離れた場所へ出す。壁際でもアリーナ内へ収める。
+    VECTOR forward = camera_ != nullptr ? camera_->GetForwardXZ()
+                                        : VGet(0.0f, 0.0f, 1.0f);
+    const float forwardLength =
+        std::sqrt(forward.x * forward.x + forward.z * forward.z);
+    forward = forwardLength > 0.001f
+                  ? VGet(forward.x / forwardLength, 0.0f,
+                         forward.z / forwardLength)
+                  : VGet(0.0f, 0.0f, 1.0f);
+    const VECTOR playerPosition = player_->GetPosition();
+    const float limit = Arena::kHalfSize - 3.0f;
+    VECTOR spawnPosition = VGet(
+        std::clamp(playerPosition.x + forward.x * 14.0f, -limit, limit), 0.0f,
+        std::clamp(playerPosition.z + forward.z * 14.0f, -limit, limit));
+    spawnPosition.y = Arena::GroundHeight(spawnPosition.x, spawnPosition.z);
+    auto enemy = std::make_unique<Enemy>(assetManager_, spawnPosition, type,
+                                         tuningConfig_);
+    enemy->SetNavMesh(&navMesh_);
+    if (type == EnemyType::Boss) {
+        // チュートリアルのボスは倒し切れるよう、最初から削っておく。
+        enemy->ApplyHit(enemy->GetMaxHitPoints() * 0.62f, 0.0f);
+    }
+    enemies_.push_back(std::move(enemy));
+    tutorialPrevEnemyHitPoints_ = -1.0f;
+    DebugLog::Write("Tutorial: 敵を配置 step=%d type=%d\n", tutorialStep_,
+                    enemyTypeIndex);
+}
+
+void SceneManager::StartTutorialStep(int step)
+{
+    tutorialStep_ = std::clamp(step, 0, kTutorialBossStep);
+    tutorialStepSeconds_ = 0.0f;
+    tutorialProgress_ = 0.0f;
+    tutorialCount_ = 0;
+    tutorialFlagA_ = false;
+    tutorialRicochetWindow_ = 0.0f;
+    tutorialPrevEnemyHitPoints_ = -1.0f;
+    tutorialPrevJustCount_ = player_ != nullptr ? player_->GetJustCount() : 0;
+    tutorialHasCameraYaw_ = false;
+    tutorialHasPlayerPosition_ = false;
+    waveBannerTimer_ = 0.0f;
+    lockOnTarget_ = nullptr;
+    enemyProjectiles_.clear();
+    if (player_ != nullptr) {
+        // 区切りごとに回復し、コインも満タンから始められるようにする。
+        player_->RestoreHitPoints();
+        player_->TopUpCoinsTo(player_->GetMaxCoinCount());
+    }
+    // EnemyTypeの並び: 0近接 1射撃 2大型 3盾 4ボス。
+    switch (tutorialStep_) {
+    case 6: // 跳弾の的になる近接型。
+        enemies_.clear();
+        SpawnTutorialEnemy(0);
+        break;
+    case 7: // ジャスト。跳弾で生き残っていればそのまま使う。
+        if (enemies_.empty()) {
+            SpawnTutorialEnemy(0);
+        }
+        break;
+    case 9: // 射撃型。
+        enemies_.clear();
+        SpawnTutorialEnemy(1);
+        break;
+    case 10: // 盾持ち。
+        enemies_.clear();
+        SpawnTutorialEnemy(3);
+        break;
+    case 11: // 大型。
+        enemies_.clear();
+        SpawnTutorialEnemy(2);
+        break;
+    case kTutorialBossStep: // ボス。
+        enemies_.clear();
+        SpawnTutorialEnemy(4);
+        break;
+    case 8: // コインリロード。満タンだと始まらないため少し減らしておく。
+        enemies_.clear();
+        if (player_ != nullptr &&
+            player_->GetAvailableCoinCount() > 2) {
+            player_->ConsumeCoins(player_->GetAvailableCoinCount() - 2);
+        }
+        break;
+    default: // 敵のいない操作ステップ。
+        enemies_.clear();
+        break;
+    }
+    DebugLog::Write("Tutorial: ステップ開始 %d/%d\n", tutorialStep_ + 1,
+                    kTutorialStepCount);
+}
+
+void SceneManager::AdvanceTutorialStep()
+{
+    audioManager_.Play(SoundEffect::UiConfirm);
+    audioManager_.Play(SoundEffect::CoinHit, 0.7f);
+    if (tutorialStep_ >= kTutorialBossStep) {
+        // チュートリアルクリア。強さ設定によらずWIPEOUTを出す。
+        DebugLog::Write("Tutorial: クリア、WIPEOUTへ\n");
+        BeginWipeout(true);
+        return;
+    }
+    tutorialMessageTimer_ = 1.6f;
+    StartTutorialStep(tutorialStep_ + 1);
+}
+
+void SceneManager::UpdateTutorial(const InputState& input, float rawDeltaTime)
+{
+    if (rawDeltaTime <= 0.0f || player_ == nullptr ||
+        currentScene_ != Scene::Battle) {
+        // オプション表示中（rawDeltaTime=0）は進めない。
+        return;
+    }
+    tutorialStepSeconds_ += rawDeltaTime;
+    tutorialMessageTimer_ =
+        std::max(0.0f, tutorialMessageTimer_ - rawDeltaTime);
+
+    if (player_->IsDead()) {
+        // チュートリアルではゲームオーバーにせず、そのステップからやり直す。
+        player_->ResetForBattle();
+        camera_->ResetForBattle();
+        StartTutorialStep(tutorialStep_);
+        return;
+    }
+    // 敵のいるステップでHPが減りすぎたら、詰まらないよう回復する。
+    if (tutorialStep_ >= 6 &&
+        player_->GetHitPoints() < player_->GetMaxHitPoints() * 0.35f) {
+        player_->RestoreHitPoints();
+    }
+
+    // 移動距離とカメラ回転量を測る。
+    const VECTOR playerPosition = player_->GetPosition();
+    float frameMoveDistance = 0.0f;
+    if (tutorialHasPlayerPosition_) {
+        const float moveX = playerPosition.x - tutorialPrevPlayerPosition_.x;
+        const float moveZ = playerPosition.z - tutorialPrevPlayerPosition_.z;
+        frameMoveDistance = std::sqrt(moveX * moveX + moveZ * moveZ);
+        if (frameMoveDistance > 2.0f) {
+            frameMoveDistance = 0.0f; // 遷移直後の跳びは数えない。
+        }
+    }
+    tutorialPrevPlayerPosition_ = playerPosition;
+    tutorialHasPlayerPosition_ = true;
+
+    float frameCameraTurn = 0.0f;
+    if (camera_ != nullptr) {
+        const VECTOR forward = camera_->GetForwardXZ();
+        const float yaw = std::atan2(forward.x, forward.z);
+        if (tutorialHasCameraYaw_) {
+            float difference = yaw - tutorialPrevCameraYaw_;
+            while (difference > DX_PI_F) {
+                difference -= DX_PI_F * 2.0f;
+            }
+            while (difference < -DX_PI_F) {
+                difference += DX_PI_F * 2.0f;
+            }
+            frameCameraTurn = std::abs(difference);
+        }
+        tutorialPrevCameraYaw_ = yaw;
+        tutorialHasCameraYaw_ = true;
+    }
+
+    // 敵HPの減少で命中を検知する。コインを撃った直後の減少を跳弾命中とみなす。
+    float enemyHitPoints = 0.0f;
+    for (const std::unique_ptr<Enemy>& enemy : enemies_) {
+        enemyHitPoints += std::max(0.0f, enemy->GetHitPoints());
+    }
+    const float enemyDamage =
+        tutorialPrevEnemyHitPoints_ >= 0.0f
+            ? std::max(0.0f, tutorialPrevEnemyHitPoints_ - enemyHitPoints)
+            : 0.0f;
+    tutorialPrevEnemyHitPoints_ = enemyHitPoints;
+    if (input.isShootPressed && player_->HasCoinInAir()) {
+        tutorialRicochetWindow_ = 0.6f;
+    } else {
+        tutorialRicochetWindow_ =
+            std::max(0.0f, tutorialRicochetWindow_ - rawDeltaTime);
+    }
+    const bool isRicochetHit =
+        tutorialRicochetWindow_ > 0.0f && enemyDamage > 0.01f;
+    const bool isJustShot = input.isShootPressed && player_->HasCoinInAir() &&
+                            player_->IsJustWindow();
+
+    // コインが尽きて練習できなくならないよう、操作ステップでは補充する。
+    if (tutorialStep_ >= 5 && tutorialStep_ <= 7 &&
+        player_->GetAvailableCoinCount() <= 0 && !player_->HasCoinInAir()) {
+        player_->TopUpCoinsTo(3);
+    }
+
+    switch (tutorialStep_) {
+    case 0: // 移動
+        tutorialProgress_ += frameMoveDistance;
+        if (tutorialProgress_ >= 6.0f) {
+            AdvanceTutorialStep();
+        }
+        break;
+    case 1: // ダッシュとジャンプ
+        if (input.isDashHeld && frameMoveDistance > 0.001f) {
+            tutorialProgress_ += rawDeltaTime;
+        }
+        if (input.isJumpPressed) {
+            tutorialFlagA_ = true;
+        }
+        if (tutorialProgress_ >= 0.8f && tutorialFlagA_) {
+            AdvanceTutorialStep();
+        }
+        break;
+    case 2: // カメラ
+        tutorialProgress_ += frameCameraTurn;
+        if (tutorialProgress_ >= DX_PI_F) {
+            AdvanceTutorialStep();
+        }
+        break;
+    case 3: // 構えと射撃
+        if (input.isAimHeld && input.isShootPressed) {
+            ++tutorialCount_;
+        }
+        if (tutorialCount_ >= 3) {
+            AdvanceTutorialStep();
+        }
+        break;
+    case 4: // 銃のリロード
+        if (player_->IsReloading()) {
+            tutorialFlagA_ = true;
+        }
+        if (tutorialFlagA_ && !player_->IsReloading() &&
+            player_->GetMagazineAmmo() >= player_->GetMagazineCapacity()) {
+            AdvanceTutorialStep();
+        }
+        break;
+    case 5: // コイン投げ（連打数）
+        tutorialCount_ =
+            std::max(tutorialCount_, player_->GetPendingCoinThrowCount());
+        if (tutorialCount_ >= 2 &&
+            player_->GetPendingCoinThrowCount() == 0 &&
+            player_->HasCoinInAir()) {
+            AdvanceTutorialStep();
+        }
+        break;
+    case 6: // 跳弾（近接型が的）
+        if (isRicochetHit) {
+            AdvanceTutorialStep();
+        } else if (enemies_.empty()) {
+            // 通常射撃で倒してしまったら、的を出し直す。
+            tutorialProgress_ += rawDeltaTime;
+            if (tutorialProgress_ >= 1.0f) {
+                tutorialProgress_ = 0.0f;
+                SpawnTutorialEnemy(0);
+            }
+        }
+        break;
+    case 7: // ジャスト
+        if (isJustShot ||
+            player_->GetJustCount() > tutorialPrevJustCount_) {
+            AdvanceTutorialStep();
+        } else if (isRicochetHit) {
+            // ジャストが難しければ、跳弾3回でも進めるようにする。
+            ++tutorialCount_;
+            tutorialRicochetWindow_ = 0.0f;
+            if (tutorialCount_ >= 3) {
+                AdvanceTutorialStep();
+            }
+        } else if (enemies_.empty()) {
+            tutorialProgress_ += rawDeltaTime;
+            if (tutorialProgress_ >= 1.0f) {
+                tutorialProgress_ = 0.0f;
+                SpawnTutorialEnemy(0);
+            }
+        }
+        break;
+    case 8: { // コインのアクティブリロード
+        bool isSuccess = false;
+        const bool isResultActive =
+            player_->IsCoinReloadResultActive(isSuccess);
+        if (isResultActive && !tutorialFlagA_) {
+            tutorialFlagA_ = true;
+            if (isSuccess) {
+                AdvanceTutorialStep();
+            } else {
+                // 失敗でも回復する仕組みを体験したら、2回で進める。
+                ++tutorialCount_;
+                if (tutorialCount_ >= 2) {
+                    AdvanceTutorialStep();
+                }
+            }
+        } else if (!isResultActive) {
+            tutorialFlagA_ = false;
+        }
+        break;
+    }
+    default: // 敵の特性ステップ（射撃・盾・大型・ボス）は倒せば進む。
+        if (enemies_.empty()) {
+            AdvanceTutorialStep();
+        }
+        break;
+    }
+}
+
+void SceneManager::DrawTutorialGuide() const
+{
+    struct TutorialGuide {
+        const char* title;
+        const char* body;
+        const char* note;
+        KeyHint hints[3];
+        int hintCount;
+    };
+    // 操作はPS5コントローラー準拠の日本語を主表記にする。
+    // キー表示画像が設定されていれば、DrawKeyHintsが画像で描く。
+    static const TutorialGuide kGuides[kTutorialStepCount] = {
+        {"移動",
+         "左スティックで移動しよう。まずは6メートル歩いてみよう。",
+         "敵の攻撃を避けながら位置を取るのが基本だ。",
+         {{"左スティック", "WASD", "WASD", "移動"}}, 1},
+        {"ダッシュとジャンプ",
+         "○（またはL3）長押しでダッシュ、×でジャンプしよう。",
+         "ダッシュに無敵は無い。構えるとダッシュは止まる。",
+         {{"○", "Shift", "Shift", "ダッシュ長押し"},
+          {"×", "Space", "Space", "ジャンプ"}}, 2},
+        {"カメラ",
+         "右スティックでカメラを回して、周りを見渡そう。",
+         "構えると肩越しになり、照準が中央へ寄る。",
+         {{"右スティック", "マウス", "マウス", "カメラ"}}, 1},
+        {"構えと射撃",
+         "L2長押しで構えて、R2を最後まで押し込んで3発撃とう。",
+         "銃は6発の単発式。長押しでは連射しない。",
+         {{"L2", "右クリック", "右クリック", "構える"},
+          {"R2", "クリック", "クリック", "撃つ"}}, 2},
+        {"銃のリロード",
+         "□でリロードして、弾を満タンに戻そう。",
+         "撃ち切ると自動でもリロードする。満タンなら1発撃ってから。",
+         {{"□", "R", "R", "リロード"}}, 1},
+        {"コイン投げ",
+         "L1を2回以上連打して、コインをまとめて投げよう。",
+         "連打した枚数が、受付終了後にまとめて飛ぶ。最大5枚。",
+         {{"L1", "F", "F", "コイン投げ連打"}}, 1},
+        {"跳弾",
+         "近接型の敵が来た。コインを投げ、空中で構えてスローにし、"
+         "コインを撃って跳弾を当てよう。",
+         "近接型は近づいて殴ってくる。跳弾は全コインを連鎖する。",
+         {{"L1", "F", "F", "コイン投げ"},
+          {"L2", "右クリック", "右クリック", "構えてスロー"},
+          {"R2", "クリック", "クリック", "コインを撃つ"}}, 3},
+        {"ジャスト",
+         "全コインの頂点がそろう瞬間（リングと予兆音）に撃とう。",
+         "ジャスト連鎖は威力と演出が上がる。難しければ跳弾3回でも進める。",
+         {{"L1", "F", "F", "コイン投げ"},
+          {"R2", "クリック", "クリック", "頂点で撃つ"}}, 2},
+        {"コインリロード",
+         "R1でバーを出し、もう一度R1でゾーン内に止めよう。",
+         "成功でコイン全回復。失敗でも少し回復する。満タンでは始まらない。",
+         {{"R1", "G", "G", "開始／止める"}}, 1},
+        {"射撃型の敵",
+         "離れた場所から弾を撃ってくる。倒そう。",
+         "敵の弾は、コイン連鎖を通すと跳ね返して当てられる。",
+         {{"△", "Q", "Q", "ロックオン"},
+          {"L1", "F", "F", "コイン投げ"}}, 2},
+        {"盾持ちの敵",
+         "正面からの通常射撃は跳ね返って自分が傷つく。コイン連鎖か背後から倒そう。",
+         "盾持ちは跳弾でしか正面から崩せない。",
+         {{"L1", "F", "F", "コイン投げ"},
+          {"L2", "右クリック", "右クリック", "構えてスロー"},
+          {"R2", "クリック", "クリック", "コインを撃つ"}}, 3},
+        {"大型の敵",
+         "体力が高く、攻撃も重い。跳弾でWEAKを溜めて打ち上げよう。",
+         "打ち上がった敵への追撃はスタイルが伸びる。",
+         {{"L1", "F", "F", "コイン投げ"},
+          {"R2", "クリック", "クリック", "コインを撃つ"}}, 2},
+        {"ボス",
+         "最後の相手だ。攻撃の溜め中にジャストを当てると大ダウンする。",
+         "ダウン中は受けるダメージが増える。倒せばチュートリアルクリア。",
+         {{"L1", "F", "F", "コイン投げ"},
+          {"R2", "クリック", "クリック", "頂点で撃つ"}}, 2},
+    };
+    const TutorialGuide& guide =
+        kGuides[std::clamp(tutorialStep_, 0, kTutorialBossStep)];
+    const UiDraw::Layout layout = UiDraw::GetLayout();
+    const float scale = layout.scale;
+    const int centerX = layout.screenWidth / 2;
+    const int panelWidth = std::min(layout.Scale(840.0f),
+                                    layout.screenWidth - layout.Scale(48.0f));
+    const int panelHeight = layout.Scale(132.0f);
+    const int panelX = centerX - panelWidth / 2;
+    // ボスHPバーの下へずらし、重ならないようにする。
+    bool hasBoss = false;
+    for (const std::unique_ptr<Enemy>& enemy : enemies_) {
+        if (enemy->GetType() == EnemyType::Boss && !enemy->IsDead()) {
+            hasBoss = true;
+        }
+    }
+    const int panelY = layout.Scale(98.0f) + (hasBoss ? layout.Scale(66.0f) : 0);
+    UiDraw::DrawSlantedPanel(panelX, panelY, panelWidth, panelHeight,
+                             layout.Scale(14.0f), UiDraw::ColorPanel(), 190,
+                             UiDraw::ColorGold(), 220);
+    UiDraw::DrawSlantedQuad(panelX + layout.Scale(4.0f),
+                            panelY + layout.Scale(7.0f), layout.Scale(5.0f),
+                            panelHeight - layout.Scale(14.0f),
+                            layout.Scale(4.0f), UiDraw::ColorGold(), 230);
+    UiDraw::DrawTextFormat(panelX + layout.Scale(22.0f),
+                           panelY + layout.Scale(8.0f), UiDraw::ColorGold(),
+                           UiDraw::FontRole::Heading, scale, 255,
+                           UiDraw::TextAlign::Left, "TUTORIAL %d/%d  %s",
+                           tutorialStep_ + 1, kTutorialStepCount,
+                           guide.title);
+    // 進み具合を右上へ出す。
+    char progressBuffer[64] = {};
+    switch (tutorialStep_) {
+    case 0:
+        std::snprintf(progressBuffer, sizeof(progressBuffer), "%.1f / 6.0 m",
+                      std::min(tutorialProgress_, 6.0f));
+        break;
+    case 1:
+        std::snprintf(progressBuffer, sizeof(progressBuffer),
+                      "ダッシュ %.1f/0.8秒  ジャンプ %s",
+                      std::min(tutorialProgress_, 0.8f),
+                      tutorialFlagA_ ? "済" : "未");
+        break;
+    case 2:
+        std::snprintf(progressBuffer, sizeof(progressBuffer), "%.0f / 180 度",
+                      std::min(tutorialProgress_ * 180.0f / DX_PI_F, 180.0f));
+        break;
+    case 3:
+        std::snprintf(progressBuffer, sizeof(progressBuffer), "%d / 3 発",
+                      std::min(tutorialCount_, 3));
+        break;
+    case 5:
+        std::snprintf(progressBuffer, sizeof(progressBuffer),
+                      "連打 %d 枚（2枚以上）", tutorialCount_);
+        break;
+    case 7:
+        std::snprintf(progressBuffer, sizeof(progressBuffer),
+                      "跳弾 %d / 3 回", std::min(tutorialCount_, 3));
+        break;
+    case 8:
+        std::snprintf(progressBuffer, sizeof(progressBuffer),
+                      "失敗 %d / 2 回", std::min(tutorialCount_, 2));
+        break;
+    default:
+        break;
+    }
+    if (progressBuffer[0] != '\0') {
+        UiDraw::DrawText(panelX + panelWidth - layout.Scale(22.0f),
+                         panelY + layout.Scale(12.0f), progressBuffer,
+                         UiDraw::ColorCyan(), UiDraw::FontRole::Caption,
+                         scale, 255, UiDraw::TextAlign::Right);
+    }
+    UiDraw::DrawText(panelX + layout.Scale(22.0f),
+                     panelY + layout.Scale(44.0f), guide.body,
+                     UiDraw::ColorText(), UiDraw::FontRole::Body, scale, 255);
+    UiDraw::DrawText(panelX + layout.Scale(22.0f),
+                     panelY + layout.Scale(72.0f), guide.note,
+                     UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale,
+                     240);
+    DrawKeyHints(centerX, panelY + panelHeight - layout.Scale(38.0f),
+                 lastInputDevice_, guide.hints, guide.hintCount, layout,
+                 &tuningConfig_);
+    if (tutorialMessageTimer_ > 0.0f) {
+        const int alpha = std::clamp(
+            static_cast<int>(255.0f *
+                             std::min(1.0f, tutorialMessageTimer_ / 0.5f)),
+            0, 255);
+        UiDraw::DrawText(centerX, panelY + panelHeight + layout.Scale(18.0f),
+                         "STEP CLEAR!", UiDraw::ColorCyan(),
+                         UiDraw::FontRole::Display, scale, alpha,
+                         UiDraw::TextAlign::Center);
+    }
+}
+
 
 void SceneManager::UpdateOptions(const InputState& input)
 {
@@ -1853,12 +2392,9 @@ void SceneManager::UpdateResult(const InputState& input, float rawDeltaTime)
             return;
         }
         audioManager_.Play(SoundEffect::UiConfirm);
-        gameMode_ = titleScene_->GetSelectedMode();
-        ResetBattle();
-        titleScene_->Reset(false);
-        titleBackdropReady_ = false;
-        titleElapsedSeconds_ = 0.0f;
-        currentScene_ = Scene::Title;
+        // ここで次のウェーブを湧かせるとタイトルに敵が残るため、
+        // 戦闘オブジェクトを消してから戻る。
+        ReturnToTitle();
     }
 }
 
@@ -1873,8 +2409,10 @@ void SceneManager::EnterResult(bool isClear, bool isTimeUp,
     resultRevealTimer_ = 0.0f;
     currentScene_ = Scene::Result;
     // スコアを確定し、モード別ハイスコアを超えたら保存する。
-    // プレビューでは保存しない。
-    if (!isTuningPreview_ && !isAnimationPreview_) {
+    // プレビューとチュートリアルでは保存しない。
+    isNewHighScore_ = false;
+    isNewCoinUnlock_ = false;
+    if (!isTuningPreview_ && !isAnimationPreview_ && !IsTutorialMode()) {
         const int score = CurrentScore();
         int& highScore =
             gameMode_ == GameMode::Rush ? rushHighScore_ : normalHighScore_;
@@ -1923,14 +2461,19 @@ bool SceneManager::CurrentWaveHasBoss() const
     return bossCount > 0;
 }
 
-bool SceneManager::BeginWipeout()
+bool SceneManager::BeginWipeout(bool forceWipeout)
 {
     const auto& shader = tuningConfig_.GetValues().shader;
     // エディタのWIPEOUT強さと、既存のVFX量の両方で調整できる。
-    // どちらかが0なら演出なしで次へ進む。
-    const float strength = std::clamp(shader.wipeoutStrength, 0.0f, 2.0f) *
-                           std::clamp(shader.vfxAmount, 0.0f, 1.5f);
-    if (strength <= 0.01f || isTuningPreview_ || isAnimationPreview_) {
+    // どちらかが0なら演出なしで次へ進む。チュートリアルクリアだけは
+    // 強さ設定によらず必ず演出を出す。
+    float strength = std::clamp(shader.wipeoutStrength, 0.0f, 2.0f) *
+                     std::clamp(shader.vfxAmount, 0.0f, 1.5f);
+    if (forceWipeout) {
+        strength = std::max(strength, 0.8f);
+    }
+    if ((strength <= 0.01f && !forceWipeout) || isTuningPreview_ ||
+        isAnimationPreview_) {
         EnterResult(true);
         return false;
     }
@@ -2360,7 +2903,8 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
 
     waveBannerTimer_ = std::max(0.0f, waveBannerTimer_ - rawDeltaTime);
     PruneDefeatedEnemies();
-    if (enemies_.empty() && currentScene_ == Scene::Battle) {
+    if (enemies_.empty() && currentScene_ == Scene::Battle &&
+        !IsTutorialMode()) {
         if (currentWave_ < WaveCount()) {
             // ウェーブクリアでは演出を出さず、そのまま次へ進む。
             SpawnWave(currentWave_ + 1, true);
@@ -2573,7 +3117,7 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
     UpdateEnemyProjectiles(enemyDeltaTime);
     PruneDefeatedEnemies();
     if (enemies_.empty() && currentWave_ < WaveCount() && !player_->IsDead() &&
-        currentScene_ == Scene::Battle) {
+        currentScene_ == Scene::Battle && !IsTutorialMode()) {
         SpawnWave(currentWave_ + 1, true);
     }
 
@@ -2696,8 +3240,12 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
         DrawBattleHud();
     }
 
-    if (enemies_.empty() && currentWave_ >= WaveCount() &&
-        currentScene_ == Scene::Battle) {
+    if (IsTutorialMode() && currentScene_ == Scene::Battle) {
+        // ステップの達成判定。最後のボスを倒すとここからWIPEOUTへ進む。
+        // オプション表示中はrawDeltaTimeが0で渡るため進まない。
+        UpdateTutorial(input, rawDeltaTime);
+    } else if (enemies_.empty() && currentWave_ >= WaveCount() &&
+               currentScene_ == Scene::Battle) {
         if (CurrentWaveHasBoss()) {
             BeginWipeout();
         } else {
@@ -2984,13 +3532,20 @@ void SceneManager::DrawBattleHud() const
         const int panelHeight = layout.Scale(64.0f);
         const int panelX = centerX - panelWidth / 2;
         const int panelY = margin;
-        const bool isFinalWave = currentWave_ >= WaveCount();
+        const bool isFinalWave =
+            !IsTutorialMode() && currentWave_ >= WaveCount();
 
         if (UiDraw::BeginElement(ui.waveDisplay, panelX, panelY)) {
         UiDraw::DrawSlantedPanel(panelX, panelY, panelWidth, panelHeight,
                                  layout.Scale(12.0f), UiDraw::ColorPanel(), 165,
                                  UiDraw::ColorMagentaDim(), 200);
-        if (isFinalWave) {
+        if (IsTutorialMode()) {
+            UiDraw::DrawTextFormat(centerX, panelY + layout.Scale(6.0f),
+                                   UiDraw::ColorGold(),
+                                   UiDraw::FontRole::Heading, scale, 255,
+                                   UiDraw::TextAlign::Center,
+                                   "TUTORIAL %d / 13", tutorialStep_ + 1);
+        } else if (isFinalWave) {
             UiDraw::DrawText(centerX, panelY + layout.Scale(6.0f), "FINAL WAVE",
                              UiDraw::ColorGold(), UiDraw::FontRole::Heading,
                              scale, 255, UiDraw::TextAlign::Center);
@@ -3002,9 +3557,16 @@ void SceneManager::DrawBattleHud() const
                                    currentWave_, WaveCount());
         }
         // ウェーブの進み具合はダイヤの点灯で示し、残り敵数を並べる。
+        // チュートリアルはステップの進み具合をゲージで示す。
         const int rowCenterY = panelY + layout.Scale(47.0f);
         const int pipStartX = centerX - layout.Scale(78.0f);
-        for (int i = 0; i < WaveCount(); ++i) {
+        if (IsTutorialMode()) {
+            UiDraw::DrawGauge(pipStartX, rowCenterY - layout.Scale(4.0f),
+                              layout.Scale(110.0f), layout.Scale(8.0f),
+                              static_cast<float>(tutorialStep_) / 13.0f,
+                              UiDraw::ColorGold(), 240, 3);
+        }
+        for (int i = 0; !IsTutorialMode() && i < WaveCount(); ++i) {
             const bool isReached = i < currentWave_;
             UiDraw::DrawDiamond(pipStartX + i * layout.Scale(20.0f), rowCenterY,
                                 layout.Scale(6.0f),
@@ -3307,7 +3869,8 @@ void SceneManager::DrawBattleHud() const
     }
 
     // 操作説明は開始直後だけ小さく出し、慣れた頃には消す。
-    if (battleTimeSeconds_ < kControlHintSeconds) {
+    // チュートリアルではステップ案内がその役割を持つ。
+    if (!IsTutorialMode() && battleTimeSeconds_ < kControlHintSeconds) {
         const float fadeRate = std::clamp(
             std::min(battleTimeSeconds_ / 0.5f,
                      (kControlHintSeconds - battleTimeSeconds_) / 1.5f),
@@ -3331,6 +3894,10 @@ void SceneManager::DrawBattleHud() const
                          alpha, UiDraw::TextAlign::Center);
         }
         UiDraw::EndElement();
+    }
+
+    if (IsTutorialMode()) {
+        DrawTutorialGuide();
     }
 
 #ifdef _DEBUG
@@ -3451,15 +4018,20 @@ void SceneManager::DrawResult() const
                             UiDraw::ColorMagenta(), 230);
 
     UiDraw::DrawText(centerX, panelY + layout.Scale(30.0f),
-                     isResultClear_ ? "MISSION CLEAR" : "GAME OVER",
+                     IsTutorialMode() && isResultClear_
+                         ? "TUTORIAL CLEAR"
+                         : isResultClear_ ? "MISSION CLEAR" : "GAME OVER",
                      isResultClear_ ? UiDraw::ColorCyan()
                                     : UiDraw::ColorMagenta(),
                      UiDraw::FontRole::Hero, scale, revealAlpha(0.0f),
                      UiDraw::TextAlign::Center);
     UiDraw::DrawText(centerX, panelY + layout.Scale(102.0f),
-                     isResultClear_ ? "A L L   W A V E S   C L E A R E D"
-                     : isTimeUp_ ? "T I M E   U P"
-                                    : "S I G N A L   L O S T",
+                     IsTutorialMode()
+                         ? "T U T O R I A L   C O M P L E T E"
+                         : isResultClear_
+                               ? "A L L   W A V E S   C L E A R E D"
+                               : isTimeUp_ ? "T I M E   U P"
+                                           : "S I G N A L   L O S T",
                      UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale,
                      revealAlpha(0.08f) * 240 / 255,
                      UiDraw::TextAlign::Center);
@@ -3518,8 +4090,13 @@ void SceneManager::DrawResult() const
     drawStatRow("SCORE", valueBuffer);
     const int highScore =
         gameMode_ == GameMode::Rush ? rushHighScore_ : normalHighScore_;
-    std::snprintf(valueBuffer, sizeof(valueBuffer), "%d%s", highScore,
-                  isNewHighScore_ ? "  NEW!" : "");
+    if (IsTutorialMode()) {
+        // チュートリアルのスコアは保存しないため、記録欄は空にする。
+        std::snprintf(valueBuffer, sizeof(valueBuffer), "----");
+    } else {
+        std::snprintf(valueBuffer, sizeof(valueBuffer), "%d%s", highScore,
+                      isNewHighScore_ ? "  NEW!" : "");
+    }
     drawStatRow("HIGH SCORE", valueBuffer);
     std::snprintf(valueBuffer, sizeof(valueBuffer), "Lv.%d  STOCK %d%s",
                   coinUnlockLevel_, 3 + std::clamp(coinUnlockLevel_, 0, 2),
@@ -3560,7 +4137,9 @@ void SceneManager::DrawResult() const
     const float blink =
         0.5f + 0.5f * std::sin(static_cast<float>(GetNowCount()) * 0.005f);
     UiDraw::DrawText(centerX, panelY + panelHeight - layout.Scale(72.0f),
-                     gameMode_ == GameMode::Rush ? "RUSH MODE" : "NORMAL MODE",
+                     IsTutorialMode() ? "TUTORIAL MODE"
+                     : gameMode_ == GameMode::Rush ? "RUSH MODE"
+                                                   : "NORMAL MODE",
                      gameMode_ == GameMode::Rush ? GetColor(255, 120, 110)
                                                  : UiDraw::ColorGold(),
                      UiDraw::FontRole::Caption, scale,

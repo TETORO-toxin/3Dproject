@@ -82,7 +82,27 @@ private:
     void UpdateOptions(const InputState& input);
     void DrawOptions() const;
     void AdjustOption(int row, int direction);
+    /// @brief 戦闘オブジェクトを全て消す。タイトルへ戻る全経路で呼ぶ。
+    /// @details 敵・敵弾・コイン・弾道・パーティクル・ダメージ表示・
+    ///          Effekseerエフェクトを残さない。再開始時はロード中の
+    ///          ResetBattleで改めて用意するため、ここでは湧かせない。
+    void ClearBattleObjects();
+    /// @brief どの経路からでもタイトルへ戻す共通処理。
+    void ReturnToTitle();
     void ReturnToTitleFromOptions();
+    /// @brief チュートリアルモードか。
+    bool IsTutorialMode() const { return gameMode_ == GameMode::Tutorial; }
+    /// @brief チュートリアルの指定ステップを始める（敵の配置を含む）。
+    void StartTutorialStep(int step);
+    /// @brief 現在のステップの達成を判定し、進める。
+    void UpdateTutorial(const InputState& input, float rawDeltaTime);
+    /// @brief 次のステップへ進む。最後ならWIPEOUT演出を出す。
+    void AdvanceTutorialStep();
+    /// @brief チュートリアル用の敵をプレイヤーの正面へ出す。
+    /// @param enemyTypeIndex EnemyTypeの並び（0近接 1射撃 2大型 3盾 4ボス）。
+    void SpawnTutorialEnemy(int enemyTypeIndex);
+    /// @brief チュートリアルの案内パネルを描く。
+    void DrawTutorialGuide() const;
     void UpdateBattle(const InputState& input, float rawDeltaTime);
     void PruneDefeatedEnemies();
     void SpawnWave(int wave, bool playStartSound = false);
@@ -91,8 +111,9 @@ private:
     /// @brief 現在のウェーブにボスが含まれるか。
     bool CurrentWaveHasBoss() const;
     /// @brief 最後のボスを倒した直後のWIPEOUT演出を始める。
+    /// @param forceWipeout 強さ設定が0でも演出を出すか（チュートリアル用）。
     /// @return 演出を再生するか。強さ0なら即座にリザルトへ進めてfalse。
-    bool BeginWipeout();
+    bool BeginWipeout(bool forceWipeout = false);
     void UpdateWipeout(const InputState& input, float rawDeltaTime);
     void FinishWipeout();
     /// @brief WIPEOUT文字をステージ・敵の後、プレイヤーの前に描く。
@@ -224,5 +245,19 @@ private:
     bool isNextFootLeft_ = true;
     int previousPendingCoinThrowCount_ = 0;
     float previousHitPoints_ = -1.0f; ///< 被弾検知用。負は未初期化。
+    // チュートリアルの進行状態。ステップごとに使い回す。
+    int tutorialStep_ = 0;              ///< 現在のステップ（0〜12）。
+    float tutorialStepSeconds_ = 0.0f;  ///< 現在のステップの経過秒。
+    float tutorialProgress_ = 0.0f;     ///< 距離・角度・時間などの進み具合。
+    int tutorialCount_ = 0;             ///< 回数の進み具合。
+    bool tutorialFlagA_ = false;        ///< ステップ内の達成フラグ。
+    float tutorialMessageTimer_ = 0.0f; ///< STEP CLEAR表示の残り秒。
+    float tutorialRicochetWindow_ = 0.0f; ///< コイン射撃直後の命中判定窓。
+    float tutorialPrevEnemyHitPoints_ = -1.0f; ///< 敵HP合計の前フレーム値。
+    int tutorialPrevJustCount_ = 0;     ///< ジャスト回数のステップ開始値。
+    float tutorialPrevCameraYaw_ = 0.0f; ///< カメラ向きの前フレーム値。
+    bool tutorialHasCameraYaw_ = false;
+    VECTOR tutorialPrevPlayerPosition_ = VGet(0.0f, 0.0f, 0.0f);
+    bool tutorialHasPlayerPosition_ = false;
     int previousStyleRank_ = 0; ///< スタイルランク上昇の検知用。
 };
