@@ -1317,7 +1317,7 @@ float AudioManager::QuantizeDelayToBeat(float desiredDelaySeconds) const
 
 void AudioManager::ApplyMusicVolumes()
 {
-    const float master = isMuted_ ? 0.0f : masterVolume_;
+    const float master = (isMuted_ ? 0.0f : masterVolume_) * bgmVolume_;
     const AudioTuning* audio =
         tuningConfig_ != nullptr ? &tuningConfig_->GetValues().audio : nullptr;
     const float titleVolume =
@@ -1387,7 +1387,7 @@ void AudioManager::Play(SoundEffect effect, float volumeScale)
         tuningConfig_ != nullptr
             ? AudioTuningFor(tuningConfig_->GetValues().audio, effect).volume
             : 1.0f;
-    const float volume = pool.baseVolume * masterVolume_ * configuredVolume *
+    const float volume = pool.baseVolume * masterVolume_ * seVolume_ * configuredVolume *
                          std::clamp(volumeScale, 0.0f, 1.0f);
     ChangeVolumeSoundMem(ToDxLibVolume(volume), handle);
     // 前回の再生状態やループ指定が残っていても、必ず頭から1回だけ鳴らす。
@@ -1413,6 +1413,14 @@ void AudioManager::Play(SoundEffect effect, float volumeScale)
 void AudioManager::SetMasterVolume(float volume)
 {
     masterVolume_ = std::clamp(volume, 0.0f, 1.0f);
+    ApplyMusicVolumes();
+}
+
+void AudioManager::SetVolumes(float master, float bgm, float se)
+{
+    masterVolume_ = std::clamp(master, 0.0f, 1.0f);
+    bgmVolume_ = std::clamp(bgm, 0.0f, 1.0f);
+    seVolume_ = std::clamp(se, 0.0f, 1.0f);
     ApplyMusicVolumes();
 }
 

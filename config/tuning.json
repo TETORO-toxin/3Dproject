@@ -4789,6 +4789,23 @@
     "showDebugHud": false,
     "showFps": false
   },
+  "options": {
+    "masterVolume": 0.8,
+    "bgmVolume": 1.0,
+    "seVolume": 1.0,
+    "keyJump": "Space",
+    "keyDash": "Shift",
+    "keyCoinThrow": "F",
+    "keyReload": "R",
+    "keyCoinReload": "G",
+    "keyLockOn": "Q",
+    "padJump": 1,
+    "padDash": 2,
+    "padCoinThrow": 4,
+    "padReload": 0,
+    "padCoinReload": 5,
+    "padLockOn": 3
+  },
   "animator": {
     "blendPreview": {
       "enabled": false,

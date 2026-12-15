@@ -539,6 +539,13 @@ def default_config():
             "vibrationGain": 1.0, "vibrationPreset": "standard",
             "showDebugHud": False, "showFps": False,
         },
+        "options": {
+            "masterVolume": 0.8, "bgmVolume": 1.0, "seVolume": 1.0,
+            "keyJump": "Space", "keyDash": "Shift", "keyCoinThrow": "F",
+            "keyReload": "R", "keyCoinReload": "G", "keyLockOn": "Q",
+            "padJump": 1, "padDash": 2, "padCoinThrow": 4,
+            "padReload": 0, "padCoinReload": 5, "padLockOn": 3,
+        },
         "animator": {
             # 敵は従来ブレンド無しで切り替えていたため0にする。
             "player": _character_animator(0.139),

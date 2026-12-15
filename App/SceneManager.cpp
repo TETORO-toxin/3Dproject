@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <string>
 
 #include "../Game/Arena.h"
 #include "../Game/CameraRig.h"
@@ -389,12 +390,30 @@ void SceneManager::Update()
     // 非表示にする。プレビュー起動では操作のため常に表示する。
     {
         const bool showCursor = currentScene_ != Scene::Battle ||
-                                isTuningPreview_ || isAnimationPreview_;
+                                isOptionsOpen_ || isTuningPreview_ ||
+                                isAnimationPreview_;
         static int previousShowCursor = -1;
         if (previousShowCursor != (showCursor ? 1 : 0)) {
             previousShowCursor = showCursor ? 1 : 0;
             SetMouseDispFlag(showCursor ? TRUE : FALSE);
         }
+    }
+    {
+        const OptionsTuning& o = tuningConfig_.GetValues().options;
+        InputBindings bindings;
+        bindings.keyJump = o.keyJump;
+        bindings.keyDash = o.keyDash;
+        bindings.keyCoinThrow = o.keyCoinThrow;
+        bindings.keyReload = o.keyReload;
+        bindings.keyCoinReload = o.keyCoinReload;
+        bindings.keyLockOn = o.keyLockOn;
+        bindings.padJump = o.padJump;
+        bindings.padDash = o.padDash;
+        bindings.padCoinThrow = o.padCoinThrow;
+        bindings.padReload = o.padReload;
+        bindings.padCoinReload = o.padCoinReload;
+        bindings.padLockOn = o.padLockOn;
+        inputPoller_.SetBindings(bindings);
     }
     const InputState input = inputPoller_.Poll(
         tuningConfig_.GetValues().gameplay.shootTriggerThreshold);
@@ -416,6 +435,23 @@ void SceneManager::Update()
         dualSenseFeedback_.SetSettings(gameplay.triggerStiffness,
                                        gameplay.vibrationEnabled,
                                        gameplay.vibrationGain);
+    }
+    // オプションの開閉（ESC／Optionsボタン）。戦闘中だけ開ける。
+    if (currentScene_ == Scene::Battle && !isTuningPreview_ &&
+        !isAnimationPreview_ && input.isPausePressed &&
+        !isOptionsReturnConfirm_) {
+        isOptionsOpen_ = !isOptionsOpen_;
+        if (isOptionsOpen_) {
+            optionsIndex_ = 0;
+        }
+        audioManager_.Play(SoundEffect::UiConfirm, 0.6f);
+    }
+    {
+        const OptionsTuning& o = tuningConfig_.GetValues().options;
+        // オプション中はBGMを小さくする。
+        audioManager_.SetVolumes(
+            o.masterVolume * (isOptionsOpen_ ? 0.3f : 1.0f), o.bgmVolume,
+            o.seVolume);
     }
     const auto vibrateXbox = [this](int power, int milliseconds) {
         const auto& gameplay = tuningConfig_.GetValues().gameplay;
@@ -481,7 +517,8 @@ void SceneManager::Update()
     }
     // パッドのフィードバック。DualSenseはアダプティブトリガーと振動、
     // Xbox等はDxLib経由の振動を使う。どちらも失敗しても止まらない。
-    if (currentScene_ == Scene::Battle && player_ != nullptr) {
+    if (currentScene_ == Scene::Battle && !isOptionsOpen_ &&
+        player_ != nullptr) {
         if (input.isShootPressed) {
             dualSenseFeedback_.PulseShoot();
             vibrateXbox(300, 50);
@@ -624,7 +661,18 @@ void SceneManager::Update()
         UpdateTitle(input, rawDeltaTime);
         break;
     case Scene::Battle:
-        UpdateBattle(input, rawDeltaTime);
+        if (isOptionsOpen_) {
+            // ポーズ中は時間を進めずに戦闘画面だけ描き直し、
+            // その上へオプションを重ねる。
+            UpdateOptions(input);
+            InputState neutral;
+            neutral.mouseX = input.mouseX;
+            neutral.mouseY = input.mouseY;
+            UpdateBattle(neutral, 0.0f);
+            DrawOptions();
+        } else {
+            UpdateBattle(input, rawDeltaTime);
+        }
         break;
     case Scene::Result:
         UpdateResult(input);
@@ -662,6 +710,9 @@ void SceneManager::UpdateTitle(const InputState& input, float deltaTime)
     }
     const TitleAction action = titleScene_->Update(deltaTime, input);
     try {
+        if (action == TitleAction::ExitGame) {
+            isExitRequested_ = true;
+        }
         if (action == TitleAction::StartLoading && !isLoading_) {
             gameMode_ = titleScene_->GetSelectedMode();
             BeginLoading();
@@ -944,6 +995,349 @@ void SceneManager::UpdateLoading(float deltaTime)
     titleScene_->SetLoadingProgress(1.0f, "READY");
     titleScene_->BeginBattleTransition();
     isBattleTransition_ = true;
+}
+
+namespace {
+/// @brief オプションの行数。描画と入力で同じ数を使う。
+constexpr int kOptionsRowCount = 25;
+constexpr int kOptionsVisibleRows = 13;
+const char* const kOptionsLabels[kOptionsRowCount] = {
+    "ゲームに戻る",       "全体音量",           "BGM音量",
+    "SE音量",             "カメラ感度",         "モーションブラー",
+    "明るさ",             "ブルーム",           "被写界深度",
+    "VFXの量",            "振動",               "トリガーの硬さ",
+    "キー：ジャンプ",     "キー：ダッシュ",     "キー：コイン投げ",
+    "キー：リロード",     "キー：コインリロード", "キー：ロックオン",
+    "PS5：ジャンプ",      "PS5：ダッシュ",      "PS5：コイン投げ",
+    "PS5：リロード",      "PS5：コインリロード", "PS5：ロックオン",
+    "タイトルへ戻る",
+};
+const char* const kKeyChoices[] = {
+    "Space", "Shift", "Enter", "Tab", "Q", "E", "R", "F", "G", "C",
+    "X",     "Z",     "V",     "B",   "N", "M", "1", "2", "3", "4",
+};
+constexpr int kKeyChoiceCount =
+    static_cast<int>(sizeof(kKeyChoices) / sizeof(kKeyChoices[0]));
+const int kPadChoices[] = {0, 1, 2, 3, 4, 5, 10, 11};
+const char* const kPadChoiceLabels[] = {"□", "×", "○", "△",
+                                        "L1", "R1", "L3", "R3"};
+constexpr int kPadChoiceCount =
+    static_cast<int>(sizeof(kPadChoices) / sizeof(kPadChoices[0]));
+
+std::string CycleKeyChoice(const std::string& current, int direction)
+{
+    int index = 0;
+    for (int i = 0; i < kKeyChoiceCount; ++i) {
+        if (current == kKeyChoices[i]) {
+            index = i;
+            break;
+        }
+    }
+    index = (index + direction) % kKeyChoiceCount;
+    if (index < 0) {
+        index += kKeyChoiceCount;
+    }
+    return kKeyChoices[index];
+}
+
+int CyclePadChoice(int current, int direction)
+{
+    int index = 0;
+    for (int i = 0; i < kPadChoiceCount; ++i) {
+        if (current == kPadChoices[i]) {
+            index = i;
+            break;
+        }
+    }
+    index = (index + direction) % kPadChoiceCount;
+    if (index < 0) {
+        index += kPadChoiceCount;
+    }
+    return kPadChoices[index];
+}
+
+const char* PadChoiceLabel(int button)
+{
+    for (int i = 0; i < kPadChoiceCount; ++i) {
+        if (button == kPadChoices[i]) {
+            return kPadChoiceLabels[i];
+        }
+    }
+    return "?";
+}
+} // namespace
+
+void SceneManager::AdjustOption(int row, int direction)
+{
+    TuningValues& values = tuningConfig_.GetMutableValues();
+    const auto step = [direction](float& value, float amount, float low,
+                                  float high) {
+        value = std::clamp(value + amount * static_cast<float>(direction),
+                           low, high);
+    };
+    switch (row) {
+    case 1: step(values.options.masterVolume, 0.05f, 0.0f, 1.0f); break;
+    case 2: step(values.options.bgmVolume, 0.05f, 0.0f, 1.0f); break;
+    case 3: step(values.options.seVolume, 0.05f, 0.0f, 1.0f); break;
+    case 4: {
+        const float rate = direction > 0 ? 1.1f : (1.0f / 1.1f);
+        values.camera.mouseSensitivity = std::clamp(
+            values.camera.mouseSensitivity * rate, 0.0005f, 0.01f);
+        values.camera.stickYawSpeed = std::clamp(
+            values.camera.stickYawSpeed * rate, 0.5f, 8.0f);
+        values.camera.stickPitchSpeed = std::clamp(
+            values.camera.stickPitchSpeed * rate, 0.5f, 8.0f);
+        break;
+    }
+    case 5: step(values.shader.motionBlurStrength, 0.05f, 0.0f, 1.0f); break;
+    case 6: step(values.lights.brightness, 0.05f, 0.3f, 2.0f); break;
+    case 7: step(values.shader.bloomStrength, 0.05f, 0.0f, 2.0f); break;
+    case 8: step(values.shader.depthOfFieldStrength, 0.05f, 0.0f, 1.0f); break;
+    case 9: step(values.shader.vfxAmount, 0.1f, 0.0f, 2.0f); break;
+    case 10:
+        values.gameplay.vibrationEnabled =
+            direction > 0 ? true : !values.gameplay.vibrationEnabled;
+        if (direction < 0) {
+            values.gameplay.vibrationEnabled = false;
+        }
+        break;
+    case 11: step(values.gameplay.triggerStiffness, 0.05f, 0.0f, 1.0f); break;
+    case 12: values.options.keyJump = CycleKeyChoice(values.options.keyJump, direction); break;
+    case 13: values.options.keyDash = CycleKeyChoice(values.options.keyDash, direction); break;
+    case 14: values.options.keyCoinThrow = CycleKeyChoice(values.options.keyCoinThrow, direction); break;
+    case 15: values.options.keyReload = CycleKeyChoice(values.options.keyReload, direction); break;
+    case 16: values.options.keyCoinReload = CycleKeyChoice(values.options.keyCoinReload, direction); break;
+    case 17: values.options.keyLockOn = CycleKeyChoice(values.options.keyLockOn, direction); break;
+    case 18: values.options.padJump = CyclePadChoice(values.options.padJump, direction); break;
+    case 19: values.options.padDash = CyclePadChoice(values.options.padDash, direction); break;
+    case 20: values.options.padCoinThrow = CyclePadChoice(values.options.padCoinThrow, direction); break;
+    case 21: values.options.padReload = CyclePadChoice(values.options.padReload, direction); break;
+    case 22: values.options.padCoinReload = CyclePadChoice(values.options.padCoinReload, direction); break;
+    case 23: values.options.padLockOn = CyclePadChoice(values.options.padLockOn, direction); break;
+    default: return;
+    }
+    tuningConfig_.SaveOptions();
+    audioManager_.Play(SoundEffect::MenuMove, 0.5f);
+}
+
+void SceneManager::ReturnToTitleFromOptions()
+{
+    // 現在の結果は保存せずにタイトルへ戻る。
+    isOptionsOpen_ = false;
+    isOptionsReturnConfirm_ = false;
+    lockOnTarget_ = nullptr;
+    enemyProjectiles_.clear();
+    isBattleReady_ = false;
+    if (titleScene_ != nullptr) {
+        titleScene_->Reset(false);
+    }
+    titleBackdropReady_ = false;
+    titleElapsedSeconds_ = 0.0f;
+    currentScene_ = Scene::Title;
+    inputPoller_.Reset();
+}
+
+void SceneManager::UpdateOptions(const InputState& input)
+{
+    if (isOptionsReturnConfirm_) {
+        if (input.isMenuLeftPressed || input.isMenuRightPressed ||
+            input.isMenuUpPressed || input.isMenuDownPressed) {
+            isOptionsReturnYes_ = !isOptionsReturnYes_;
+            audioManager_.Play(SoundEffect::MenuMove, 0.5f);
+        }
+        if (input.isCancelPressed) {
+            isOptionsReturnConfirm_ = false;
+            audioManager_.Play(SoundEffect::MenuCancel, 0.6f);
+        } else if (input.isConfirmPressed || input.isMouseLeftPressed) {
+            if (isOptionsReturnYes_) {
+                ReturnToTitleFromOptions();
+            } else {
+                isOptionsReturnConfirm_ = false;
+            }
+        }
+        return;
+    }
+    if (input.isMenuUpPressed) {
+        optionsIndex_ =
+            (optionsIndex_ + kOptionsRowCount - 1) % kOptionsRowCount;
+        audioManager_.Play(SoundEffect::MenuMove, 0.5f);
+    }
+    if (input.isMenuDownPressed) {
+        optionsIndex_ = (optionsIndex_ + 1) % kOptionsRowCount;
+        audioManager_.Play(SoundEffect::MenuMove, 0.5f);
+    }
+    // マウスで表示中の行を選ぶ。左クリックは増やす／決定、
+    // 右クリックは減らす。
+    const UiDraw::Layout layout = UiDraw::GetLayout();
+    const int panelWidth = layout.Scale(640.0f);
+    const int panelX = layout.screenWidth / 2 - panelWidth / 2;
+    const int panelY = layout.Scale(90.0f);
+    const int rowTop = panelY + layout.Scale(84.0f);
+    const int rowHeight = layout.Scale(34.0f);
+    int startRow = std::clamp(optionsIndex_ - kOptionsVisibleRows / 2, 0,
+                              kOptionsRowCount - kOptionsVisibleRows);
+    if (input.mouseX >= panelX && input.mouseX < panelX + panelWidth &&
+        input.mouseY >= rowTop &&
+        input.mouseY < rowTop + rowHeight * kOptionsVisibleRows) {
+        const int hoverRow =
+            startRow + (input.mouseY - rowTop) / std::max(1, rowHeight);
+        if (hoverRow >= 0 && hoverRow < kOptionsRowCount) {
+            optionsIndex_ = hoverRow;
+            if (input.isMouseLeftPressed) {
+                if (optionsIndex_ == 0) {
+                    isOptionsOpen_ = false;
+                    return;
+                }
+                if (optionsIndex_ == kOptionsRowCount - 1) {
+                    isOptionsReturnConfirm_ = true;
+                    isOptionsReturnYes_ = false;
+                    return;
+                }
+                AdjustOption(optionsIndex_, 1);
+            } else if (input.isMouseRightPressed) {
+                AdjustOption(optionsIndex_, -1);
+            }
+        }
+    }
+    if (input.isMenuLeftPressed) {
+        AdjustOption(optionsIndex_, -1);
+    }
+    if (input.isMenuRightPressed) {
+        AdjustOption(optionsIndex_, 1);
+    }
+    if (input.isCancelPressed) {
+        isOptionsOpen_ = false;
+        audioManager_.Play(SoundEffect::MenuCancel, 0.6f);
+        return;
+    }
+    if (input.isConfirmPressed) {
+        if (optionsIndex_ == 0) {
+            isOptionsOpen_ = false;
+            audioManager_.Play(SoundEffect::UiConfirm, 0.6f);
+        } else if (optionsIndex_ == kOptionsRowCount - 1) {
+            isOptionsReturnConfirm_ = true;
+            isOptionsReturnYes_ = false;
+            audioManager_.Play(SoundEffect::MenuConfirm, 0.6f);
+        } else {
+            AdjustOption(optionsIndex_, 1);
+        }
+    }
+}
+
+void SceneManager::DrawOptions() const
+{
+    const UiDraw::Layout layout = UiDraw::GetLayout();
+    const float scale = 1.0f;
+    SetDrawBlendMode(DX_BLENDMODE_ALPHA, 170);
+    DrawBox(0, 0, layout.screenWidth, layout.screenHeight,
+            GetColor(0, 0, 0), TRUE);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    const int panelWidth = layout.Scale(640.0f);
+    const int panelHeight = layout.Scale(600.0f);
+    const int panelX = layout.screenWidth / 2 - panelWidth / 2;
+    const int panelY = layout.Scale(90.0f);
+    UiDraw::DrawSlantedPanel(panelX, panelY, panelWidth, panelHeight,
+                             layout.Scale(16.0f), UiDraw::ColorPanel(), 230,
+                             UiDraw::ColorGold(), 255);
+    UiDraw::DrawText(layout.screenWidth / 2, panelY + layout.Scale(24.0f),
+                     "オプション", UiDraw::ColorGold(),
+                     UiDraw::FontRole::Heading, scale, 255,
+                     UiDraw::TextAlign::Center);
+    const TuningValues& values = tuningConfig_.GetValues();
+    const auto percent = [](float value) {
+        return std::to_string(static_cast<int>(value * 100.0f + 0.5f)) + "%";
+    };
+    std::string valueTexts[kOptionsRowCount];
+    valueTexts[1] = percent(values.options.masterVolume);
+    valueTexts[2] = percent(values.options.bgmVolume);
+    valueTexts[3] = percent(values.options.seVolume);
+    valueTexts[4] = percent(values.camera.mouseSensitivity / 0.0028f);
+    valueTexts[5] = percent(values.shader.motionBlurStrength);
+    valueTexts[6] = percent(values.lights.brightness);
+    valueTexts[7] = percent(values.shader.bloomStrength);
+    valueTexts[8] = percent(values.shader.depthOfFieldStrength);
+    valueTexts[9] = percent(values.shader.vfxAmount);
+    valueTexts[10] = values.gameplay.vibrationEnabled ? "オン" : "オフ";
+    valueTexts[11] = percent(values.gameplay.triggerStiffness);
+    valueTexts[12] = values.options.keyJump;
+    valueTexts[13] = values.options.keyDash;
+    valueTexts[14] = values.options.keyCoinThrow;
+    valueTexts[15] = values.options.keyReload;
+    valueTexts[16] = values.options.keyCoinReload;
+    valueTexts[17] = values.options.keyLockOn;
+    valueTexts[18] = PadChoiceLabel(values.options.padJump);
+    valueTexts[19] = PadChoiceLabel(values.options.padDash);
+    valueTexts[20] = PadChoiceLabel(values.options.padCoinThrow);
+    valueTexts[21] = PadChoiceLabel(values.options.padReload);
+    valueTexts[22] = PadChoiceLabel(values.options.padCoinReload);
+    valueTexts[23] = PadChoiceLabel(values.options.padLockOn);
+
+    const int rowTop = panelY + layout.Scale(84.0f);
+    const int rowHeight = layout.Scale(34.0f);
+    const int startRow = std::clamp(
+        optionsIndex_ - kOptionsVisibleRows / 2, 0,
+        kOptionsRowCount - kOptionsVisibleRows);
+    for (int visible = 0; visible < kOptionsVisibleRows; ++visible) {
+        const int row = startRow + visible;
+        if (row < 0 || row >= kOptionsRowCount) {
+            continue;
+        }
+        const int y = rowTop + visible * rowHeight;
+        if (row == optionsIndex_) {
+            SetDrawBlendMode(DX_BLENDMODE_ALPHA, 90);
+            DrawBox(panelX + layout.Scale(24.0f), y - layout.Scale(2.0f),
+                    panelX + panelWidth - layout.Scale(24.0f),
+                    y + rowHeight - layout.Scale(4.0f),
+                    UiDraw::ColorGold(), TRUE);
+            SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+        }
+        UiDraw::DrawText(panelX + layout.Scale(48.0f), y,
+                         kOptionsLabels[row],
+                         row == optionsIndex_ ? UiDraw::ColorGold()
+                                              : UiDraw::ColorText(),
+                         UiDraw::FontRole::Body, scale, 255);
+        if (!valueTexts[row].empty()) {
+            UiDraw::DrawText(panelX + panelWidth - layout.Scale(48.0f), y,
+                             valueTexts[row].c_str(), UiDraw::ColorText(),
+                             UiDraw::FontRole::Body, scale, 255,
+                             UiDraw::TextAlign::Right);
+        }
+    }
+    UiDraw::DrawText(
+        layout.screenWidth / 2, panelY + panelHeight - layout.Scale(40.0f),
+        "十字キー／スティック：選択　←→：変更　×：決定　○／ESC／Options：閉じる",
+        UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale, 220,
+        UiDraw::TextAlign::Center);
+
+    if (isOptionsReturnConfirm_) {
+        const int dialogWidth = layout.Scale(560.0f);
+        const int dialogHeight = layout.Scale(210.0f);
+        const int dialogX = layout.screenWidth / 2 - dialogWidth / 2;
+        const int dialogY = layout.screenHeight / 2 - dialogHeight / 2;
+        UiDraw::DrawSlantedPanel(dialogX, dialogY, dialogWidth, dialogHeight,
+                                 layout.Scale(14.0f), UiDraw::ColorPanel(),
+                                 245, UiDraw::ColorRed(), 255);
+        UiDraw::DrawText(layout.screenWidth / 2,
+                         dialogY + layout.Scale(36.0f),
+                         "タイトルへ戻りますか？", UiDraw::ColorText(),
+                         UiDraw::FontRole::Heading, scale, 255,
+                         UiDraw::TextAlign::Center);
+        UiDraw::DrawText(layout.screenWidth / 2,
+                         dialogY + layout.Scale(86.0f),
+                         "タイトルへ戻ると現在の結果は保存されません",
+                         UiDraw::ColorRed(), UiDraw::FontRole::Body, scale,
+                         255, UiDraw::TextAlign::Center);
+        UiDraw::DrawText(
+            layout.screenWidth / 2 - layout.Scale(90.0f),
+            dialogY + layout.Scale(140.0f), "はい",
+            isOptionsReturnYes_ ? UiDraw::ColorGold() : UiDraw::ColorMuted(),
+            UiDraw::FontRole::Body, scale, 255, UiDraw::TextAlign::Center);
+        UiDraw::DrawText(
+            layout.screenWidth / 2 + layout.Scale(90.0f),
+            dialogY + layout.Scale(140.0f), "いいえ",
+            !isOptionsReturnYes_ ? UiDraw::ColorGold() : UiDraw::ColorMuted(),
+            UiDraw::FontRole::Body, scale, 255, UiDraw::TextAlign::Center);
+    }
 }
 
 void SceneManager::UpdateResult(const InputState& input)

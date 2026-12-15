@@ -9,7 +9,8 @@ void GameApplication::Run(bool isTuningPreview, bool isAnimationPreview)
 {
     sceneManager_.Initialize(isTuningPreview, isAnimationPreview);
 
-    while (ProcessMessage() == 0 && CheckHitKey(KEY_INPUT_ESCAPE) == 0) {
+    // ESCでは終了しない。終了はタイトルの「終了」から行う。
+    while (ProcessMessage() == 0 && !sceneManager_.IsExitRequested()) {
         frameLimiter_.BeginFrame();
         ClearDrawScreen();
         sceneManager_.Update();
