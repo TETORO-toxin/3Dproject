@@ -1796,8 +1796,8 @@ class TunerApp:
                                "アダプティブトリガーと振動の設定です。"
                                "変更は自動保存され、実行中のゲームへ"
                                "反映されます。")
-        self._number_row(controller, "トリガーの硬さ（0で抵抗なし）",
-                         ("gameplay", "triggerStiffness"), 0, 1, 0.05)
+        self._number_row(controller, "トリガーの硬さ（0で抵抗なし、1が標準、2が最大）",
+                         ("gameplay", "triggerStiffness"), 0, 2, 0.05)
         self._number_row(controller, "射撃トリガーしきい値（R2）",
                          ("gameplay", "shootTriggerThreshold"), 0.5, 1.0, 0.01)
         preset_names = {"off": "オフ", "weak": "弱",

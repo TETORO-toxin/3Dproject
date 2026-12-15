@@ -1304,7 +1304,7 @@ void SceneManager::AdjustOption(int row, int direction)
             values.gameplay.vibrationEnabled = false;
         }
         break;
-    case 11: step(values.gameplay.triggerStiffness, 0.05f, 0.0f, 1.0f); break;
+    case 11: step(values.gameplay.triggerStiffness, 0.05f, 0.0f, 2.0f); break;
     case 12: values.options.keyJump = CycleKeyChoice(values.options.keyJump, direction); break;
     case 13: values.options.keyDash = CycleKeyChoice(values.options.keyDash, direction); break;
     case 14: values.options.keyCoinThrow = CycleKeyChoice(values.options.keyCoinThrow, direction); break;
@@ -1620,7 +1620,8 @@ void SceneManager::DrawOptions() const
     sliderRates[9] = std::clamp(values.shader.vfxAmount / 2.0f, 0.0f, 1.0f);
     valueTexts[10] = values.gameplay.vibrationEnabled ? "オン" : "オフ";
     valueTexts[11] = percent(values.gameplay.triggerStiffness);
-    sliderRates[11] = values.gameplay.triggerStiffness;
+    sliderRates[11] =
+        std::clamp(values.gameplay.triggerStiffness / 2.0f, 0.0f, 1.0f);
     valueTexts[12] = values.options.keyJump;
     valueTexts[13] = values.options.keyDash;
     valueTexts[14] = values.options.keyCoinThrow;

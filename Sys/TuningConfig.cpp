@@ -1366,7 +1366,7 @@ TuningValues ValuesFromJson(const JsonValue& root)
         values.gameplay.coinThrowVibrationScale, 0.0f, 2.0f);
     values.gameplay.triggerStiffness = ReadNumber(
         gameplay, "triggerStiffness",
-        values.gameplay.triggerStiffness, 0.0f, 1.0f);
+        values.gameplay.triggerStiffness, 0.0f, 2.0f);
     values.gameplay.vibrationEnabled =
         ReadBool(gameplay, "vibrationEnabled",
                  values.gameplay.vibrationEnabled);
