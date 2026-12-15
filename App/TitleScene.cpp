@@ -70,7 +70,8 @@ int KeyHintTextWidth(const char* text, const UiDraw::Layout& layout)
 
 /// @brief ヒント列を中央揃えで描く。device: 0マウス 1キーボード 2コントローラー。
 void DrawKeyHints(int centerX, int y, int device, const KeyHint* hints,
-                  int hintCount, const UiDraw::Layout& layout)
+                  int hintCount, const UiDraw::Layout& layout,
+                  const TuningConfig* tuningConfig)
 {
     const int capHeight = layout.Scale(30.0f);
     const int gap = layout.Scale(22.0f);
@@ -79,7 +80,12 @@ void DrawKeyHints(int centerX, int y, int device, const KeyHint* hints,
         const char* key = device == 2   ? hints[i].controllerKey
                           : device == 0 ? hints[i].mouseKey
                                         : hints[i].keyboardKey;
-        totalWidth += KeyHintTextWidth(key, layout) + layout.Scale(22.0f) +
+        const int iconWidth = UiDraw::KeyIconDrawWidth(
+            tuningConfig, device, key, capHeight);
+        totalWidth += (iconWidth > 0
+                           ? iconWidth
+                           : KeyHintTextWidth(key, layout) +
+                                 layout.Scale(22.0f)) +
                       layout.Scale(8.0f) +
                       KeyHintTextWidth(hints[i].label, layout);
         if (i + 1 < hintCount) {
@@ -91,17 +97,24 @@ void DrawKeyHints(int centerX, int y, int device, const KeyHint* hints,
         const char* key = device == 2   ? hints[i].controllerKey
                           : device == 0 ? hints[i].mouseKey
                                         : hints[i].keyboardKey;
+        const int iconWidth = UiDraw::KeyIconDrawWidth(
+            tuningConfig, device, key, capHeight);
         const int capWidth =
-            KeyHintTextWidth(key, layout) + layout.Scale(22.0f);
-        UiDraw::DrawSlantedPanel(x, y, capWidth, capHeight,
-                                 layout.Scale(6.0f),
-                                 UiDraw::ColorPanelLight(), 235,
-                                 device == 2 ? UiDraw::ColorGold()
-                                             : UiDraw::ColorCyan(),
-                                 255);
-        UiDraw::DrawText(x + capWidth / 2, y + layout.Scale(4.0f), key,
-                         UiDraw::ColorText(), UiDraw::FontRole::Caption,
-                         1.0f, 255, UiDraw::TextAlign::Center);
+            iconWidth > 0
+                ? iconWidth
+                : KeyHintTextWidth(key, layout) + layout.Scale(22.0f);
+        if (!UiDraw::DrawKeyIcon(tuningConfig, device, key, x, y,
+                                 capHeight)) {
+            UiDraw::DrawSlantedPanel(x, y, capWidth, capHeight,
+                                     layout.Scale(6.0f),
+                                     UiDraw::ColorPanelLight(), 235,
+                                     device == 2 ? UiDraw::ColorGold()
+                                                 : UiDraw::ColorCyan(),
+                                     255);
+            UiDraw::DrawText(x + capWidth / 2, y + layout.Scale(4.0f), key,
+                             UiDraw::ColorText(), UiDraw::FontRole::Caption,
+                             1.0f, 255, UiDraw::TextAlign::Center);
+        }
         x += capWidth + layout.Scale(8.0f);
         UiDraw::DrawText(x, y + layout.Scale(4.0f), hints[i].label,
                          UiDraw::ColorMuted(), UiDraw::FontRole::Caption,
@@ -805,7 +818,7 @@ void TitleScene::DrawMenuItems(int centerX, int topY, float slideRate,
             };
             DrawKeyHints(itemX + itemWidth + layout.Scale(158.0f),
                          itemY + layout.Scale(16.0f), lastInputDevice_,
-                         hints, 2, layout);
+                         hints, 2, layout, tuningConfig_);
         }
         (void)ease;
     }
@@ -1014,7 +1027,7 @@ void TitleScene::DrawOverlay()
         {
             const KeyHint hints[] = {{"○", "ESC", "右クリック", "戻る"}};
             DrawKeyHints(centerX, footerY - layout.Scale(6.0f),
-                         lastInputDevice_, hints, 1, layout);
+                         lastInputDevice_, hints, 1, layout, tuningConfig_);
         }
         break;
     }
@@ -1064,7 +1077,7 @@ void TitleScene::DrawOverlay()
         {
             const KeyHint hints[] = {{"×", "Enter", "クリック", "戻る"}};
             DrawKeyHints(centerX, footerY - layout.Scale(6.0f),
-                         lastInputDevice_, hints, 1, layout);
+                         lastInputDevice_, hints, 1, layout, tuningConfig_);
         }
         break;
     }

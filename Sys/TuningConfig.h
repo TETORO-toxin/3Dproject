@@ -4,6 +4,7 @@
 #pragma once
 
 #include <filesystem>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -451,6 +452,10 @@ struct UiTuning {
     std::string fontFamily; ///< 空欄なら既定フォント。
     std::string fontFilePath; ///< 取り込んだ .ttf / .otf。空欄なら未使用。
     std::string fontFileFamily; ///< フォントファイル内のファミリー名。
+    /// キー表示画像。キーID（psCross、keyEnter、mouseClick等）から
+    /// assets配下の相対パスへの対応。空欄なら文字表示へ戻る。
+    std::map<std::string, std::string> keyIconPaths;
+    float keyIconHeightScale = 1.0f; ///< キー表示画像の高さ倍率。
     FontGroupTuning headingFont;
     FontGroupTuning hudFont;
     FontGroupTuning numbersFont;

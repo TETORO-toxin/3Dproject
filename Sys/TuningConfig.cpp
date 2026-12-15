@@ -1187,6 +1187,19 @@ TuningValues ValuesFromJson(const JsonValue& root)
         ReadString(ui, "fontFilePath", values.ui.fontFilePath);
     values.ui.fontFileFamily =
         ReadString(ui, "fontFileFamily", values.ui.fontFileFamily);
+    values.ui.keyIconHeightScale = ReadNumber(
+        ui, "keyIconHeightScale", values.ui.keyIconHeightScale, 0.3f, 3.0f);
+    if (const JsonValue* keyIcons = FindChild(ui, "keyIcons");
+        keyIcons != nullptr &&
+        keyIcons->type == JsonValue::Type::Object) {
+        values.ui.keyIconPaths.clear();
+        for (const auto& [iconId, iconPath] : keyIcons->object) {
+            if (iconPath.type == JsonValue::Type::String &&
+                !iconPath.string.empty()) {
+                values.ui.keyIconPaths[iconId] = iconPath.string;
+            }
+        }
+    }
     const auto readFontGroup = [&ui](const char* key,
                                      FontGroupTuning& group) {
         const JsonValue* child = FindChild(ui, key);

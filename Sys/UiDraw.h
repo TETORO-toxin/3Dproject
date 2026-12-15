@@ -13,6 +13,8 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <map>
+#include <string>
 
 #include "DxLib.h"
 #include "TuningConfig.h"
@@ -872,6 +874,152 @@ inline void DrawVignette(int screenWidth, int screenHeight, unsigned int color,
                 TRUE);
     }
     detail::ResetBlend();
+}
+
+
+/// @brief キー表示文字から、エディタで画像を付けるキーIDを返す。
+/// @details device: 0マウス 1キーボード 2コントローラー。
+///          対応が無い文字は空文字列（文字表示のまま）。
+inline const char* KeyIconIdForText(int device, const char* key)
+{
+    if (key == nullptr) {
+        return "";
+    }
+    const std::string text(key);
+    if (device == 2) {
+        if (text == "×") return "psCross";
+        if (text == "○") return "psCircle";
+        if (text == "△") return "psTriangle";
+        if (text == "□") return "psSquare";
+        if (text == "L1") return "psL1";
+        if (text == "R1") return "psR1";
+        if (text == "L1／R1") return "psL1R1";
+        if (text == "L2") return "psL2";
+        if (text == "R2") return "psR2";
+        if (text == "L3") return "psL3";
+        if (text == "R3") return "psR3";
+        if (text == "Options") return "psOptions";
+        if (text == "Create") return "psCreate";
+        if (text == "十字キー") return "psDpad";
+        if (text == "←→") return "psDpadLeftRight";
+        if (text == "タッチパッド") return "psTouchpad";
+        return "";
+    }
+    if (device == 0) {
+        if (text == "クリック") return "mouseClick";
+        if (text == "タブをクリック") return "mouseTabClick";
+        if (text == "右クリック") return "mouseRightClick";
+        if (text == "ホバー") return "mouseHover";
+        if (text == "ホイール") return "mouseWheel";
+        if (text == "ESC") return "keyEsc";
+        return "";
+    }
+    if (text == "Enter") return "keyEnter";
+    if (text == "ESC") return "keyEsc";
+    if (text == "↑↓") return "keyArrowsUpDown";
+    if (text == "←→") return "keyArrowsLeftRight";
+    if (text == "Q／E") return "keyQE";
+    if (text == "Space") return "keySpace";
+    if (text == "Shift") return "keyShift";
+    if (text == "F") return "keyF";
+    if (text == "R") return "keyR";
+    if (text == "G") return "keyG";
+    if (text == "Q") return "keyQ";
+    if (text == "WASD") return "keyWasd";
+    return "";
+}
+
+namespace detail {
+struct KeyIconGraph {
+    int handle = -1;
+    int width = 0;
+    int height = 0;
+};
+/// @brief キー表示画像の読み込み済みハンドル。パスごとに一度だけ読む。
+inline std::map<std::string, KeyIconGraph>& KeyIconCache()
+{
+    static std::map<std::string, KeyIconGraph> cache;
+    return cache;
+}
+} // namespace detail
+
+/// @brief 設定されたキー表示画像を返す。未設定・読込失敗ならhandle=-1。
+inline detail::KeyIconGraph KeyIconGraphFor(
+    const TuningConfig* tuningConfig, int device, const char* key)
+{
+    if (tuningConfig == nullptr) {
+        return {};
+    }
+    const char* iconId = KeyIconIdForText(device, key);
+    if (iconId[0] == '\0') {
+        return {};
+    }
+    const auto& paths = tuningConfig->GetValues().ui.keyIconPaths;
+    const auto found = paths.find(iconId);
+    if (found == paths.end() || found->second.empty()) {
+        return {};
+    }
+    const std::string resolved =
+        tuningConfig->ResolveAssetPath(found->second);
+    auto& cache = detail::KeyIconCache();
+    const auto cached = cache.find(resolved);
+    if (cached != cache.end()) {
+        return cached->second;
+    }
+    detail::KeyIconGraph graph;
+    graph.handle = LoadGraph(resolved.c_str());
+    if (graph.handle != -1) {
+        GetGraphSize(graph.handle, &graph.width, &graph.height);
+        if (graph.width <= 0 || graph.height <= 0) {
+            DeleteGraph(graph.handle);
+            graph = {};
+        }
+    }
+    cache[resolved] = graph;
+    return graph;
+}
+
+/// @brief キー表示画像の描画幅。高さ基準で縦横比を保つ。無ければ0。
+inline int KeyIconDrawWidth(const TuningConfig* tuningConfig, int device,
+                            const char* key, int capHeight)
+{
+    const detail::KeyIconGraph graph =
+        KeyIconGraphFor(tuningConfig, device, key);
+    if (graph.handle == -1 || tuningConfig == nullptr) {
+        return 0;
+    }
+    const float scale = std::clamp(
+        tuningConfig->GetValues().ui.keyIconHeightScale, 0.3f, 3.0f);
+    const int drawHeight =
+        std::max(1, static_cast<int>(capHeight * scale + 0.5f));
+    return std::max(
+        1, static_cast<int>(drawHeight *
+                                static_cast<float>(graph.width) /
+                                static_cast<float>(graph.height) +
+                            0.5f));
+}
+
+/// @brief キー表示画像を描く。描けたらtrue、未設定ならfalse。
+inline bool DrawKeyIcon(const TuningConfig* tuningConfig, int device,
+                        const char* key, int x, int y, int capHeight)
+{
+    const detail::KeyIconGraph graph =
+        KeyIconGraphFor(tuningConfig, device, key);
+    if (graph.handle == -1 || tuningConfig == nullptr) {
+        return false;
+    }
+    const int drawWidth =
+        KeyIconDrawWidth(tuningConfig, device, key, capHeight);
+    const float scale = std::clamp(
+        tuningConfig->GetValues().ui.keyIconHeightScale, 0.3f, 3.0f);
+    const int drawHeight =
+        std::max(1, static_cast<int>(capHeight * scale + 0.5f));
+    const int drawY = y + (capHeight - drawHeight) / 2;
+    SetDrawBlendMode(DX_BLENDMODE_ALPHA, 255);
+    DrawExtendGraph(x, drawY, x + drawWidth, drawY + drawHeight,
+                    graph.handle, TRUE);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    return true;
 }
 
 } // namespace UiDraw

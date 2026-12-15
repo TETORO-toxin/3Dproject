@@ -1069,7 +1069,8 @@ int KeyHintTextWidth(const char* text, const UiDraw::Layout& layout)
 
 /// @brief ヒント列を中央揃えで描く。device: 0マウス 1キーボード 2コントローラー。
 void DrawKeyHints(int centerX, int y, int device, const KeyHint* hints,
-                  int hintCount, const UiDraw::Layout& layout)
+                  int hintCount, const UiDraw::Layout& layout,
+                  const TuningConfig* tuningConfig)
 {
     const int capHeight = layout.Scale(30.0f);
     const int gap = layout.Scale(22.0f);
@@ -1078,7 +1079,12 @@ void DrawKeyHints(int centerX, int y, int device, const KeyHint* hints,
         const char* key = device == 2   ? hints[i].controllerKey
                           : device == 0 ? hints[i].mouseKey
                                         : hints[i].keyboardKey;
-        totalWidth += KeyHintTextWidth(key, layout) + layout.Scale(22.0f) +
+        const int iconWidth = UiDraw::KeyIconDrawWidth(
+            tuningConfig, device, key, capHeight);
+        totalWidth += (iconWidth > 0
+                           ? iconWidth
+                           : KeyHintTextWidth(key, layout) +
+                                 layout.Scale(22.0f)) +
                       layout.Scale(8.0f) +
                       KeyHintTextWidth(hints[i].label, layout);
         if (i + 1 < hintCount) {
@@ -1090,17 +1096,24 @@ void DrawKeyHints(int centerX, int y, int device, const KeyHint* hints,
         const char* key = device == 2   ? hints[i].controllerKey
                           : device == 0 ? hints[i].mouseKey
                                         : hints[i].keyboardKey;
+        const int iconWidth = UiDraw::KeyIconDrawWidth(
+            tuningConfig, device, key, capHeight);
         const int capWidth =
-            KeyHintTextWidth(key, layout) + layout.Scale(22.0f);
-        UiDraw::DrawSlantedPanel(x, y, capWidth, capHeight,
-                                 layout.Scale(6.0f),
-                                 UiDraw::ColorPanelLight(), 235,
-                                 device == 2 ? UiDraw::ColorGold()
-                                             : UiDraw::ColorCyan(),
-                                 255);
-        UiDraw::DrawText(x + capWidth / 2, y + layout.Scale(4.0f), key,
-                         UiDraw::ColorText(), UiDraw::FontRole::Caption,
-                         1.0f, 255, UiDraw::TextAlign::Center);
+            iconWidth > 0
+                ? iconWidth
+                : KeyHintTextWidth(key, layout) + layout.Scale(22.0f);
+        if (!UiDraw::DrawKeyIcon(tuningConfig, device, key, x, y,
+                                 capHeight)) {
+            UiDraw::DrawSlantedPanel(x, y, capWidth, capHeight,
+                                     layout.Scale(6.0f),
+                                     UiDraw::ColorPanelLight(), 235,
+                                     device == 2 ? UiDraw::ColorGold()
+                                                 : UiDraw::ColorCyan(),
+                                     255);
+            UiDraw::DrawText(x + capWidth / 2, y + layout.Scale(4.0f), key,
+                             UiDraw::ColorText(), UiDraw::FontRole::Caption,
+                             1.0f, 255, UiDraw::TextAlign::Center);
+        }
         x += capWidth + layout.Scale(8.0f);
         UiDraw::DrawText(x, y + layout.Scale(4.0f), hints[i].label,
                          UiDraw::ColorMuted(), UiDraw::FontRole::Caption,
@@ -1682,7 +1695,7 @@ void SceneManager::DrawOptions() const
         };
         DrawKeyHints(layout.screenWidth / 2,
                      panelY + panelHeight - layout.Scale(48.0f),
-                     lastInputDevice_, hints, 5, layout);
+                     lastInputDevice_, hints, 5, layout, &tuningConfig_);
     }
 
     if (isOptionsReturnConfirm_) {
@@ -1742,7 +1755,7 @@ void SceneManager::DrawOptions() const
             };
             DrawKeyHints(layout.screenWidth / 2,
                          dialogY + layout.Scale(216.0f), lastInputDevice_,
-                         hints, 3, layout);
+                         hints, 3, layout, &tuningConfig_);
         }
     }
 }
@@ -2993,7 +3006,7 @@ void SceneManager::DrawResult() const
     {
         const KeyHint hints[] = {{"×", "Enter", "クリック", "タイトルへ戻る"}};
         DrawKeyHints(centerX, panelY + panelHeight - layout.Scale(52.0f),
-                     lastInputDevice_, hints, 1, layout);
+                     lastInputDevice_, hints, 1, layout, &tuningConfig_);
     }
     UiDraw::EndElement();
 }
