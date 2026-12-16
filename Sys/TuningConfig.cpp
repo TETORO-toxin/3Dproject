@@ -427,6 +427,8 @@ AnimationTuning ReadAnimation(const JsonValue* parent, const char* key,
     return result;
 }
 
+SpringBonesTuning ReadSpringBones(const JsonValue* parent);
+
 EnemyTypeTuning ReadEnemyType(const JsonValue* parent, const char* key,
                               const EnemyTypeTuning& fallback)
 {
@@ -460,6 +462,29 @@ EnemyTypeTuning ReadEnemyType(const JsonValue* parent, const char* key,
             std::abs(result.capsuleRadius - fallback.capsuleRadius) < 0.001f &&
             std::abs(result.capsuleHeight - fallback.capsuleHeight) < 0.001f;
     }
+    // 種類別モデルとアニメーション。旧設定には無いため空欄のままとなり、
+    // 敵共通モデル・共通アニメーションへフォールバックする。
+    result.modelPath = ReadString(child, "modelPath", fallback.modelPath);
+    result.modelSourcePath =
+        ReadString(child, "modelSourcePath", fallback.modelSourcePath);
+    result.texturePaths = ReadStringArray(child, "texturePaths");
+    result.yawOffsetDegrees = ReadNumber(
+        child, "yawOffsetDegrees", fallback.yawOffsetDegrees,
+        -360.0f, 360.0f);
+    const JsonValue* animations = FindChild(child, "animations");
+    result.animations.idle = ReadAnimation(
+        animations, "idle", fallback.animations.idle, 0.0f);
+    result.animations.move = ReadAnimation(
+        animations, "move", fallback.animations.move, 0.0f);
+    result.animations.attack = ReadAnimation(
+        animations, "attack", fallback.animations.attack, 0.0f);
+    result.animations.hit = ReadAnimation(
+        animations, "hit", fallback.animations.hit, 0.0f);
+    result.animations.down = ReadAnimation(
+        animations, "down", fallback.animations.down, 0.0f);
+    result.animations.death = ReadAnimation(
+        animations, "death", fallback.animations.death, 0.0f);
+    result.springBones = ReadSpringBones(child);
     return result;
 }
 
@@ -645,6 +670,12 @@ CharacterAnimatorTuning ReadCharacterAnimator(
         ReadBool(child, "moveEnabled", fallback.isMoveEnabled);
     result.isDashEnabled =
         ReadBool(child, "dashEnabled", fallback.isDashEnabled);
+    result.isHitEnabled =
+        ReadBool(child, "hitEnabled", fallback.isHitEnabled);
+    result.isDownEnabled =
+        ReadBool(child, "downEnabled", fallback.isDownEnabled);
+    result.isDeathEnabled =
+        ReadBool(child, "deathEnabled", fallback.isDeathEnabled);
     const JsonValue* states = FindChild(child, "states");
     result.idle = ReadAnimatorState(states, "idle", fallback.idle);
     result.move = ReadAnimatorState(states, "move", fallback.move);
@@ -657,6 +688,9 @@ CharacterAnimatorTuning ReadCharacterAnimator(
         ReadAnimatorState(states, "coinThrow", fallback.coinThrow);
     result.reload = ReadAnimatorState(states, "reload", fallback.reload);
     result.dash = ReadAnimatorState(states, "dash", fallback.dash);
+    result.hit = ReadAnimatorState(states, "hit", fallback.hit);
+    result.down = ReadAnimatorState(states, "down", fallback.down);
+    result.death = ReadAnimatorState(states, "death", fallback.death);
     return result;
 }
 
@@ -686,6 +720,9 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.player.aimUpperYawOffsetDegrees = ReadNumber(
         player, "aimUpperYawOffsetDegrees",
         values.player.aimUpperYawOffsetDegrees, -90.0f, 90.0f);
+    values.player.aimUpperPitchOffsetDegrees = ReadNumber(
+        player, "aimUpperPitchOffsetDegrees",
+        values.player.aimUpperPitchOffsetDegrees, -90.0f, 90.0f);
     values.player.aimUpperPitchScale = ReadNumber(
         player, "aimUpperPitchScale", values.player.aimUpperPitchScale,
         0.0f, 1.0f);
@@ -739,11 +776,38 @@ TuningValues ValuesFromJson(const JsonValue& root)
         ReadAnimation(enemyAnimations, "move", values.enemy.move, 0.0f);
     values.enemy.attack =
         ReadAnimation(enemyAnimations, "attack", values.enemy.attack, 0.0f);
+    values.enemy.hit =
+        ReadAnimation(enemyAnimations, "hit", values.enemy.hit, 0.0f);
+    values.enemy.down =
+        ReadAnimation(enemyAnimations, "down", values.enemy.down, 0.0f);
+    values.enemy.death =
+        ReadAnimation(enemyAnimations, "death", values.enemy.death, 0.0f);
     const JsonValue* enemyTypes = FindChild(enemy, "types");
     values.enemy.melee = ReadEnemyType(enemyTypes, "melee", values.enemy.melee);
     values.enemy.shooter =
         ReadEnemyType(enemyTypes, "shooter", values.enemy.shooter);
     values.enemy.heavy = ReadEnemyType(enemyTypes, "heavy", values.enemy.heavy);
+    // 盾・ボスは従来、近接・大型の設定をそのまま使っていた。種類別の
+    // 項目が無い旧設定では、読み込んだ近接・大型を土台にして移行する
+    // （モデル欄だけは空欄に戻し、共通モデルへのフォールバックを保つ）。
+    {
+        EnemyTypeTuning shieldFallback = values.enemy.melee;
+        shieldFallback.modelPath.clear();
+        shieldFallback.modelSourcePath.clear();
+        shieldFallback.texturePaths.clear();
+        shieldFallback.animations = EnemyAnimationTuning{};
+        shieldFallback.springBones = SpringBonesTuning{};
+        values.enemy.shield =
+            ReadEnemyType(enemyTypes, "shield", shieldFallback);
+        EnemyTypeTuning bossFallback = values.enemy.heavy;
+        bossFallback.modelPath.clear();
+        bossFallback.modelSourcePath.clear();
+        bossFallback.texturePaths.clear();
+        bossFallback.animations = EnemyAnimationTuning{};
+        bossFallback.springBones = SpringBonesTuning{};
+        values.enemy.boss =
+            ReadEnemyType(enemyTypes, "boss", bossFallback);
+    }
     values.enemy.meleeAttackTokenLimit = static_cast<int>(ReadNumber(
         enemy, "meleeAttackTokenLimit",
         static_cast<float>(values.enemy.meleeAttackTokenLimit), 1.0f, 16.0f));
@@ -1481,6 +1545,19 @@ TuningValues ValuesFromJson(const JsonValue& root)
         animator, "player", values.animator.player);
     values.animator.enemy = ReadCharacterAnimator(
         animator, "enemy", values.animator.enemy);
+    // 種類別アニメーターが無い旧設定では敵共通設定をそのまま継ぐ。
+    const JsonValue* animatorEnemyTypes =
+        FindChild(animator, "enemyTypes");
+    values.animator.enemyMelee = ReadCharacterAnimator(
+        animatorEnemyTypes, "melee", values.animator.enemy);
+    values.animator.enemyShooter = ReadCharacterAnimator(
+        animatorEnemyTypes, "shooter", values.animator.enemy);
+    values.animator.enemyHeavy = ReadCharacterAnimator(
+        animatorEnemyTypes, "heavy", values.animator.enemy);
+    values.animator.enemyShield = ReadCharacterAnimator(
+        animatorEnemyTypes, "shield", values.animator.enemy);
+    values.animator.enemyBoss = ReadCharacterAnimator(
+        animatorEnemyTypes, "boss", values.animator.enemy);
     {
         const JsonValue* blendPreview = FindChild(animator, "blendPreview");
         BlendPreviewTuning& preview = values.animator.blendPreview;

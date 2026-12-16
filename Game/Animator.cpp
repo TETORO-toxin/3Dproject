@@ -18,6 +18,9 @@ enum class NodeType {
 
 /// @brief 条件ノードの判定内容。
 enum class Condition {
+    Death,        ///< 死亡している。
+    Down,         ///< ダウン中。
+    Hit,          ///< 被弾トリガー、または被弾リアクション中。
     Dodge,        ///< 回避トリガー、または回避中・空中で回避ステート保持。
     Jump,         ///< ジャンプトリガー、または空中でジャンプステート保持。
     Attack,       ///< 攻撃トリガー、または攻撃の予備動作中。
@@ -40,18 +43,28 @@ struct Node {
 /// @details セレクタ配下の各シーケンスが「条件 → ステート」を表す。
 ///          AirborneHold の Action は現在のステートをそのまま返すため、
 ///          state には Idle を置き、評価時に現在ステートへ読み替える。
-constexpr std::array<Node, 22> kTree = {{
-    // 0: ルートのセレクタ（回避＞ジャンプ＞攻撃＞空中保持＞ダッシュ＞移動＞待機）。
-    {NodeType::Selector, Condition::Always, AnimatorState::Idle, 1, 7},
-    // 1〜7: 各シーケンス。子は条件とアクションの2つ。
-    {NodeType::Sequence, Condition::Always, AnimatorState::Dodge, 8, 2},
-    {NodeType::Sequence, Condition::Always, AnimatorState::Jump, 10, 2},
-    {NodeType::Sequence, Condition::Always, AnimatorState::Attack, 12, 2},
-    {NodeType::Sequence, Condition::Always, AnimatorState::Idle, 14, 2},
-    {NodeType::Sequence, Condition::Always, AnimatorState::Dash, 16, 2},
-    {NodeType::Sequence, Condition::Always, AnimatorState::Move, 18, 2},
-    {NodeType::Sequence, Condition::Always, AnimatorState::Idle, 20, 2},
-    // 8〜21: 条件とアクションの組。
+constexpr std::array<Node, 31> kTree = {{
+    // 0: ルートのセレクタ（死亡＞ダウン＞被弾＞回避＞ジャンプ＞攻撃＞
+    //    空中保持＞ダッシュ＞移動＞待機）。
+    {NodeType::Selector, Condition::Always, AnimatorState::Idle, 1, 10},
+    // 1〜10: 各シーケンス。子は条件とアクションの2つ。
+    {NodeType::Sequence, Condition::Always, AnimatorState::Death, 11, 2},
+    {NodeType::Sequence, Condition::Always, AnimatorState::Down, 13, 2},
+    {NodeType::Sequence, Condition::Always, AnimatorState::Hit, 15, 2},
+    {NodeType::Sequence, Condition::Always, AnimatorState::Dodge, 17, 2},
+    {NodeType::Sequence, Condition::Always, AnimatorState::Jump, 19, 2},
+    {NodeType::Sequence, Condition::Always, AnimatorState::Attack, 21, 2},
+    {NodeType::Sequence, Condition::Always, AnimatorState::Idle, 23, 2},
+    {NodeType::Sequence, Condition::Always, AnimatorState::Dash, 25, 2},
+    {NodeType::Sequence, Condition::Always, AnimatorState::Move, 27, 2},
+    {NodeType::Sequence, Condition::Always, AnimatorState::Idle, 29, 2},
+    // 11〜30: 条件とアクションの組。
+    {NodeType::Condition, Condition::Death, AnimatorState::Idle, 0, 0},
+    {NodeType::Action, Condition::Always, AnimatorState::Death, 0, 0},
+    {NodeType::Condition, Condition::Down, AnimatorState::Idle, 0, 0},
+    {NodeType::Action, Condition::Always, AnimatorState::Down, 0, 0},
+    {NodeType::Condition, Condition::Hit, AnimatorState::Idle, 0, 0},
+    {NodeType::Action, Condition::Always, AnimatorState::Hit, 0, 0},
     {NodeType::Condition, Condition::Dodge, AnimatorState::Idle, 0, 0},
     {NodeType::Action, Condition::Always, AnimatorState::Dodge, 0, 0},
     {NodeType::Condition, Condition::Jump, AnimatorState::Idle, 0, 0},
@@ -75,6 +88,13 @@ bool EvaluateCondition(Condition condition,
                        AnimatorState currentState)
 {
     switch (condition) {
+    case Condition::Death:
+        return tuning.isDeathEnabled && parameters.isDead;
+    case Condition::Down:
+        return tuning.isDownEnabled && parameters.isDown;
+    case Condition::Hit:
+        return tuning.isHitEnabled &&
+               (parameters.hitTrigger || parameters.isHitReacting);
     case Condition::Dodge:
         // 回避が終わっても空中では回避ステートを保ち、着地で次へ移る。
         // 従来の「着地するまで下半身を切り替えない」挙動と一致させる。
@@ -166,6 +186,12 @@ const AnimatorStateTuning& StateTuningFor(
         return tuning.reload;
     case AnimatorState::Dash:
         return tuning.dash;
+    case AnimatorState::Hit:
+        return tuning.hit;
+    case AnimatorState::Down:
+        return tuning.down;
+    case AnimatorState::Death:
+        return tuning.death;
     case AnimatorState::Idle:
     case AnimatorState::Count:
     default:
@@ -196,6 +222,12 @@ const char* AnimatorStateName(AnimatorState state)
         return "Reload";
     case AnimatorState::Dash:
         return "Dash";
+    case AnimatorState::Hit:
+        return "Hit";
+    case AnimatorState::Down:
+        return "Down";
+    case AnimatorState::Death:
+        return "Death";
     case AnimatorState::Idle:
     case AnimatorState::Count:
     default:
@@ -224,7 +256,8 @@ AnimatorDecision BehaviorTreeAnimator::Update(
     const bool isRetrigger =
         (selectedState == AnimatorState::Dodge && parameters.dodgeTrigger) ||
         (selectedState == AnimatorState::Jump && parameters.jumpTrigger) ||
-        (selectedState == AnimatorState::Attack && parameters.attackTrigger);
+        (selectedState == AnimatorState::Attack && parameters.attackTrigger) ||
+        (selectedState == AnimatorState::Hit && parameters.hitTrigger);
 
     AnimatorDecision decision;
     decision.previousState = currentState_;

@@ -168,7 +168,9 @@ private:
     bool isInitialized_ = false;
     bool isTuningPreview_ = false;
     bool isAnimationPreview_ = false;
-    bool isAnimationPreviewEnemyTarget_ = false; ///< 操作対象が敵か。
+    /// @brief アニメーションプレビューの操作対象。-1はプレイヤー、
+    ///        0〜4は敵の種類（EnemyTypeの並び）。Tabで切り替える。
+    int animationPreviewTargetIndex_ = -1;
     bool isAnimationPreviewPaused_ = false;
     float animationPreviewSpeedScale_ = 1.0f;
     float blendPreviewTimeSeconds_ = 0.0f; ///< 遷移再生の経過時間。

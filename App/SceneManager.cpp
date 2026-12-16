@@ -2773,11 +2773,20 @@ void SceneManager::PruneDefeatedEnemies()
             if (lockOnTarget_ == iterator->get()) {
                 lockOnTarget_ = nullptr;
             }
-            const int typeIndex =
-                std::clamp(static_cast<int>((*iterator)->GetType()), 0, 4);
-            ++defeatedByType_[static_cast<size_t>(typeIndex)];
-            iterator = enemies_.erase(iterator);
-            ++defeatedCount_;
+            // 撃破数は死亡した時点で数え、モデルは死亡アニメーションの
+            // 再生が終わってから消す（未設定なら従来どおり即座に消える）。
+            if (!(*iterator)->IsDefeatCounted()) {
+                (*iterator)->MarkDefeatCounted();
+                const int typeIndex = std::clamp(
+                    static_cast<int>((*iterator)->GetType()), 0, 4);
+                ++defeatedByType_[static_cast<size_t>(typeIndex)];
+                ++defeatedCount_;
+            }
+            if ((*iterator)->IsDeathAnimationFinished()) {
+                iterator = enemies_.erase(iterator);
+            } else {
+                ++iterator;
+            }
         } else {
             ++iterator;
         }
@@ -4461,6 +4470,8 @@ void SceneManager::ResetPreview()
         {EnemyType::Melee, VGet(5.5f, 1.2f, -4.0f)},
         {EnemyType::Shooter, VGet(-5.5f, 1.2f, 9.0f)},
         {EnemyType::Heavy, VGet(0.0f, 0.0f, 20.0f)},
+        {EnemyType::Shield, VGet(11.0f, 1.2f, 9.0f)},
+        {EnemyType::Boss, VGet(-11.0f, 0.0f, 20.0f)},
     };
     for (const auto& previewEnemy : previewEnemies) {
         auto enemy = std::make_unique<Enemy>(assetManager_,
@@ -4538,7 +4549,7 @@ void SceneManager::UpdatePreview(const InputState& input, float rawDeltaTime)
             std::clamp(previewCameraPitch_ - rawDeltaTime, -0.2f, 1.2f);
     }
 
-    // アニメーション切替。1〜5がプレイヤー、6〜8が敵。
+    // アニメーション切替。1〜5がプレイヤー、6〜0と-が敵の6スロット。
     const int playerAnimationKeys[] = {KEY_INPUT_1, KEY_INPUT_2, KEY_INPUT_3,
                                        KEY_INPUT_4, KEY_INPUT_5};
     for (int i = 0; i < 5; ++i) {
@@ -4546,8 +4557,10 @@ void SceneManager::UpdatePreview(const InputState& input, float rawDeltaTime)
             player_->PreviewPlayAnimation(i);
         }
     }
-    const int enemyAnimationKeys[] = {KEY_INPUT_6, KEY_INPUT_7, KEY_INPUT_8};
-    for (int i = 0; i < 3; ++i) {
+    const int enemyAnimationKeys[] = {KEY_INPUT_6, KEY_INPUT_7, KEY_INPUT_8,
+                                      KEY_INPUT_9, KEY_INPUT_0,
+                                      KEY_INPUT_MINUS};
+    for (int i = 0; i < 6; ++i) {
         if (isKeyPressed(enemyAnimationKeys[i])) {
             previewEnemyAnimation_ = i;
             for (const std::unique_ptr<Enemy>& enemy : enemies_) {
@@ -4696,10 +4709,20 @@ void SceneManager::ResetAnimationPreview()
     enemies_.clear();
     enemyProjectiles_.clear();
     lockOnTarget_ = nullptr;
-    auto enemy = std::make_unique<Enemy>(assetManager_, VGet(4.5f, 0.0f, -12.0f),
-                                         EnemyType::Melee, tuningConfig_);
-    enemy->SetNavMesh(&navMesh_);
-    enemies_.push_back(std::move(enemy));
+    // 敵は5種類を並べ、Tabで操作対象を切り替えて種類別モデルと
+    // アニメーションを確認できるようにする。
+    const EnemyType previewTypes[] = {
+        EnemyType::Melee, EnemyType::Shooter, EnemyType::Heavy,
+        EnemyType::Shield, EnemyType::Boss,
+    };
+    for (int i = 0; i < 5; ++i) {
+        auto enemy = std::make_unique<Enemy>(
+            assetManager_,
+            VGet(-8.0f + 4.0f * static_cast<float>(i), 0.0f, -12.0f),
+            previewTypes[i], tuningConfig_);
+        enemy->SetNavMesh(&navMesh_);
+        enemies_.push_back(std::move(enemy));
+    }
 
     previewCameraYaw_ = 0.6f;
     previewCameraPitch_ = 0.35f;
@@ -4729,13 +4752,19 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
         ResetAnimationPreview();
     }
     if (isKeyPressed(KEY_INPUT_TAB)) {
-        isAnimationPreviewEnemyTarget_ = !isAnimationPreviewEnemyTarget_;
+        // プレイヤー → 近接 → 射撃 → 大型 → 盾 → ボス → プレイヤー。
+        animationPreviewTargetIndex_ =
+            animationPreviewTargetIndex_ >= 4
+                ? -1
+                : animationPreviewTargetIndex_ + 1;
     }
     if (isKeyPressed(KEY_INPUT_T)) {
         // ルートモーションでアリーナ端まで行ったときの戻し用。
         player_->SetPreviewPose(VGet(0.0f, 0.0f, -16.0f), 0.0f);
-        if (!enemies_.empty()) {
-            enemies_.front()->SetPreviewPose(VGet(4.5f, 0.0f, -12.0f), 0.0f);
+        for (size_t i = 0; i < enemies_.size(); ++i) {
+            enemies_[i]->SetPreviewPose(
+                VGet(-8.0f + 4.0f * static_cast<float>(i), 0.0f, -12.0f),
+                0.0f);
         }
     }
     if (isKeyPressed(KEY_INPUT_P)) {
@@ -4784,9 +4813,17 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
         previewCameraYaw_ -= rawDeltaTime * 1.5f;
     }
 
-    Enemy* previewEnemy = enemies_.empty() ? nullptr : enemies_.front().get();
+    const bool isEnemyTargetSelected =
+        animationPreviewTargetIndex_ >= 0 &&
+        animationPreviewTargetIndex_ <
+            static_cast<int>(enemies_.size());
+    Enemy* previewEnemy =
+        isEnemyTargetSelected
+            ? enemies_[static_cast<size_t>(animationPreviewTargetIndex_)]
+                  .get()
+            : (enemies_.empty() ? nullptr : enemies_.front().get());
     const VECTOR targetPosition =
-        isAnimationPreviewEnemyTarget_ && previewEnemy != nullptr
+        isEnemyTargetSelected && previewEnemy != nullptr
             ? previewEnemy->GetPosition()
             : player_->GetPosition();
     const VECTOR cameraTarget = VAdd(targetPosition, VGet(0.0f, 1.5f, 0.0f));
@@ -4815,21 +4852,58 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
             if (name == "coinThrow") return AnimatorState::CoinThrow;
             if (name == "reload") return AnimatorState::Reload;
             if (name == "dash") return AnimatorState::Dash;
+            if (name == "hit") return AnimatorState::Hit;
+            if (name == "down") return AnimatorState::Down;
+            if (name == "death") return AnimatorState::Death;
             return AnimatorState::Idle;
         };
         const AnimatorState fromState = parseState(blendPreview.fromState);
         const AnimatorState toState = parseState(blendPreview.toState);
-        const bool isEnemyTarget = blendPreview.target == "enemy" &&
-                                   previewEnemy != nullptr;
+        // 対象は "enemy"（近接）か "enemy:shooter" のような種類別指定。
+        Enemy* blendEnemy = nullptr;
+        const CharacterAnimatorTuning* blendEnemyTuning = nullptr;
+        const AnimatorTuning& animatorTuning =
+            tuningConfig_.GetValues().animator;
+        const struct {
+            const char* target;
+            EnemyType type;
+            const CharacterAnimatorTuning* tuning;
+        } enemyTargets[] = {
+            {"enemy", EnemyType::Melee, &animatorTuning.enemyMelee},
+            {"enemy:melee", EnemyType::Melee, &animatorTuning.enemyMelee},
+            {"enemy:shooter", EnemyType::Shooter,
+             &animatorTuning.enemyShooter},
+            {"enemy:heavy", EnemyType::Heavy, &animatorTuning.enemyHeavy},
+            {"enemy:shield", EnemyType::Shield,
+             &animatorTuning.enemyShield},
+            {"enemy:boss", EnemyType::Boss, &animatorTuning.enemyBoss},
+        };
+        for (const auto& enemyTarget : enemyTargets) {
+            if (blendPreview.target != enemyTarget.target) {
+                continue;
+            }
+            for (const std::unique_ptr<Enemy>& enemy : enemies_) {
+                if (enemy->GetType() == enemyTarget.type) {
+                    blendEnemy = enemy.get();
+                    blendEnemyTuning = enemyTarget.tuning;
+                    break;
+                }
+            }
+        }
+        const bool isEnemyTarget = blendEnemy != nullptr;
+        if (isEnemyTarget) {
+            previewEnemy = blendEnemy;
+        }
         const CharacterAnimatorTuning& characterTuning =
-            isEnemyTarget ? tuningConfig_.GetValues().animator.enemy
-                          : tuningConfig_.GetValues().animator.player;
+            isEnemyTarget ? *blendEnemyTuning : animatorTuning.player;
         const AnimatorStateTuning* stateTunings[] = {
             &characterTuning.idle, &characterTuning.move,
             &characterTuning.jump, &characterTuning.dodge,
             &characterTuning.aim, &characterTuning.attack,
             &characterTuning.shoot, &characterTuning.coinThrow,
             &characterTuning.reload, &characterTuning.dash,
+            &characterTuning.hit, &characterTuning.down,
+            &characterTuning.death,
         };
         float blendRate = blendPreview.blendRate;
         if (blendPreview.isPlayTransition) {
@@ -4869,7 +4943,7 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
                 previewEnemy->ClearAnimationBlendPreview();
             }
         }
-        if (isAnimationPreviewEnemyTarget_ && previewEnemy != nullptr) {
+        if (isEnemyTargetSelected && previewEnemy != nullptr) {
             // 敵は移動入力と攻撃トリガーだけをアニメーターへ渡す。
             const VECTOR cameraForward = camera_->GetForwardXZ();
             const VECTOR cameraRight =
@@ -4890,6 +4964,11 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
             parameters.isGrounded = true;
             parameters.attackTrigger =
                 input.isMouseLeftPressed || isKeyPressed(KEY_INPUT_Z);
+            // H=被弾、J=ダウン、K=死亡の確認用トリガー。
+            parameters.hitTrigger = isKeyPressed(KEY_INPUT_H);
+            parameters.isHitReacting = parameters.hitTrigger;
+            parameters.isDown = CheckHitKey(KEY_INPUT_J) != 0;
+            parameters.isDead = CheckHitKey(KEY_INPUT_K) != 0;
             previewEnemy->UpdateAnimatorPreview(parameters, deltaTime);
             player_->UpdatePreviewAnimation(deltaTime);
         } else {
@@ -4936,9 +5015,9 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
         textX, panelY + layout.Scale(8.0f), UiDraw::ColorGold(),
         UiDraw::FontRole::Heading, scale, 255, UiDraw::TextAlign::Left,
         "ANIMATION PREVIEW  target: %s%s",
-        isAnimationPreviewEnemyTarget_ ? "ENEMY" : "PLAYER",
+        isEnemyTargetSelected ? "ENEMY (Tabで種類切替)" : "PLAYER",
         isAnimationPreviewPaused_ ? "  [PAUSED]" : "");
-    if (isAnimationPreviewEnemyTarget_ && previewEnemy != nullptr) {
+    if (isEnemyTargetSelected && previewEnemy != nullptr) {
         const Enemy::AnimationPreviewInfo info =
             previewEnemy->GetAnimationPreviewInfo();
         UiDraw::DrawTextFormat(

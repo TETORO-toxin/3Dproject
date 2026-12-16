@@ -6,7 +6,8 @@
 #include "../Sys/TuningConfig.h"
 
 /// @brief アニメーターが選ぶステート。
-/// @details プレイヤーは Idle〜Aim、敵は Idle／Move／Attack を使う。
+/// @details プレイヤーは Idle〜Dash、敵は Idle／Move／Attack に加え
+///          Hit／Down／Death を使う。評価の仕組みは共通。
 enum class AnimatorState {
     Idle,
     Move,
@@ -18,6 +19,9 @@ enum class AnimatorState {
     CoinThrow,
     Reload,
     Dash,
+    Hit,   ///< 被弾リアクション（敵）。
+    Down,  ///< WEAK・大ダウン（敵）。
+    Death, ///< 死亡（敵）。
     Count,
 };
 
@@ -44,6 +48,10 @@ struct AnimatorParameters {
     bool attackTrigger = false; ///< 攻撃開始の瞬間。
     bool isAttacking = false;   ///< 攻撃の予備動作中か。
     bool isDashing = false;     ///< ダッシュ中か。
+    bool hitTrigger = false;    ///< 被弾した瞬間（敵）。
+    bool isHitReacting = false; ///< 被弾リアクション中か（敵）。
+    bool isDown = false;        ///< ダウン中か（敵）。
+    bool isDead = false;        ///< 死亡しているか（敵）。
 };
 
 /// @brief アニメーターの評価結果。
@@ -74,7 +82,8 @@ struct AnimatorDecision {
 /// @brief セレクタ／シーケンス／条件ノードでステートを選ぶアニメーター。
 /// @details ツリーは固定ノード配列で持ち、毎フレームの確保はしない。
 ///          優先順位は上から順に
-///          回避 ＞ ジャンプ ＞ 攻撃 ＞ 空中保持 ＞ ダッシュ ＞ 移動 ＞ 待機。
+///          死亡 ＞ ダウン ＞ 被弾 ＞ 回避 ＞ ジャンプ ＞ 攻撃 ＞
+///          空中保持 ＞ ダッシュ ＞ 移動 ＞ 待機。
 ///          照準（Aim）は上半身レイヤーとして並行に評価する。
 ///          遷移条件のしきい値・有効無効・ブレンド・再生速度・ループは
 ///          設定（CharacterAnimatorTuning）で変えられ、実行中に反映される。

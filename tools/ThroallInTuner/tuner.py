@@ -226,6 +226,10 @@ def guess_animation_slot(filename, target="player"):
     """
     text = re.sub(r"[^a-z]", "", str(filename or "").lower())
     rules = (
+        ("death", ("death", "die", "dying", "dead")),
+        ("down", ("down", "knockdown", "falldown")),
+        ("hit", ("hitreaction", "hitreact", "flinch", "hurt",
+                 "damage", "stagger", "impact")),
         ("reload", ("reload", "reloading", "magazine")),
         ("coinThrow", ("coin", "toss", "throwcoin")),
         ("shoot", ("shoot", "shooting", "fire", "firing")),
@@ -234,21 +238,22 @@ def guess_animation_slot(filename, target="player"):
         ("jump", ("jump", "leap", "falling", "fall")),
         ("aim", ("aim", "aiming", "rifle", "pistol", "gun")),
         ("attack", ("attack", "punch", "kick", "slash", "swing",
-                    "hit", "strike", "melee")),
+                    "strike", "melee")),
         ("move", ("walk", "walking", "run", "running", "jog",
                   "jogging", "move", "locomotion", "strafe")),
         ("idle", ("idle", "stand", "standing", "breathing", "wait")),
     )
     valid = (("idle", "move", "jump", "dodge", "aim", "shoot",
               "coinThrow", "reload", "dash")
-             if target == "player" else ("idle", "move", "attack"))
+             if target == "player" else ("idle", "move", "attack",
+                                          "hit", "down", "death"))
     for slot, keywords in rules:
         if slot not in valid:
             continue
         if any(keyword in text for keyword in keywords):
             return slot
     # 敵で aim 系の名前が来たら攻撃として扱う。
-    if target == "enemy" and any(
+    if target.startswith("enemy") and any(
             keyword in text for keyword in
             ("aim", "shoot", "shooting", "gun", "fire")):
         return "attack"
@@ -267,6 +272,7 @@ def _character_animator(blend):
         "moveInputThreshold": 0.01,
         "dodgeEnabled": True, "jumpEnabled": True, "aimEnabled": True,
         "attackEnabled": True, "moveEnabled": True, "dashEnabled": True,
+        "hitEnabled": True, "downEnabled": True, "deathEnabled": True,
         "states": {
             "idle": _animator_state(blend, True),
             "move": _animator_state(blend, True),
@@ -278,7 +284,32 @@ def _character_animator(blend):
             "coinThrow": _animator_state(0.08 if blend else 0.0, False),
             "reload": _animator_state(0.12 if blend else 0.0, False),
             "dash": _animator_state(0.12 if blend else 0.0, True),
+            "hit": _animator_state(0.08 if blend else 0.0, False),
+            "down": _animator_state(0.18 if blend else 0.0, True),
+            "death": _animator_state(0.12 if blend else 0.0, False),
         },
+    }
+
+
+def _enemy_type(scale, hit_points, move_speed, attack_damage,
+                attack_cooldown, capsule_radius, capsule_height):
+    """敵1種類分の既定値。モデルとアニメーションは空欄＝敵共通を使う。"""
+    return {
+        "scale": scale, "offset": _vec(), "hitPoints": hit_points,
+        "moveSpeed": move_speed, "attackDamage": attack_damage,
+        "attackCooldownSeconds": attack_cooldown,
+        "capsuleRadius": capsule_radius,
+        "capsuleHeight": capsule_height,
+        "capsuleAutoFit": True,
+        "modelPath": "", "modelSourcePath": "", "texturePaths": [],
+        "yawOffsetDegrees": 0.0,
+        "animations": {
+            "idle": _animation("", 0.0), "move": _animation("", 0.0),
+            "attack": _animation("", 0.0), "hit": _animation("", 0.0),
+            "down": _animation("", 0.0), "death": _animation("", 0.0),
+        },
+        "springBones": {"enabled": True, "unitScale": 100.0,
+                        "chains": []},
     }
 
 
@@ -296,6 +327,7 @@ def default_config():
             "jumpVelocity": 10.5,
             "dashSpeedScale": 1.55,
             "aimUpperYawOffsetDegrees": 0.0,
+            "aimUpperPitchOffsetDegrees": 0.0,
             "aimUpperPitchScale": 0.55,
             "aimUpperTwistLimitDegrees": 60.0,
             "maxHitPoints": 100.0,
@@ -330,29 +362,22 @@ def default_config():
                 "idle": _animation("assets/models/NX_idle.mv1", 0.0),
                 "move": _animation("assets/models/NX_move2.mv1", 0.0),
                 "attack": _animation("assets/models/NX_attack.mv1", 0.0),
+                "hit": _animation("", 0.0),
+                "down": _animation("", 0.0),
+                "death": _animation("", 0.0),
             },
             "types": {
-                "melee": {
-                    "scale": 0.024, "offset": _vec(), "hitPoints": 70.0,
-                    "moveSpeed": 4.7, "attackDamage": 12.0,
-                    "attackCooldownSeconds": 1.35,
-                    "capsuleRadius": 0.45, "capsuleHeight": 1.85,
-                    "capsuleAutoFit": True,
-                },
-                "shooter": {
-                    "scale": 0.025, "offset": _vec(), "hitPoints": 85.0,
-                    "moveSpeed": 3.4, "attackDamage": 10.0,
-                    "attackCooldownSeconds": 2.2,
-                    "capsuleRadius": 0.45, "capsuleHeight": 1.85,
-                    "capsuleAutoFit": True,
-                },
-                "heavy": {
-                    "scale": 0.037, "offset": _vec(), "hitPoints": 280.0,
-                    "moveSpeed": 2.3, "attackDamage": 26.0,
-                    "attackCooldownSeconds": 2.0,
-                    "capsuleRadius": 0.75, "capsuleHeight": 2.7,
-                    "capsuleAutoFit": True,
-                },
+                "melee": _enemy_type(0.024, 70.0, 4.7, 12.0, 1.35,
+                                     0.45, 1.85),
+                "shooter": _enemy_type(0.025, 85.0, 3.4, 10.0, 2.2,
+                                       0.45, 1.85),
+                "heavy": _enemy_type(0.037, 280.0, 2.3, 26.0, 2.0,
+                                     0.75, 2.7),
+                # 盾は近接、ボスは大型を土台にする従来挙動に合わせる。
+                "shield": _enemy_type(0.024, 70.0, 4.7, 12.0, 1.35,
+                                      0.45, 1.85),
+                "boss": _enemy_type(0.037, 280.0, 2.3, 26.0, 2.0,
+                                    0.75, 2.7),
             },
         },
         "gun": {
@@ -553,6 +578,13 @@ def default_config():
             # 敵は従来ブレンド無しで切り替えていたため0にする。
             "player": _character_animator(0.139),
             "enemy": _character_animator(0.0),
+            "enemyTypes": {
+                "melee": _character_animator(0.0),
+                "shooter": _character_animator(0.0),
+                "heavy": _character_animator(0.0),
+                "shield": _character_animator(0.0),
+                "boss": _character_animator(0.0),
+            },
             # ブレンド確認（アニメーションプレビュー中だけ有効）。
             "blendPreview": {
                 "enabled": False, "target": "player",
@@ -702,6 +734,37 @@ def merge_defaults(loaded, defaults):
     if loaded is None:
         return copy.deepcopy(defaults)
     return loaded
+
+
+def migrate_enemy_types(loaded, config):
+    """盾・ボスの種類別項目が無い旧設定を、従来の土台から移行する。
+
+    盾は近接、ボスは大型の設定をそのまま使っていたため、数値だけを
+    継ぐ。モデル欄は空欄のままにして敵共通モデルへのフォールバックを
+    保つ。種類別アニメーターが無い場合は敵共通アニメーターを継ぐ。
+    """
+    changed = False
+    try:
+        loaded_types = loaded.get("enemy", {}).get("types", {})
+        types = config["enemy"]["types"]
+        for key, base_key in (("shield", "melee"), ("boss", "heavy")):
+            if key not in loaded_types and base_key in types:
+                for field in ("scale", "offset", "hitPoints", "moveSpeed",
+                              "attackDamage", "attackCooldownSeconds",
+                              "capsuleRadius", "capsuleHeight",
+                              "capsuleAutoFit"):
+                    types[key][field] = copy.deepcopy(
+                        types[base_key][field])
+                changed = True
+        loaded_animator = loaded.get("animator", {})
+        if "enemyTypes" not in loaded_animator:
+            for key in config["animator"]["enemyTypes"]:
+                config["animator"]["enemyTypes"][key] = copy.deepcopy(
+                    config["animator"]["enemy"])
+            changed = True
+    except (AttributeError, KeyError, TypeError):
+        return False
+    return changed
 
 
 def migrate_legacy_scale_and_camera(config):
@@ -1953,6 +2016,9 @@ class TunerApp:
         self._number_row(params, "構え上半身の正面補正（度）",
                          ("player", "aimUpperYawOffsetDegrees"),
                          -90.0, 90.0, 1.0)
+        self._number_row(params, "構え上半身の上下補正（度）",
+                         ("player", "aimUpperPitchOffsetDegrees"),
+                         -90.0, 90.0, 1.0)
         self._number_row(params, "構え上半身の上下追従",
                          ("player", "aimUpperPitchScale"), 0.0, 1.0, 0.05)
         self._number_row(params, "構え上半身のねじれ上限（度）",
@@ -2055,9 +2121,10 @@ class TunerApp:
                 + (f" 経路: {path}" if path else ""))
 
     def _spring_apply(self, kind, indices, values=None, multipliers=None,
-                      strength=None, description=""):
+                      strength=None, description="", base=None):
         """複数チェーンへ一括適用する。Undo可能な1操作にする。"""
-        chains = self.config[kind]["springBones"].get("chains", [])
+        spring = self.get_value(base or (kind, "springBones")) or {}
+        chains = spring.get("chains", [])
         targets = [chains[i] for i in indices
                    if 0 <= i < len(chains) and isinstance(chains[i], dict)]
         if not targets:
@@ -2089,10 +2156,18 @@ class TunerApp:
         self.draw_preview(force=True)
         return len(targets)
 
-    def _spring_bones_section(self, parent, kind):
-        """揺れもの調整。一括・グループを中心に、個別は選択時のみ。"""
+    def _spring_bones_section(self, parent, kind, base=None):
+        """揺れもの調整。一括・グループを中心に、個別は選択時のみ。
+
+        kindは選択状態のキー、baseは設定上の場所。敵の種類別では
+        kind="enemy:melee"、base=("enemy","types","melee","springBones")
+        のように渡す。
+        """
+        self.spring_selected_index.setdefault(kind, 0)
+        self.spring_search_text.setdefault(kind, "")
+        self.spring_group_filter.setdefault(kind, "すべて")
         body = self._section(parent, "揺れもの（SpringBone）")
-        base = (kind, "springBones")
+        base = base or (kind, "springBones")
         spring = self.get_value(base) or {}
         chains = spring.get("chains", []) if isinstance(spring, dict) else []
         if not chains:
@@ -2125,7 +2200,8 @@ class TunerApp:
                 command=lambda name=preset_name, values=preset:
                     self._spring_apply(
                         kind, list(range(len(chains))), values=values,
-                        description=f"プリセット「{name}」")).pack(
+                        description=f"プリセット「{name}」",
+                        base=base)).pack(
                             side=tk.LEFT, padx=2)
         multiplier_vars = {}
         for key, label in (("stiffness", "硬さ×"), ("dragPower", "減衰×"),
@@ -2150,7 +2226,8 @@ class TunerApp:
                 kind, list(range(len(chains))),
                 multipliers={key: var.get()
                              for key, var in multiplier_vars.items()},
-                description="倍率")).pack(anchor=tk.W, pady=3)
+                description="倍率", base=base)).pack(
+                            anchor=tk.W, pady=3)
 
         # ---- グループ単位 ----
         ttk.Label(body, text="グループごとに調整",
@@ -2164,13 +2241,15 @@ class TunerApp:
                        command=lambda items=list(indices), name=group_name:
                            self._spring_apply(
                                kind, items, strength=0.8,
-                               description=f"グループ「{name}」弱く")).pack(
+                               description=f"グループ「{name}」弱く",
+                               base=base)).pack(
                                    side=tk.LEFT, padx=1)
             ttk.Button(row, text="強く",
                        command=lambda items=list(indices), name=group_name:
                            self._spring_apply(
                                kind, items, strength=1.25,
-                               description=f"グループ「{name}」強く")).pack(
+                               description=f"グループ「{name}」強く",
+                               base=base)).pack(
                                    side=tk.LEFT, padx=1)
             variable = tk.DoubleVar(value=1.0)
             value_label = ttk.Label(row, text="×1.00", width=7)
@@ -2185,7 +2264,8 @@ class TunerApp:
                        command=lambda items=list(indices), name=group_name,
                        var=variable: self._spring_apply(
                            kind, items, strength=var.get(),
-                           description=f"グループ「{name}」倍率")).pack(
+                           description=f"グループ「{name}」倍率",
+                           base=base)).pack(
                                side=tk.LEFT)
         self._note(body, "グループ倍率は、大きいほど揺れます"
                          "（硬さ・減衰は下がり、重力・角度制限は上がります）。")
@@ -2303,33 +2383,128 @@ class TunerApp:
         self._note(body, "ボーン名が変換後のMV1と一致しないチェーンは"
                          "ゲーム側で自動的に無効化されます。")
 
+    # 敵の種類キーと表示名。ゲーム側 EnemyType の並びと一致させる。
+    ENEMY_TYPE_LABELS = (
+        ("melee", "近接型"), ("shooter", "射撃型"), ("heavy", "大型"),
+        ("shield", "盾持ち"), ("boss", "ボス"),
+    )
+    ENEMY_ANIMATION_LABELS = (
+        ("idle", "待機（Idle）"), ("move", "移動（Move）"),
+        ("attack", "攻撃（Attack）"), ("hit", "被弾（Hit）"),
+        ("down", "ダウン（Down）"), ("death", "死亡（Death）"),
+    )
+
+    def attach_enemy_textures(self, type_key):
+        """種類別モデルへ後からテクスチャ画像を付ける。
+
+        画像はプロジェクトへ取り込んで相対パスを設定へ保存し、
+        ゲーム側で順にモデルのテクスチャ枠へ差し替える。
+        """
+        label = dict(self.ENEMY_TYPE_LABELS)[type_key]
+        base = ("enemy", "types", type_key)
+        model_value = str(self.get_value((*base, "modelPath")) or "")
+        if not model_value:
+            self.log(f"テクスチャ後入れ失敗（{label}）: 先に種類別"
+                     "モデルを選んでください。", "error")
+            messagebox.showerror(
+                "テクスチャを付ける",
+                f"先に{label}の種類別モデルを選んでください。")
+            return
+        chosen = filedialog.askopenfilenames(
+            parent=self.root, title=f"{label}へ付けるテクスチャ画像を選ぶ",
+            filetypes=[("画像", "*.png *.jpg *.jpeg *.bmp *.tga "
+                        "*.dds *.gif"), ("すべてのファイル", "*.*")])
+        if not chosen:
+            return
+        folder = (self.repository_root / "assets" / "models" /
+                  "imported" / "enemy_textures" / type_key)
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            relative_paths = []
+            for chosen_path in chosen:
+                source = Path(chosen_path)
+                safe_stem = re.sub(r"[^A-Za-z0-9_-]+", "_",
+                                   source.stem).strip("_") or "texture"
+                destination = folder / f"{safe_stem}{source.suffix.lower()}"
+                if source.resolve() != destination.resolve():
+                    shutil.copy2(source, destination)
+                relative_paths.append(self.to_relative_path(destination))
+        except OSError as error:
+            self.log(f"テクスチャを取り込めません（{label}）: {error}",
+                     "error")
+            messagebox.showerror("テクスチャを付ける",
+                                 f"取り込めませんでした。\n{error}")
+            return
+        self.set_value((*base, "texturePaths"), relative_paths)
+        if self.save_config(create_backup=False):
+            self.log(f"{label}へテクスチャ{len(relative_paths)}件を"
+                     "付けて保存しました。ゲーム再起動で反映されます。",
+                     "ok")
+        self.refresh_inspector()
+
     def _inspector_enemy(self, parent):
         self._model_preview_section(parent, "enemy")
-        model = self._section(parent, "Model")
+        model = self._section(parent, "Model（敵共通）")
+        self._note(model, "種類別モデルが空欄の敵は、この共通モデルと"
+                          "共通アニメーションを使います。種類ごとに"
+                          "差し替える場合は下の各種類の欄へ入れて"
+                          "ください。モデルとアニメーションの差し替えは"
+                          "ゲーム再起動で反映されます。")
         self._path_row(model, "敵共通モデル（.mv1 / .vrm）",
                        ("enemy", "modelPath"),
                        [("モデル", "*.mv1 *.vrm"), ("DxLibモデル", "*.mv1"),
                         ("VRoidモデル", "*.vrm"),
                         ("すべてのファイル", "*.*")],
                        source_path=("enemy", "modelSourcePath"),
-                       allow_fbx=True, allow_vrm=True)
+                       allow_fbx=True, allow_vrm=True, auto_save=True)
         self._number_row(model, "Yaw Offset（度）",
                          ("enemy", "yawOffsetDegrees"), -360.0, 360.0, 1.0)
-        for key, label in (("idle", "Idle"), ("move", "Move"),
-                           ("attack", "Attack")):
-            self._animation_rows(parent, label, ("enemy", "animations", key),
-                                 allow_zero_duration=True)
-        for key, label in (("melee", "近接型"), ("shooter", "射撃型"),
-                           ("heavy", "大型")):
-            body = self._section(parent, label)
+        for key, label in self.ENEMY_ANIMATION_LABELS:
+            self._animation_rows(
+                parent, f"敵共通 {label}", ("enemy", "animations", key),
+                allow_zero_duration=True)
+        for key, label in self.ENEMY_TYPE_LABELS:
+            body = self._section(parent, f"{label}（{key}）")
             base = ("enemy", "types", key)
-            self._number_row(body, "Scale", (*base, "scale"), 0.001, 1.0, 0.001)
+            self._path_row(
+                body, f"{label}モデル（.mv1 / .vrm、空欄は敵共通）",
+                (*base, "modelPath"),
+                [("モデル", "*.mv1 *.vrm"), ("DxLibモデル", "*.mv1"),
+                 ("VRoidモデル", "*.vrm"),
+                 ("すべてのファイル", "*.*")],
+                source_path=(*base, "modelSourcePath"),
+                allow_fbx=True, allow_vrm=True, auto_save=True,
+                attach_label=f"{label}モデル")
+            self._number_row(body, "Yaw Offset（度）",
+                             (*base, "yawOffsetDegrees"),
+                             -360.0, 360.0, 1.0)
+            texture_paths = self.get_value((*base, "texturePaths")) or []
+            self._note(body, "後入れテクスチャ: "
+                             + (", ".join(texture_paths)
+                                if texture_paths else "（なし）"))
+            texture_row = ttk.Frame(body, style="Panel.TFrame")
+            texture_row.pack(fill=tk.X, pady=1)
+            ttk.Button(
+                texture_row, text="テクスチャを付ける",
+                command=lambda key=key: self.attach_enemy_textures(
+                    key)).pack(side=tk.LEFT)
+            ttk.Button(
+                texture_row, text="テクスチャを外す",
+                command=lambda base=base: (
+                    self.set_value((*base, "texturePaths"), []),
+                    self.save_config(create_backup=False),
+                    self.refresh_inspector())).pack(side=tk.LEFT, padx=2)
+            self._number_row(body, "Scale", (*base, "scale"),
+                             0.001, 1.0, 0.001)
             self._vector_rows(body, "Position Offset", (*base, "offset"))
             self._number_row(body, "HP", (*base, "hitPoints"), 1, 10000, 1)
-            self._number_row(body, "移動速度", (*base, "moveSpeed"), 0, 30, 0.1)
-            self._number_row(body, "攻撃力", (*base, "attackDamage"), 0, 1000, 1)
+            self._number_row(body, "移動速度", (*base, "moveSpeed"),
+                             0, 30, 0.1)
+            self._number_row(body, "攻撃力", (*base, "attackDamage"),
+                             0, 1000, 1)
             self._number_row(body, "攻撃間隔（秒）",
-                             (*base, "attackCooldownSeconds"), 0.05, 10, 0.05)
+                             (*base, "attackCooldownSeconds"),
+                             0.05, 10, 0.05)
             self._number_row(body, "被弾カプセル半径",
                              (*base, "capsuleRadius"), 0.05, 3.0, 0.01)
             self._number_row(body, "被弾カプセル高さ",
@@ -2338,7 +2513,18 @@ class TunerApp:
                 body, "カプセルをモデル実寸から自動決定",
                 (*base, "capsuleAutoFit"))
             self._note(body, "自動決定が有効な間は、半径と高さの"
-                             "手動値は使われません。")
+                             "手動値は使われません。頭上表示もモデル"
+                             "実寸の頭頂へ追従します。")
+            self._note(body, f"{label}のアニメーション（空欄は敵共通を"
+                             "使います。被弾・ダウン・死亡が未設定なら"
+                             "従来どおりの見た目になります）")
+            for anim_key, anim_label in self.ENEMY_ANIMATION_LABELS:
+                self._animation_rows(
+                    parent, f"{label} {anim_label}",
+                    (*base, "animations", anim_key),
+                    allow_zero_duration=True)
+            self._spring_bones_section(
+                parent, f"enemy:{key}", base=(*base, "springBones"))
         behavior = self._section(parent, "攻撃権と間合い")
         self._number_row(behavior, "近接の同時攻撃上限",
                          ("enemy", "meleeAttackTokenLimit"), 1, 16, 1)
@@ -2358,13 +2544,16 @@ class TunerApp:
                          "アニメーションプレビューへ反映されます。")
         tree_lines = (
             "Selector（優先順位順）",
-            "  1. Sequence: 回避条件 -> Dodge",
-            "  2. Sequence: ジャンプ条件 -> Jump",
-            "  3. Sequence: 攻撃条件 -> Attack（敵）",
-            "  4. Sequence: 空中 -> 現在ステート保持",
-            "  5. Sequence: 接地＋ダッシュ中 -> Dash",
-            "  6. Sequence: 接地＋移動入力 -> Move",
-            "  7. Sequence: 常時 -> Idle",
+            "  1. Sequence: 死亡条件 -> Death（敵）",
+            "  2. Sequence: ダウン条件 -> Down（敵）",
+            "  3. Sequence: 被弾条件 -> Hit（敵）",
+            "  4. Sequence: 回避条件 -> Dodge",
+            "  5. Sequence: ジャンプ条件 -> Jump",
+            "  6. Sequence: 攻撃条件 -> Attack（敵）",
+            "  7. Sequence: 空中 -> 現在ステート保持",
+            "  8. Sequence: 接地＋ダッシュ中 -> Dash",
+            "  9. Sequence: 接地＋移動入力 -> Move",
+            "  10. Sequence: 常時 -> Idle",
             "並行: Reload > CoinThrow > Shoot > Aim（上半身）",
         )
         for line in tree_lines:
@@ -2393,6 +2582,8 @@ class TunerApp:
             ("coinThrow", "CoinThrow（コイン投げ）"),
             ("reload", "Reload（リロード）"),
             ("dash", "Dash（ダッシュ）"),
+            ("hit", "Hit（被弾・敵）"), ("down", "Down（ダウン・敵）"),
+            ("death", "Death（死亡・敵）"),
         )
         key_to_label = {key: label for key, label in state_choices}
 
@@ -2419,7 +2610,12 @@ class TunerApp:
 
         _choice_row(blend, "対象", (*blend_base, "target"),
                     {"player": "Player（プレイヤー）",
-                     "enemy": "Enemy（敵）"})
+                     "enemy": "Enemy（敵・近接型）",
+                     "enemy:melee": "Enemy 近接型",
+                     "enemy:shooter": "Enemy 射撃型",
+                     "enemy:heavy": "Enemy 大型",
+                     "enemy:shield": "Enemy 盾持ち",
+                     "enemy:boss": "Enemy ボス"})
         _choice_row(blend, "遷移元", (*blend_base, "fromState"),
                     key_to_label)
         _choice_row(blend, "遷移先", (*blend_base, "toState"),
@@ -2429,9 +2625,10 @@ class TunerApp:
         self._checkbox_row(
             blend, "遷移を繰り返し再生する（遷移先のブレンド時間で）",
             (*blend_base, "playTransition"))
-        self._note(blend, "敵はIdle／Move／Attackのみ対応です。"
-                          "上半身ステート（Aim等）は全身表示で"
-                          "確認します。")
+        self._note(blend, "敵はIdle／Move／Attack／Hit／Down／Deathに"
+                          "対応します。種類を選ぶと、その種類のモデルと"
+                          "アニメーター設定で確認できます。上半身"
+                          "ステート（Aim等）は全身表示で確認します。")
         self._note(body, "ルートモーションを有効にしたステートでは、"
                          "アニメーションの腰の移動量でキャラクターが"
                          "実際に動きます（コード側の移動は止まります）。"
@@ -2442,7 +2639,8 @@ class TunerApp:
         self._note(body, "プレビュー操作: WASD移動 / Spaceジャンプ / "
                          "X回避 / 右クリック構え / 左クリック射撃 / "
                          "F・中クリックコイン / Rリロード / "
-                         "Tabでプレイヤー・敵切替 / P一時停止 / Nコマ送り / "
+                         "Tabでプレイヤー・敵5種類切替 / 敵対象時H被弾・"
+                         "Jダウン・K死亡 / P一時停止 / Nコマ送り / "
                          "1〜4再生速度 / T位置リセット / 中ドラッグ・Q/Eカメラ / "
                          "ホイールズーム / F5再読み込み / Esc終了")
         state_labels = (
@@ -2453,6 +2651,8 @@ class TunerApp:
             ("coinThrow", "CoinThrow（コイン投げ・上半身）"),
             ("reload", "Reload（リロード・上半身）"),
             ("dash", "Dash（ダッシュ）"),
+            ("hit", "Hit（被弾・敵）"), ("down", "Down（ダウン・敵）"),
+            ("death", "Death（死亡・敵）"),
         )
         condition_labels = (
             ("dodgeEnabled", "回避条件を有効にする"),
@@ -2461,11 +2661,18 @@ class TunerApp:
             ("attackEnabled", "攻撃条件を有効にする"),
             ("moveEnabled", "移動条件を有効にする"),
             ("dashEnabled", "ダッシュ条件を有効にする"),
+            ("hitEnabled", "被弾条件を有効にする（敵）"),
+            ("downEnabled", "ダウン条件を有効にする（敵）"),
+            ("deathEnabled", "死亡条件を有効にする（敵）"),
         )
-        for target, target_label in (("player", "Player"),
-                                     ("enemy", "Enemy")):
+        animator_targets = (
+            (("animator", "player"), "Player"),
+            (("animator", "enemy"), "Enemy（敵共通・移行用）"),
+        ) + tuple(
+            (("animator", "enemyTypes", key), f"Enemy {label}")
+            for key, label in self.ENEMY_TYPE_LABELS)
+        for base, target_label in animator_targets:
             section = self._section(parent, f"Animator: {target_label}")
-            base = ("animator", target)
             self._number_row(section, "移動入力しきい値",
                              (*base, "moveInputThreshold"), 0.0, 1.0, 0.01)
             for key, label in condition_labels:
@@ -4196,8 +4403,25 @@ class TunerApp:
                 "yawOffset": config.get("yawOffsetDegrees", 0.0),
                 "animations": config.get("animations", {}),
             }
-        if kind == "enemy":
+        if kind == "enemy" or kind.startswith("enemy:"):
             config = self.config["enemy"]
+            if kind.startswith("enemy:"):
+                type_config = config.get("types", {}).get(
+                    kind.split(":", 1)[1], {})
+                if type_config.get("modelPath"):
+                    animations = dict(config.get("animations", {}))
+                    for anim_key, anim in type_config.get(
+                            "animations", {}).items():
+                        if isinstance(anim, dict) and anim.get("path"):
+                            animations[anim_key] = anim
+                    return {
+                        "path": type_config["modelPath"],
+                        "sourcePath": type_config.get(
+                            "modelSourcePath", ""),
+                        "yawOffset": type_config.get(
+                            "yawOffsetDegrees", 0.0),
+                        "animations": animations,
+                    }
             return {
                 "path": config["modelPath"],
                 "sourcePath": config.get("modelSourcePath", ""),
@@ -4271,7 +4495,8 @@ class TunerApp:
             f"{animation_time:.2f}", f"{info['yawOffset']:.1f}",
         ])
         digest = hashlib.sha256(key_source.encode("utf-8")).hexdigest()[:24]
-        return self.model_preview_cache_dir / f"{kind}_{digest}.png"
+        safe_kind = kind.replace(":", "_")
+        return self.model_preview_cache_dir / f"{safe_kind}_{digest}.png"
 
     def _generation_allowed(self, kind):
         return kind in self.model_generation_enabled
@@ -6175,7 +6400,7 @@ class TunerApp:
             canvas.create_text(px, py - 14, text=str(index + 1),
                                fill="#ffc4b0", font=("Yu Gothic UI", 8))
 
-        # プレイヤー、敵3種、銃、コイン、カメラの模式表示。
+        # プレイヤー、敵5種、銃、コイン、カメラの模式表示。
         player_scale = self.config["player"]["scale"] / 0.024
         px, py = self._world_to_scene(0, -16)
         radius = max(4.0, 9.0 * player_scale)
@@ -6184,10 +6409,12 @@ class TunerApp:
         canvas.create_text(px, py + radius + 10, text="Player", fill="#c8fff2")
         for label, ex, ez, type_key in (
                 ("Melee", 6, 6, "melee"), ("Shooter", -6, 8, "shooter"),
-                ("Heavy", 0, 14, "heavy")):
+                ("Heavy", 0, 14, "heavy"), ("Shield", 11, 9, "shield"),
+                ("Boss", -11, 20, "boss")):
             ex_px, ez_py = self._world_to_scene(ex, ez)
             base_scale = {"melee": 0.024, "shooter": 0.025,
-                          "heavy": 0.037}[type_key]
+                          "heavy": 0.037, "shield": 0.024,
+                          "boss": 0.037}[type_key]
             enemy_radius = max(4.0, 9.0 *
                                self.config["enemy"]["types"][type_key]["scale"]
                                / base_scale)
@@ -6444,7 +6671,8 @@ class TunerApp:
 
     def _enemy_scene_position(self, type_key):
         bases = {"melee": (5.5, 1.2, -4.0), "shooter": (-5.5, 1.2, 9.0),
-                 "heavy": (0.0, 0.0, 20.0)}
+                 "heavy": (0.0, 0.0, 20.0), "shield": (11.0, 1.2, 9.0),
+                 "boss": (-11.0, 0.0, 20.0)}
         base = bases[type_key]
         offset = self.config["enemy"]["types"][type_key]["offset"]
         return (base[0] + offset["x"], base[1] + offset["y"],
@@ -6499,7 +6727,9 @@ class TunerApp:
             self.config["player"]["offset"] = {"x": x, "y": y, "z": z}
         elif pick[0] == "enemy":
             bases = {"melee": (6.0, 0.0, 6.0),
-                     "shooter": (-6.0, 0.0, 8.0), "heavy": (0.0, 0.0, 14.0)}
+                     "shooter": (-6.0, 0.0, 8.0), "heavy": (0.0, 0.0, 14.0),
+                     "shield": (11.0, 1.2, 9.0),
+                     "boss": (-11.0, 0.0, 20.0)}
             base = bases[pick[1]]
             self.config["enemy"]["types"][pick[1]]["offset"] = {
                 "x": x - base[0], "y": y - base[1], "z": z - base[2]}
@@ -6548,7 +6778,8 @@ class TunerApp:
         if self.scene_orbit_distance > 50:
             total_budget = int(total_budget * 0.6)
         weights = {"player": 1.0, "melee": 1.0, "shooter": 1.0,
-                   "heavy": 1.0, "gun": 0.5}
+                   "heavy": 1.0, "shield": 1.0, "boss": 1.0,
+                   "gun": 0.5}
         selected_key = {"player": "player", "gun": "gun"}.get(
             self.selected_node)
         if self.selected_node == "enemy":
@@ -6734,18 +6965,23 @@ class TunerApp:
 
         enemy_specs = (("melee", "Melee", (255, 95, 130), 1.85),
                        ("shooter", "Shooter", (80, 220, 255), 1.85),
-                       ("heavy", "Heavy", (255, 150, 60), 2.7))
+                       ("heavy", "Heavy", (255, 150, 60), 2.7),
+                       ("shield", "Shield", (255, 210, 80), 1.85),
+                       ("boss", "Boss", (255, 40, 160), 3.4))
         for type_key, label, color, body_height in enemy_specs:
             position = self._enemy_scene_position(type_key)
             base_scale = {"melee": 0.024, "shooter": 0.025,
-                          "heavy": 0.037}[type_key]
+                          "heavy": 0.037, "shield": 0.024,
+                          "boss": 0.037}[type_key]
             ratio = self.config["enemy"]["types"][type_key]["scale"] / base_scale
             if not self._scene_model_mesh(
-                    primitives, "enemy", position, body_height * ratio,
+                    primitives, f"enemy:{type_key}", position,
+                    body_height * ratio,
                     basis, width, height, ("enemy", type_key),
                     self._scene_model_budgets[type_key]) and \
                     not self._scene_model_billboard(
-                        primitives, "enemy", position, body_height * ratio,
+                        primitives, f"enemy:{type_key}", position,
+                        body_height * ratio,
                         basis, width, height, ("enemy", type_key)):
                 self._add_capsule_3d(primitives, position, 0.45 * ratio,
                                      body_height * ratio, color,
@@ -7818,12 +8054,17 @@ print('FBX_EMBED_OK ' + str(os.path.getsize(destination)), flush=True)
         dialog.grab_set()
         ttk.Label(dialog, text=f"{source.name} をどちらへ入れますか？"
                   ).pack(padx=12, pady=(12, 6), anchor=tk.W)
-        default = "enemy" if self.selected_node == "enemy" else "player"
+        default = (f"enemy:{self.selected_enemy_type}"
+                   if self.selected_node == "enemy" else "player")
         target_var = tk.StringVar(value=default)
-        ttk.Radiobutton(dialog, text="プレイヤー", value="player",
-                        variable=target_var).pack(padx=12, anchor=tk.W)
-        ttk.Radiobutton(dialog, text="敵（全タイプ共通）", value="enemy",
-                        variable=target_var).pack(padx=12, anchor=tk.W)
+        target_choices = (("player", "プレイヤー"),
+                          ("enemy", "敵（全タイプ共通）")) + tuple(
+            (f"enemy:{key}", f"敵 {label}")
+            for key, label in self.ENEMY_TYPE_LABELS)
+        for value, text in target_choices:
+            ttk.Radiobutton(dialog, text=text, value=value,
+                            variable=target_var).pack(
+                                padx=12, anchor=tk.W)
         ttk.Label(dialog, text="取り込み・揺れもの・大きさ・向き・足元は"
                                "自動で合わせ、Blenderがあれば変換も"
                                "バックグラウンドで自動実行します。"
@@ -7982,8 +8223,9 @@ print('FBX_EMBED_OK ' + str(os.path.getsize(destination)), flush=True)
         if not source.exists() or source.suffix.lower() != ".vrm":
             self.log(f"VRMファイルが見つかりません: {source}", "error")
             return False
-        if target not in ("player", "enemy"):
+        if target != "player" and not target.startswith("enemy"):
             target = "player"
+        base = self._target_base_path(target)
         self.vrm_job_cancelled = False
         self._set_vrm_status("取り込み中…", 5, running=True)
         stem = self._ascii_stem(source.stem)
@@ -8033,7 +8275,7 @@ print('FBX_EMBED_OK ' + str(os.path.getsize(destination)), flush=True)
                      "ごとのライセンス表記に従ってください。", "warning")
         # 揺れもの
         spring_chains = self._vrm_spring_bones(destination)
-        self.set_value((target, "springBones"),
+        self.set_value((*base, "springBones"),
                        {"enabled": True, "unitScale": 100.0,
                         "chains": spring_chains},
                        record_history=False)
@@ -8051,18 +8293,21 @@ print('FBX_EMBED_OK ' + str(os.path.getsize(destination)), flush=True)
         if not (0.3 <= height_m <= 4.0):
             height_m = 1.6
             min_y_m = 0.0
-        target_height = 1.7 if target == "player" else 1.85
+        target_height = (1.7 if target == "player"
+                         else 2.7 if target in ("enemy:heavy",
+                                                "enemy:boss")
+                         else 1.85)
         scale = target_height / (height_m * 100.0)
         foot_offset = -min_y_m * 100.0 * scale
         self._apply_vrm_transform(target, scale, foot_offset)
-        self.set_value((target, "modelSourcePath"), relative,
+        self.set_value((*base, "modelSourcePath"), relative,
                        record_history=False)
-        self.set_value((target, "modelPath"), relative,
+        self.set_value((*base, "modelPath"), relative,
                        record_history=False)
         # 既存アニメーションは別モデルの骨前提のため外す。
         # 空欄ならゲーム側は静止ポーズ＋上下動の代替表示になる。
         cleared = []
-        animations = self.get_value((target, "animations"))
+        animations = self.get_value((*base, "animations"))
         for key, value in list(animations.items()):
             if isinstance(value, dict) and value.get("path"):
                 cleared.append(value["path"])
@@ -8070,11 +8315,12 @@ print('FBX_EMBED_OK ' + str(os.path.getsize(destination)), flush=True)
         self.mark_dirty()
         self.push_history()
         self.save_config(create_backup=False)
-        self.select_node(target)
+        self.select_node("enemy" if target.startswith("enemy")
+                         else target)
         self.refresh_inspector()
         self.update_project_panel(relative, relative)
         self.draw_preview(force=True)
-        label = "プレイヤー" if target == "player" else "敵"
+        label = self._target_label(target)
         self.log(f"VRMを{label}へ入れて保存しました: {relative} "
                  f"(身長約{height_m:.2f}m → 高さ{target_height:.1f}m、"
                  f"scale={scale:.4f}、足元オフセット={foot_offset:.3f}m)",
@@ -8125,9 +8371,24 @@ print('FBX_EMBED_OK ' + str(os.path.getsize(destination)), flush=True)
                            record_history=False)
             self.set_value(("player", "yawOffsetDegrees"), 180.0,
                            record_history=False)
+        elif target.startswith("enemy:"):
+            # 種類別モデルはその種類だけ大きさ・足元・向きを合わせる。
+            key = target.split(":", 1)[1]
+            ratio = {"melee": 1.0, "shooter": 1.05, "heavy": 1.0,
+                     "shield": 1.0, "boss": 1.0}.get(key, 1.0)
+            base = ("enemy", "types", key)
+            self.set_value((*base, "scale"), round(scale * ratio, 6),
+                           record_history=False)
+            offset = dict(self.get_value((*base, "offset")))
+            offset["y"] = round(foot_offset * ratio, 4)
+            self.set_value((*base, "offset"), offset,
+                           record_history=False)
+            self.set_value((*base, "yawOffsetDegrees"), 180.0,
+                           record_history=False)
         else:
             for key, ratio in (("melee", 1.0), ("shooter", 1.05),
-                               ("heavy", 1.65)):
+                               ("heavy", 1.65), ("shield", 1.0),
+                               ("boss", 1.65)):
                 base = ("enemy", "types", key)
                 self.set_value((*base, "scale"),
                                round(scale * ratio, 6),
@@ -8881,8 +9142,8 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
     def _assign_vrm_mv1(self, job, mv1_path):
         target = job["target"]
         relative = self.to_relative_path(mv1_path)
-        self.set_value((target, "modelPath"), relative,
-                       record_history=False)
+        self.set_value((*self._target_base_path(target), "modelPath"),
+                       relative, record_history=False)
         # 変換後モデルの実測で大きさと足元を直す。
         bounds = self._measure_mv1_bounds(mv1_path)
         if bounds is not None and bounds["height"] > 0:
@@ -8933,7 +9194,7 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
     def _finish_vrm_pon_ire(self, job, success, message):
         self.vrm_job = None
         self.vrm_conversion_running = False
-        label = "プレイヤー" if job["target"] == "player" else "敵"
+        label = self._target_label(job["target"])
         if success:
             self._set_vrm_status(
                 f"完了: {label}として使えます。"
@@ -8961,17 +9222,43 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
         self.log("VRM変換のキャンセルを受け付けました。", "warning")
 
     def flip_vrm_yaw(self):
-        target = "enemy" if self.selected_node == "enemy" else "player"
-        path = (target, "yawOffsetDegrees")
+        if self.selected_node == "enemy":
+            # 種類別モデルが入っている種類は、その種類の向きを反転する。
+            type_base = ("enemy", "types", self.selected_enemy_type)
+            if self.get_value((*type_base, "modelPath")):
+                target = f"enemy:{self.selected_enemy_type}"
+            else:
+                target = "enemy"
+        else:
+            target = "player"
+        path = (*self._target_base_path(target), "yawOffsetDegrees")
         current = float(self.get_value(path) or 0.0)
         self.set_value(path, (current + 180.0) % 360.0)
         self.save_config(create_backup=False)
-        self.log(f"{'敵' if target == 'enemy' else 'プレイヤー'}の向きを"
+        self.log(f"{self._target_label(target)}の向きを"
                  "180°反転して保存しました。", "ok")
 
     # ------------------------------------------------------------------
     # Mixamoアニメーション取込（リターゲット）
     # ------------------------------------------------------------------
+    @staticmethod
+    def _target_base_path(target):
+        """割り当て先の名前をconfig上の場所へ変える。
+
+        "player" / "enemy"（共通）/ "enemy:melee"（種類別）。
+        """
+        if target.startswith("enemy:"):
+            return ("enemy", "types", target.split(":", 1)[1])
+        return (target,)
+
+    def _target_label(self, target):
+        if target == "player":
+            return "プレイヤー"
+        if target.startswith("enemy:"):
+            key = target.split(":", 1)[1]
+            return "敵" + dict(self.ENEMY_TYPE_LABELS).get(key, key)
+        return "敵（全タイプ共通）"
+
     MIXAMO_SLOT_LABELS = {
         "player": (("idle", "待機（Idle）"), ("move", "移動（Move）"),
                    ("jump", "ジャンプ（Jump）"),
@@ -8981,8 +9268,15 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
                    ("reload", "リロード（Reload）"),
                    ("dash", "ダッシュ（Dash）")),
         "enemy": (("idle", "待機（Idle）"), ("move", "移動（Move）"),
-                  ("attack", "攻撃（Attack）")),
+                  ("attack", "攻撃（Attack）"),
+                  ("hit", "被弾（Hit）"), ("down", "ダウン（Down）"),
+                  ("death", "死亡（Death）")),
     }
+
+    def _mixamo_slot_labels(self, target):
+        if target.startswith("enemy"):
+            return self.MIXAMO_SLOT_LABELS["enemy"]
+        return self.MIXAMO_SLOT_LABELS["player"]
 
     def choose_mixamo_animation(self):
         if self.vrm_job is not None:
@@ -9002,14 +9296,15 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
         dialog.grab_set()
         ttk.Label(dialog, text=f"{source.name} をどちらへ付けますか？"
                   ).pack(padx=12, pady=(12, 6), anchor=tk.W)
-        default = "enemy" if self.selected_node == "enemy" else "player"
+        default = (f"enemy:{self.selected_enemy_type}"
+                   if self.selected_node == "enemy" else "player")
         target_var = tk.StringVar(value=default)
         slot_var = tk.StringVar(value="")
         slot_combo = ttk.Combobox(dialog, textvariable=slot_var,
                                   state="readonly", width=24)
 
         def refresh_slots():
-            labels = self.MIXAMO_SLOT_LABELS[target_var.get()]
+            labels = self._mixamo_slot_labels(target_var.get())
             slot_combo.configure(values=[label for _key, label in labels])
             guessed = guess_animation_slot(source.stem, target_var.get())
             chosen_label = ""
@@ -9024,8 +9319,11 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
                       "ファイル名からスロットを推定できませんでした。"
                       "下から選んでください。"))
 
-        for value, text in (("player", "プレイヤー"),
-                            ("enemy", "敵（全タイプ共通）")):
+        target_choices = (("player", "プレイヤー"),
+                          ("enemy", "敵（全タイプ共通）")) + tuple(
+            (f"enemy:{key}", f"敵 {label}")
+            for key, label in self.ENEMY_TYPE_LABELS)
+        for value, text in target_choices:
             ttk.Radiobutton(dialog, text=text, value=value,
                             variable=target_var,
                             command=refresh_slots).pack(
@@ -9046,7 +9344,7 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
         def start():
             target = target_var.get()
             slot = ""
-            for key, label in self.MIXAMO_SLOT_LABELS[target]:
+            for key, label in self._mixamo_slot_labels(target):
                 if label == slot_var.get():
                     slot = key
             dialog.destroy()
@@ -9062,7 +9360,10 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
 
         MV1しか無い場合は (None, 理由) を返す。
         """
-        config = self.config.get(target, {})
+        config = self.get_value(self._target_base_path(target)) or {}
+        if target.startswith("enemy:") and not config.get("modelPath"):
+            # 種類別モデルが無ければ敵共通モデルのリグへ移す。
+            config = self.config.get("enemy", {})
         candidates = [config.get("modelSourcePath", ""),
                       config.get("modelPath", "")]
         for value in candidates:
@@ -9091,7 +9392,7 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
                                      "_shoot", "_cointhrow",
                                      "_reload")):
                             return found, ""
-        label = "プレイヤー" if target == "player" else "敵"
+        label = self._target_label(target)
         return None, (
             f"{label}モデルの元データ（VRM/FBX）が見つかりません。"
             "MV1だけではリグへ動きを移せません。先に「VRMを入れる」"
@@ -9107,10 +9408,10 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
         if not source.exists() or source.suffix.lower() != ".fbx":
             self.log(f"MixamoのFBXが見つかりません: {source}", "error")
             return False
-        if target not in ("player", "enemy"):
+        if target != "player" and not target.startswith("enemy"):
             target = "player"
         valid_slots = [key for key, _label
-                       in self.MIXAMO_SLOT_LABELS[target]]
+                       in self._mixamo_slot_labels(target)]
         if slot not in valid_slots:
             slot = guess_animation_slot(source.stem, target)
         if slot not in valid_slots:
@@ -9134,7 +9435,8 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
             return False
         stem = self._ascii_stem(source.stem)
         folder = (self.repository_root / "assets" / "models" /
-                  "imported" / f"{target}_animations")
+                  "imported" /
+                  f"{target.replace(':', '_')}_animations")
         try:
             folder.mkdir(parents=True, exist_ok=True)
             imported = folder / f"{stem}_mixamo.fbx"
@@ -9151,7 +9453,7 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
                "duration": 0.0, "root_motion_meters": 0.0}
         self.vrm_job = job
         self.vrm_job_cancelled = False
-        label = "プレイヤー" if target == "player" else "敵"
+        label = self._target_label(target)
         self._set_vrm_status(
             f"{label}の{slot}へリターゲット中"
             "（バックグラウンド）…", 15, running=True,
@@ -9207,7 +9509,7 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
     def _assign_mixamo_animation(self, job):
         target, slot = job["target"], job["slot"]
         relative = self.to_relative_path(job["mv1_path"])
-        base = (target, "animations", slot)
+        base = (*self._target_base_path(target), "animations", slot)
         self.set_value((*base, "path"), relative, record_history=False)
         if job["duration"] > 0:
             self.set_value((*base, "durationSeconds"),
@@ -9221,8 +9523,8 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
         self.save_config(create_backup=False)
         root_meters = float(job.get("root_motion_meters") or 0.0)
         if root_meters > 0.3:
-            label = "プレイヤー" if target == "player" else "敵"
-            if slot in ("dodge", "attack"):
+            label = self._target_label(target)
+            if slot in ("dodge", "attack", "hit", "death"):
                 self.log(
                     f"このアニメーションは水平に約{root_meters:.2f}m"
                     "移動します（In Placeではありません）。回避・攻撃は"
@@ -9240,7 +9542,8 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
                     "その場で動かしたい場合はIn Placeで"
                     "ダウンロードし直してください。"
                     "勝手には有効化していません。", "warning")
-        self.select_node(target)
+        self.select_node("enemy" if target.startswith("enemy")
+                         else target)
         self.refresh_inspector()
         self.draw_preview(force=True)
         self._finish_mixamo_animation(job, True, "")
@@ -9248,7 +9551,7 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
     def _finish_mixamo_animation(self, job, success, message):
         self.vrm_job = None
         self.vrm_conversion_running = False
-        label = "プレイヤー" if job["target"] == "player" else "敵"
+        label = self._target_label(job["target"])
         if success:
             self._set_vrm_status(
                 f"完了: {label}の{job['slot']}へ割り当て済み。"
@@ -9781,8 +10084,9 @@ print('MIXAMO_OK ' + str(os.path.getsize(destination)), flush=True)
         kind = model_path[0] if model_path else ""
         spring_chains = self._vrm_spring_bones(destination)
         if kind in ("player", "enemy"):
+            # 種類別モデルなら、その種類の揺れもの欄へ入れる。
             self.set_value(
-                (kind, "springBones"),
+                (*model_path[:-1], "springBones"),
                 {"enabled": True, "unitScale": 100.0,
                  "chains": spring_chains},
                 record_history=False)
@@ -9930,6 +10234,10 @@ print('MIXAMO_OK ' + str(os.path.getsize(destination)), flush=True)
                 loaded = json.loads(
                     self.config_path.read_text(encoding="utf-8-sig"))
                 self.config = merge_defaults(loaded, default_config())
+                if migrate_enemy_types(loaded, self.config):
+                    self.log("盾・ボスの種類別設定を従来の土台から"
+                             "移しました。保存すると設定へ残ります。",
+                             "ok")
                 if migrate_legacy_scale_and_camera(self.config):
                     self.log("旧既定値のモデル寸法とカメラを新しい既定値へ"
                              "移しました。保存すると設定へ残ります。", "ok")
@@ -10014,6 +10322,7 @@ print('MIXAMO_OK ' + str(os.path.getsize(destination)), flush=True)
             self.log(f"プリセットを読めません: {error}", "error")
             return
         self.config = merge_defaults(loaded, default_config())
+        migrate_enemy_types(loaded, self.config)
         self.mark_dirty()
         self.push_history()
         self.refresh_inspector()
