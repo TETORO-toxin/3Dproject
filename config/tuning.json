@@ -4759,7 +4759,15 @@
       "mouseHover": "",
       "mouseWheel": ""
     },
-    "keyIconHeightScale": 1.0
+    "keyIconHeightScale": 1.0,
+    "resultImages": {
+      "player": "",
+      "melee": "",
+      "shooter": "",
+      "heavy": "",
+      "shield": "",
+      "boss": ""
+    }
   },
   "title": {
     "logoPath": "",

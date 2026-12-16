@@ -658,6 +658,13 @@ KEY_ICON_KEYS = (
 )
 
 
+RESULT_IMAGE_KEYS = (
+    ("player", "プレイヤー"), ("melee", "近接型"),
+    ("shooter", "射撃型"), ("heavy", "大型"),
+    ("shield", "盾持ち"), ("boss", "ボス"),
+)
+
+
 def _ui_defaults():
     elements = {}
     for key, _label, _rect, accent in UI_ELEMENT_KEYS:
@@ -677,6 +684,7 @@ def _ui_defaults():
         "elements": elements,
         "keyIcons": {key: "" for key, _label in KEY_ICON_KEYS},
         "keyIconHeightScale": 1.0,
+        "resultImages": {key: "" for key, _label in RESULT_IMAGE_KEYS},
     }
 
 
@@ -1328,6 +1336,7 @@ class TunerApp:
             ("lights", "Lights"), ("spawn", "SpawnPoints"),
             ("waves", "Waves"), ("audio", "Audio"), ("effects", "Effects"),
             ("ui", "UI"), ("keyicons", "KeyIcons / キー表示画像"),
+            ("resultimages", "Result / リザルト画像"),
             ("title", "Title"), ("loading", "Loading"),
             ("shaders", "Shaders"), ("assets", "Assets"),
             ("build", "Build"), ("library", "Library / DxLib"),
@@ -1404,6 +1413,7 @@ class TunerApp:
             "effects": self._inspector_effects,
             "ui": self._inspector_ui,
             "keyicons": self._inspector_key_icons,
+            "resultimages": self._inspector_result_images,
             "title": self._inspector_title,
             "loading": self._inspector_loading,
             "assets": self._inspector_assets,
@@ -3309,6 +3319,89 @@ class TunerApp:
                 row, text="外す",
                 command=lambda icon_id=icon_id, label=label:
                     self.clear_key_icon(icon_id, label)).pack(
+                        side=tk.LEFT, padx=2)
+
+
+    def attach_result_image(self, image_id, label):
+        """リザルト画像を付ける。assets/ui/result へ取り込む。"""
+        try:
+            chosen = filedialog.askopenfilename(
+                parent=self.root, title=f"{label} の画像を選ぶ",
+                filetypes=[("画像", "*.png *.jpg *.jpeg *.bmp *.tga "
+                            "*.dds *.gif"), ("すべてのファイル", "*.*")])
+            if not chosen:
+                return
+            source = Path(chosen)
+            if not source.is_file():
+                self.log(f"リザルト画像の取り込み失敗: 見つかりません: "
+                         f"{chosen}", "error")
+                messagebox.showerror("リザルト画像",
+                                     f"見つかりません:\n{chosen}")
+                return
+            import_folder = (self.repository_root / "assets" / "ui" /
+                             "result")
+            import_folder.mkdir(parents=True, exist_ok=True)
+            safe_stem = re.sub(r"[^A-Za-z0-9_-]+", "_",
+                               source.stem).strip("_") or image_id
+            imported = import_folder / f"{image_id}_{safe_stem}" \
+                f"{source.suffix.lower()}"
+            if source.resolve() != imported.resolve():
+                shutil.copy2(source, imported)
+            relative = self.to_relative_path(imported)
+            self.config.setdefault("ui", {}).setdefault(
+                "resultImages", {})[image_id] = relative
+            self.mark_dirty()
+            self.push_history()
+            if self.save_config(create_backup=False):
+                self.log(f"リザルト画像を付けて保存しました: {label} = "
+                         f"{relative}。次回リザルト表示から反映されます"
+                         "（同じパスの中身だけ差し替えた場合は"
+                         "再起動してください）。", "ok")
+            else:
+                self.log("リザルト画像を付けましたが、保存に失敗"
+                         "しました。", "warning")
+            self.refresh_inspector()
+        except Exception as error:  # noqa: BLE001 - 無言失敗を防ぐ
+            self.log(f"リザルト画像の取り込み失敗: {error}", "error")
+            messagebox.showerror("リザルト画像",
+                                 f"付けられませんでした。\n{error}")
+
+    def clear_result_image(self, image_id, label):
+        """リザルト画像の設定を外す（取り込んだ画像自体は残す）。"""
+        self.config.setdefault("ui", {}).setdefault(
+            "resultImages", {})[image_id] = ""
+        self.mark_dirty()
+        self.push_history()
+        self.save_config(create_backup=False)
+        self.log(f"リザルト画像を外しました: {label}。"
+                 "プレースホルダ表示へ戻ります。", "ok")
+        self.refresh_inspector()
+
+    def _inspector_result_images(self, parent):
+        body = self._section(parent, "リザルト画面の画像")
+        self._note(body, "リザルト画面の左にプレイヤー画像、右に敵の"
+                         "種類ごとの画像を表示します。未設定の欄は"
+                         "プレースホルダ表示になります。選んだ画像は"
+                         "assets/ui/result へ取り込み、相対パスで"
+                         "保存します。変更は自動保存されます。")
+        images = self.config.get("ui", {}).get("resultImages") or {}
+        for image_id, label in RESULT_IMAGE_KEYS:
+            row = ttk.Frame(body, style="Panel.TFrame")
+            row.pack(fill=tk.X, pady=1)
+            ttk.Label(row, text=label, width=22).pack(side=tk.LEFT)
+            current = str(images.get(image_id) or "")
+            ttk.Label(row, text=current if current
+                      else "（プレースホルダ）").pack(
+                side=tk.LEFT, fill=tk.X, expand=True)
+            ttk.Button(
+                row, text="画像を付ける",
+                command=lambda image_id=image_id, label=label:
+                    self.attach_result_image(image_id, label)).pack(
+                        side=tk.LEFT)
+            ttk.Button(
+                row, text="外す",
+                command=lambda image_id=image_id, label=label:
+                    self.clear_result_image(image_id, label)).pack(
                         side=tk.LEFT, padx=2)
 
 

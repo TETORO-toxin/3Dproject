@@ -1022,4 +1022,258 @@ inline bool DrawKeyIcon(const TuningConfig* tuningConfig, int device,
     return true;
 }
 
+
+/// @brief リザルト画面の画像を枠いっぱいに切り取って描く。
+/// @details 未設定・読込失敗ならfalseを返し、呼び出し側が
+///          プレースホルダを描く。縦横比は保ち、はみ出す側を切る。
+inline bool DrawResultImage(const TuningConfig* tuningConfig,
+                            const char* imageId, int x, int y, int width,
+                            int height, int alpha)
+{
+    if (tuningConfig == nullptr || imageId == nullptr || width <= 0 ||
+        height <= 0 || alpha <= 0) {
+        return false;
+    }
+    const auto& paths = tuningConfig->GetValues().ui.resultImagePaths;
+    const auto found = paths.find(imageId);
+    if (found == paths.end() || found->second.empty()) {
+        return false;
+    }
+    const std::string resolved =
+        tuningConfig->ResolveAssetPath(found->second);
+    auto& cache = detail::KeyIconCache();
+    auto cached = cache.find(resolved);
+    if (cached == cache.end()) {
+        detail::KeyIconGraph graph;
+        graph.handle = LoadGraph(resolved.c_str());
+        if (graph.handle != -1) {
+            GetGraphSize(graph.handle, &graph.width, &graph.height);
+            if (graph.width <= 0 || graph.height <= 0) {
+                DeleteGraph(graph.handle);
+                graph = {};
+            }
+        }
+        cached = cache.emplace(resolved, graph).first;
+    }
+    const detail::KeyIconGraph graph = cached->second;
+    if (graph.handle == -1) {
+        return false;
+    }
+    // 枠と画像の縦横比を比べ、はみ出す側の中央を切り取る。
+    int sourceX = 0;
+    int sourceY = 0;
+    int sourceWidth = graph.width;
+    int sourceHeight = graph.height;
+    const float frameRate =
+        static_cast<float>(width) / static_cast<float>(height);
+    const float imageRate = static_cast<float>(graph.width) /
+                            static_cast<float>(graph.height);
+    if (imageRate > frameRate) {
+        sourceWidth = std::max(
+            1, static_cast<int>(graph.height * frameRate + 0.5f));
+        sourceX = (graph.width - sourceWidth) / 2;
+    } else {
+        sourceHeight = std::max(
+            1, static_cast<int>(graph.width / frameRate + 0.5f));
+        sourceY = (graph.height - sourceHeight) / 2;
+    }
+    int left = x;
+    int top = y;
+    int right = x + width;
+    int bottom = y + height;
+    detail::TransformPoint(left, top);
+    detail::TransformPoint(right, bottom);
+    detail::SetAlpha(detail::TransformAlpha(alpha));
+    DrawRectExtendGraph(left, top, right, bottom, sourceX, sourceY,
+                        sourceWidth, sourceHeight, graph.handle, TRUE);
+    detail::ResetBlend();
+    return true;
+}
+
+namespace detail {
+
+/// @brief ランク文字1画分の線分（文字座標系。x -0.5〜0.5、y -0.7〜0.7）。
+struct RankStroke {
+    float x1;
+    float y1;
+    float x2;
+    float y2;
+};
+
+/// @brief ランク文字の画。太い線分の集まりで立体文字を作る。
+inline const RankStroke* RankStrokesFor(char rank, int& strokeCount)
+{
+    static const RankStroke kS[] = {
+        {0.34f, 0.52f, -0.16f, 0.64f}, {-0.16f, 0.64f, -0.38f, 0.36f},
+        {-0.38f, 0.36f, -0.18f, 0.10f}, {-0.18f, 0.10f, 0.24f, -0.02f},
+        {0.24f, -0.02f, 0.38f, -0.30f}, {0.38f, -0.30f, 0.14f, -0.60f},
+        {0.14f, -0.60f, -0.34f, -0.52f},
+    };
+    static const RankStroke kA[] = {
+        {-0.42f, -0.64f, -0.04f, 0.66f}, {-0.04f, 0.66f, 0.34f, -0.64f},
+        {-0.24f, -0.08f, 0.16f, -0.08f},
+    };
+    static const RankStroke kB[] = {
+        {-0.34f, -0.64f, -0.34f, 0.64f}, {-0.34f, 0.64f, 0.14f, 0.64f},
+        {0.14f, 0.64f, 0.34f, 0.38f},   {0.34f, 0.38f, 0.14f, 0.12f},
+        {0.14f, 0.12f, -0.34f, 0.12f},  {-0.34f, 0.12f, 0.20f, 0.12f},
+        {0.20f, 0.12f, 0.40f, -0.18f},  {0.40f, -0.18f, 0.18f, -0.64f},
+        {0.18f, -0.64f, -0.34f, -0.64f},
+    };
+    static const RankStroke kC[] = {
+        {0.36f, 0.48f, 0.02f, 0.66f},   {0.02f, 0.66f, -0.34f, 0.42f},
+        {-0.34f, 0.42f, -0.38f, -0.30f}, {-0.38f, -0.30f, -0.02f, -0.62f},
+        {-0.02f, -0.62f, 0.36f, -0.48f},
+    };
+    static const RankStroke kD[] = {
+        {-0.34f, -0.64f, -0.34f, 0.64f}, {-0.34f, 0.64f, 0.08f, 0.64f},
+        {0.08f, 0.64f, 0.40f, 0.24f},   {0.40f, 0.24f, 0.40f, -0.24f},
+        {0.40f, -0.24f, 0.08f, -0.64f}, {0.08f, -0.64f, -0.34f, -0.64f},
+    };
+    switch (rank) {
+    case 'S':
+        strokeCount = static_cast<int>(sizeof(kS) / sizeof(kS[0]));
+        return kS;
+    case 'A':
+        strokeCount = static_cast<int>(sizeof(kA) / sizeof(kA[0]));
+        return kA;
+    case 'B':
+        strokeCount = static_cast<int>(sizeof(kB) / sizeof(kB[0]));
+        return kB;
+    case 'C':
+        strokeCount = static_cast<int>(sizeof(kC) / sizeof(kC[0]));
+        return kC;
+    default:
+        strokeCount = static_cast<int>(sizeof(kD) / sizeof(kD[0]));
+        return kD;
+    }
+}
+
+} // namespace detail
+
+/// @brief ランク文字をコード生成の立体文字として描く。
+/// @details 太い画を奥へ押し出した形状を投影する。外部モデルは使わない。
+/// @param size 文字の高さの目安（ピクセル）。
+/// @param rotationY 横回転（ラジアン）。登場時は斜めから正面へ戻す。
+/// @param squashY 縦のつぶれ倍率。1で通常、登場時に少しだけ変える。
+inline void DrawRankGlyph3D(char rank, int centerX, int centerY, int size,
+                            unsigned int frontColor,
+                            unsigned int sideColor, int alpha,
+                            float rotationY, float squashY)
+{
+    if (size <= 0 || alpha <= 0) {
+        return;
+    }
+    int strokeCount = 0;
+    const detail::RankStroke* strokes =
+        detail::RankStrokesFor(rank, strokeCount);
+    const float halfStroke = 0.115f;  ///< 画の太さの半分（文字座標系）。
+    const float depth = 0.30f;        ///< 押し出しの奥行き。
+    const float cosY = std::cos(rotationY);
+    const float sinY = std::sin(rotationY);
+    const float tiltX = 0.07f; ///< 上から少し見下ろす固定の傾き。
+    const float cosX = std::cos(tiltX);
+    const float sinX = std::sin(tiltX);
+
+    struct Projected {
+        float x;
+        float y;
+    };
+    const auto project = [&](float x, float y, float z) {
+        const float rotatedX = x * cosY + z * sinY;
+        const float rotatedZ = -x * sinY + z * cosY;
+        const float scaledY = y * squashY;
+        const float rotatedY = scaledY * cosX - rotatedZ * sinX;
+        const float viewZ = scaledY * sinX + rotatedZ * cosX;
+        const float perspective = 1.0f / (1.0f + viewZ * 0.22f);
+        return Projected{
+            static_cast<float>(centerX) +
+                rotatedX * static_cast<float>(size) * perspective,
+            static_cast<float>(centerY) -
+                rotatedY * static_cast<float>(size) * perspective};
+    };
+    const auto drawQuad = [&](const Projected& a, const Projected& b,
+                              const Projected& c, const Projected& d,
+                              unsigned int color, int quadAlpha) {
+        int ax = static_cast<int>(std::round(a.x));
+        int ay = static_cast<int>(std::round(a.y));
+        int bx = static_cast<int>(std::round(b.x));
+        int by = static_cast<int>(std::round(b.y));
+        int cx = static_cast<int>(std::round(c.x));
+        int cy = static_cast<int>(std::round(c.y));
+        int dx = static_cast<int>(std::round(d.x));
+        int dy = static_cast<int>(std::round(d.y));
+        detail::TransformPoint(ax, ay);
+        detail::TransformPoint(bx, by);
+        detail::TransformPoint(cx, cy);
+        detail::TransformPoint(dx, dy);
+        detail::SetAlpha(detail::TransformAlpha(quadAlpha));
+        DrawTriangleAA(static_cast<float>(ax), static_cast<float>(ay),
+                       static_cast<float>(bx), static_cast<float>(by),
+                       static_cast<float>(cx), static_cast<float>(cy),
+                       color, TRUE);
+        DrawTriangleAA(static_cast<float>(ax), static_cast<float>(ay),
+                       static_cast<float>(cx), static_cast<float>(cy),
+                       static_cast<float>(dx), static_cast<float>(dy),
+                       color, TRUE);
+        detail::ResetBlend();
+    };
+
+    // 奥面と側面を先に描き、前面で仕上げる。
+    for (int pass = 0; pass < 2; ++pass) {
+        for (int i = 0; i < strokeCount; ++i) {
+            const detail::RankStroke& stroke = strokes[i];
+            const float dx = stroke.x2 - stroke.x1;
+            const float dy = stroke.y2 - stroke.y1;
+            const float length = std::sqrt(dx * dx + dy * dy);
+            if (length < 0.0001f) {
+                continue;
+            }
+            const float normalX = -dy / length * halfStroke;
+            const float normalY = dx / length * halfStroke;
+            const float cornerX[4] = {stroke.x1 + normalX,
+                                      stroke.x2 + normalX,
+                                      stroke.x2 - normalX,
+                                      stroke.x1 - normalX};
+            const float cornerY[4] = {stroke.y1 + normalY,
+                                      stroke.y2 + normalY,
+                                      stroke.y2 - normalY,
+                                      stroke.y1 - normalY};
+            if (pass == 0) {
+                // 側面4枚。回転で見える側だけが実質残る。
+                for (int edge = 0; edge < 4; ++edge) {
+                    const int next = (edge + 1) % 4;
+                    drawQuad(project(cornerX[edge], cornerY[edge], 0.0f),
+                             project(cornerX[next], cornerY[next], 0.0f),
+                             project(cornerX[next], cornerY[next], depth),
+                             project(cornerX[edge], cornerY[edge], depth),
+                             sideColor, alpha);
+                }
+            } else {
+                drawQuad(project(cornerX[0], cornerY[0], 0.0f),
+                         project(cornerX[1], cornerY[1], 0.0f),
+                         project(cornerX[2], cornerY[2], 0.0f),
+                         project(cornerX[3], cornerY[3], 0.0f),
+                         frontColor, alpha);
+                // 前面の上側へ細い光を重ね、立体感を出す。
+                const float highlight = 0.35f;
+                drawQuad(
+                    project(cornerX[0], cornerY[0], -0.01f),
+                    project(cornerX[1], cornerY[1], -0.01f),
+                    project(cornerX[1] + (cornerX[2] - cornerX[1]) *
+                                             highlight,
+                            cornerY[1] + (cornerY[2] - cornerY[1]) *
+                                             highlight,
+                            -0.01f),
+                    project(cornerX[0] + (cornerX[3] - cornerX[0]) *
+                                             highlight,
+                            cornerY[0] + (cornerY[3] - cornerY[0]) *
+                                             highlight,
+                            -0.01f),
+                    GetColor(255, 246, 220), alpha * 70 / 255);
+            }
+        }
+    }
+}
+
 } // namespace UiDraw
