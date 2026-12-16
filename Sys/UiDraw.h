@@ -15,6 +15,7 @@
 #include <cstring>
 #include <map>
 #include <string>
+#include <vector>
 
 #include "DxLib.h"
 #include "TuningConfig.h"
@@ -1092,67 +1093,541 @@ inline bool DrawResultImage(const TuningConfig* tuningConfig,
 
 namespace detail {
 
-/// @brief ランク文字1画分の線分（文字座標系。x -0.5〜0.5、y -0.7〜0.7）。
-struct RankStroke {
-    float x1;
-    float y1;
-    float x2;
-    float y2;
+/// @brief ランク文字の輪郭点（文字座標系。x -0.5〜0.5、y -0.7〜0.7）。
+struct RankPoint {
+    float x;
+    float y;
 };
 
-/// @brief ランク文字の画。太い線分の集まりで立体文字を作る。
-inline const RankStroke* RankStrokesFor(char rank, int& strokeCount)
+/// @brief 輪郭を押し出したランク文字の形状。初回だけ生成して使い回す。
+struct RankGlyphShape {
+    std::vector<RankPoint> points;      ///< 輪郭点（外形と穴を連結）。
+    std::vector<RankPoint> bevelPoints; ///< 前面側へ寄せた面取り用の輪郭点。
+    std::vector<std::array<int, 2>> contours; ///< 輪郭ごとの開始位置と点数。
+    std::vector<std::array<int, 3>> triangles; ///< 前面・背面の三角形分割。
+};
+
+inline RankPoint RankSub(const RankPoint& a, const RankPoint& b)
 {
-    static const RankStroke kS[] = {
-        {0.34f, 0.52f, -0.16f, 0.64f}, {-0.16f, 0.64f, -0.38f, 0.36f},
-        {-0.38f, 0.36f, -0.18f, 0.10f}, {-0.18f, 0.10f, 0.24f, -0.02f},
-        {0.24f, -0.02f, 0.38f, -0.30f}, {0.38f, -0.30f, 0.14f, -0.60f},
-        {0.14f, -0.60f, -0.34f, -0.52f},
+    return RankPoint{a.x - b.x, a.y - b.y};
+}
+
+inline float RankCross(const RankPoint& a, const RankPoint& b)
+{
+    return a.x * b.y - a.y * b.x;
+}
+
+inline float RankLength(const RankPoint& a)
+{
+    return std::sqrt(a.x * a.x + a.y * a.y);
+}
+
+/// @brief 3次ベジェ曲線を輪郭へ追加する。始点は既存の末尾と重なるため省く。
+inline void AppendRankCubic(std::vector<RankPoint>& contour,
+                            const RankPoint& p0, const RankPoint& p1,
+                            const RankPoint& p2, const RankPoint& p3,
+                            int segments)
+{
+    for (int i = 0; i <= segments; ++i) {
+        if (i == 0 && !contour.empty()) {
+            continue;
+        }
+        const float t = static_cast<float>(i) / static_cast<float>(segments);
+        const float u = 1.0f - t;
+        contour.push_back(RankPoint{
+            u * u * u * p0.x + 3.0f * u * u * t * p1.x +
+                3.0f * u * t * t * p2.x + t * t * t * p3.x,
+            u * u * u * p0.y + 3.0f * u * u * t * p1.y +
+                3.0f * u * t * t * p2.y + t * t * t * p3.y});
+    }
+}
+
+/// @brief 楕円弧を輪郭へ追加する。角度は度で、始点の重なりは省く。
+inline void AppendRankArc(std::vector<RankPoint>& contour, float centerX,
+                          float centerY, float radiusX, float radiusY,
+                          float startDegrees, float endDegrees, int segments)
+{
+    const float kPi = 3.14159265f;
+    for (int i = 0; i <= segments; ++i) {
+        if (i == 0 && !contour.empty()) {
+            continue;
+        }
+        const float degrees = startDegrees + (endDegrees - startDegrees) *
+                                                 static_cast<float>(i) /
+                                                 static_cast<float>(segments);
+        const float radians = degrees * kPi / 180.0f;
+        contour.push_back(
+            RankPoint{centerX + radiusX * std::cos(radians),
+                      centerY + radiusY * std::sin(radians)});
+    }
+}
+
+/// @brief 中心線の両側へ幅を持たせた輪郭を作る。SとCの曲線用。
+/// @details 中心線はベジェで滑らかにし、法線方向へずらすため、
+///          矩形の組み合わせにはならず曲線のまま押し出せる。
+inline std::vector<RankPoint> RankRibbonOutline(
+    const std::vector<RankPoint>& centerLine, float halfWidth)
+{
+    std::vector<RankPoint> outline;
+    const int count = static_cast<int>(centerLine.size());
+    outline.reserve(static_cast<std::size_t>(count) * 2);
+    for (int side = 0; side < 2; ++side) {
+        for (int step = 0; step < count; ++step) {
+            const int index = side == 0 ? step : count - 1 - step;
+            const RankPoint& point = centerLine[static_cast<std::size_t>(index)];
+            const RankPoint& before =
+                centerLine[static_cast<std::size_t>(std::max(0, index - 1))];
+            const RankPoint& after = centerLine[static_cast<std::size_t>(
+                std::min(count - 1, index + 1))];
+            RankPoint tangent = RankSub(after, before);
+            const float length = RankLength(tangent);
+            if (length < 0.0001f) {
+                tangent = RankPoint{1.0f, 0.0f};
+            } else {
+                tangent.x /= length;
+                tangent.y /= length;
+            }
+            const float sign = side == 0 ? 1.0f : -1.0f;
+            outline.push_back(RankPoint{
+                point.x - tangent.y * halfWidth * sign,
+                point.y + tangent.x * halfWidth * sign});
+        }
+    }
+    return outline;
+}
+
+inline float RankSignedArea(const std::vector<RankPoint>& contour)
+{
+    float area = 0.0f;
+    const int count = static_cast<int>(contour.size());
+    for (int i = 0; i < count; ++i) {
+        const RankPoint& a = contour[static_cast<std::size_t>(i)];
+        const RankPoint& b =
+            contour[static_cast<std::size_t>((i + 1) % count)];
+        area += a.x * b.y - b.x * a.y;
+    }
+    return area * 0.5f;
+}
+
+inline bool RankPointInPolygon(const RankPoint& point,
+                               const std::vector<RankPoint>& contour)
+{
+    bool inside = false;
+    const int count = static_cast<int>(contour.size());
+    for (int i = 0, j = count - 1; i < count; j = i++) {
+        const RankPoint& a = contour[static_cast<std::size_t>(i)];
+        const RankPoint& b = contour[static_cast<std::size_t>(j)];
+        if ((a.y > point.y) != (b.y > point.y)) {
+            const float crossX =
+                a.x + (point.y - a.y) / (b.y - a.y) * (b.x - a.x);
+            if (point.x < crossX) {
+                inside = !inside;
+            }
+        }
+    }
+    return inside;
+}
+
+/// @brief 線分同士が端点以外で交わるか。穴をつなぐ橋の可否判定用。
+inline bool RankSegmentsCross(const RankPoint& a, const RankPoint& b,
+                              const RankPoint& c, const RankPoint& d)
+{
+    const float eps = 0.00001f;
+    const auto coincident = [eps](const RankPoint& p, const RankPoint& q) {
+        return std::abs(p.x - q.x) < eps && std::abs(p.y - q.y) < eps;
     };
-    static const RankStroke kA[] = {
-        {-0.42f, -0.64f, -0.04f, 0.66f}, {-0.04f, 0.66f, 0.34f, -0.64f},
-        {-0.24f, -0.08f, 0.16f, -0.08f},
+    if (coincident(a, c) || coincident(a, d) || coincident(b, c) ||
+        coincident(b, d)) {
+        return false;
+    }
+    const float cross1 = RankCross(RankSub(b, a), RankSub(c, a));
+    const float cross2 = RankCross(RankSub(b, a), RankSub(d, a));
+    const float cross3 = RankCross(RankSub(d, c), RankSub(a, c));
+    const float cross4 = RankCross(RankSub(d, c), RankSub(b, c));
+    return ((cross1 > eps && cross2 < -eps) ||
+            (cross1 < -eps && cross2 > eps)) &&
+           ((cross3 > eps && cross4 < -eps) ||
+            (cross3 < -eps && cross4 > eps));
+}
+
+/// @brief 輪郭（外形＋穴）を三角形分割する。生成は初回だけ。
+inline std::vector<std::array<int, 3>> TriangulateRankGlyph(
+    const std::vector<std::vector<RankPoint>>& contours,
+    const std::vector<int>& contourStarts)
+{
+    // 穴は橋で外形へつなぎ、1つの多角形にしてから耳切りする。
+    std::vector<int> polygon;
+    const int outerCount = static_cast<int>(contours[0].size());
+    for (int i = 0; i < outerCount; ++i) {
+        polygon.push_back(contourStarts[0] + i);
+    }
+    const auto pointAt = [&](int globalIndex) {
+        int contourIndex = 0;
+        while (contourIndex + 1 < static_cast<int>(contours.size()) &&
+               globalIndex >= contourStarts[static_cast<std::size_t>(
+                                  contourIndex + 1)]) {
+            ++contourIndex;
+        }
+        return contours[static_cast<std::size_t>(contourIndex)]
+                       [static_cast<std::size_t>(
+                           globalIndex -
+                           contourStarts[static_cast<std::size_t>(
+                               contourIndex)])];
     };
-    static const RankStroke kB[] = {
-        {-0.34f, -0.64f, -0.34f, 0.64f}, {-0.34f, 0.64f, 0.14f, 0.64f},
-        {0.14f, 0.64f, 0.34f, 0.38f},   {0.34f, 0.38f, 0.14f, 0.12f},
-        {0.14f, 0.12f, -0.34f, 0.12f},  {-0.34f, 0.12f, 0.20f, 0.12f},
-        {0.20f, 0.12f, 0.40f, -0.18f},  {0.40f, -0.18f, 0.18f, -0.64f},
-        {0.18f, -0.64f, -0.34f, -0.64f},
-    };
-    static const RankStroke kC[] = {
-        {0.36f, 0.48f, 0.02f, 0.66f},   {0.02f, 0.66f, -0.34f, 0.42f},
-        {-0.34f, 0.42f, -0.38f, -0.30f}, {-0.38f, -0.30f, -0.02f, -0.62f},
-        {-0.02f, -0.62f, 0.36f, -0.48f},
-    };
-    static const RankStroke kD[] = {
-        {-0.34f, -0.64f, -0.34f, 0.64f}, {-0.34f, 0.64f, 0.08f, 0.64f},
-        {0.08f, 0.64f, 0.40f, 0.24f},   {0.40f, 0.24f, 0.40f, -0.24f},
-        {0.40f, -0.24f, 0.08f, -0.64f}, {0.08f, -0.64f, -0.34f, -0.64f},
-    };
+    for (std::size_t hole = 1; hole < contours.size(); ++hole) {
+        const std::vector<RankPoint>& holeContour = contours[hole];
+        int holeStart = 0;
+        for (int i = 1; i < static_cast<int>(holeContour.size()); ++i) {
+            if (holeContour[static_cast<std::size_t>(i)].x >
+                holeContour[static_cast<std::size_t>(holeStart)].x) {
+                holeStart = i;
+            }
+        }
+        const RankPoint holePoint =
+            holeContour[static_cast<std::size_t>(holeStart)];
+        // 橋の相手は、どの輪郭とも交わらず中点が素材の中にある最寄りの点。
+        std::vector<int> candidates = polygon;
+        std::sort(candidates.begin(), candidates.end(),
+                  [&](int a, int b) {
+                      const RankPoint pa = pointAt(a);
+                      const RankPoint pb = pointAt(b);
+                      const float da = (pa.x - holePoint.x) *
+                                           (pa.x - holePoint.x) +
+                                       (pa.y - holePoint.y) *
+                                           (pa.y - holePoint.y);
+                      const float db = (pb.x - holePoint.x) *
+                                           (pb.x - holePoint.x) +
+                                       (pb.y - holePoint.y) *
+                                           (pb.y - holePoint.y);
+                      return da < db;
+                  });
+        int bridgePosition = -1;
+        for (int candidate : candidates) {
+            const RankPoint candidatePoint = pointAt(candidate);
+            bool crosses = false;
+            for (const std::vector<RankPoint>& contour : contours) {
+                const int count = static_cast<int>(contour.size());
+                for (int i = 0; i < count && !crosses; ++i) {
+                    crosses = RankSegmentsCross(
+                        holePoint, candidatePoint,
+                        contour[static_cast<std::size_t>(i)],
+                        contour[static_cast<std::size_t>((i + 1) % count)]);
+                }
+                if (crosses) {
+                    break;
+                }
+            }
+            const RankPoint middle{(holePoint.x + candidatePoint.x) * 0.5f,
+                                   (holePoint.y + candidatePoint.y) * 0.5f};
+            if (crosses || !RankPointInPolygon(middle, contours[0])) {
+                continue;
+            }
+            bool middleInHole = false;
+            for (std::size_t other = 1; other < contours.size(); ++other) {
+                middleInHole =
+                    middleInHole || RankPointInPolygon(middle, contours[other]);
+            }
+            if (middleInHole) {
+                continue;
+            }
+            for (int i = 0; i < static_cast<int>(polygon.size()); ++i) {
+                if (polygon[static_cast<std::size_t>(i)] == candidate) {
+                    bridgePosition = i;
+                    break;
+                }
+            }
+            if (bridgePosition >= 0) {
+                break;
+            }
+        }
+        if (bridgePosition < 0) {
+            continue;
+        }
+        std::vector<int> merged;
+        merged.insert(merged.end(), polygon.begin(),
+                      polygon.begin() + bridgePosition + 1);
+        const int holeCount = static_cast<int>(holeContour.size());
+        for (int step = 0; step <= holeCount; ++step) {
+            merged.push_back(contourStarts[hole] +
+                             (holeStart + step) % holeCount);
+        }
+        merged.push_back(polygon[static_cast<std::size_t>(bridgePosition)]);
+        merged.insert(merged.end(), polygon.begin() + bridgePosition + 1,
+                      polygon.end());
+        polygon = merged;
+    }
+
+    std::vector<std::array<int, 3>> triangles;
+    const float eps = 0.0000001f;
+    int guard = 0;
+    while (polygon.size() > 3 && guard < 100000) {
+        ++guard;
+        bool clipped = false;
+        const int count = static_cast<int>(polygon.size());
+        for (int i = 0; i < count; ++i) {
+            const int prevIndex = polygon[static_cast<std::size_t>(
+                (i + count - 1) % count)];
+            const int currentIndex = polygon[static_cast<std::size_t>(i)];
+            const int nextIndex =
+                polygon[static_cast<std::size_t>((i + 1) % count)];
+            const RankPoint a = pointAt(prevIndex);
+            const RankPoint b = pointAt(currentIndex);
+            const RankPoint c = pointAt(nextIndex);
+            if (RankCross(RankSub(b, a), RankSub(c, a)) <= eps) {
+                continue;
+            }
+            bool contains = false;
+            for (int j = 0; j < count && !contains; ++j) {
+                const RankPoint p =
+                    pointAt(polygon[static_cast<std::size_t>(j)]);
+                const auto coincident = [eps](const RankPoint& u,
+                                              const RankPoint& v) {
+                    return std::abs(u.x - v.x) < 0.00001f &&
+                           std::abs(u.y - v.y) < 0.00001f;
+                };
+                if (coincident(p, a) || coincident(p, b) ||
+                    coincident(p, c)) {
+                    continue;
+                }
+                const float cross1 = RankCross(RankSub(b, a), RankSub(p, a));
+                const float cross2 = RankCross(RankSub(c, b), RankSub(p, b));
+                const float cross3 = RankCross(RankSub(a, c), RankSub(p, c));
+                contains = cross1 > eps && cross2 > eps && cross3 > eps;
+            }
+            if (contains) {
+                continue;
+            }
+            triangles.push_back(
+                std::array<int, 3>{prevIndex, currentIndex, nextIndex});
+            polygon.erase(polygon.begin() + i);
+            clipped = true;
+            break;
+        }
+        if (!clipped) {
+            break;
+        }
+    }
+    if (polygon.size() == 3) {
+        triangles.push_back(
+            std::array<int, 3>{polygon[0], polygon[1], polygon[2]});
+    } else if (polygon.size() > 3) {
+        // 念のための扇形分割。形が崩れるより表示を優先する。
+        for (std::size_t i = 1; i + 1 < polygon.size(); ++i) {
+            triangles.push_back(
+                std::array<int, 3>{polygon[0], polygon[i], polygon[i + 1]});
+        }
+    }
+    return triangles;
+}
+
+/// @brief ランク1文字分の輪郭を定義し、面取り点と三角形分割まで作る。
+inline RankGlyphShape BuildRankGlyphShape(char rank)
+{
+    std::vector<std::vector<RankPoint>> contours;
+    if (rank == 'S' || rank == 'C') {
+        std::vector<RankPoint> centerLine;
+        if (rank == 'S') {
+            AppendRankCubic(centerLine, RankPoint{0.28f, 0.44f},
+                            RankPoint{0.17f, 0.60f}, RankPoint{-0.02f, 0.64f},
+                            RankPoint{-0.20f, 0.55f}, 12);
+            AppendRankCubic(centerLine, RankPoint{-0.20f, 0.55f},
+                            RankPoint{-0.36f, 0.46f}, RankPoint{-0.36f, 0.30f},
+                            RankPoint{-0.22f, 0.20f}, 12);
+            AppendRankCubic(centerLine, RankPoint{-0.22f, 0.20f},
+                            RankPoint{-0.08f, 0.10f}, RankPoint{0.10f, 0.06f},
+                            RankPoint{0.22f, -0.04f}, 12);
+            AppendRankCubic(centerLine, RankPoint{0.22f, -0.04f},
+                            RankPoint{0.36f, -0.16f}, RankPoint{0.34f, -0.38f},
+                            RankPoint{0.18f, -0.50f}, 12);
+            AppendRankCubic(centerLine, RankPoint{0.18f, -0.50f},
+                            RankPoint{0.02f, -0.62f}, RankPoint{-0.18f, -0.62f},
+                            RankPoint{-0.28f, -0.50f}, 12);
+        } else {
+            AppendRankCubic(centerLine, RankPoint{0.32f, 0.44f},
+                            RankPoint{0.16f, 0.62f}, RankPoint{-0.08f, 0.66f},
+                            RankPoint{-0.26f, 0.50f}, 16);
+            AppendRankCubic(centerLine, RankPoint{-0.26f, 0.50f},
+                            RankPoint{-0.42f, 0.34f}, RankPoint{-0.42f, -0.34f},
+                            RankPoint{-0.26f, -0.50f}, 16);
+            AppendRankCubic(centerLine, RankPoint{-0.26f, -0.50f},
+                            RankPoint{-0.08f, -0.66f}, RankPoint{0.16f, -0.62f},
+                            RankPoint{0.32f, -0.44f}, 16);
+        }
+        // 他のランクと高さ・幅をそろえる。
+        for (RankPoint& point : centerLine) {
+            point.x *= 0.96f;
+            point.y *= 0.93f;
+        }
+        contours.push_back(RankRibbonOutline(centerLine, 0.115f));
+    } else if (rank == 'A') {
+        contours.push_back(std::vector<RankPoint>{
+            {-0.44f, -0.66f}, {-0.10f, 0.60f}, {-0.04f, 0.66f},
+            {0.04f, 0.66f},   {0.10f, 0.60f},  {0.44f, -0.66f},
+            {0.22f, -0.66f},  {0.16f, -0.34f}, {-0.16f, -0.34f},
+            {-0.22f, -0.66f}});
+        contours.push_back(std::vector<RankPoint>{
+            {-0.10f, -0.12f}, {0.0f, 0.30f}, {0.10f, -0.12f}});
+    } else if (rank == 'B') {
+        std::vector<RankPoint> outer{{-0.36f, -0.66f},
+                                     {-0.36f, 0.66f},
+                                     {0.06f, 0.66f}};
+        AppendRankCubic(outer, RankPoint{0.06f, 0.66f},
+                        RankPoint{0.34f, 0.66f}, RankPoint{0.40f, 0.44f},
+                        RankPoint{0.34f, 0.26f}, 12);
+        AppendRankCubic(outer, RankPoint{0.34f, 0.26f},
+                        RankPoint{0.30f, 0.14f}, RankPoint{0.24f, 0.10f},
+                        RankPoint{0.16f, 0.08f}, 8);
+        AppendRankCubic(outer, RankPoint{0.16f, 0.08f},
+                        RankPoint{0.36f, 0.04f}, RankPoint{0.44f, -0.16f},
+                        RankPoint{0.40f, -0.38f}, 12);
+        AppendRankCubic(outer, RankPoint{0.40f, -0.38f},
+                        RankPoint{0.36f, -0.58f}, RankPoint{0.24f, -0.66f},
+                        RankPoint{0.06f, -0.66f}, 12);
+        contours.push_back(outer);
+        std::vector<RankPoint> upperHole{{-0.13f, 0.18f},
+                                         {-0.13f, 0.44f},
+                                         {0.04f, 0.44f}};
+        AppendRankCubic(upperHole, RankPoint{0.04f, 0.44f},
+                        RankPoint{0.17f, 0.44f}, RankPoint{0.17f, 0.18f},
+                        RankPoint{0.04f, 0.18f}, 12);
+        contours.push_back(upperHole);
+        std::vector<RankPoint> lowerHole{{-0.13f, -0.44f},
+                                         {-0.13f, -0.08f},
+                                         {0.06f, -0.08f}};
+        AppendRankCubic(lowerHole, RankPoint{0.06f, -0.08f},
+                        RankPoint{0.21f, -0.08f}, RankPoint{0.21f, -0.44f},
+                        RankPoint{0.06f, -0.44f}, 12);
+        contours.push_back(lowerHole);
+    } else {
+        std::vector<RankPoint> outer{{-0.36f, -0.66f},
+                                     {-0.36f, 0.66f},
+                                     {0.02f, 0.66f}};
+        AppendRankArc(outer, 0.02f, 0.0f, 0.42f, 0.66f, 90.0f, -90.0f, 28);
+        contours.push_back(outer);
+        std::vector<RankPoint> hole{{-0.13f, -0.44f},
+                                    {-0.13f, 0.44f},
+                                    {0.0f, 0.44f}};
+        AppendRankArc(hole, 0.0f, 0.0f, 0.20f, 0.44f, 90.0f, -90.0f, 24);
+        contours.push_back(hole);
+    }
+
+    // 外形は反時計回り、穴は時計回りにそろえる（y上向きの座標系）。
+    for (std::size_t i = 0; i < contours.size(); ++i) {
+        const float area = RankSignedArea(contours[i]);
+        if ((i == 0 && area < 0.0f) || (i > 0 && area > 0.0f)) {
+            std::reverse(contours[i].begin(), contours[i].end());
+        }
+    }
+
+    RankGlyphShape shape;
+    std::vector<int> contourStarts;
+    for (const std::vector<RankPoint>& contour : contours) {
+        contourStarts.push_back(static_cast<int>(shape.points.size()));
+        shape.contours.push_back(std::array<int, 2>{
+            static_cast<int>(shape.points.size()),
+            static_cast<int>(contour.size())});
+        shape.points.insert(shape.points.end(), contour.begin(),
+                            contour.end());
+    }
+    shape.triangles = TriangulateRankGlyph(contours, contourStarts);
+
+    // 面取り点は輪郭を素材の内側へ少し寄せたもの。前面はこの形で描く。
+    const float bevel = 0.028f;
+    shape.bevelPoints = shape.points;
+    for (const std::array<int, 2>& range : shape.contours) {
+        const int start = range[0];
+        const int count = range[1];
+        for (int i = 0; i < count; ++i) {
+            const RankPoint& point =
+                shape.points[static_cast<std::size_t>(start + i)];
+            const RankPoint& before = shape.points[static_cast<std::size_t>(
+                start + (i + count - 1) % count)];
+            const RankPoint& after = shape.points[static_cast<std::size_t>(
+                start + (i + 1) % count)];
+            const auto inwardNormal = [](const RankPoint& from,
+                                         const RankPoint& to) {
+                RankPoint edge = RankSub(to, from);
+                const float length = RankLength(edge);
+                if (length < 0.0001f) {
+                    return RankPoint{0.0f, 0.0f};
+                }
+                // 外形（反時計回り）でも穴（時計回り）でも素材側は左。
+                return RankPoint{-edge.y / length, edge.x / length};
+            };
+            RankPoint bisector{inwardNormal(before, point).x +
+                                   inwardNormal(point, after).x,
+                               inwardNormal(before, point).y +
+                                   inwardNormal(point, after).y};
+            const float length = RankLength(bisector);
+            if (length < 0.0001f) {
+                continue;
+            }
+            const float offset =
+                std::min(bevel * 1.8f, bevel / std::max(0.55f, length * 0.5f));
+            shape.bevelPoints[static_cast<std::size_t>(start + i)] =
+                RankPoint{point.x + bisector.x / length * offset,
+                          point.y + bisector.y / length * offset};
+        }
+    }
+    return shape;
+}
+
+/// @brief ランク文字の形状を返す。5文字分を初回に生成して保持する。
+inline const RankGlyphShape& RankGlyphShapeFor(char rank)
+{
+    static const std::array<RankGlyphShape, 5> shapes = {
+        BuildRankGlyphShape('S'), BuildRankGlyphShape('A'),
+        BuildRankGlyphShape('B'), BuildRankGlyphShape('C'),
+        BuildRankGlyphShape('D')};
     switch (rank) {
     case 'S':
-        strokeCount = static_cast<int>(sizeof(kS) / sizeof(kS[0]));
-        return kS;
+        return shapes[0];
     case 'A':
-        strokeCount = static_cast<int>(sizeof(kA) / sizeof(kA[0]));
-        return kA;
+        return shapes[1];
     case 'B':
-        strokeCount = static_cast<int>(sizeof(kB) / sizeof(kB[0]));
-        return kB;
+        return shapes[2];
     case 'C':
-        strokeCount = static_cast<int>(sizeof(kC) / sizeof(kC[0]));
-        return kC;
+        return shapes[3];
     default:
-        strokeCount = static_cast<int>(sizeof(kD) / sizeof(kD[0]));
-        return kD;
+        return shapes[4];
     }
+}
+
+/// @brief 色を明暗へ寄せる。色コードの並びは既存の取り出し方に合わせる。
+inline unsigned int ScaleRankColor(unsigned int color, float rate)
+{
+    const auto channel = [rate](unsigned int value) {
+        return std::clamp(
+            static_cast<int>(static_cast<float>(value) * rate + 0.5f), 0,
+            255);
+    };
+    return GetColor(channel((color >> 16) & 0xFFu),
+                    channel((color >> 8) & 0xFFu), channel(color & 0xFFu));
+}
+
+inline unsigned int MixRankColor(unsigned int from, unsigned int to,
+                                 float rate)
+{
+    const auto channel = [rate](unsigned int a, unsigned int b) {
+        return std::clamp(
+            static_cast<int>(static_cast<float>(a) +
+                                 (static_cast<float>(b) -
+                                  static_cast<float>(a)) *
+                                     rate +
+                             0.5f),
+            0, 255);
+    };
+    return GetColor(
+        channel((from >> 16) & 0xFFu, (to >> 16) & 0xFFu),
+        channel((from >> 8) & 0xFFu, (to >> 8) & 0xFFu),
+        channel(from & 0xFFu, to & 0xFFu));
 }
 
 } // namespace detail
 
-/// @brief ランク文字をコード生成の立体文字として描く。
-/// @details 太い画を奥へ押し出した形状を投影する。外部モデルは使わない。
+/// @brief ランク文字を滑らかな輪郭の立体文字として描く。
+/// @details 文字の輪郭（SとCはベジェ中心線のオフセット、他は穴付き輪郭）を
+///          奥へ押し出し、面取りと陰影で立体感を出す。外部モデルは使わない。
 /// @param size 文字の高さの目安（ピクセル）。
 /// @param rotationY 横回転（ラジアン）。登場時は斜めから正面へ戻す。
 /// @param squashY 縦のつぶれ倍率。1で通常、登場時に少しだけ変える。
@@ -1164,116 +1639,195 @@ inline void DrawRankGlyph3D(char rank, int centerX, int centerY, int size,
     if (size <= 0 || alpha <= 0) {
         return;
     }
-    int strokeCount = 0;
-    const detail::RankStroke* strokes =
-        detail::RankStrokesFor(rank, strokeCount);
-    const float halfStroke = 0.115f;  ///< 画の太さの半分（文字座標系）。
-    const float depth = 0.30f;        ///< 押し出しの奥行き。
+    const detail::RankGlyphShape& shape = detail::RankGlyphShapeFor(rank);
+    const float depth = 0.26f;      ///< 押し出しの奥行き。
+    const float bevelDepth = 0.06f; ///< 面取りが前面へ出る量。
     const float cosY = std::cos(rotationY);
     const float sinY = std::sin(rotationY);
-    const float tiltX = 0.07f; ///< 上から少し見下ろす固定の傾き。
+    const float tiltX = 0.07f; ///< 固定の傾き。
     const float cosX = std::cos(tiltX);
     const float sinX = std::sin(tiltX);
+
+    // 要素変換は1回だけ読み、点ごとに読み直さない。
+    const bool transformActive = detail::IsTransformActive();
+    const detail::ElementState element = detail::CurrentElement();
+    const float layoutScale =
+        transformActive ? GetLayout().scale : 1.0f;
 
     struct Projected {
         float x;
         float y;
     };
     const auto project = [&](float x, float y, float z) {
-        const float rotatedX = x * cosY + z * sinY;
-        const float rotatedZ = -x * sinY + z * cosY;
+        const float shearedX = x + y * 0.07f; // わずかな斜体。
+        const float rotatedX = shearedX * cosY + z * sinY;
+        const float rotatedZ = -shearedX * sinY + z * cosY;
         const float scaledY = y * squashY;
         const float rotatedY = scaledY * cosX - rotatedZ * sinX;
         const float viewZ = scaledY * sinX + rotatedZ * cosX;
         const float perspective = 1.0f / (1.0f + viewZ * 0.22f);
-        return Projected{
-            static_cast<float>(centerX) +
-                rotatedX * static_cast<float>(size) * perspective,
-            static_cast<float>(centerY) -
-                rotatedY * static_cast<float>(size) * perspective};
+        float screenX = static_cast<float>(centerX) +
+                        rotatedX * static_cast<float>(size) * perspective;
+        float screenY = static_cast<float>(centerY) -
+                        rotatedY * static_cast<float>(size) * perspective;
+        if (transformActive) {
+            screenX = element.anchorX + element.offsetX * layoutScale +
+                      (screenX - element.anchorX) * element.scale;
+            screenY = element.anchorY + element.offsetY * layoutScale +
+                      (screenY - element.anchorY) * element.scale;
+        }
+        return Projected{screenX, screenY};
+    };
+    const auto drawTriangle = [](Projected a, Projected b, Projected c,
+                                 unsigned int color) {
+        // 隣り合う三角形の継ぎ目が透けないよう、重心から少し広げる。
+        const float centroidX = (a.x + b.x + c.x) / 3.0f;
+        const float centroidY = (a.y + b.y + c.y) / 3.0f;
+        const auto expand = [&](Projected point) {
+            const float dx = point.x - centroidX;
+            const float dy = point.y - centroidY;
+            const float length = std::sqrt(dx * dx + dy * dy);
+            if (length < 0.001f) {
+                return point;
+            }
+            return Projected{point.x + dx / length * 0.6f,
+                             point.y + dy / length * 0.6f};
+        };
+        a = expand(a);
+        b = expand(b);
+        c = expand(c);
+        DrawTriangleAA(a.x, a.y, b.x, b.y, c.x, c.y, color, TRUE);
     };
     const auto drawQuad = [&](const Projected& a, const Projected& b,
                               const Projected& c, const Projected& d,
-                              unsigned int color, int quadAlpha) {
-        int ax = static_cast<int>(std::round(a.x));
-        int ay = static_cast<int>(std::round(a.y));
-        int bx = static_cast<int>(std::round(b.x));
-        int by = static_cast<int>(std::round(b.y));
-        int cx = static_cast<int>(std::round(c.x));
-        int cy = static_cast<int>(std::round(c.y));
-        int dx = static_cast<int>(std::round(d.x));
-        int dy = static_cast<int>(std::round(d.y));
-        detail::TransformPoint(ax, ay);
-        detail::TransformPoint(bx, by);
-        detail::TransformPoint(cx, cy);
-        detail::TransformPoint(dx, dy);
-        detail::SetAlpha(detail::TransformAlpha(quadAlpha));
-        DrawTriangleAA(static_cast<float>(ax), static_cast<float>(ay),
-                       static_cast<float>(bx), static_cast<float>(by),
-                       static_cast<float>(cx), static_cast<float>(cy),
-                       color, TRUE);
-        DrawTriangleAA(static_cast<float>(ax), static_cast<float>(ay),
-                       static_cast<float>(cx), static_cast<float>(cy),
-                       static_cast<float>(dx), static_cast<float>(dy),
-                       color, TRUE);
-        detail::ResetBlend();
+                              unsigned int color) {
+        drawTriangle(a, b, c, color);
+        drawTriangle(a, c, d, color);
     };
 
-    // 奥面と側面を先に描き、前面で仕上げる。
+    detail::SetAlpha(detail::TransformAlpha(alpha));
+
+    // 背面、側面、面取り、前面の順に描く。
+    const unsigned int backColor = detail::ScaleRankColor(sideColor, 0.5f);
+    for (const std::array<int, 3>& triangle : shape.triangles) {
+        Projected projected[3];
+        for (int i = 0; i < 3; ++i) {
+            const detail::RankPoint& point =
+                shape.points[static_cast<std::size_t>(triangle[i])];
+            projected[i] = project(point.x, point.y, depth);
+        }
+        drawTriangle(projected[0], projected[1], projected[2], backColor);
+    }
+
+    // 光は左上・手前から。側面と面取りの明暗に使う。
+    const auto lightRate = [](float normalX, float normalY, float normalZ) {
+        return (-0.45f * normalX + 0.70f * normalY - 0.55f * normalZ) /
+               1.0f;
+    };
+    // 側面をすべて描いてから面取りを描く。混ぜると後の側面が
+    // 先の面取りへ重なって、曲線部に暗い欠けが出る。
     for (int pass = 0; pass < 2; ++pass) {
-        for (int i = 0; i < strokeCount; ++i) {
-            const detail::RankStroke& stroke = strokes[i];
-            const float dx = stroke.x2 - stroke.x1;
-            const float dy = stroke.y2 - stroke.y1;
-            const float length = std::sqrt(dx * dx + dy * dy);
-            if (length < 0.0001f) {
-                continue;
-            }
-            const float normalX = -dy / length * halfStroke;
-            const float normalY = dx / length * halfStroke;
-            const float cornerX[4] = {stroke.x1 + normalX,
-                                      stroke.x2 + normalX,
-                                      stroke.x2 - normalX,
-                                      stroke.x1 - normalX};
-            const float cornerY[4] = {stroke.y1 + normalY,
-                                      stroke.y2 + normalY,
-                                      stroke.y2 - normalY,
-                                      stroke.y1 - normalY};
-            if (pass == 0) {
-                // 側面4枚。回転で見える側だけが実質残る。
-                for (int edge = 0; edge < 4; ++edge) {
-                    const int next = (edge + 1) % 4;
-                    drawQuad(project(cornerX[edge], cornerY[edge], 0.0f),
-                             project(cornerX[next], cornerY[next], 0.0f),
-                             project(cornerX[next], cornerY[next], depth),
-                             project(cornerX[edge], cornerY[edge], depth),
-                             sideColor, alpha);
+        for (const std::array<int, 2>& range : shape.contours) {
+            const int start = range[0];
+            const int count = range[1];
+            for (int i = 0; i < count; ++i) {
+                const int current = start + i;
+                const int next = start + (i + 1) % count;
+                const detail::RankPoint& a =
+                    shape.points[static_cast<std::size_t>(current)];
+                const detail::RankPoint& b =
+                    shape.points[static_cast<std::size_t>(next)];
+                detail::RankPoint edge = detail::RankSub(b, a);
+                const float length = detail::RankLength(edge);
+                if (length < 0.0001f) {
+                    continue;
                 }
-            } else {
-                drawQuad(project(cornerX[0], cornerY[0], 0.0f),
-                         project(cornerX[1], cornerY[1], 0.0f),
-                         project(cornerX[2], cornerY[2], 0.0f),
-                         project(cornerX[3], cornerY[3], 0.0f),
-                         frontColor, alpha);
-                // 前面の上側へ細い光を重ね、立体感を出す。
-                const float highlight = 0.35f;
-                drawQuad(
-                    project(cornerX[0], cornerY[0], -0.01f),
-                    project(cornerX[1], cornerY[1], -0.01f),
-                    project(cornerX[1] + (cornerX[2] - cornerX[1]) *
-                                             highlight,
-                            cornerY[1] + (cornerY[2] - cornerY[1]) *
-                                             highlight,
-                            -0.01f),
-                    project(cornerX[0] + (cornerX[3] - cornerX[0]) *
-                                             highlight,
-                            cornerY[0] + (cornerY[3] - cornerY[0]) *
-                                             highlight,
-                            -0.01f),
-                    GetColor(255, 246, 220), alpha * 70 / 255);
+                edge.x /= length;
+                edge.y /= length;
+                // 外向き法線は外形でも穴でも辺の右側。
+                const float normalX = edge.y;
+                const float normalY = -edge.x;
+                const float rotatedNormalZ =
+                    normalY * sinX - normalX * sinY * cosX;
+                if (pass == 0 && rotatedNormalZ < 0.02f) {
+                    const float brightness =
+                        0.55f + 0.55f * std::max(0.0f, lightRate(normalX, normalY,
+                                                                 0.0f));
+                    drawQuad(project(a.x, a.y, 0.0f), project(b.x, b.y, 0.0f),
+                             project(b.x, b.y, depth), project(a.x, a.y, depth),
+                             detail::ScaleRankColor(sideColor, brightness));
+                }
+                if (pass == 0) {
+                    continue;
+                }
+                const detail::RankPoint& bevelA =
+                    shape.bevelPoints[static_cast<std::size_t>(current)];
+                const detail::RankPoint& bevelB =
+                    shape.bevelPoints[static_cast<std::size_t>(next)];
+                const float bevelBrightness = std::clamp(
+                    0.78f + 0.45f * lightRate(normalX, normalY, -0.8f), 0.55f,
+                    1.20f);
+                drawQuad(project(a.x, a.y, 0.0f), project(b.x, b.y, 0.0f),
+                         project(bevelB.x, bevelB.y, -bevelDepth),
+                         project(bevelA.x, bevelA.y, -bevelDepth),
+                         detail::ScaleRankColor(frontColor, bevelBrightness));
             }
         }
     }
-}
 
+    // 前面は上下のグラデーション。大きな三角形だけ分けて色の段を細かくする。
+    struct FrontPiece {
+        detail::RankPoint a;
+        detail::RankPoint b;
+        detail::RankPoint c;
+        int depthLevel;
+    };
+    std::vector<FrontPiece> pieces;
+    for (const std::array<int, 3>& triangle : shape.triangles) {
+        pieces.push_back(FrontPiece{
+            shape.bevelPoints[static_cast<std::size_t>(triangle[0])],
+            shape.bevelPoints[static_cast<std::size_t>(triangle[1])],
+            shape.bevelPoints[static_cast<std::size_t>(triangle[2])], 0});
+    }
+    while (!pieces.empty()) {
+        const FrontPiece piece = pieces.back();
+        pieces.pop_back();
+        const float longest = std::max(
+            detail::RankLength(detail::RankSub(piece.b, piece.a)),
+            std::max(detail::RankLength(detail::RankSub(piece.c, piece.b)),
+                     detail::RankLength(detail::RankSub(piece.a, piece.c))));
+        if (longest > 0.40f && piece.depthLevel < 2) {
+            const auto midpoint = [](const detail::RankPoint& p,
+                                     const detail::RankPoint& q) {
+                return detail::RankPoint{(p.x + q.x) * 0.5f,
+                                         (p.y + q.y) * 0.5f};
+            };
+            const detail::RankPoint ab = midpoint(piece.a, piece.b);
+            const detail::RankPoint bc = midpoint(piece.b, piece.c);
+            const detail::RankPoint ca = midpoint(piece.c, piece.a);
+            const int nextLevel = piece.depthLevel + 1;
+            pieces.push_back(FrontPiece{piece.a, ab, ca, nextLevel});
+            pieces.push_back(FrontPiece{ab, piece.b, bc, nextLevel});
+            pieces.push_back(FrontPiece{ca, bc, piece.c, nextLevel});
+            pieces.push_back(FrontPiece{ab, bc, ca, nextLevel});
+            continue;
+        }
+        const float centroidY = (piece.a.y + piece.b.y + piece.c.y) / 3.0f;
+        const float rate =
+            std::clamp((centroidY + 0.66f) / 1.32f, 0.0f, 1.0f);
+        unsigned int color = frontColor;
+        if (rate > 0.55f) {
+            color = detail::MixRankColor(frontColor, GetColor(255, 246, 220),
+                                         (rate - 0.55f) / 0.45f * 0.22f);
+        } else {
+            color = detail::ScaleRankColor(frontColor,
+                                           0.88f + 0.12f * rate / 0.55f);
+        }
+        drawTriangle(project(piece.a.x, piece.a.y, -bevelDepth),
+                     project(piece.b.x, piece.b.y, -bevelDepth),
+                     project(piece.c.x, piece.c.y, -bevelDepth), color);
+    }
+
+    detail::ResetBlend();
+}
 } // namespace UiDraw
