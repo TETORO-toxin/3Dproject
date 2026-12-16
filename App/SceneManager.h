@@ -213,6 +213,8 @@ private:
     };
     std::vector<AsyncLoadItem> asyncLoadItems_;
     int defeatedCount_ = 0;
+    /// 敵の種類ごとの撃破数（EnemyTypeの並び）。リザルトの敵情報用。
+    std::array<int, 5> defeatedByType_{};
     int normalHighScore_ = 0; ///< 通常モードのハイスコア。
     int rushHighScore_ = 0;   ///< ラッシュモードのハイスコア。
     bool isNewHighScore_ = false; ///< 今回のリザルトで更新したか。
@@ -229,6 +231,7 @@ private:
     VECTOR wipeoutCameraStartPosition_ = VGet(0.0f, 3.4f, -9.5f);
     VECTOR wipeoutPlayerPosition_ = VGet(0.0f, 0.0f, 0.0f);
     float resultRevealTimer_ = 0.0f; ///< リザルト項目の段階表示の経過秒。
+    int resultSoundStep_ = 0; ///< 段階表示の効果音を鳴らした段数。
     float battleTimeSeconds_ = 0.0f;
     float smoothedFrameRate_ = 0.0f; ///< デバッグ表示用の平滑化したFPS。
     int previousJustCount_ = 0; ///< ポストプロセス演出の検知用。

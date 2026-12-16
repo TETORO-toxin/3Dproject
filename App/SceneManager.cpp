@@ -37,7 +37,7 @@ constexpr float kWaveBannerSeconds = 2.2f;
 ///        フェードアウトまで含める。
 constexpr float kWipeoutSeconds = 5.6f;
 /// @brief リザルト項目が全て出そろうまでの秒数。
-constexpr float kResultRevealSeconds = 1.7f;
+constexpr float kResultRevealSeconds = 2.1f;
 /// @brief 射撃型の弾速。見てから回避できる速さにする。
 constexpr float kEnemyProjectileSpeed = 16.0f;
 constexpr float kEnemyProjectileDamage = 10.0f;
@@ -419,6 +419,7 @@ void SceneManager::ResetBattle()
     camera_->ResetForBattle();
     DebugLog::Write("Battle: カメラをリセット\n");
     defeatedCount_ = 0;
+    defeatedByType_.fill(0);
     wipeoutTimer_ = 0.0f;
     resultRevealTimer_ = 0.0f;
     isNewHighScore_ = false;
@@ -2370,6 +2371,16 @@ void SceneManager::UpdateResult(const InputState& input, float rawDeltaTime)
 {
     resultRevealTimer_ =
         std::min(resultRevealTimer_ + rawDeltaTime, kResultRevealSeconds);
+    // 項目が出る段に合わせて短い音を重ね、最後にランクで締める。
+    const float kResultSoundTimes[] = {0.15f, 0.49f, 0.77f, 1.05f, 1.15f};
+    while (resultSoundStep_ < 5 &&
+           resultRevealTimer_ >= kResultSoundTimes[resultSoundStep_]) {
+        audioManager_.Play(resultSoundStep_ == 4
+                               ? SoundEffect::StyleRankUp
+                               : SoundEffect::MenuMove,
+                           resultSoundStep_ == 4 ? 0.8f : 0.45f);
+        ++resultSoundStep_;
+    }
     DrawResult();
     if (input.isConfirmPressed ||
         (input.isMouseInputEnabled && input.isMouseLeftPressed)) {
@@ -2394,6 +2405,7 @@ void SceneManager::EnterResult(bool isClear, bool isTimeUp,
     isResultClear_ = isClear;
     isTimeUp_ = isTimeUp;
     resultRevealTimer_ = 0.0f;
+    resultSoundStep_ = 0;
     currentScene_ = Scene::Result;
     // スコアを確定し、モード別ハイスコアを超えたら保存する。
     // プレビューとチュートリアルでは保存しない。
@@ -2761,6 +2773,9 @@ void SceneManager::PruneDefeatedEnemies()
             if (lockOnTarget_ == iterator->get()) {
                 lockOnTarget_ = nullptr;
             }
+            const int typeIndex =
+                std::clamp(static_cast<int>((*iterator)->GetType()), 0, 4);
+            ++defeatedByType_[static_cast<size_t>(typeIndex)];
             iterator = enemies_.erase(iterator);
             ++defeatedCount_;
         } else {
@@ -3971,6 +3986,11 @@ void SceneManager::DrawResult() const
                                            startSeconds + 0.25f, reveal)),
             0, 255);
     };
+    const auto slideOffset = [layout](int alpha) {
+        return static_cast<int>(
+            (1.0f - static_cast<float>(alpha) / 255.0f) *
+            static_cast<float>(layout.Scale(22.0f)));
+    };
 
     // 背景は暗い青灰色に落とし、結果パネルだけが浮くようにする。
     DrawBox(0, 0, layout.screenWidth, layout.screenHeight, GetColor(12, 6, 5),
@@ -3980,8 +4000,8 @@ void SceneManager::DrawResult() const
     UiDraw::DrawVignette(layout.screenWidth, layout.screenHeight, accentColor,
                          34);
 
-    const int panelWidth = layout.Scale(688.0f);
-    const int panelHeight = layout.Scale(534.0f);
+    const int panelWidth = layout.Scale(1160.0f);
+    const int panelHeight = layout.Scale(604.0f);
     const int panelX = centerX - panelWidth / 2;
     const int panelY = centerY - panelHeight / 2;
 
@@ -3991,20 +4011,20 @@ void SceneManager::DrawResult() const
         return;
     }
     // 背後に大きな薄いパネルをずらして重ね、奥行きを付ける。
-    UiDraw::DrawSlantedPanel(panelX - layout.Scale(18.0f),
-                             panelY + layout.Scale(18.0f), panelWidth,
+    UiDraw::DrawSlantedPanel(panelX - layout.Scale(16.0f),
+                             panelY + layout.Scale(16.0f), panelWidth,
                              panelHeight, layout.Scale(26.0f),
                              UiDraw::ColorPanelLight(), 70,
                              UiDraw::ColorCyanDim(), 90);
     UiDraw::DrawSlantedPanel(panelX, panelY, panelWidth, panelHeight,
-                             layout.Scale(24.0f), UiDraw::ColorPanel(), 225,
+                             layout.Scale(24.0f), UiDraw::ColorPanel(), 228,
                              accentColor, 235);
     UiDraw::DrawSlantedQuad(panelX + layout.Scale(70.0f), panelY,
                             panelWidth - layout.Scale(140.0f),
                             layout.Scale(4.0f), layout.Scale(4.0f),
                             UiDraw::ColorMagenta(), 230);
 
-    UiDraw::DrawText(centerX, panelY + layout.Scale(30.0f),
+    UiDraw::DrawText(centerX, panelY + layout.Scale(24.0f),
                      IsTutorialMode() && isResultClear_
                          ? "TUTORIAL CLEAR"
                          : isResultClear_ ? "MISSION CLEAR" : "GAME OVER",
@@ -4012,7 +4032,7 @@ void SceneManager::DrawResult() const
                                     : UiDraw::ColorMagenta(),
                      UiDraw::FontRole::Hero, scale, revealAlpha(0.0f),
                      UiDraw::TextAlign::Center);
-    UiDraw::DrawText(centerX, panelY + layout.Scale(102.0f),
+    UiDraw::DrawText(centerX, panelY + layout.Scale(94.0f),
                      IsTutorialMode()
                          ? "T U T O R I A L   C O M P L E T E"
                          : isResultClear_
@@ -4022,125 +4042,289 @@ void SceneManager::DrawResult() const
                      UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale,
                      revealAlpha(0.08f) * 240 / 255,
                      UiDraw::TextAlign::Center);
-    UiDraw::DrawSlantedQuad(centerX - layout.Scale(170.0f),
-                            panelY + layout.Scale(132.0f), layout.Scale(340.0f),
-                            layout.Scale(3.0f), layout.Scale(3.0f), accentColor,
-                            220);
 
-    // 左側に戦績を並べ、ラベルと数値の列を揃える。
-    const int labelX = panelX + layout.Scale(58.0f);
-    const int valueX = panelX + layout.Scale(408.0f);
-    const int rowHeight = layout.Scale(42.0f);
-    int rowY = panelY + layout.Scale(156.0f);
-    char timeBuffer[32];
-    FormatBattleTime(timeBuffer, sizeof(timeBuffer), battleTimeSeconds_);
+    // 左列: プレイヤー画像と戦績の内訳。
+    const int leftX = panelX + layout.Scale(36.0f);
+    const int leftWidth = layout.Scale(336.0f);
+    const int playerAlpha = revealAlpha(0.15f);
+    if (playerAlpha > 0) {
+        const int cardY = panelY + layout.Scale(132.0f);
+        const int cardHeight = layout.Scale(148.0f);
+        const int slideX = -slideOffset(playerAlpha);
+        UiDraw::DrawSlantedPanel(leftX + slideX, cardY, leftWidth,
+                                 cardHeight, layout.Scale(14.0f),
+                                 UiDraw::ColorPanelLight(),
+                                 playerAlpha * 200 / 255, accentColor,
+                                 playerAlpha);
+        const int imageX = leftX + slideX + layout.Scale(8.0f);
+        const int imageY = cardY + layout.Scale(8.0f);
+        const int imageWidth = leftWidth - layout.Scale(16.0f);
+        const int imageHeight = cardHeight - layout.Scale(44.0f);
+        if (!UiDraw::DrawResultImage(&tuningConfig_, "player", imageX,
+                                     imageY, imageWidth, imageHeight,
+                                     playerAlpha)) {
+            // 未設定時は斜めの帯と文字のプレースホルダにする。
+            UiDraw::DrawSlantedQuad(imageX, imageY, imageWidth, imageHeight,
+                                    layout.Scale(18.0f),
+                                    UiDraw::ColorPanel(),
+                                    playerAlpha * 220 / 255);
+            UiDraw::DrawText(imageX + imageWidth / 2,
+                             imageY + imageHeight / 2 - layout.Scale(14.0f),
+                             "PLAYER", UiDraw::ColorMuted(),
+                             UiDraw::FontRole::Heading, scale, playerAlpha,
+                             UiDraw::TextAlign::Center);
+        }
+        UiDraw::DrawText(leftX + slideX + layout.Scale(14.0f),
+                         cardY + cardHeight - layout.Scale(32.0f),
+                         IsTutorialMode() ? "TUTORIAL"
+                         : gameMode_ == GameMode::Rush ? "RUSH MODE"
+                                                       : "NORMAL MODE",
+                         gameMode_ == GameMode::Rush
+                             ? GetColor(255, 120, 110)
+                             : UiDraw::ColorGold(),
+                         UiDraw::FontRole::Caption, scale, playerAlpha);
+        char timeBuffer[32];
+        FormatBattleTime(timeBuffer, sizeof(timeBuffer),
+                         battleTimeSeconds_);
+        UiDraw::DrawTextFormat(leftX + slideX + leftWidth -
+                                   layout.Scale(14.0f),
+                               cardY + cardHeight - layout.Scale(34.0f),
+                               UiDraw::ColorText(),
+                               UiDraw::FontRole::Heading, scale, playerAlpha,
+                               UiDraw::TextAlign::Right, "%s", timeBuffer);
+    }
 
+    const int labelX = leftX + layout.Scale(6.0f);
+    const int valueX = leftX + leftWidth - layout.Scale(6.0f);
+    int rowY = panelY + layout.Scale(298.0f);
     int statRowIndex = 0;
     const auto drawStatRow = [&](const char* label, const char* value) {
         const int alpha =
-            revealAlpha(0.18f + static_cast<float>(statRowIndex) * 0.12f);
+            revealAlpha(0.35f + static_cast<float>(statRowIndex) * 0.14f);
         ++statRowIndex;
         if (alpha > 0) {
-            // 右から少し滑り込みながら現れる。
-            const int slideX = static_cast<int>(
-                (1.0f - static_cast<float>(alpha) / 255.0f) *
-                static_cast<float>(layout.Scale(26.0f)));
-            UiDraw::DrawText(labelX + slideX, rowY + layout.Scale(6.0f),
+            const int slideX = -slideOffset(alpha);
+            UiDraw::DrawText(labelX + slideX, rowY + layout.Scale(5.0f),
                              label, UiDraw::ColorMuted(),
                              UiDraw::FontRole::Caption, scale, alpha);
             UiDraw::DrawText(valueX + slideX, rowY, value,
-                             UiDraw::ColorText(), UiDraw::FontRole::Heading,
-                             scale, alpha, UiDraw::TextAlign::Right);
+                             UiDraw::ColorText(),
+                             UiDraw::FontRole::Heading, scale, alpha,
+                             UiDraw::TextAlign::Right);
             UiDraw::DrawSlantedQuad(labelX + slideX,
-                                    rowY + layout.Scale(34.0f),
+                                    rowY + layout.Scale(32.0f),
                                     valueX - labelX, layout.Scale(2.0f),
                                     layout.Scale(2.0f),
-                                    UiDraw::ColorCyanDim(), alpha * 110 / 255);
+                                    UiDraw::ColorCyanDim(),
+                                    alpha * 110 / 255);
         }
-        rowY += rowHeight;
+        rowY += layout.Scale(40.0f);
     };
-    char valueBuffer[48];
-    std::snprintf(valueBuffer, sizeof(valueBuffer), "%d / %d", defeatedCount_,
-                  TotalEnemyCount());
-    drawStatRow("DEFEATED", valueBuffer);
-    std::snprintf(valueBuffer, sizeof(valueBuffer), "%d",
-                  player_->GetMaxComboCount());
-    drawStatRow("MAX COMBO", valueBuffer);
+    char valueBuffer[64];
     std::snprintf(valueBuffer, sizeof(valueBuffer), "%d",
                   player_->GetJustCount());
-    drawStatRow("JUST", valueBuffer);
-    drawStatRow("TIME", timeBuffer);
+    drawStatRow("JUST / ジャスト", valueBuffer);
+    std::snprintf(valueBuffer, sizeof(valueBuffer), "%d",
+                  player_->GetMaxComboCount());
+    drawStatRow("MAX CHAIN / 最大連鎖", valueBuffer);
+    std::snprintf(valueBuffer, sizeof(valueBuffer), "%d / %d",
+                  defeatedCount_, TotalEnemyCount());
+    drawStatRow("DEFEATED / 撃破数", valueBuffer);
     std::snprintf(valueBuffer, sizeof(valueBuffer), "%d / %d", currentWave_,
                   WaveCount());
-    drawStatRow("WAVE", valueBuffer);
-    std::snprintf(valueBuffer, sizeof(valueBuffer), "%d", CurrentScore());
-    drawStatRow("SCORE", valueBuffer);
-    const int highScore =
-        gameMode_ == GameMode::Rush ? rushHighScore_ : normalHighScore_;
-    if (IsTutorialMode()) {
-        // チュートリアルのスコアは保存しないため、記録欄は空にする。
-        std::snprintf(valueBuffer, sizeof(valueBuffer), "----");
-    } else {
-        std::snprintf(valueBuffer, sizeof(valueBuffer), "%d%s", highScore,
-                      isNewHighScore_ ? "  NEW!" : "");
-    }
-    drawStatRow("HIGH SCORE", valueBuffer);
-    std::snprintf(valueBuffer, sizeof(valueBuffer), "Lv.%d  STOCK %d%s",
-                  coinUnlockLevel_, 3 + std::clamp(coinUnlockLevel_, 0, 2),
-                  isNewCoinUnlock_ ? "  UNLOCKED!" : "");
-    drawStatRow("COIN LIMIT", valueBuffer);
+    drawStatRow("WAVE / ウェーブ", valueBuffer);
 
-    // 右側は到達スタイルランクを大きく見せる。
+    // 左列の下段は合計スコアとハイスコアの箱にする。
+    const int scoreAlpha = revealAlpha(0.95f);
+    if (scoreAlpha > 0) {
+        const int boxY = panelY + layout.Scale(466.0f);
+        const int boxWidth = (leftWidth - layout.Scale(12.0f)) / 2;
+        const int boxHeight = layout.Scale(76.0f);
+        const auto drawScoreBox = [&](int boxX, const char* label,
+                                      const char* value,
+                                      unsigned int color) {
+            UiDraw::DrawSlantedPanel(boxX, boxY, boxWidth, boxHeight,
+                                     layout.Scale(10.0f),
+                                     UiDraw::ColorPanelLight(),
+                                     scoreAlpha * 210 / 255, color,
+                                     scoreAlpha);
+            UiDraw::DrawText(boxX + boxWidth / 2,
+                             boxY + layout.Scale(10.0f), label, color,
+                             UiDraw::FontRole::Caption, scale, scoreAlpha,
+                             UiDraw::TextAlign::Center);
+            UiDraw::DrawText(boxX + boxWidth / 2,
+                             boxY + layout.Scale(34.0f), value,
+                             UiDraw::ColorText(),
+                             UiDraw::FontRole::Heading, scale, scoreAlpha,
+                             UiDraw::TextAlign::Center);
+        };
+        std::snprintf(valueBuffer, sizeof(valueBuffer), "%d",
+                      CurrentScore());
+        drawScoreBox(leftX, "SCORE / 合計", valueBuffer,
+                     UiDraw::ColorGold());
+        const int highScore =
+            gameMode_ == GameMode::Rush ? rushHighScore_ : normalHighScore_;
+        if (IsTutorialMode()) {
+            // チュートリアルのスコアは保存しないため、記録欄は空にする。
+            std::snprintf(valueBuffer, sizeof(valueBuffer), "----");
+        } else {
+            std::snprintf(valueBuffer, sizeof(valueBuffer), "%d%s",
+                          highScore, isNewHighScore_ ? " NEW!" : "");
+        }
+        drawScoreBox(leftX + boxWidth + layout.Scale(12.0f),
+                     "HIGH SCORE", valueBuffer, UiDraw::ColorCyan());
+    }
+
+    // 中央は到達スタイルランクを立体文字で大きく見せる。
+    // 色はWIPEOUT文字色を主役にし、ランク色を少し混ぜる。
     const float maxStylePoints = player_->GetMaxStylePoints();
-    const unsigned int rankColor = StyleRankColor(maxStylePoints);
-    const int rankCenterX = panelX + layout.Scale(548.0f);
-    const int rankCenterY = panelY + layout.Scale(266.0f);
-    const int rankAlpha = revealAlpha(1.05f);
+    const char* rankLabel = StyleRankLabel(maxStylePoints);
+    const TuningColor& wipeoutColor =
+        tuningConfig_.GetValues().shader.wipeoutTextColor;
+    const TuningColor& wipeoutOutline =
+        tuningConfig_.GetValues().shader.wipeoutOutlineColor;
+    struct RankRgb {
+        int red;
+        int green;
+        int blue;
+    };
+    const RankRgb rankRgb = maxStylePoints >= 1200.0f
+                                ? RankRgb{255, 205, 70}
+                                : maxStylePoints >= 700.0f
+                                      ? RankRgb{255, 120, 90}
+                                      : maxStylePoints >= 150.0f
+                                            ? RankRgb{0, 215, 190}
+                                            : RankRgb{190, 170, 155};
+    const auto mixColor = [](int a, int b, float rate) {
+        return static_cast<int>(a + (b - a) * rate + 0.5f);
+    };
+    const unsigned int rankFrontColor = GetColor(
+        mixColor(wipeoutColor.red, rankRgb.red, 0.35f),
+        mixColor(wipeoutColor.green, rankRgb.green, 0.35f),
+        mixColor(wipeoutColor.blue, rankRgb.blue, 0.35f));
+    const unsigned int rankSideColor = GetColor(
+        mixColor(wipeoutOutline.red, rankRgb.red, 0.25f),
+        mixColor(wipeoutOutline.green, rankRgb.green, 0.25f),
+        mixColor(wipeoutOutline.blue, rankRgb.blue, 0.25f));
+    const int rankCenterX = centerX;
+    const int rankCenterY = panelY + layout.Scale(322.0f);
+    const int rankAlpha = revealAlpha(1.15f);
     if (rankAlpha > 0) {
-        UiDraw::DrawDiamond(rankCenterX, rankCenterY, layout.Scale(82.0f),
-                            rankColor, false,
+        // 登場は短く: 斜めから正面へ戻り、わずかにつぶれて収まる。
+        // 待機中はゆっくりした横揺れと浮遊だけに留める。
+        const float enterRate =
+            WipeoutSmooth(1.15f, 1.75f, reveal);
+        const float elapsedSeconds =
+            static_cast<float>(GetNowCount()) * 0.001f;
+        const float idleRate = WipeoutSmooth(1.75f, 2.05f, reveal);
+        const float rotationY =
+            (1.0f - enterRate) * -0.85f +
+            std::sin(elapsedSeconds * 0.9f) * 0.07f * idleRate;
+        const float squashY =
+            0.88f + 0.16f * enterRate -
+            0.04f * WipeoutSmooth(1.55f, 1.85f, reveal);
+        const int floatOffsetY = static_cast<int>(
+            std::sin(elapsedSeconds * 1.3f) *
+            static_cast<float>(layout.Scale(4.0f)) * idleRate);
+        UiDraw::DrawDiamond(rankCenterX, rankCenterY + floatOffsetY,
+                            layout.Scale(196.0f), rankFrontColor, false,
                             std::max(2.0f, 3.0f * scale),
-                            rankAlpha * 240 / 255);
-        UiDraw::DrawDiamond(rankCenterX, rankCenterY, layout.Scale(68.0f),
-                            UiDraw::ColorCyanDim(), false,
-                            std::max(1.2f, 1.6f * scale),
-                            rankAlpha * 160 / 255);
-        UiDraw::DrawText(rankCenterX, rankCenterY - layout.Scale(34.0f),
-                         StyleRankLabel(maxStylePoints), rankColor,
-                         UiDraw::FontRole::Hero, scale, rankAlpha,
-                         UiDraw::TextAlign::Center);
-        UiDraw::DrawText(rankCenterX, rankCenterY + layout.Scale(96.0f),
+                            rankAlpha * 150 / 255);
+        UiDraw::DrawDiamond(rankCenterX, rankCenterY + floatOffsetY,
+                            layout.Scale(176.0f), UiDraw::ColorCyanDim(),
+                            false, std::max(1.2f, 1.6f * scale),
+                            rankAlpha * 110 / 255);
+        UiDraw::DrawRankGlyph3D(rankLabel[0], rankCenterX,
+                                rankCenterY + floatOffsetY,
+                                layout.Scale(300.0f), rankFrontColor,
+                                rankSideColor, rankAlpha, rotationY,
+                                squashY);
+        UiDraw::DrawText(rankCenterX, panelY + layout.Scale(512.0f),
                          "STYLE RANK", UiDraw::ColorMuted(),
                          UiDraw::FontRole::Caption, scale,
                          rankAlpha * 240 / 255, UiDraw::TextAlign::Center);
-        UiDraw::DrawTextFormat(rankCenterX,
-                               rankCenterY + layout.Scale(142.0f),
-                               UiDraw::ColorText(), UiDraw::FontRole::Body,
-                               scale, rankAlpha, UiDraw::TextAlign::Center,
-                               "%.0f PTS", maxStylePoints);
+        UiDraw::DrawTextFormat(rankCenterX, panelY + layout.Scale(536.0f),
+                               UiDraw::ColorText(),
+                               UiDraw::FontRole::Body, scale, rankAlpha,
+                               UiDraw::TextAlign::Center, "%.0f PTS",
+                               maxStylePoints);
     }
 
-    // 戻り方の案内は点滅させ、入力待ちであることを伝える。
-    const float blink =
-        0.5f + 0.5f * std::sin(static_cast<float>(GetNowCount()) * 0.005f);
-    UiDraw::DrawText(centerX, panelY + panelHeight - layout.Scale(72.0f),
-                     IsTutorialMode() ? "TUTORIAL MODE"
-                     : gameMode_ == GameMode::Rush ? "RUSH MODE"
-                                                   : "NORMAL MODE",
-                     gameMode_ == GameMode::Rush ? GetColor(255, 120, 110)
-                                                 : UiDraw::ColorGold(),
-                     UiDraw::FontRole::Caption, scale,
-                     revealAlpha(1.30f) * 230 / 255,
-                     UiDraw::TextAlign::Center);
-    (void)blink;
-    if (revealAlpha(1.45f) > 0) {
+    // 右列: 倒した敵の種類と数。画像は種類ごとに設定できる。
+    const int rightWidth = layout.Scale(336.0f);
+    const int rightX = panelX + panelWidth - layout.Scale(36.0f) - rightWidth;
+    const int enemyAlpha = revealAlpha(0.30f);
+    if (enemyAlpha > 0) {
+        UiDraw::DrawText(rightX + rightWidth / 2,
+                         panelY + layout.Scale(132.0f), "撃破した敵",
+                         UiDraw::ColorText(), UiDraw::FontRole::Heading,
+                         scale, enemyAlpha, UiDraw::TextAlign::Center);
+    }
+    struct EnemyResultRow {
+        const char* imageId;
+        const char* label;
+    };
+    const EnemyResultRow enemyRows[] = {
+        {"melee", "近接型"},   {"shooter", "射撃型"},
+        {"heavy", "大型"},     {"shield", "盾持ち"},
+        {"boss", "ボス"},
+    };
+    int enemyRowY = panelY + layout.Scale(170.0f);
+    for (size_t i = 0; i < sizeof(enemyRows) / sizeof(enemyRows[0]); ++i) {
+        const int alpha =
+            revealAlpha(0.40f + static_cast<float>(i) * 0.13f);
+        const int rowHeight = layout.Scale(72.0f);
+        if (alpha > 0) {
+            const int count = defeatedByType_[i];
+            const int slideX = slideOffset(alpha);
+            const int rowAlpha = count > 0 ? alpha : alpha * 110 / 255;
+            UiDraw::DrawSlantedPanel(
+                rightX + slideX, enemyRowY, rightWidth, rowHeight,
+                layout.Scale(10.0f), UiDraw::ColorPanelLight(),
+                rowAlpha * 200 / 255,
+                count > 0 ? accentColor : UiDraw::ColorCyanDim(), rowAlpha);
+            const int thumbX = rightX + slideX + layout.Scale(8.0f);
+            const int thumbY = enemyRowY + layout.Scale(8.0f);
+            const int thumbWidth = layout.Scale(118.0f);
+            const int thumbHeight = rowHeight - layout.Scale(16.0f);
+            if (!UiDraw::DrawResultImage(&tuningConfig_,
+                                         enemyRows[i].imageId, thumbX,
+                                         thumbY, thumbWidth, thumbHeight,
+                                         rowAlpha)) {
+                UiDraw::DrawSlantedQuad(thumbX, thumbY, thumbWidth,
+                                        thumbHeight, layout.Scale(12.0f),
+                                        UiDraw::ColorPanel(),
+                                        rowAlpha * 220 / 255);
+                UiDraw::DrawText(thumbX + thumbWidth / 2,
+                                 thumbY + thumbHeight / 2 -
+                                     layout.Scale(12.0f),
+                                 count > 0 ? enemyRows[i].label : "EMPTY",
+                                 UiDraw::ColorMuted(),
+                                 UiDraw::FontRole::Caption, scale, rowAlpha,
+                                 UiDraw::TextAlign::Center);
+            }
+            UiDraw::DrawText(rightX + slideX + layout.Scale(140.0f),
+                             enemyRowY + layout.Scale(12.0f),
+                             enemyRows[i].label, UiDraw::ColorText(),
+                             UiDraw::FontRole::Body, scale, rowAlpha);
+            UiDraw::DrawTextFormat(
+                rightX + slideX + rightWidth - layout.Scale(16.0f),
+                enemyRowY + layout.Scale(30.0f),
+                count > 0 ? UiDraw::ColorGold() : UiDraw::ColorMuted(),
+                UiDraw::FontRole::Heading, scale, rowAlpha,
+                UiDraw::TextAlign::Right, "× %d", count);
+        }
+        enemyRowY += layout.Scale(80.0f);
+    }
+
+    // 戻り方の案内はデバイス別のキー表示で出す。
+    if (revealAlpha(1.60f) > 0) {
         const KeyHint hints[] = {{"×", "Enter", "クリック", "タイトルへ戻る"}};
-        DrawKeyHints(centerX, panelY + panelHeight - layout.Scale(52.0f),
+        DrawKeyHints(centerX, panelY + panelHeight - layout.Scale(34.0f),
                      lastInputDevice_, hints, 1, layout, &tuningConfig_);
     }
     UiDraw::EndElement();
 }
-
 int SceneManager::CurrentScore() const
 {
     const GameplayTuning& gameplay = tuningConfig_.GetValues().gameplay;

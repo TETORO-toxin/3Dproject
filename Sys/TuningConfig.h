@@ -463,6 +463,9 @@ struct UiTuning {
     /// assets配下の相対パスへの対応。空欄なら文字表示へ戻る。
     std::map<std::string, std::string> keyIconPaths;
     float keyIconHeightScale = 1.0f; ///< キー表示画像の高さ倍率。
+    /// リザルト画面の画像。player／melee／shooter／heavy／shield／boss
+    /// からassets配下の相対パスへの対応。空欄ならプレースホルダ表示。
+    std::map<std::string, std::string> resultImagePaths;
     FontGroupTuning headingFont;
     FontGroupTuning hudFont;
     FontGroupTuning numbersFont;
