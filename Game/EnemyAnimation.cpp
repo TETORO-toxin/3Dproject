@@ -33,21 +33,53 @@ constexpr AnimationSource kAnimationSources[] = {
      "assets/models/NX_move.mv1", 30.0f},
     {EnemyAnimation::Attack, "assets/models/mirai_attack.mv1",
      "assets/models/NX_Attack.mv1", 1.0f},
+    // 被弾・ダウン・死亡は従来ファイルが無いため、設定されたときだけ使う。
+    {EnemyAnimation::Hit, "", "", 1.0f},
+    {EnemyAnimation::Down, "", "", 1.0f},
+    {EnemyAnimation::Death, "", "", 1.0f},
 };
 
-/// @brief 設定からアニメーション種別ごとのファイルと再生時間を選ぶ。
-const AnimationTuning& AnimationTuningFor(const EnemyTuning& tuning,
-                                          EnemyAnimation animation)
+/// @brief 敵共通アニメーションから種別ごとの設定を選ぶ。
+const AnimationTuning& CommonAnimationTuningFor(
+    const EnemyTuning& tuning, EnemyAnimation animation)
 {
     switch (animation) {
     case EnemyAnimation::Move:
         return tuning.move;
     case EnemyAnimation::Attack:
         return tuning.attack;
+    case EnemyAnimation::Hit:
+        return tuning.hit;
+    case EnemyAnimation::Down:
+        return tuning.down;
+    case EnemyAnimation::Death:
+        return tuning.death;
     case EnemyAnimation::Idle:
     case EnemyAnimation::Count:
     default:
         return tuning.idle;
+    }
+}
+
+/// @brief 種類別アニメーションから種別ごとの設定を選ぶ。
+const AnimationTuning& TypeAnimationTuningFor(
+    const EnemyTypeTuning& tuning, EnemyAnimation animation)
+{
+    switch (animation) {
+    case EnemyAnimation::Move:
+        return tuning.animations.move;
+    case EnemyAnimation::Attack:
+        return tuning.animations.attack;
+    case EnemyAnimation::Hit:
+        return tuning.animations.hit;
+    case EnemyAnimation::Down:
+        return tuning.animations.down;
+    case EnemyAnimation::Death:
+        return tuning.animations.death;
+    case EnemyAnimation::Idle:
+    case EnemyAnimation::Count:
+    default:
+        return tuning.animations.idle;
     }
 }
 
@@ -60,7 +92,14 @@ EnemyAnimation ToEnemyAnimation(AnimatorState state)
         return EnemyAnimation::Move;
     case AnimatorState::Attack:
     case AnimatorState::Aim:
+    case AnimatorState::Shoot:
         return EnemyAnimation::Attack;
+    case AnimatorState::Hit:
+        return EnemyAnimation::Hit;
+    case AnimatorState::Down:
+        return EnemyAnimation::Down;
+    case AnimatorState::Death:
+        return EnemyAnimation::Death;
     case AnimatorState::Idle:
     case AnimatorState::Jump:
     case AnimatorState::Dodge:
@@ -75,20 +114,32 @@ EnemyAnimation ToEnemyAnimation(AnimatorState state)
 void Enemy::LoadAnimations(AssetManager& assetManager)
 {
     const EnemyTuning& tuning = tuningConfig_->GetValues().enemy;
+    const EnemyTypeTuning& typeTuning = TypeTuning();
     for (const AnimationSource& source : kAnimationSources) {
+        // 種類別スロットがあればそれを、空欄なら敵共通スロットを使う。
+        const AnimationTuning& typeAnimation =
+            TypeAnimationTuningFor(typeTuning, source.animation);
+        const bool isTypeAnimation = !typeAnimation.path.empty();
         const AnimationTuning& animationTuning =
-            AnimationTuningFor(tuning, source.animation);
+            isTypeAnimation
+                ? typeAnimation
+                : CommonAnimationTuningFor(tuning, source.animation);
         AnimationClip& clip = animationClips_[static_cast<size_t>(source.animation)];
-        // パスが空欄の場合は「アニメーション無し」の明示指定。
-        // 別モデルの代替アニメーションを勝手に付けない。
-        clip.modelHandle = animationTuning.path.empty()
-                               ? -1
-                               : assetManager.LoadFirstAvailableModel(
-                                     std::vector<std::string>{
-                                         tuningConfig_->ResolveAssetPath(
-                                             animationTuning.path),
-                                         source.fallbackPath,
-                                         source.variantPath});
+        // 共通スロットも空欄の場合は「アニメーション無し」。
+        // 種類別を指定した場合は別モデルの代替を勝手に付けない。
+        std::vector<std::string> candidates;
+        if (!animationTuning.path.empty()) {
+            candidates.push_back(
+                tuningConfig_->ResolveAssetPath(animationTuning.path));
+            if (!isTypeAnimation) {
+                candidates.push_back(source.fallbackPath);
+                candidates.push_back(source.variantPath);
+            }
+        }
+        clip.modelHandle =
+            candidates.empty()
+                ? -1
+                : assetManager.LoadFirstAvailableModel(candidates);
         clip.playbackSpeed = source.playbackSpeed;
         clip.path = animationTuning.path;
         if (clip.modelHandle != -1 && modelHandle_ != -1) {
@@ -130,12 +181,13 @@ void Enemy::LoadAnimations(AssetManager& assetManager)
 }
 
 void Enemy::PlayAnimation(EnemyAnimation animation, bool isLooping,
-                          float blendSeconds, float playbackSpeedScale)
+                          float blendSeconds, float playbackSpeedScale,
+                          bool isForceRestart)
 {
     const float previousSpeedScale = playbackSpeedScale_;
     blendDurationSeconds_ = std::max(0.0f, blendSeconds);
     playbackSpeedScale_ = playbackSpeedScale;
-    if (animation == currentAnimation_ &&
+    if (!isForceRestart && animation == currentAnimation_ &&
         (attachedAnimationIndex_ != -1 || hasAttemptedCurrentAnimation_)) {
         // 同じアニメーションを毎フレーム付け直すと再生時刻が戻り、
         // 震えて見える。失敗時も付け直しを繰り返さない。
@@ -213,14 +265,26 @@ void Enemy::UpdateAnimator(float deltaTime,
 {
     lastAnimatorParameters_ = parameters;
     const AnimatorDecision decision = animator_.Update(
-        deltaTime, parameters, tuningConfig_->GetValues().animator.enemy);
+        deltaTime, parameters, AnimatorTuning());
     previousAnimatorState_ = decision.previousState;
     isRootMotionEnabled_ = decision.isRootMotionEnabled;
     isRootMotionVertical_ = decision.isRootMotionVertical;
     rootMotionScale_ = decision.rootMotionScale;
     if (decision.isStateChanged) {
-        PlayAnimation(ToEnemyAnimation(decision.state), decision.isLooping,
-                      decision.blendSeconds, decision.playbackSpeed);
+        EnemyAnimation animation = ToEnemyAnimation(decision.state);
+        // 被弾・ダウン・死亡スロットが未設定なら、静止ポーズで固まらず
+        // 待機へ戻す（従来の見た目を保つ）。
+        const AnimationClip& clip =
+            animationClips_[static_cast<size_t>(animation)];
+        if ((animation == EnemyAnimation::Hit ||
+             animation == EnemyAnimation::Down ||
+             animation == EnemyAnimation::Death) &&
+            (clip.modelHandle == -1 || !clip.boneMatch.isUsable)) {
+            animation = EnemyAnimation::Idle;
+        }
+        PlayAnimation(animation, decision.isLooping,
+                      decision.blendSeconds, decision.playbackSpeed,
+                      animation == currentAnimation_);
     } else {
         // 設定変更を実行中へ反映するため、再生設定だけ更新する。
         blendDurationSeconds_ = decision.blendSeconds;
@@ -308,8 +372,18 @@ void Enemy::UpdatePreviewAnimation(int animationIndex, float deltaTime)
                             ? AnimatorState::Move
                             : animation == EnemyAnimation::Attack
                                   ? AnimatorState::Attack
-                                  : AnimatorState::Idle);
-        PlayAnimation(animation, animation != EnemyAnimation::Attack);
+                                  : animation == EnemyAnimation::Hit
+                                        ? AnimatorState::Hit
+                                        : animation == EnemyAnimation::Down
+                                              ? AnimatorState::Down
+                                              : animation ==
+                                                        EnemyAnimation::Death
+                                                    ? AnimatorState::Death
+                                                    : AnimatorState::Idle);
+        PlayAnimation(animation,
+                      animation == EnemyAnimation::Idle ||
+                          animation == EnemyAnimation::Move ||
+                          animation == EnemyAnimation::Down);
     }
     UpdateAnimation(deltaTime);
 }
@@ -393,14 +467,9 @@ void Enemy::UpdateAnimation(float deltaTime)
     }
     // 腰の移動を正規化し、足が地面から離れないよう補正する。
     {
-        const EnemyTuning& enemyTuning = tuningConfig_->GetValues().enemy;
-        const EnemyTypeTuning& correctionTypeTuning =
-            type_ == EnemyType::Heavy
-                ? enemyTuning.heavy
-                : (type_ == EnemyType::Shooter ? enemyTuning.shooter
-                                               : enemyTuning.melee);
+        const EnemyTypeTuning& correctionTypeTuning = TypeTuning();
         const float modelYaw =
-            yaw_ + enemyTuning.yawOffsetDegrees * DX_PI_F / 180.0f;
+            yaw_ + ModelYawOffsetDegrees() * DX_PI_F / 180.0f;
         const bool hasAnimation =
             attachedAnimationIndex_ != -1 && modelHandle_ != -1;
         const VECTOR targetCorrection =
@@ -446,20 +515,21 @@ void Enemy::UpdateAnimation(float deltaTime)
     // 触らない。設定が無ければ何もしない。
     if (directAnimationModelHandle_ == -1 && modelHandle_ != -1) {
         const EnemyTuning& tuning = tuningConfig_->GetValues().enemy;
-        const EnemyTypeTuning& typeTuning =
-            type_ == EnemyType::Heavy
-                ? tuning.heavy
-                : (type_ == EnemyType::Shooter ? tuning.shooter
-                                               : tuning.melee);
+        const EnemyTypeTuning& typeTuning = TypeTuning();
+        // 種類別に揺れものがあればそれを、無ければ敵共通設定を使う。
+        const SpringBonesTuning& springBones =
+            typeTuning.springBones.chains.empty()
+                ? tuning.springBones
+                : typeTuning.springBones;
         const VECTOR forward = VGet(std::sin(yaw_), 0.0f, std::cos(yaw_));
         const VECTOR right = VGet(forward.z, 0.0f, -forward.x);
         VECTOR drawPosition = position_;
         drawPosition = VAdd(drawPosition, VScale(right, typeTuning.offset.x));
         drawPosition.y += typeTuning.offset.y;
         drawPosition = VAdd(drawPosition, VScale(forward, typeTuning.offset.z));
-        springBones_.Update(modelHandle_, tuning.springBones, deltaTime,
+        springBones_.Update(modelHandle_, springBones, deltaTime,
                             drawPosition,
-                            yaw_ + tuning.yawOffsetDegrees * DX_PI_F /
+                            yaw_ + ModelYawOffsetDegrees() * DX_PI_F /
                                        180.0f,
                             typeTuning.scale,
                             VSize(VSub(targetPosition_, position_)));

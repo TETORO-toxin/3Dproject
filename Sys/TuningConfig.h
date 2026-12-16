@@ -94,7 +94,21 @@ struct PlayerTuning {
     SpringBonesTuning springBones;
 };
 
-/// @brief 敵の役割ごとの見た目設定。
+/// @brief 敵1種類分のアニメーションスロット。
+/// @details 空欄のスロットは敵共通アニメーションへフォールバックする
+///          （被弾・ダウン・死亡は共通が無いため未設定なら演出なし）。
+struct EnemyAnimationTuning {
+    AnimationTuning idle{"", 0.0f};
+    AnimationTuning move{"", 0.0f};
+    AnimationTuning attack{"", 0.0f};
+    AnimationTuning hit{"", 0.0f};   ///< 被弾リアクション。
+    AnimationTuning down{"", 0.0f};  ///< WEAK・大ダウン中。
+    AnimationTuning death{"", 0.0f}; ///< 死亡。再生中は少し残ってから消える。
+};
+
+/// @brief 敵の役割ごとの見た目・数値設定。
+/// @details modelPath が空欄なら敵共通モデルを使う。種類別モデルを
+///          入れた場合は yawOffsetDegrees と animations も種類別に効く。
 struct EnemyTypeTuning {
     float scale = 0.024f;
     TuningVector3 offset;
@@ -105,20 +119,36 @@ struct EnemyTypeTuning {
     float capsuleRadius = 0.45f; ///< 被弾カプセルの半径（メートル）。
     float capsuleHeight = 1.85f; ///< 被弾カプセルの全高（メートル）。
     bool capsuleAutoFit = true;  ///< モデル実寸からカプセルを自動決定するか。
+    std::string modelPath;       ///< 種類別モデル。空欄は敵共通モデル。
+    std::string modelSourcePath; ///< 元の .vrm / .fbx パス。ゲームは読まない。
+    /// @brief 後入れテクスチャの相対パス。順にテクスチャ枠へ差し替える。
+    std::vector<std::string> texturePaths;
+    float yawOffsetDegrees = 0.0f; ///< 種類別モデルの正面ずれ補正（度）。
+    EnemyAnimationTuning animations;
+    SpringBonesTuning springBones; ///< チェーンが無ければ敵共通設定を使う。
 };
 
 /// @brief 敵モデルとアニメーションの設定。
 /// @details アニメーションの再生時間が0の場合は、従来の再生速度を使う。
+///          共通モデル・共通アニメーションは、種類別が未設定の敵の
+///          フォールバックとして従来どおり使われる。
 struct EnemyTuning {
     std::string modelPath = "assets/models/NX.mv1";
     std::string modelSourcePath; ///< 元の .fbx パス。ゲームは読まない。
-    float yawOffsetDegrees = 0.0f; ///< モデルの正面ずれ補正（度）。
+    float yawOffsetDegrees = 0.0f; ///< 共通モデルの正面ずれ補正（度）。
     AnimationTuning idle{"assets/models/NX_idle.mv1", 0.0f};
     AnimationTuning move{"assets/models/NX_move2.mv1", 0.0f};
     AnimationTuning attack{"assets/models/NX_attack.mv1", 0.0f};
+    AnimationTuning hit{"", 0.0f};
+    AnimationTuning down{"", 0.0f};
+    AnimationTuning death{"", 0.0f};
     EnemyTypeTuning melee{0.024f, TuningVector3{}, 70.0f, 4.7f, 12.0f, 1.35f, 0.45f, 1.85f};
     EnemyTypeTuning shooter{0.025f, TuningVector3{}, 85.0f, 3.4f, 10.0f, 2.2f, 0.45f, 1.85f};
     EnemyTypeTuning heavy{0.037f, TuningVector3{}, 280.0f, 2.3f, 26.0f, 2.0f, 0.75f, 2.7f};
+    // 盾は近接、大型ボスは大型の数値を土台にする従来挙動を保つため、
+    // 既定値はそれぞれと同じにする。種類別に変えれば独立して効く。
+    EnemyTypeTuning shield{0.024f, TuningVector3{}, 70.0f, 4.7f, 12.0f, 1.35f, 0.45f, 1.85f};
+    EnemyTypeTuning boss{0.037f, TuningVector3{}, 280.0f, 2.3f, 26.0f, 2.0f, 0.75f, 2.7f};
     int meleeAttackTokenLimit = 2;   ///< 同時に攻撃できる近接・大型の上限。
     int shooterAttackTokenLimit = 2; ///< 同時に攻撃できる射撃型の上限（別枠）。
     float playerSeparationGap = 0.35f; ///< プレイヤーと重ならないための隙間。
@@ -587,6 +617,9 @@ struct CharacterAnimatorTuning {
     bool isAttackEnabled = true;
     bool isMoveEnabled = true;
     bool isDashEnabled = true;
+    bool isHitEnabled = true;   ///< 被弾リアクション（敵）。
+    bool isDownEnabled = true;  ///< ダウン（敵）。
+    bool isDeathEnabled = true; ///< 死亡（敵）。
     AnimatorStateTuning idle;
     AnimatorStateTuning move;
     AnimatorStateTuning jump{0.139f, 1.0f, false};
@@ -597,6 +630,9 @@ struct CharacterAnimatorTuning {
     AnimatorStateTuning coinThrow{0.08f, 1.0f, false};
     AnimatorStateTuning reload{0.12f, 1.0f, false};
     AnimatorStateTuning dash{0.12f, 1.0f, true};
+    AnimatorStateTuning hit{0.08f, 1.0f, false};
+    AnimatorStateTuning down{0.18f, 1.0f, true};
+    AnimatorStateTuning death{0.12f, 1.0f, false};
 };
 
 /// @brief エディタからブレンド遷移を確認するためのプレビュー指定。
@@ -605,7 +641,8 @@ struct CharacterAnimatorTuning {
 ///          スライダーで変えると、自動保存と実行中反映でモデルへ出る。
 struct BlendPreviewTuning {
     bool isEnabled = false;          ///< ブレンド確認を有効にするか。
-    std::string target = "player";   ///< "player" か "enemy"。
+    /// @brief "player" / "enemy" / "enemy:melee" 等の種類別指定。
+    std::string target = "player";
     std::string fromState = "idle";  ///< 遷移元ステート名。
     std::string toState = "move";    ///< 遷移先ステート名。
     float blendRate = 0.5f;          ///< 手動確認用のブレンド率（0〜1）。
@@ -617,18 +654,34 @@ struct BlendPreviewTuning {
 ///          ブレンド時間は0にして見た目を変えない。
 struct AnimatorTuning {
     CharacterAnimatorTuning player;
-    CharacterAnimatorTuning enemy;
+    CharacterAnimatorTuning enemy; ///< 敵共通（種類別が無い設定の土台）。
+    // 敵の種類別アニメーター。設定ファイルに無い場合は敵共通を継ぐ。
+    CharacterAnimatorTuning enemyMelee;
+    CharacterAnimatorTuning enemyShooter;
+    CharacterAnimatorTuning enemyHeavy;
+    CharacterAnimatorTuning enemyShield;
+    CharacterAnimatorTuning enemyBoss;
     BlendPreviewTuning blendPreview;
 
     AnimatorTuning()
     {
-        AnimatorStateTuning* enemyStates[] = {
-            &enemy.idle, &enemy.move, &enemy.jump,
-            &enemy.dodge, &enemy.aim, &enemy.attack,
-            &enemy.shoot, &enemy.coinThrow, &enemy.reload, &enemy.dash,
+        // 敵は従来ブレンド無しで切り替えていたため、既定の
+        // ブレンド時間は0にして見た目を変えない。
+        CharacterAnimatorTuning* enemies[] = {
+            &enemy, &enemyMelee, &enemyShooter,
+            &enemyHeavy, &enemyShield, &enemyBoss,
         };
-        for (AnimatorStateTuning* state : enemyStates) {
-            state->blendSeconds = 0.0f;
+        for (CharacterAnimatorTuning* character : enemies) {
+            AnimatorStateTuning* states[] = {
+                &character->idle, &character->move, &character->jump,
+                &character->dodge, &character->aim, &character->attack,
+                &character->shoot, &character->coinThrow,
+                &character->reload, &character->dash,
+                &character->hit, &character->down, &character->death,
+            };
+            for (AnimatorStateTuning* state : states) {
+                state->blendSeconds = 0.0f;
+            }
         }
     }
 };

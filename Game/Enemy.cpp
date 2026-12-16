@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "../Sys/AssetManager.h"
+#include "../Sys/DebugLog.h"
 #include "../Sys/TuningConfig.h"
 #include "Arena.h"
 #include "NavMesh.h"
@@ -98,10 +99,11 @@ const EnemyTypeTuning& TypeTuningFor(const TuningConfig& tuningConfig,
     case EnemyType::Shooter:
         return tuning.shooter;
     case EnemyType::Heavy:
-    case EnemyType::Boss:
         return tuning.heavy;
     case EnemyType::Shield:
-        return tuning.melee;
+        return tuning.shield;
+    case EnemyType::Boss:
+        return tuning.boss;
     case EnemyType::Melee:
     default:
         return tuning.melee;
@@ -109,6 +111,37 @@ const EnemyTypeTuning& TypeTuningFor(const TuningConfig& tuningConfig,
 }
 
 } // namespace
+
+const EnemyTypeTuning& Enemy::TypeTuning() const
+{
+    return TypeTuningFor(*tuningConfig_, type_);
+}
+
+const CharacterAnimatorTuning& Enemy::AnimatorTuning() const
+{
+    const AnimatorTuning& animator = tuningConfig_->GetValues().animator;
+    switch (type_) {
+    case EnemyType::Shooter:
+        return animator.enemyShooter;
+    case EnemyType::Heavy:
+        return animator.enemyHeavy;
+    case EnemyType::Shield:
+        return animator.enemyShield;
+    case EnemyType::Boss:
+        return animator.enemyBoss;
+    case EnemyType::Melee:
+    default:
+        return animator.enemyMelee;
+    }
+}
+
+float Enemy::ModelYawOffsetDegrees() const
+{
+    const EnemyTypeTuning& typeTuning = TypeTuning();
+    return typeTuning.modelPath.empty()
+               ? tuningConfig_->GetValues().enemy.yawOffsetDegrees
+               : typeTuning.yawOffsetDegrees;
+}
 
 Enemy::Enemy(AssetManager& assetManager, const VECTOR& position, EnemyType type,
              const TuningConfig& tuningConfig)
@@ -123,18 +156,54 @@ Enemy::Enemy(AssetManager& assetManager, const VECTOR& position, EnemyType type,
     attackCooldownTimer_ = 1.8f;
     strafeDirection_ = position.x >= 0.0f ? 1.0f : -1.0f;
     lastPosition_ = position;
-    // 設定モデルが読めない場合は、従来モデルへ戻して戦闘を続けられるようにする。
-    const int baseModel = assetManager.LoadFirstAvailableModel(
-        std::vector<std::string>{
-                                 tuningConfig_->ResolveAssetPath(
-                                     tuningConfig_->GetValues()
-                                         .enemy.modelPath),
-                                 "assets/models/NX.mv1",
-                                 "assets/models/mirai.mv1"});
+    // 種類別モデルがあればそれを、無ければ敵共通モデルを使う。
+    // どちらも読めない場合は従来モデルへ戻して戦闘を続けられるようにする。
+    // 本体はAssetManagerのキャッシュを複製するため、同種の敵で
+    // 元モデルとアニメーションを共有しつつ、姿勢は個体ごとに持てる。
+    const EnemyTypeTuning& typeTuning = TypeTuning();
+    std::vector<std::string> modelCandidates;
+    if (!typeTuning.modelPath.empty()) {
+        modelCandidates.push_back(
+            tuningConfig_->ResolveAssetPath(typeTuning.modelPath));
+    }
+    modelCandidates.push_back(tuningConfig_->ResolveAssetPath(
+        tuningConfig_->GetValues().enemy.modelPath));
+    modelCandidates.push_back("assets/models/NX.mv1");
+    modelCandidates.push_back("assets/models/mirai.mv1");
+    const int baseModel =
+        assetManager.LoadFirstAvailableModel(modelCandidates);
     modelHandle_ = assetManager.CreateModelInstance(baseModel);
     if (modelHandle_ != -1) {
         const float modelScale = stats.modelScale;
         MV1SetScale(modelHandle_, VGet(modelScale, modelScale, modelScale));
+        // 後入れテクスチャ（種類別モデルのときだけ）。複製ハンドルへ
+        // 差し替えるため、共有元のキャッシュには影響しない。
+        if (!typeTuning.modelPath.empty()) {
+            const int textureCount = MV1GetTextureNum(modelHandle_);
+            for (size_t i = 0; i < typeTuning.texturePaths.size(); ++i) {
+                const std::string resolved =
+                    tuningConfig_->ResolveAssetPath(
+                        typeTuning.texturePaths[i]);
+                const int graphHandle = LoadGraph(resolved.c_str());
+                if (graphHandle == -1) {
+                    DebugLog::Write(
+                        "Enemy: テクスチャの読み込みに失敗 path=%s\n",
+                        resolved.c_str());
+                    continue;
+                }
+                if (static_cast<int>(i) < textureCount) {
+                    MV1SetTextureGraphHandle(
+                        modelHandle_, static_cast<int>(i),
+                        graphHandle, TRUE);
+                } else {
+                    DebugLog::Write(
+                        "Enemy: モデルにテクスチャ枠がありません "
+                        "slot=%d textures=%d path=%s\n",
+                        static_cast<int>(i), textureCount,
+                        resolved.c_str());
+                }
+            }
+        }
     }
     LoadAnimations(assetManager);
     if (modelHandle_ != -1) {
@@ -264,10 +333,21 @@ void Enemy::Update(float deltaTime,
                    const VECTOR& playerPosition, float playerCapsuleRadius)
 {
     if (isDead_) {
+        // 死亡アニメーション中だけ姿勢を進める。攻撃・移動・被弾は止まる。
+        if (deathTimer_ > 0.0f) {
+            deathTimer_ = std::max(0.0f, deathTimer_ - deltaTime);
+            AnimatorParameters parameters;
+            parameters.isDead = true;
+            parameters.isGrounded = true;
+            UpdateAnimator(deltaTime, parameters);
+            UpdateAnimation(deltaTime);
+        }
         return;
     }
     attackCooldownTimer_ = std::max(0.0f, attackCooldownTimer_ - deltaTime);
     hitFlashTimer_ = std::max(0.0f, hitFlashTimer_ - deltaTime);
+    hitReactionTimer_ =
+        std::max(0.0f, hitReactionTimer_ - deltaTime);
     if (downTimer_ > 0.0f) {
         // 大ダウン中は移動も攻撃もできない。終わったら短い猶予を置く。
         downTimer_ = std::max(0.0f, downTimer_ - deltaTime);
@@ -278,6 +358,7 @@ void Enemy::Update(float deltaTime,
         }
         AnimatorParameters parameters;
         parameters.isGrounded = !isAirborne_;
+        parameters.isDown = true;
         UpdateAnimator(deltaTime, parameters);
         UpdateAnimation(deltaTime);
         return;
@@ -793,6 +874,11 @@ void Enemy::Update(float deltaTime,
     parameters.speed = isMoving ? stats.moveSpeed : 0.0f;
     parameters.moveInput = isMoving ? 1.0f : 0.0f;
     parameters.isGrounded = !isAirborne_;
+    parameters.hitTrigger = isHitTriggerPending_;
+    parameters.isHitReacting = hitReactionTimer_ > 0.0f;
+    // WEAKで打ち上がっている間もダウン表示として扱う。
+    parameters.isDown = isWeak_ && isAirborne_;
+    isHitTriggerPending_ = false;
     UpdateAnimator(deltaTime, parameters);
 
     UpdateAnimation(deltaTime);
@@ -1009,9 +1095,8 @@ void Enemy::Draw(bool isMonochrome) const
     drawPosition = VAdd(drawPosition, VScale(forward, typeTuning.offset.z));
     drawPosition = VAdd(drawPosition, rootMotionCorrection_);
     const float modelScale = stats.modelScale;
-    const float modelYaw = yaw_ + tuningConfig_->GetValues().enemy
-                                      .yawOffsetDegrees *
-                                  DX_PI_F / 180.0f;
+    const float modelYaw =
+        yaw_ + ModelYawOffsetDegrees() * DX_PI_F / 180.0f;
     const float rimStrength = std::clamp(
         tuningConfig_->GetValues().lights.modelRimLightStrength, 0.0f,
         1.5f);
@@ -1303,9 +1388,34 @@ bool Enemy::ApplyHit(float damage, float weakGain)
         attackWindupTimer_ = 0.0f;
         isAttackHitPending_ = false;
         isShotPending_ = false;
-        position_.y = 0.0f;
+        hitReactionTimer_ = 0.0f;
+        isHitTriggerPending_ = false;
+        // 死亡スロットが使える場合だけ、再生時間ぶんモデルを残す。
+        // 上限を付けてウェーブ進行が止まらないようにする。
+        const AnimationClip& deathClip = animationClips_[static_cast<size_t>(
+            EnemyAnimation::Death)];
+        deathTimer_ = 0.0f;
+        if (deathClip.modelHandle != -1 && deathClip.boneMatch.isUsable &&
+            deathClip.playbackSpeed > 0.0f &&
+            MV1GetAnimNum(deathClip.modelHandle) > 0) {
+            const float totalTime =
+                MV1GetAnimTotalTime(deathClip.modelHandle, 0);
+            if (totalTime > 0.0f) {
+                deathTimer_ = std::clamp(
+                    totalTime / deathClip.playbackSpeed, 0.0f, 2.0f);
+            }
+        }
         verticalVelocity_ = 0.0f;
+        // 空中で倒れても死亡アニメーションは足元の高さで再生する。
+        position_.y =
+            Arena::SupportHeight(position_.x, position_.z, position_.y);
         return true;
+    }
+    // 被弾リアクション。攻撃の予備動作や打ち上げ中は姿勢を奪わない。
+    if (attackWindupTimer_ <= 0.0f && !isAirborne_ &&
+        downTimer_ <= 0.0f) {
+        hitReactionTimer_ = 0.35f;
+        isHitTriggerPending_ = true;
     }
     AddWeakGauge(weakGain);
     if (isWeak_ && type_ == EnemyType::Boss) {

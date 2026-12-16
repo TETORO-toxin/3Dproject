@@ -17,6 +17,8 @@
 class AssetManager;
 class NavMesh;
 class TuningConfig;
+struct CharacterAnimatorTuning;
+struct EnemyTypeTuning;
 
 /// @brief 敵の役割。近接、射撃、大型で行動と数値が変わる。
 enum class EnemyType {
@@ -32,6 +34,9 @@ enum class EnemyAnimation {
     Idle,
     Move,
     Attack,
+    Hit,   ///< 被弾リアクション。
+    Down,  ///< WEAK・大ダウン中。
+    Death, ///< 死亡。
     Count,
 };
 
@@ -86,7 +91,7 @@ public:
     void Draw(bool isMonochrome = false) const;
 
     /// @brief プレビュー用にアニメーションを切り替えて進める。
-    /// @param animationIndex 0=Idle、1=Move、2=Attack。-1なら現在のまま進める。
+    /// @param animationIndex EnemyAnimationの並び。-1なら現在のまま進める。
     void UpdatePreviewAnimation(int animationIndex, float deltaTime);
 
     /// @brief ブレンド確認用に2ステートを指定率で混ぜて表示する。
@@ -141,6 +146,15 @@ public:
     float GetMaxHitPoints() const { return maxHitPoints_; }
     float GetWeakGauge() const { return weakGauge_; }
     bool IsDead() const { return isDead_; }
+    /// @brief 死亡アニメーションを再生し終えたか（未設定なら即座にtrue）。
+    /// @details 撃破の数え上げは死亡時点で済ませ、モデルだけ少し残す。
+    bool IsDeathAnimationFinished() const
+    {
+        return !isDead_ || deathTimer_ <= 0.0f;
+    }
+    /// @brief 撃破数を数え済みか。死亡表示中も二重に数えないため。
+    bool IsDefeatCounted() const { return isDefeatCounted_; }
+    void MarkDefeatCounted() { isDefeatCounted_ = true; }
     bool IsWeak() const { return isWeak_; }
     bool IsAirborne() const { return isAirborne_; }
     /// @brief 攻撃の予備動作中か。頭上の警告表示に使う。
@@ -210,9 +224,17 @@ private:
     };
 
     void LoadAnimations(AssetManager& assetManager);
+    /// @brief 自分の種類の設定（盾・ボスも独立した項目を持つ）。
+    const EnemyTypeTuning& TypeTuning() const;
+    /// @brief 自分の種類のアニメーター設定。
+    const CharacterAnimatorTuning& AnimatorTuning() const;
+    /// @brief 実際に使うモデルの正面ずれ補正（度）。
+    /// @details 種類別モデルがあれば種類別、無ければ敵共通の値。
+    float ModelYawOffsetDegrees() const;
     void PlayAnimation(EnemyAnimation animation, bool isLooping,
                        float blendSeconds = 0.0f,
-                       float playbackSpeedScale = 1.0f);
+                       float playbackSpeedScale = 1.0f,
+                       bool isForceRestart = false);
     /// @brief アニメーターを評価し、結果を反映する。
     void UpdateAnimator(float deltaTime,
                         const AnimatorParameters& parameters);
@@ -295,6 +317,10 @@ private:
     float strafeDirection_ = 1.0f;
 
     float hitFlashTimer_ = 0.0f;
+    float hitReactionTimer_ = 0.0f; ///< 被弾リアクションの残り時間。
+    bool isHitTriggerPending_ = false; ///< 次の更新で被弾をアニメーターへ渡す。
+    float deathTimer_ = 0.0f; ///< 死亡アニメーション表示の残り時間。
+    bool isDefeatCounted_ = false;
     float weakGauge_ = 0.0f; ///< 0〜100。満タンでWEAK状態になる。
     bool isWeak_ = false;
     bool isAirborne_ = false;
