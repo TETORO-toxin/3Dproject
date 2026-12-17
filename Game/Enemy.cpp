@@ -119,7 +119,7 @@ const EnemyTypeTuning& Enemy::TypeTuning() const
 
 const CharacterAnimatorTuning& Enemy::AnimatorTuning() const
 {
-    const AnimatorTuning& animator = tuningConfig_->GetValues().animator;
+    const auto& animator = tuningConfig_->GetValues().animator;
     switch (type_) {
     case EnemyType::Shooter:
         return animator.enemyShooter;

@@ -3666,7 +3666,7 @@
         "capsuleHeight": 3.8,
         "capsuleAutoFit": false,
         "modelPath": "",
-        "modelSourcePath": "",
+        "modelSourcePath": "assets/models/imported/Skeletonzombie T Avelange/Skeletonzombie T Avelange.fbx",
         "texturePaths": [],
         "yawOffsetDegrees": 0.0,
         "animations": {
