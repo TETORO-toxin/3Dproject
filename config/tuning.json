@@ -3652,10 +3652,10 @@
     },
     "types": {
       "melee": {
-        "scale": 0.001,
+        "scale": 0.0002,
         "offset": {
           "x": 0.0,
-          "y": 0.0,
+          "y": 2.0,
           "z": 0.0
         },
         "hitPoints": 70.0,
@@ -3664,7 +3664,7 @@
         "attackCooldownSeconds": 1.35,
         "capsuleRadius": 0.9,
         "capsuleHeight": 3.8,
-        "capsuleAutoFit": true,
+        "capsuleAutoFit": false,
         "modelPath": "assets/models/imported/Skeletonzombie T Avelange_embedded/Skeletonzombie T Avelange_embedded.mv1",
         "modelSourcePath": "assets/models/imported/Skeletonzombie T Avelange_embedded/Skeletonzombie T Avelange_embedded.fbx",
         "texturePaths": [],
@@ -3681,24 +3681,24 @@
             "sourcePath": "assets/models/imported/enemy_melee_animations/Mutant_Walking_mixamo.fbx"
           },
           "attack": {
-            "path": "",
-            "durationSeconds": 0.0,
-            "sourcePath": ""
+            "path": "assets/models/imported/enemy_melee_animations/Mutant_Swiping_attack.mv1",
+            "durationSeconds": 2.667,
+            "sourcePath": "assets/models/imported/enemy_melee_animations/Mutant_Swiping_mixamo.fbx"
           },
           "hit": {
-            "path": "",
-            "durationSeconds": 0.0,
-            "sourcePath": ""
+            "path": "assets/models/imported/enemy_melee_animations/Taking_Punch_hit.mv1",
+            "durationSeconds": 3.8,
+            "sourcePath": "assets/models/imported/enemy_melee_animations/Taking_Punch_mixamo.fbx"
           },
           "down": {
-            "path": "",
-            "durationSeconds": 0.0,
-            "sourcePath": ""
+            "path": "assets/models/imported/enemy_melee_animations/Knocked_Down_down.mv1",
+            "durationSeconds": 1.4,
+            "sourcePath": "assets/models/imported/enemy_melee_animations/Knocked_Down_mixamo.fbx"
           },
           "death": {
-            "path": "",
-            "durationSeconds": 0.0,
-            "sourcePath": ""
+            "path": "assets/models/imported/enemy_melee_animations/Mutant_Dying_death.mv1",
+            "durationSeconds": 4.6,
+            "sourcePath": "assets/models/imported/enemy_melee_animations/Mutant_Dying_mixamo.fbx"
           }
         },
         "springBones": {
