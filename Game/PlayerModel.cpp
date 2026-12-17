@@ -216,3 +216,21 @@ float Player::GetModelTopOffset() const
                                modelBounds_)
         .topOffset;
 }
+
+int Player::GetAirCoinPositions(VECTOR* positions, int maxCount) const
+{
+    int count = 0;
+    if (positions == nullptr || maxCount <= 0) {
+        return count;
+    }
+    for (const Coin& coin : coins_) {
+        if (!coin.isAlive) {
+            continue;
+        }
+        if (count >= maxCount) {
+            break;
+        }
+        positions[count++] = coin.position;
+    }
+    return count;
+}
