@@ -159,6 +159,11 @@ public:
     bool IsAirborne() const { return isAirborne_; }
     /// @brief 攻撃の予備動作中か。頭上の警告表示に使う。
     bool IsAttacking() const { return attackWindupTimer_ > 0.0f; }
+    /// @brief 攻撃モーション再生中か。予備動作から振り終わりまで含む。
+    bool IsAttackMotionPlaying() const
+    {
+        return attackAnimationTimer_ > 0.0f;
+    }
     /// @brief 盾持ちが指定位置からの通常射撃を正面で受け止めるか。
     /// @details WEAK・ダウン中は盾を構えられないため無効になる。
     bool IsShieldBlocking(const VECTOR& fromPosition) const;
@@ -253,6 +258,8 @@ private:
     void EnsureModelBounds() const;
     /// @brief モデル実寸を反映した現在の数値を返す。
     EnemyDetail::Stats CurrentStats() const;
+    /// @brief クリップを最後まで再生するのにかかる秒数。未設定なら0。
+    float ClipDurationSeconds(EnemyAnimation animation) const;
 
     const TuningConfig* tuningConfig_ = nullptr; ///< 借用。所有者はSceneManager。
     EnemyType type_ = EnemyType::Melee;
@@ -315,6 +322,7 @@ private:
     bool isDead_ = false;
     float attackCooldownTimer_ = 1.2f;
     float attackWindupTimer_ = 0.0f;
+    float attackAnimationTimer_ = 0.0f; ///< 攻撃モーション全体の残り時間。
     float downTimer_ = 0.0f; ///< ボスの大ダウン残り時間。
     bool isAttackHitPending_ = false;
     bool isShotPending_ = false;

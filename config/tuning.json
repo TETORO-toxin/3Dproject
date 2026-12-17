@@ -3669,6 +3669,7 @@
         "modelSourcePath": "assets/models/imported/Skeletonzombie T Avelange_embedded/Skeletonzombie T Avelange_embedded.fbx",
         "texturePaths": [],
         "yawOffsetDegrees": 0.0,
+        "modelBrightness": 0.8,
         "animations": {
           "idle": {
             "path": "assets/models/imported/enemy_melee_animations/Idle_idle.mv1",
@@ -3725,6 +3726,7 @@
         "modelSourcePath": "",
         "texturePaths": [],
         "yawOffsetDegrees": 0.0,
+        "modelBrightness": 0.8,
         "animations": {
           "idle": {
             "path": "",
@@ -3781,6 +3783,7 @@
         "modelSourcePath": "",
         "texturePaths": [],
         "yawOffsetDegrees": 0.0,
+        "modelBrightness": 0.8,
         "animations": {
           "idle": {
             "path": "",
@@ -3837,6 +3840,7 @@
         "modelSourcePath": "",
         "texturePaths": [],
         "yawOffsetDegrees": 0.0,
+        "modelBrightness": 0.8,
         "animations": {
           "idle": {
             "path": "",
@@ -3893,6 +3897,7 @@
         "modelSourcePath": "",
         "texturePaths": [],
         "yawOffsetDegrees": 0.0,
+        "modelBrightness": 0.8,
         "animations": {
           "idle": {
             "path": "",

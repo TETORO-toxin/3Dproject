@@ -124,6 +124,7 @@ struct EnemyTypeTuning {
     /// @brief 後入れテクスチャの相対パス。順にテクスチャ枠へ差し替える。
     std::vector<std::string> texturePaths;
     float yawOffsetDegrees = 0.0f; ///< 種類別モデルの正面ずれ補正（度）。
+    float modelBrightness = 0.8f; ///< モデルの明るさ倍率。1で素材そのまま。
     EnemyAnimationTuning animations;
     SpringBonesTuning springBones; ///< チェーンが無ければ敵共通設定を使う。
 };

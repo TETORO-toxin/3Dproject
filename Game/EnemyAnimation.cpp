@@ -111,6 +111,32 @@ EnemyAnimation ToEnemyAnimation(AnimatorState state)
 
 } // namespace
 
+float Enemy::ClipDurationSeconds(EnemyAnimation animation) const
+{
+    const AnimationClip& clip =
+        animationClips_[static_cast<size_t>(animation)];
+    if (clip.modelHandle == -1 || !clip.boneMatch.isUsable ||
+        clip.playbackSpeed <= 0.0f ||
+        MV1GetAnimNum(clip.modelHandle) <= 0) {
+        return 0.0f;
+    }
+    const float totalTime = MV1GetAnimTotalTime(clip.modelHandle, 0);
+    if (totalTime <= 0.0f) {
+        return 0.0f;
+    }
+    // アニメーター側の再生速度も掛かるため、実時間へ換算する。
+    const CharacterAnimatorTuning& animator = AnimatorTuning();
+    const float stateSpeed =
+        animation == EnemyAnimation::Attack
+            ? animator.attack.playbackSpeed
+            : animation == EnemyAnimation::Death
+                  ? animator.death.playbackSpeed
+                  : 1.0f;
+    const float speed = clip.playbackSpeed *
+                        std::clamp(stateSpeed, 0.01f, 10.0f);
+    return speed > 0.0f ? totalTime / speed : 0.0f;
+}
+
 void Enemy::LoadAnimations(AssetManager& assetManager)
 {
     const EnemyTuning& tuning = tuningConfig_->GetValues().enemy;
@@ -324,12 +350,16 @@ void Enemy::UpdateAnimatorPreview(const AnimatorParameters& parameters,
     }
     if (parameters.attackTrigger) {
         attackWindupTimer_ = 0.6f;
-    } else if (attackWindupTimer_ > 0.0f) {
+        attackAnimationTimer_ = std::max(
+            0.6f, ClipDurationSeconds(EnemyAnimation::Attack));
+    } else if (attackAnimationTimer_ > 0.0f) {
+        attackAnimationTimer_ =
+            std::max(0.0f, attackAnimationTimer_ - deltaTime);
         attackWindupTimer_ =
             std::max(0.0f, attackWindupTimer_ - deltaTime);
     }
     AnimatorParameters evaluated = parameters;
-    evaluated.isAttacking = attackWindupTimer_ > 0.0f;
+    evaluated.isAttacking = attackAnimationTimer_ > 0.0f;
     UpdateAnimator(deltaTime, evaluated);
     UpdateAnimation(deltaTime);
 }

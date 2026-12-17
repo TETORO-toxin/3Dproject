@@ -42,7 +42,12 @@ void EndShadowPass();
 ///          明るいマテリアルはそのまま使う。
 /// @param modelHandle 対象のモデルハンドル。
 /// @param tuning 現在の設定値（lights.shadowFloor を使う）。
-void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning);
+/// @param brightnessScale マテリアル色へ掛ける明るさ倍率。1で素材そのまま。
+/// @details 拡散光・環境光・自己発光・鏡面反射を元の値から倍率で
+///          作り直すため、倍率を下げても影の中の下限ごと暗くなり、
+///          テクスチャの明暗は残る。敵モデルが浮いて明るい場合に使う。
+void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning,
+                           float brightnessScale = 1.0f);
 
 /// @brief モデルを白黒映画のようなモノクロで描くための一時差し替え。
 /// @details テクスチャは彩度だけを落とした複製へ差し替え、マテリアル色は

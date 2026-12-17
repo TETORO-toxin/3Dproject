@@ -302,7 +302,7 @@ def _enemy_type(scale, hit_points, move_speed, attack_damage,
         "capsuleHeight": capsule_height,
         "capsuleAutoFit": True,
         "modelPath": "", "modelSourcePath": "", "texturePaths": [],
-        "yawOffsetDegrees": 0.0,
+        "yawOffsetDegrees": 0.0, "modelBrightness": 0.8,
         "animations": {
             "idle": _animation("", 0.0), "move": _animation("", 0.0),
             "attack": _animation("", 0.0), "hit": _animation("", 0.0),
@@ -1394,7 +1394,7 @@ class TunerApp:
             tree.delete(item)
         scene = tree.insert("", tk.END, iid="scene", text="Scene", open=True)
         nodes = [
-            ("player", "Player"), ("enemy", "Enemies"), ("gun", "Gun"),
+            ("player", "Player"), ("gun", "Gun"),
             ("animator", "Animator"),
             ("camera", "Camera"), ("controller", "Controller / コントローラー"),
             ("coin", "Coin"), ("arena", "Arena"),
@@ -1406,8 +1406,17 @@ class TunerApp:
             ("shaders", "Shaders"), ("assets", "Assets"),
             ("build", "Build"), ("library", "Library / DxLib"),
         ]
+        # 敵は種類ごとにインスペクターを分ける。共通設定は親の
+        # Enemies、各種類はその子を選んで編集する。
         for node_id, label in nodes:
             tree.insert(scene, tk.END, iid=node_id, text=label)
+            if node_id == "player":
+                enemies = tree.insert(scene, tk.END, iid="enemy",
+                                      text="Enemies（敵共通）", open=True)
+                for type_key, type_label in self.ENEMY_TYPE_LABELS:
+                    tree.insert(enemies, tk.END,
+                                iid=f"enemy:{type_key}",
+                                text=f"{type_label}（{type_key}）")
         tree.selection_set("player")
         tree.focus("player")
 
@@ -1464,7 +1473,7 @@ class TunerApp:
         builder = {
             "scene": self._inspector_scene,
             "player": self._inspector_player,
-            "enemy": self._inspector_enemy,
+            "enemy": self._inspector_enemy_common,
             "gun": self._inspector_gun,
             "animator": self._inspector_animator,
             "camera": self._inspector_camera,
@@ -1485,7 +1494,15 @@ class TunerApp:
             "build": self._inspector_build,
             "library": self._inspector_library,
             "shaders": self._inspector_shaders,
-        }.get(self.selected_node, self._inspector_scene)
+        }.get(self.selected_node)
+        if builder is None and self.selected_node.startswith("enemy:"):
+            type_key = self.selected_node.split(":", 1)[1]
+            if type_key in dict(self.ENEMY_TYPE_LABELS):
+                self.selected_enemy_type = type_key
+                builder = lambda parent, key=type_key: \
+                    self._inspector_enemy_type(parent, key)
+        if builder is None:
+            builder = self._inspector_scene
         builder(self.inspector_frame)
         self.inspector_canvas.yview_moveto(0)
 
@@ -2522,16 +2539,16 @@ class TunerApp:
                      "ok")
         self.refresh_inspector()
 
-    def _inspector_enemy(self, parent):
+    def _inspector_enemy_common(self, parent):
+        """敵共通のインスペクター。各種類は左の子項目で編集する。"""
         self._model_preview_section(parent, "enemy")
         model = self._section(parent, "Model（敵共通）")
         self._note(model, "種類別モデルが空欄の敵は、この共通モデルと"
-                          "共通アニメーションを使います。種類ごとに"
-                          "差し替える場合は下の各種類の欄へ入れて"
+                          "共通アニメーションを使います。近接・射撃・"
+                          "大型・盾持ち・ボスの設定は、左メニュー"
+                          "Enemiesの下の各種類を選んで編集して"
                           "ください。モデルとアニメーションの差し替えは"
-                          "ゲーム再起動で反映されます。各種類のScaleは"
-                          "対数スライダー（0.00001〜1.0）で、数値入力"
-                          "でも細かく指定できます。")
+                          "ゲーム再起動で反映されます。")
         self._path_row(model, "敵共通モデル（.mv1 / .vrm）",
                        ("enemy", "modelPath"),
                        [("モデル", "*.mv1 *.vrm"), ("DxLibモデル", "*.mv1"),
@@ -2545,67 +2562,6 @@ class TunerApp:
             self._animation_rows(
                 parent, f"敵共通 {label}", ("enemy", "animations", key),
                 allow_zero_duration=True)
-        for key, label in self.ENEMY_TYPE_LABELS:
-            body = self._section(parent, f"{label}（{key}）")
-            base = ("enemy", "types", key)
-            self._path_row(
-                body, f"{label}モデル（.mv1 / .vrm、空欄は敵共通）",
-                (*base, "modelPath"),
-                [("モデル", "*.mv1 *.vrm"), ("DxLibモデル", "*.mv1"),
-                 ("VRoidモデル", "*.vrm"),
-                 ("すべてのファイル", "*.*")],
-                source_path=(*base, "modelSourcePath"),
-                allow_fbx=True, allow_vrm=True, auto_save=True,
-                attach_label=f"{label}モデル")
-            self._number_row(body, "Yaw Offset（度）",
-                             (*base, "yawOffsetDegrees"),
-                             -360.0, 360.0, 1.0)
-            texture_paths = self.get_value((*base, "texturePaths")) or []
-            self._note(body, "後入れテクスチャ: "
-                             + (", ".join(texture_paths)
-                                if texture_paths else "（なし）"))
-            texture_row = ttk.Frame(body, style="Panel.TFrame")
-            texture_row.pack(fill=tk.X, pady=1)
-            ttk.Button(
-                texture_row, text="テクスチャを付ける",
-                command=lambda key=key: self.attach_enemy_textures(
-                    key)).pack(side=tk.LEFT)
-            ttk.Button(
-                texture_row, text="テクスチャを外す",
-                command=lambda base=base: (
-                    self.set_value((*base, "texturePaths"), []),
-                    self.save_config(create_backup=False),
-                    self.refresh_inspector())).pack(side=tk.LEFT, padx=2)
-            self._scale_row(body, "Scale", (*base, "scale"))
-            self._vector_rows(body, "Position Offset", (*base, "offset"))
-            self._number_row(body, "HP", (*base, "hitPoints"), 1, 10000, 1)
-            self._number_row(body, "移動速度", (*base, "moveSpeed"),
-                             0, 30, 0.1)
-            self._number_row(body, "攻撃力", (*base, "attackDamage"),
-                             0, 1000, 1)
-            self._number_row(body, "攻撃間隔（秒）",
-                             (*base, "attackCooldownSeconds"),
-                             0.05, 10, 0.05)
-            self._number_row(body, "被弾カプセル半径",
-                             (*base, "capsuleRadius"), 0.05, 3.0, 0.01)
-            self._number_row(body, "被弾カプセル高さ",
-                             (*base, "capsuleHeight"), 0.1, 6.0, 0.01)
-            self._checkbox_row(
-                body, "カプセルをモデル実寸から自動決定",
-                (*base, "capsuleAutoFit"))
-            self._note(body, "自動決定が有効な間は、半径と高さの"
-                             "手動値は使われません。頭上表示もモデル"
-                             "実寸の頭頂へ追従します。")
-            self._note(body, f"{label}のアニメーション（空欄は敵共通を"
-                             "使います。被弾・ダウン・死亡が未設定なら"
-                             "従来どおりの見た目になります）")
-            for anim_key, anim_label in self.ENEMY_ANIMATION_LABELS:
-                self._animation_rows(
-                    parent, f"{label} {anim_label}",
-                    (*base, "animations", anim_key),
-                    allow_zero_duration=True)
-            self._spring_bones_section(
-                parent, f"enemy:{key}", base=(*base, "springBones"))
         behavior = self._section(parent, "攻撃権と間合い")
         self._number_row(behavior, "近接の同時攻撃上限",
                          ("enemy", "meleeAttackTokenLimit"), 1, 16, 1)
@@ -2616,6 +2572,82 @@ class TunerApp:
         self._number_row(behavior, "敵同士の隙間",
                          ("enemy", "enemySeparationGap"), 0, 2.0, 0.05)
         self._spring_bones_section(parent, "enemy")
+
+    def _inspector_enemy_type(self, parent, key):
+        """敵1種類だけのインスペクター。"""
+        label = dict(self.ENEMY_TYPE_LABELS)[key]
+        self._model_preview_section(parent, f"enemy:{key}")
+        self._note(parent, f"{label}だけの設定です。モデルや"
+                           "アニメーションが空欄の項目は敵共通を"
+                           "使います。Scaleは対数スライダー"
+                           "（0.00001〜1.0）で、数値入力でも細かく"
+                           "指定できます。差し替えはゲーム再起動で"
+                           "反映されます。")
+        body = self._section(parent, f"{label}（{key}）")
+        base = ("enemy", "types", key)
+        self._path_row(
+            body, f"{label}モデル（.mv1 / .vrm、空欄は敵共通）",
+            (*base, "modelPath"),
+            [("モデル", "*.mv1 *.vrm"), ("DxLibモデル", "*.mv1"),
+             ("VRoidモデル", "*.vrm"),
+             ("すべてのファイル", "*.*")],
+            source_path=(*base, "modelSourcePath"),
+            allow_fbx=True, allow_vrm=True, auto_save=True,
+            attach_label=f"{label}モデル")
+        self._number_row(body, "Yaw Offset（度）",
+                         (*base, "yawOffsetDegrees"),
+                         -360.0, 360.0, 1.0)
+        self._number_row(body, "モデルの明るさ",
+                         (*base, "modelBrightness"), 0.05, 2.0, 0.05)
+        self._note(body, "1.0で素材そのまま。明るく浮いて見える"
+                         "モデルは0.6〜0.8へ下げてください。"
+                         "実行中のゲームへ反映されます。")
+        texture_paths = self.get_value((*base, "texturePaths")) or []
+        self._note(body, "後入れテクスチャ: "
+                         + (", ".join(texture_paths)
+                            if texture_paths else "（なし）"))
+        texture_row = ttk.Frame(body, style="Panel.TFrame")
+        texture_row.pack(fill=tk.X, pady=1)
+        ttk.Button(
+            texture_row, text="テクスチャを付ける",
+            command=lambda key=key: self.attach_enemy_textures(
+                key)).pack(side=tk.LEFT)
+        ttk.Button(
+            texture_row, text="テクスチャを外す",
+            command=lambda base=base: (
+                self.set_value((*base, "texturePaths"), []),
+                self.save_config(create_backup=False),
+                self.refresh_inspector())).pack(side=tk.LEFT, padx=2)
+        self._scale_row(body, "Scale", (*base, "scale"))
+        self._vector_rows(body, "Position Offset", (*base, "offset"))
+        self._number_row(body, "HP", (*base, "hitPoints"), 1, 10000, 1)
+        self._number_row(body, "移動速度", (*base, "moveSpeed"),
+                         0, 30, 0.1)
+        self._number_row(body, "攻撃力", (*base, "attackDamage"),
+                         0, 1000, 1)
+        self._number_row(body, "攻撃間隔（秒）",
+                         (*base, "attackCooldownSeconds"),
+                         0.05, 10, 0.05)
+        self._number_row(body, "被弾カプセル半径",
+                         (*base, "capsuleRadius"), 0.05, 3.0, 0.01)
+        self._number_row(body, "被弾カプセル高さ",
+                         (*base, "capsuleHeight"), 0.1, 6.0, 0.01)
+        self._checkbox_row(
+            body, "カプセルをモデル実寸から自動決定",
+            (*base, "capsuleAutoFit"))
+        self._note(body, "自動決定が有効な間は、半径と高さの"
+                         "手動値は使われません。頭上表示もモデル"
+                         "実寸の頭頂へ追従します。")
+        self._note(body, f"{label}のアニメーション（空欄は敵共通を"
+                         "使います。被弾・ダウン・死亡が未設定なら"
+                         "従来どおりの見た目になります）")
+        for anim_key, anim_label in self.ENEMY_ANIMATION_LABELS:
+            self._animation_rows(
+                parent, f"{label} {anim_label}",
+                (*base, "animations", anim_key),
+                allow_zero_duration=True)
+        self._spring_bones_section(
+            parent, f"enemy:{key}", base=(*base, "springBones"))
 
     def _inspector_animator(self, parent):
         body = self._section(parent, "Animator（ビヘイビアツリー）")
@@ -6863,7 +6895,8 @@ class TunerApp:
                    "gun": 0.5}
         selected_key = {"player": "player", "gun": "gun"}.get(
             self.selected_node)
-        if self.selected_node == "enemy":
+        if self.selected_node == "enemy" or \
+                self.selected_node.startswith("enemy:"):
             selected_key = self.selected_enemy_type
         if selected_key in weights:
             weights[selected_key] = 3.0
@@ -7255,7 +7288,7 @@ class TunerApp:
             node = "spawn"
         elif pick[0] == "enemy":
             self.selected_enemy_type = pick[1]
-            node = "enemy"
+            node = f"enemy:{pick[1]}"
         else:
             node = pick[0]
         if node == self.selected_node:
@@ -8213,7 +8246,9 @@ print('FBX_EMBED_OK ' + str(os.path.getsize(destination)), flush=True)
         ttk.Label(dialog, text=f"{source.name} をどちらへ入れますか？"
                   ).pack(padx=12, pady=(12, 6), anchor=tk.W)
         default = (f"enemy:{self.selected_enemy_type}"
-                   if self.selected_node == "enemy" else "player")
+                   if self.selected_node == "enemy" or
+                   self.selected_node.startswith("enemy:")
+                   else "player")
         target_var = tk.StringVar(value=default)
         target_choices = (("player", "プレイヤー"),
                           ("enemy", "敵（全タイプ共通）")) + tuple(
@@ -9382,7 +9417,8 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
         self.log("VRM変換のキャンセルを受け付けました。", "warning")
 
     def flip_vrm_yaw(self):
-        if self.selected_node == "enemy":
+        if self.selected_node == "enemy" or \
+                self.selected_node.startswith("enemy:"):
             # 種類別モデルが入っている種類は、その種類の向きを反転する。
             type_base = ("enemy", "types", self.selected_enemy_type)
             if self.get_value((*type_base, "modelPath")):
@@ -9457,7 +9493,9 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
         ttk.Label(dialog, text=f"{source.name} をどちらへ付けますか？"
                   ).pack(padx=12, pady=(12, 6), anchor=tk.W)
         default = (f"enemy:{self.selected_enemy_type}"
-                   if self.selected_node == "enemy" else "player")
+                   if self.selected_node == "enemy" or
+                   self.selected_node.startswith("enemy:")
+                   else "player")
         target_var = tk.StringVar(value=default)
         slot_var = tk.StringVar(value="")
         slot_combo = ttk.Combobox(dialog, textvariable=slot_var,

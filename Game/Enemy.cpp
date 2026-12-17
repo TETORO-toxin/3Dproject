@@ -424,22 +424,34 @@ void Enemy::Update(float deltaTime,
     };
 
     const EnemyStats stats = CurrentStats();
-    // 攻撃は予備動作（警告表示）を挟み、終了時に判定を1回だけ発生させる。
-    if (attackWindupTimer_ > 0.0f) {
-        attackWindupTimer_ -= deltaTime;
-        facePlayer();
-        if (attackWindupTimer_ <= 0.0f) {
-            attackWindupTimer_ = 0.0f;
-            if (type_ == EnemyType::Shooter) {
-                isShotPending_ = true;
-            } else {
-                isAttackHitPending_ = true;
+    // 攻撃は予備動作（警告表示）を挟み、その終了時に判定を1回だけ
+    // 発生させる。モーション自体はクリップの最後まで再生し、振り
+    // 終わるまでは移動や次の行動へ移らない。予備動作の長さだけで
+    // ステートを抜けると、長い攻撃クリップが一瞬で切れてしまう。
+    if (attackAnimationTimer_ > 0.0f) {
+        attackAnimationTimer_ =
+            std::max(0.0f, attackAnimationTimer_ - deltaTime);
+        if (attackWindupTimer_ > 0.0f) {
+            attackWindupTimer_ -= deltaTime;
+            facePlayer();
+            if (attackWindupTimer_ <= 0.0f) {
+                attackWindupTimer_ = 0.0f;
+                if (type_ == EnemyType::Shooter) {
+                    isShotPending_ = true;
+                } else {
+                    isAttackHitPending_ = true;
+                }
+                attackCooldownTimer_ = stats.attackCooldownSeconds;
             }
-            attackCooldownTimer_ = stats.attackCooldownSeconds;
+        }
+        if (attackAnimationTimer_ <= 0.0f) {
+            // 振り終わり直後に即攻撃し直さないよう短い隙を残す。
+            attackCooldownTimer_ =
+                std::max(attackCooldownTimer_, 0.35f);
         }
         AnimatorParameters parameters;
         parameters.isGrounded = !isAirborne_;
-        parameters.isAttacking = attackWindupTimer_ > 0.0f;
+        parameters.isAttacking = attackAnimationTimer_ > 0.0f;
         UpdateAnimator(deltaTime, parameters);
         UpdateAnimation(deltaTime);
         return;
@@ -461,7 +473,7 @@ void Enemy::Update(float deltaTime,
     int attackingCount = 0;
     for (const std::unique_ptr<Enemy>& other : neighbors) {
         if (!other || other.get() == this || other->IsDead() ||
-            !other->IsAttacking()) {
+            !other->IsAttackMotionPlaying()) {
             continue;
         }
         if ((other->GetType() == EnemyType::Shooter) == isShooter) {
@@ -478,6 +490,9 @@ void Enemy::Update(float deltaTime,
     if (!isAirborne_ && isInAttackRange && attackCooldownTimer_ <= 0.0f &&
         hasAttackToken && isFacingPlayer) {
         attackWindupTimer_ = stats.attackWindupSeconds;
+        attackAnimationTimer_ = std::max(
+            stats.attackWindupSeconds,
+            ClipDurationSeconds(EnemyAnimation::Attack));
         facePlayer();
         AnimatorParameters parameters;
         parameters.isGrounded = !isAirborne_;
@@ -1054,10 +1069,12 @@ void Enemy::Draw(bool isMonochrome) const
     const float rimStrength = std::clamp(
         tuningConfig_->GetValues().lights.modelRimLightStrength, 0.0f,
         1.5f);
+    const float modelBrightness = std::clamp(
+        typeTuning.modelBrightness, 0.05f, 2.0f);
     const auto drawWithRim = [this, rimStrength, modelScale,
-                              isMonochrome](int handle) {
-        SceneLighting::ApplyModelShadowFloor(handle,
-                                             tuningConfig_->GetValues());
+                              modelBrightness, isMonochrome](int handle) {
+        SceneLighting::ApplyModelShadowFloor(
+            handle, tuningConfig_->GetValues(), modelBrightness);
         // WIPEOUT中は白黒映画のように、明暗を残したモノクロで描く。
         // 輪郭光の加算描画も含め、破棄時に元の色へ戻る。
         const SceneLighting::ScopedModelMonochrome monochrome(
@@ -1068,7 +1085,8 @@ void Enemy::Draw(bool isMonochrome) const
             const float rimScale = modelScale * 1.018f;
             MV1SetScale(handle, VGet(rimScale, rimScale, rimScale));
             SetDrawBlendMode(DX_BLENDMODE_ADD,
-                             static_cast<int>(rimStrength * 36.0f));
+                             static_cast<int>(rimStrength *
+                                              modelBrightness * 36.0f));
             MV1DrawModel(handle);
             MV1SetScale(handle,
                         VGet(modelScale, modelScale, modelScale));
@@ -1345,25 +1363,17 @@ bool Enemy::ApplyHit(float damage, float weakGain)
         isWeak_ = false;
         downTimer_ = 0.0f;
         attackWindupTimer_ = 0.0f;
+        attackAnimationTimer_ = 0.0f;
         isAttackHitPending_ = false;
         isShotPending_ = false;
         hitReactionTimer_ = 0.0f;
         isHitTriggerPending_ = false;
-        // 死亡スロットが使える場合だけ、再生時間ぶんモデルを残す。
-        // 上限を付けてウェーブ進行が止まらないようにする。
-        const AnimationClip& deathClip = animationClips_[static_cast<size_t>(
-            EnemyAnimation::Death)];
-        deathTimer_ = 0.0f;
-        if (deathClip.modelHandle != -1 && deathClip.boneMatch.isUsable &&
-            deathClip.playbackSpeed > 0.0f &&
-            MV1GetAnimNum(deathClip.modelHandle) > 0) {
-            const float totalTime =
-                MV1GetAnimTotalTime(deathClip.modelHandle, 0);
-            if (totalTime > 0.0f) {
-                deathTimer_ = std::clamp(
-                    totalTime / deathClip.playbackSpeed, 0.0f, 2.0f);
-            }
-        }
+        // 死亡スロットが使える場合だけ、クリップを最後まで再生する
+        // 時間ぶんモデルを残す。短い上限で切ると、長い死亡モーション
+        // が途中で消えてしまう。ウェーブ進行とWIPEOUTはこの再生が
+        // 終わってから進む。異常に長いクリップだけ安全上限で止める。
+        deathTimer_ = std::min(
+            ClipDurationSeconds(EnemyAnimation::Death), 12.0f);
         verticalVelocity_ = 0.0f;
         // 空中で倒れても死亡アニメーションは足元の高さで再生する。
         position_.y =
@@ -1371,7 +1381,7 @@ bool Enemy::ApplyHit(float damage, float weakGain)
         return true;
     }
     // 被弾リアクション。攻撃の予備動作や打ち上げ中は姿勢を奪わない。
-    if (attackWindupTimer_ <= 0.0f && !isAirborne_ &&
+    if (attackAnimationTimer_ <= 0.0f && !isAirborne_ &&
         downTimer_ <= 0.0f) {
         hitReactionTimer_ = 0.35f;
         isHitTriggerPending_ = true;
@@ -1413,6 +1423,7 @@ void Enemy::ApplyDown(float durationSeconds)
     }
     downTimer_ = std::max(downTimer_, durationSeconds);
     attackWindupTimer_ = 0.0f;
+    attackAnimationTimer_ = 0.0f;
     isAttackHitPending_ = false;
     isShotPending_ = false;
     isAirborne_ = false;
@@ -1438,6 +1449,7 @@ void Enemy::Launch()
     isAirborne_ = true;
     verticalVelocity_ = CurrentStats().launchVelocity;
     attackWindupTimer_ = 0.0f;
+    attackAnimationTimer_ = 0.0f;
     isAttackHitPending_ = false;
     isShotPending_ = false;
 }
