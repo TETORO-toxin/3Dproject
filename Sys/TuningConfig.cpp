@@ -472,6 +472,8 @@ EnemyTypeTuning ReadEnemyType(const JsonValue* parent, const char* key,
     result.yawOffsetDegrees = ReadNumber(
         child, "yawOffsetDegrees", fallback.yawOffsetDegrees,
         -360.0f, 360.0f);
+    result.modelBrightness = ReadNumber(
+        child, "modelBrightness", fallback.modelBrightness, 0.05f, 2.0f);
     const JsonValue* animations = FindChild(child, "animations");
     result.animations.idle = ReadAnimation(
         animations, "idle", fallback.animations.idle, 0.0f);

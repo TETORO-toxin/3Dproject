@@ -45,9 +45,16 @@ bool g_isShadowActive = false;
 bool g_isDynamicLightingActive = false;
 std::array<int, kPointLightCount> g_pointLightHandles{{-1, -1}};
 
-/// @brief マテリアルの元の環境光。影の下限を付け直すときに使う。
-/// @details 下限を下げたときにも追従できるよう、元の値を覚えておく。
-std::unordered_map<std::int64_t, COLOR_F> g_originalMaterialAmbient;
+/// @brief マテリアルの元の色。影の下限と明るさ倍率を付け直すときに使う。
+/// @details 下限や倍率を変えたときにも追従できるよう、元の値を覚えておく。
+struct OriginalMaterialColors {
+    COLOR_F diffuse;
+    COLOR_F ambient;
+    COLOR_F specular;
+    COLOR_F emissive;
+};
+std::unordered_map<std::int64_t, OriginalMaterialColors>
+    g_originalMaterialColors;
 
 /// @brief 設定のヨー・ピッチから光源へ向かう単位ベクトルを求める。
 /// @details Arena の頂点色シェーディングと同じ向きの定義にそろえる。
@@ -266,33 +273,55 @@ void EndShadowPass()
     }
 }
 
-void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning)
+void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning,
+                           float brightnessScale)
 {
     if (modelHandle == -1) {
         return;
     }
     const float floorValue =
         std::clamp(tuning.lights.shadowFloor, 0.0f, 1.0f);
+    const float brightness = std::clamp(brightnessScale, 0.05f, 2.0f);
+    const auto scaled = [brightness](const COLOR_F& color) {
+        return GetColorF(std::clamp(color.r * brightness, 0.0f, 1.0f),
+                         std::clamp(color.g * brightness, 0.0f, 1.0f),
+                         std::clamp(color.b * brightness, 0.0f, 1.0f),
+                         color.a);
+    };
     const int materialCount = MV1GetMaterialNum(modelHandle);
     for (int index = 0; index < materialCount; ++index) {
         const std::int64_t key =
             (static_cast<std::int64_t>(modelHandle) << 32) |
             static_cast<std::uint32_t>(index);
-        const auto found = g_originalMaterialAmbient.find(key);
-        COLOR_F original;
-        if (found == g_originalMaterialAmbient.end()) {
-            original = MV1GetMaterialAmbColor(modelHandle, index);
-            g_originalMaterialAmbient.emplace(key, original);
+        const auto found = g_originalMaterialColors.find(key);
+        OriginalMaterialColors original;
+        if (found == g_originalMaterialColors.end()) {
+            original.diffuse = MV1GetMaterialDifColor(modelHandle, index);
+            original.ambient = MV1GetMaterialAmbColor(modelHandle, index);
+            original.specular = MV1GetMaterialSpcColor(modelHandle, index);
+            original.emissive = MV1GetMaterialEmiColor(modelHandle, index);
+            g_originalMaterialColors.emplace(key, original);
         } else {
             original = found->second;
         }
-        // 元の色味は残しつつ、各成分へ下限を付ける。環境光が黒い
-        // マテリアルでも、影の中でテクスチャの質感が残る。
+        // 元の色味は残しつつ明るさ倍率を掛け、環境光には影の中の
+        // 下限（倍率ぶん暗くした値）を付ける。自己発光の強い素材でも
+        // 倍率で落とせるため、モデルだけ浮いて明るくならない。
+        MV1SetMaterialDifColor(modelHandle, index, scaled(original.diffuse));
+        const float ambientFloor = floorValue * brightness;
         MV1SetMaterialAmbColor(
             modelHandle, index,
-            GetColorF(std::max(original.r, floorValue),
-                      std::max(original.g, floorValue),
-                      std::max(original.b, floorValue), original.a));
+            GetColorF(std::max(original.ambient.r * brightness,
+                               ambientFloor),
+                      std::max(original.ambient.g * brightness,
+                               ambientFloor),
+                      std::max(original.ambient.b * brightness,
+                               ambientFloor),
+                      original.ambient.a));
+        MV1SetMaterialSpcColor(modelHandle, index,
+                               scaled(original.specular));
+        MV1SetMaterialEmiColor(modelHandle, index,
+                               scaled(original.emissive));
     }
 }
 
