@@ -950,6 +950,7 @@ class TunerApp:
         # 勝手に再起動したように見えるため。
         self.vrm_conversion_process = None
         self.vrm_conversion_running = False
+        self.fbx_conversion_running = False
         # VRMポン入れの進行状態。変換は明示操作のときだけ始める。
         self.vrm_job = None
         self.vrm_job_cancelled = False
@@ -1788,7 +1789,7 @@ class TunerApp:
                 command=lambda: self.import_fbx(path, source_path)).pack(side=tk.LEFT)
             ttk.Button(
                 button_row, text="FBXを変換",
-                command=lambda: self.convert_fbx(source_path)).pack(
+                command=lambda: self.convert_fbx(path, source_path)).pack(
                     side=tk.LEFT, padx=2)
             ttk.Button(
                 button_row, text="変換後MV1を選ぶ",
@@ -7702,9 +7703,8 @@ class TunerApp:
             self.log("同階層にテクスチャが見つかりません。"
                      "変換後に模様が出ない場合はテクスチャ配置を確認して"
                      "ください。", "warning")
-        self.log("DxLibはFBXを直接読めません。「FBXを変換」で"
-                 "DxLibModelViewerを開き、.mv1として保存してから"
-                 "「変換後MV1を選ぶ」で設定へ反映してください。", "warning")
+        self.log("DxLibはFBXを直接読めません。「FBXを変換」を押すと"
+                 "MV1へ変換して設定へ自動で反映します。", "warning")
 
     def find_model_viewer(self):
         configured = self.editor_settings.get("modelViewerPath", "")
@@ -7924,10 +7924,25 @@ print('FBX_EMBED_OK ' + str(os.path.getsize(destination)), flush=True)
                        f"（終了コード {return_code}）"
                        + (f": {tail}" if tail else ""))
 
-    def convert_fbx(self, source_path):
+    def convert_fbx(self, model_path, source_path):
+        """FBXをMV1へ変換し、設定へ反映まで行う。
+
+        以前はDxLibModelViewerを開くだけで、保存と設定への反映を
+        手作業に任せていたため「変換を押したのにMV1にならない」
+        状態になっていた。VRMポン入れと同じ自動変換経路を使い、
+        成功したらモデル欄へ相対パスを入れて保存する。
+        """
+        if getattr(self, "fbx_conversion_running", False) or \
+                self.vrm_job is not None:
+            self.log("モデル変換が既に実行中です。終わってから"
+                     "もう一度押してください。", "warning")
+            return
         source_value = self.get_value(source_path)
         if not source_value:
             self.log("先に「FBX取込」でFBXを指定してください。", "warning")
+            messagebox.showwarning(
+                "FBXを変換",
+                "先に「FBX取込」でFBXを指定してください。")
             return
         if source_value.lower().endswith(".vrm"):
             derived = self.resolve_path(source_value).with_suffix(".fbx")
@@ -7935,8 +7950,21 @@ print('FBX_EMBED_OK ' + str(os.path.getsize(destination)), flush=True)
                 self.log("VRMから変換したFBXがまだありません。先に"
                          "「VRM→FBX変換（Blender）」を実行してください。",
                          "warning")
+                messagebox.showwarning(
+                    "FBXを変換",
+                    "VRMから変換したFBXがまだありません。先に"
+                    "「VRM→FBX変換（Blender）」を実行してください。")
                 return
             source_value = self.to_relative_path(derived)
+        fbx_path = self.resolve_path(source_value)
+        if not fbx_path.exists():
+            self.log(f"FBX変換失敗: 元FBXが見つかりません: "
+                     f"{source_value}", "error")
+            messagebox.showerror(
+                "FBXを変換",
+                f"元FBXが見つかりません。\n{source_value}\n"
+                "「FBX取込」で取り込み直してください。")
+            return
         viewer = self.find_model_viewer()
         if viewer is None:
             chosen = filedialog.askopenfilename(
@@ -7944,29 +7972,61 @@ print('FBX_EMBED_OK ' + str(os.path.getsize(destination)), flush=True)
                 filetypes=[("実行ファイル", "*.exe"),
                            ("すべてのファイル", "*.*")])
             if not chosen:
-                self.log("DxLibModelViewerが見つかりません。DxLib公式の"
-                         "モデルビューアを用意してください。", "warning")
+                self.log("FBX変換失敗: DxLibModelViewerが見つかり"
+                         "ません。DxLib公式のモデルビューアを"
+                         "用意してください。", "error")
+                messagebox.showerror(
+                    "FBXを変換",
+                    "DxLibModelViewerが見つかりません。DxLib公式の"
+                    "モデルビューアを用意してから、もう一度"
+                    "「FBXを変換」を押してください。")
                 return
             viewer = Path(chosen)
             self.editor_settings["modelViewerPath"] = str(viewer)
             self.save_editor_settings()
-        fbx_path = self.resolve_path(source_value)
         blender = self.find_blender()
-        if blender is not None and fbx_path.suffix.lower() == ".fbx":
-            # 銃などのFBXは、テクスチャがサブフォルダ参照や
-            # 未接続マテリアルのままだとビューア／MV1へ埋め込まれず
-            # 白くなる。VRM変換と同じ対策（テクスチャ書き出し・
-            # 標準マテリアル接続・FBX埋め込み）を先に通す。
-            embedded = fbx_path.with_name(
-                fbx_path.stem + "_embedded.fbx")
-            self.log("Blenderでテクスチャを埋め込んだFBXへ"
-                     "整えてからビューアを開きます…")
+        self.fbx_conversion_running = True
+        self.vrm_job_cancelled = False
+        self.log(f"FBXをMV1へ変換します: {source_value}")
 
-            def worker():
+        def finish(success, message, mv1_path=None):
+            self.fbx_conversion_running = False
+            if not success:
+                self.log(f"FBX変換失敗: {message}", "error")
+                messagebox.showerror("FBXを変換",
+                                     f"変換に失敗しました。\n{message}")
+                return
+            self.set_value(model_path, self.to_relative_path(mv1_path),
+                           record_history=False)
+            for text, level in self._verify_mv1_textures(mv1_path):
+                self.log(text, level)
+            if self.save_config(create_backup=False):
+                self.log("MV1へ変換して設定へ保存しました: "
+                         + self.to_relative_path(mv1_path)
+                         + "。ゲーム再起動で反映されます。", "ok")
+            else:
+                self.log("MV1へ変換しました: "
+                         + self.to_relative_path(mv1_path)
+                         + "。ただし設定の保存に失敗しました。",
+                         "warning")
+            self.refresh_inspector()
+
+        def worker():
+            target = fbx_path
+            if blender is not None and \
+                    fbx_path.suffix.lower() == ".fbx":
+                # テクスチャがサブフォルダ参照や未接続マテリアルの
+                # ままだとMV1へ埋め込まれず白くなるため、VRM変換と
+                # 同じ対策（書き出し・接続・埋め込み）を先に通す。
+                embedded = fbx_path.with_name(
+                    fbx_path.stem + "_embedded.fbx")
+                self._post_to_ui(
+                    self.log,
+                    "Blenderでテクスチャを埋め込んだFBXへ整えます…")
                 success, reason = self._run_blender_fbx_embed(
                     blender, fbx_path, embedded)
-                target = embedded if success else fbx_path
                 if success:
+                    target = embedded
                     self._post_to_ui(
                         self.set_value, source_path,
                         self.to_relative_path(embedded),
@@ -7979,17 +8039,35 @@ print('FBX_EMBED_OK ' + str(os.path.getsize(destination)), flush=True)
                     self._post_to_ui(
                         self.log,
                         "テクスチャ埋め込みに失敗したため元のFBXで"
-                        f"開きます: {reason}", "warning")
-                self._post_to_ui(self._open_model_viewer, viewer, target)
+                        f"変換します: {reason}", "warning")
+            else:
+                self._post_to_ui(
+                    self.log,
+                    "Blenderが見つからないため、テクスチャ埋め込みを"
+                    "行わずに変換します。白くなる場合はBlenderを"
+                    "入れてください。", "warning")
+            # ビューアの保存名は開いたFBXと同名になるため、
+            # まずその名前で待ち、成功後に元の名前へ揃える。
+            saved_mv1 = target.with_suffix(".mv1")
+            success, reason = self._convert_fbx_to_mv1(
+                viewer, target, saved_mv1,
+                retry_hint="もう一度「FBXを変換」を押してください。")
+            if not success:
+                self._post_to_ui(finish, False, reason)
+                return
+            mv1_path = fbx_path.with_suffix(".mv1")
+            if saved_mv1.resolve() != mv1_path.resolve():
+                try:
+                    saved_mv1.replace(mv1_path)
+                except OSError as error:
+                    self._post_to_ui(
+                        self.log,
+                        f"MV1の名前を揃えられませんでした: {error}",
+                        "warning")
+                    mv1_path = saved_mv1
+            self._post_to_ui(finish, True, "", mv1_path)
 
-            threading.Thread(target=worker, daemon=True).start()
-            return
-        self.log("Blenderが見つからないため、テクスチャ埋め込みを"
-                 "行わずに開きます。白くなる場合はBlenderを入れて"
-                 "ください。", "warning")
-        self._open_model_viewer(viewer, fbx_path)
-        self.log("アニメーション用FBXも同じ手順で変換し、各スロットへ"
-                 "割り当ててください。")
+        threading.Thread(target=worker, daemon=True).start()
 
     # ------------------------------------------------------------------
     # VRMポン入れ
@@ -8959,7 +9037,7 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
         self._post_to_ui(self._assign_vrm_mv1, job, mv1_path)
 
     def _convert_fbx_to_mv1(self, viewer, fbx_path, mv1_path,
-                            timeout_seconds=300):
+                            timeout_seconds=300, retry_hint=None):
         """DxLibModelViewerでFBXをMV1へ変換する。
 
         ビューアにコマンドライン変換が無いため、FBXを開いて
@@ -9013,8 +9091,10 @@ print('VRM_CONVERT_OK ' + str(os.path.getsize(destination)),
         process.terminate()
         return False, (f"{timeout_seconds}秒待っても .mv1 が"
                        "保存されませんでした。ビューアで Ctrl+S を"
-                       "押して保存してから、もう一度「VRMを入れる」"
-                       "から同じファイルを選んでください。")
+                       "押して保存してから、"
+                       + (retry_hint or
+                          "もう一度「VRMを入れる」から同じファイルを"
+                          "選んでください。"))
 
     @staticmethod
     def _send_model_viewer_save(process_id):
