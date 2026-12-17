@@ -3652,7 +3652,7 @@
     },
     "types": {
       "melee": {
-        "scale": 0.024,
+        "scale": 0.001,
         "offset": {
           "x": 0.0,
           "y": 0.0,
@@ -3664,21 +3664,21 @@
         "attackCooldownSeconds": 1.35,
         "capsuleRadius": 0.9,
         "capsuleHeight": 3.8,
-        "capsuleAutoFit": false,
-        "modelPath": "",
-        "modelSourcePath": "assets/models/imported/Skeletonzombie T Avelange/Skeletonzombie T Avelange.fbx",
+        "capsuleAutoFit": true,
+        "modelPath": "assets/models/imported/Skeletonzombie T Avelange_embedded/Skeletonzombie T Avelange_embedded.mv1",
+        "modelSourcePath": "assets/models/imported/Skeletonzombie T Avelange_embedded/Skeletonzombie T Avelange_embedded.fbx",
         "texturePaths": [],
         "yawOffsetDegrees": 0.0,
         "animations": {
           "idle": {
-            "path": "",
-            "durationSeconds": 0.0,
-            "sourcePath": ""
+            "path": "assets/models/imported/enemy_melee_animations/Idle_idle.mv1",
+            "durationSeconds": 10.0,
+            "sourcePath": "assets/models/imported/enemy_melee_animations/Idle_mixamo.fbx"
           },
           "move": {
-            "path": "",
-            "durationSeconds": 0.0,
-            "sourcePath": ""
+            "path": "assets/models/imported/enemy_melee_animations/Mutant_Walking_move.mv1",
+            "durationSeconds": 1.433,
+            "sourcePath": "assets/models/imported/enemy_melee_animations/Mutant_Walking_mixamo.fbx"
           },
           "attack": {
             "path": "",
