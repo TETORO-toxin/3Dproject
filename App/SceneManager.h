@@ -122,6 +122,8 @@ private:
     void DrawWipeoutForeground() const;
     void UpdateEnemyProjectiles(float deltaTime);
     void DrawEnemyProjectiles() const;
+    /// @brief 当たり判定を線で表示する（Debug／プレビューのみ）。
+    void DrawDebugColliders() const;
     Enemy* FindLockOnCandidate() const;
     void DrawBattleHud() const;
     void DrawResult() const;

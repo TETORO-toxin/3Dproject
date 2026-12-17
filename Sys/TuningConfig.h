@@ -545,6 +545,9 @@ struct GameplayTuning {
     std::string vibrationPreset = "standard"; ///< 振動プリセット名（off/weak/standard/strong/custom）。
     bool showDebugHud = false; // Debugビルドでのみ表示する
     bool showFps = false;
+    /// @brief 当たり判定の可視化。Debugビルドとエディタプレビューでのみ表示し、
+    ///        Releaseの通常プレイでは設定によらず表示しない。
+    bool showDebugColliders = true;
 };
 
 /// @brief タイトル画面の設定。既定値は現在の見た目と一致する。

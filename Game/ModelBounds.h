@@ -91,7 +91,9 @@ inline FittedCapsule Fit(const Bounds& bounds, float scale, float offsetY,
         topOffset = visualHeight + std::max(0.0f, offsetY);
     }
     // 妥当な身長の範囲へ収め、単位違いのモデルで判定が暴れないようにする。
-    topOffset = std::clamp(topOffset, 0.6f, 6.0f);
+    // 下限は小さくし、Scaleを絞って意図的に小さくしたモデルでは
+    // カプセルと頭上表示も見た目へ追従させる。
+    topOffset = std::clamp(topOffset, 0.05f, 6.0f);
     fitted.topOffset = topOffset;
     fitted.height = topOffset;
     // 横幅はTポーズの腕で大きく出るため、奥行きとの幾何平均で
@@ -100,7 +102,7 @@ inline FittedCapsule Fit(const Bounds& bounds, float scale, float offsetY,
                                        std::max(depth, 0.01f));
     fitted.radius = std::clamp(torsoWidth * 0.58f, topOffset * 0.17f,
                                topOffset * 0.34f);
-    fitted.radius = std::clamp(fitted.radius, 0.22f, 1.4f);
+    fitted.radius = std::clamp(fitted.radius, 0.02f, 1.4f);
     fitted.radius = std::min(fitted.radius, fitted.height * 0.5f);
     fitted.centerOffsetX =
         (bounds.minimum.x + bounds.maximum.x) * 0.5f * scale;

@@ -5085,7 +5085,8 @@
     "vibrationGain": 1.0,
     "vibrationPreset": "standard",
     "showDebugHud": false,
-    "showFps": false
+    "showFps": false,
+    "showDebugColliders": true
   },
   "options": {
     "masterVolume": 0.8,

@@ -566,6 +566,7 @@ def default_config():
             "triggerStiffness": 1.0, "vibrationEnabled": True,
             "vibrationGain": 1.0, "vibrationPreset": "standard",
             "showDebugHud": False, "showFps": False,
+            "showDebugColliders": True,
         },
         "options": {
             "masterVolume": 0.8, "bgmVolume": 1.0, "seVolume": 1.0,
@@ -1562,6 +1563,81 @@ class TunerApp:
         label_widget.configure(cursor="sb_h_double_arrow")
         return variable
 
+
+    def _scale_row(self, parent, label, path):
+        """モデルScale専用の対数スライダー行。
+
+        既定値が0.024前後と小さいため、線形スライダーでは小さい側の
+        調整が効かなかった。0.00001〜1.0を対数で割り当て、数値入力でも
+        細かく指定できるようにする。単位の大きいモデルでも十分小さく
+        できるよう下限を従来の0.001から下げている。
+        """
+        minimum, maximum = 0.00001, 1.0
+        log_min = math.log10(minimum)
+        log_span = math.log10(maximum) - log_min
+        row = ttk.Frame(parent, style="Panel.TFrame")
+        row.pack(fill=tk.X, pady=1)
+        label_widget = ttk.Label(row, text=label, width=16)
+        label_widget.pack(side=tk.LEFT)
+        entry = ttk.Entry(row, width=9)
+        entry.pack(side=tk.LEFT)
+
+        def clamp_value(value):
+            return max(minimum, min(maximum, float(value)))
+
+        def to_position(value):
+            return (math.log10(clamp_value(value)) - log_min) / log_span
+
+        position = tk.DoubleVar(
+            value=to_position(float(self.get_value(path))))
+        entry.insert(0, self._format_number(
+            clamp_value(float(self.get_value(path)))))
+
+        def apply_value(value, record=True):
+            value = clamp_value(value)
+            position.set(to_position(value))
+            entry.delete(0, tk.END)
+            entry.insert(0, self._format_number(value))
+            self.set_value(path, value, record_history=record)
+
+        scale = ttk.Scale(
+            row, from_=0.0, to=1.0, variable=position,
+            command=lambda raw: apply_value(
+                10.0 ** (log_min + float(raw) * log_span), record=False))
+        scale.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4)
+        scale.bind("<ButtonRelease-1>", lambda _e: self.push_history())
+
+        def commit_entry(_event=None):
+            try:
+                apply_value(float(entry.get()))
+            except ValueError:
+                entry.delete(0, tk.END)
+                entry.insert(0, self._format_number(
+                    float(self.get_value(path))))
+                self.log(f"{label} の数値を読み取れませんでした。",
+                         "warning")
+
+        entry.bind("<Return>", commit_entry)
+        entry.bind("<FocusOut>", commit_entry)
+
+        # ラベルドラッグは倍率で増減する（小さい値でも同じ手応え）。
+        drag_state = {"x": 0, "value": 0.0}
+
+        def scrub_start(event):
+            drag_state["x"] = event.x_root
+            drag_state["value"] = float(self.get_value(path))
+
+        def scrub_move(event):
+            apply_value(drag_state["value"] * math.exp(
+                (event.x_root - drag_state["x"]) * 0.005), record=False)
+
+        label_widget.bind("<Button-1>", scrub_start)
+        label_widget.bind("<B1-Motion>", scrub_move)
+        label_widget.bind("<ButtonRelease-1>",
+                          lambda _e: self.push_history())
+        label_widget.configure(cursor="sb_h_double_arrow")
+        return position
+
     @staticmethod
     def _format_number(value):
         return f"{value:.6g}"
@@ -1965,7 +2041,9 @@ class TunerApp:
                     self._apply_feel_preset(values)).pack(
                         side=tk.LEFT, padx=2)
         for key, label in (("showDebugHud", "デバッグ表示（Debugビルドのみ）"),
-                           ("showFps", "FPS表示（Debugビルドのみ）")):
+                           ("showFps", "FPS表示（Debugビルドのみ）"),
+                           ("showDebugColliders",
+                            "当たり判定の可視化（Debug／プレビューのみ）")):
             variable = tk.BooleanVar(
                 value=bool(self.config["gameplay"][key]))
             ttk.Checkbutton(
@@ -2001,8 +2079,9 @@ class TunerApp:
                        source_path=("player", "modelSourcePath"),
                        allow_fbx=True, allow_vrm=True)
         transform = self._section(parent, "Transform")
-        self._number_row(transform, "Scale", ("player", "scale"),
-                         0.001, 1.0, 0.001)
+        self._scale_row(transform, "Scale", ("player", "scale"))
+        self._note(transform, "Scaleは対数スライダーです（0.00001〜1.0）。"
+                              "数値入力でも細かく指定できます。")
         self._vector_rows(transform, "Position Offset", ("player", "offset"))
         self._number_row(transform, "Yaw Offset（度）",
                          ("player", "yawOffsetDegrees"), -360.0, 360.0, 1.0)
@@ -2450,7 +2529,9 @@ class TunerApp:
                           "共通アニメーションを使います。種類ごとに"
                           "差し替える場合は下の各種類の欄へ入れて"
                           "ください。モデルとアニメーションの差し替えは"
-                          "ゲーム再起動で反映されます。")
+                          "ゲーム再起動で反映されます。各種類のScaleは"
+                          "対数スライダー（0.00001〜1.0）で、数値入力"
+                          "でも細かく指定できます。")
         self._path_row(model, "敵共通モデル（.mv1 / .vrm）",
                        ("enemy", "modelPath"),
                        [("モデル", "*.mv1 *.vrm"), ("DxLibモデル", "*.mv1"),
@@ -2495,8 +2576,7 @@ class TunerApp:
                     self.set_value((*base, "texturePaths"), []),
                     self.save_config(create_backup=False),
                     self.refresh_inspector())).pack(side=tk.LEFT, padx=2)
-            self._number_row(body, "Scale", (*base, "scale"),
-                             0.001, 1.0, 0.001)
+            self._scale_row(body, "Scale", (*base, "scale"))
             self._vector_rows(body, "Position Offset", (*base, "offset"))
             self._number_row(body, "HP", (*base, "hitPoints"), 1, 10000, 1)
             self._number_row(body, "移動速度", (*base, "moveSpeed"),

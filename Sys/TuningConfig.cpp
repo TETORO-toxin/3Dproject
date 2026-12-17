@@ -434,7 +434,8 @@ EnemyTypeTuning ReadEnemyType(const JsonValue* parent, const char* key,
 {
     const JsonValue* child = FindChild(parent, key);
     EnemyTypeTuning result = fallback;
-    result.scale = ReadNumber(child, "scale", fallback.scale, 0.0001f, 2.0f);
+    // 単位の大きいモデルでも小さくできるよう、下限はエディタと揃える。
+    result.scale = ReadNumber(child, "scale", fallback.scale, 0.00001f, 2.0f);
     result.offset = ReadVector(child, "offset", fallback.offset, 10.0f);
     result.hitPoints =
         ReadNumber(child, "hitPoints", fallback.hitPoints, 1.0f, 100000.0f);
@@ -704,7 +705,7 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.player.modelSourcePath =
         ReadString(player, "modelSourcePath", values.player.modelSourcePath);
     values.player.scale =
-        ReadNumber(player, "scale", values.player.scale, 0.0001f, 2.0f);
+        ReadNumber(player, "scale", values.player.scale, 0.00001f, 2.0f);
     values.player.offset =
         ReadVector(player, "offset", values.player.offset, 10.0f);
     values.player.yawOffsetDegrees = ReadNumber(
@@ -1455,6 +1456,9 @@ TuningValues ValuesFromJson(const JsonValue& root)
         ReadBool(gameplay, "showDebugHud", values.gameplay.showDebugHud);
     values.gameplay.showFps =
         ReadBool(gameplay, "showFps", values.gameplay.showFps);
+    values.gameplay.showDebugColliders = ReadBool(
+        gameplay, "showDebugColliders",
+        values.gameplay.showDebugColliders);
 
     const JsonValue* shader = FindChild(&root, "shader");
     values.shader.isEnabled =

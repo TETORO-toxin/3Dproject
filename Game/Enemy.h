@@ -171,6 +171,10 @@ public:
     EnemyType GetType() const { return type_; }
     /// @brief 近接攻撃のダメージ。射撃型は弾側で扱う。
     float GetAttackDamage() const;
+    /// @brief 近接攻撃が届く距離。デバッグ表示の攻撃判定リングに使う。
+    float GetAttackRange() const;
+    /// @brief 現在の向き（ラジアン）。デバッグ表示に使う。
+    float GetYaw() const { return yaw_; }
     /// @brief 被弾カプセルの半径。モデル実寸から自動決定する。
     float GetCapsuleRadius() const;
     /// @brief 被弾カプセルの全高。モデル実寸から自動決定する。

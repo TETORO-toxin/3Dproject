@@ -3164,11 +3164,12 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
 
     // 接地影はモデルより先に描く。打ち上げ中も落下位置が読み取れる。
     for (const std::unique_ptr<Enemy>& enemy : enemies_) {
-        Arena::DrawContactShadow(enemy->GetPosition(),
-                                 enemy->GetCapsuleRadius() + 0.28f);
+        Arena::DrawContactShadow(
+            enemy->GetPosition(),
+            enemy->GetCapsuleRadius() * 1.6f + 0.05f);
     }
-    Arena::DrawContactShadow(playerPosition,
-                             player_->GetCapsuleRadius() + 0.18f);
+    Arena::DrawContactShadow(
+        playerPosition, player_->GetCapsuleRadius() * 1.45f + 0.05f);
 
     const float playerDepth =
         VDot(cameraForward, VSub(playerPosition, cameraPosition));
@@ -3215,6 +3216,7 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
         SceneLighting::SetReceiverEnabled(false);
     }
     DrawEnemyProjectiles();
+    DrawDebugColliders();
     effectManager_.Update();
     effectManager_.Draw();
     // HUDはポストプロセスの後に描き、文字の読みやすさを保つ。
@@ -3357,6 +3359,147 @@ void SceneManager::DrawEnemyProjectiles() const
                                             : GetColor(255, 126, 54),
                      GetColor(255, 226, 190), TRUE);
         SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    }
+}
+
+void SceneManager::DrawDebugColliders() const
+{
+    // Debugビルドとエディタプレビューでのみ表示する。Releaseの通常
+    // プレイでは設定が有効でも絶対に出さない。WIPEOUT演出中も出さない。
+    if (!tuningConfig_.GetValues().gameplay.showDebugColliders ||
+        currentScene_ == Scene::Wipeout) {
+        return;
+    }
+    const bool isPreview = isTuningPreview_ || isAnimationPreview_;
+#ifdef _DEBUG
+    const bool isDebugBuild = true;
+#else
+    const bool isDebugBuild = false;
+#endif
+    if (!isDebugBuild && !isPreview) {
+        return;
+    }
+
+    constexpr int kSegments = 24;
+    const auto drawRing = [](const VECTOR& center, float radius,
+                             unsigned int color) {
+        for (int i = 0; i < kSegments; ++i) {
+            const float angle0 = DX_PI_F * 2.0f * i / kSegments;
+            const float angle1 = DX_PI_F * 2.0f * (i + 1) / kSegments;
+            DrawLine3D(
+                VAdd(center, VGet(std::cos(angle0) * radius, 0.0f,
+                                  std::sin(angle0) * radius)),
+                VAdd(center, VGet(std::cos(angle1) * radius, 0.0f,
+                                  std::sin(angle1) * radius)),
+                color);
+        }
+    };
+    const auto drawCapsule = [&drawRing](const VECTOR& bottom,
+                                         const VECTOR& top, float radius,
+                                         unsigned int color) {
+        drawRing(bottom, radius, color);
+        drawRing(top, radius, color);
+        for (int i = 0; i < 8; ++i) {
+            const float angle = DX_PI_F * 2.0f * i / 8;
+            const VECTOR offset = VGet(std::cos(angle) * radius, 0.0f,
+                                       std::sin(angle) * radius);
+            DrawLine3D(VAdd(bottom, offset), VAdd(top, offset), color);
+        }
+        // 上下の半球の輪郭も描き、カプセル全体の形が分かるようにする。
+        for (int i = 0; i < kSegments; ++i) {
+            const float angle0 = DX_PI_F * i / kSegments;
+            const float angle1 = DX_PI_F * (i + 1) / kSegments;
+            DrawLine3D(
+                VAdd(top, VGet(std::cos(angle0) * radius,
+                               std::sin(angle0) * radius, 0.0f)),
+                VAdd(top, VGet(std::cos(angle1) * radius,
+                               std::sin(angle1) * radius, 0.0f)),
+                color);
+            DrawLine3D(
+                VAdd(bottom, VGet(std::cos(angle0) * radius,
+                                  -std::sin(angle0) * radius, 0.0f)),
+                VAdd(bottom, VGet(std::cos(angle1) * radius,
+                                  -std::sin(angle1) * radius, 0.0f)),
+                color);
+        }
+    };
+    const auto drawSphere = [](const VECTOR& center, float radius,
+                               unsigned int color) {
+        for (int i = 0; i < kSegments; ++i) {
+            const float angle0 = DX_PI_F * 2.0f * i / kSegments;
+            const float angle1 = DX_PI_F * 2.0f * (i + 1) / kSegments;
+            DrawLine3D(
+                VAdd(center, VGet(std::cos(angle0) * radius, 0.0f,
+                                  std::sin(angle0) * radius)),
+                VAdd(center, VGet(std::cos(angle1) * radius, 0.0f,
+                                  std::sin(angle1) * radius)),
+                color);
+            DrawLine3D(
+                VAdd(center, VGet(std::cos(angle0) * radius,
+                                  std::sin(angle0) * radius, 0.0f)),
+                VAdd(center, VGet(std::cos(angle1) * radius,
+                                  std::sin(angle1) * radius, 0.0f)),
+                color);
+            DrawLine3D(
+                VAdd(center, VGet(0.0f, std::cos(angle0) * radius,
+                                  std::sin(angle0) * radius)),
+                VAdd(center, VGet(0.0f, std::cos(angle1) * radius,
+                                  std::sin(angle1) * radius)),
+                color);
+        }
+    };
+
+    // プレイヤーカプセル（緑）。
+    if (player_ != nullptr) {
+        const float radius = player_->GetCapsuleRadius();
+        const float height = player_->GetCapsuleHeight();
+        const VECTOR position = player_->GetPosition();
+        drawCapsule(VAdd(position, VGet(0.0f, radius, 0.0f)),
+                    VAdd(position, VGet(0.0f, height - radius, 0.0f)),
+                    radius, GetColor(60, 255, 120));
+        // 空中コインの判定球（金）。
+        VECTOR coinPositions[5];
+        const int coinCount =
+            player_->GetAirCoinPositions(coinPositions, 5);
+        const float coinRadius =
+            tuningConfig_.GetValues().coin.radius;
+        for (int i = 0; i < coinCount; ++i) {
+            drawSphere(coinPositions[i], coinRadius,
+                       GetColor(255, 200, 60));
+        }
+    }
+
+    for (const std::unique_ptr<Enemy>& enemy : enemies_) {
+        if (enemy == nullptr || enemy->IsDead()) {
+            continue;
+        }
+        // 敵カプセル（シアン）。Scaleを変えると実寸フィットで追従する。
+        drawCapsule(enemy->GetCapsuleBottom(), enemy->GetCapsuleTop(),
+                    enemy->GetCapsuleRadius(), GetColor(0, 255, 255));
+        // 近接攻撃が届く範囲（地面リング）。予備動作中は赤くする。
+        // 射撃型は攻撃範囲が射程のため、リングは出さない。
+        if (enemy->GetType() != EnemyType::Shooter) {
+            const VECTOR ground = VAdd(enemy->GetPosition(),
+                                       VGet(0.0f, 0.05f, 0.0f));
+            drawRing(ground, enemy->GetAttackRange(),
+                     enemy->IsAttacking() ? GetColor(255, 60, 60)
+                                          : GetColor(255, 140, 60));
+            // 正面方向の線。盾の向きや攻撃方向の確認用。
+            const float yaw = enemy->GetYaw();
+            const VECTOR facing =
+                VGet(-std::sin(yaw), 0.0f, -std::cos(yaw));
+            DrawLine3D(ground,
+                       VAdd(ground, VScale(facing,
+                                           enemy->GetAttackRange())),
+                       GetColor(255, 140, 60));
+        }
+    }
+
+    // 敵弾の判定球（赤、反射後はシアン）。
+    for (const EnemyProjectile& projectile : enemyProjectiles_) {
+        drawSphere(projectile.position, kEnemyProjectileRadius,
+                   projectile.isReflected ? GetColor(90, 220, 255)
+                                          : GetColor(255, 80, 80));
     }
 }
 
@@ -4651,6 +4794,7 @@ void SceneManager::UpdatePreview(const InputState& input, float rawDeltaTime)
     player_->Draw();
     player_->DrawCoins();
     player_->DrawCombatEffects();
+    DrawDebugColliders();
     effectManager_.Update();
     effectManager_.Draw();
     shaderManager_.CompositeWorld();
@@ -4997,6 +5141,7 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
     player_->Draw();
     player_->DrawCoins();
     player_->DrawCombatEffects();
+    DrawDebugColliders();
     effectManager_.Update();
     effectManager_.Draw();
     shaderManager_.CompositeWorld();

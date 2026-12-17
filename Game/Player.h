@@ -239,6 +239,9 @@ public:
 
     /// @brief 直近に投げた飛行中コインの位置。無ければプレイヤー位置。
     VECTOR GetCoinPosition() const;
+    /// @brief 空中の全コインの位置を書き出し、枚数を返す。
+    /// @details デバッグ表示用。確保を増やさないよう呼び出し側の配列へ書く。
+    int GetAirCoinPositions(VECTOR* positions, int maxCount) const;
     bool HasReflectCandidate() const;
     /// @brief 構えの入り具合（0=腰撃ち、1=肩越し構え）。
     float GetAimBlend() const { return aimBlend_; }

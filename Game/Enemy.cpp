@@ -910,52 +910,6 @@ void Enemy::Draw(bool isMonochrome) const
                                        std::sin(angle1) * ringRadius)),
                    typeColor);
     }
-#ifdef _DEBUG
-    {
-        // 被弾カプセルを線で表示する。Releaseでは表示しない。
-        const unsigned int capsuleColor = GetColor(0, 255, 255);
-        const VECTOR bottom = GetCapsuleBottom();
-        const VECTOR top = GetCapsuleTop();
-        constexpr int kCapsuleSegments = 16;
-        for (int i = 0; i < kCapsuleSegments; ++i) {
-            const float angle0 = DX_PI_F * 2.0f * i / kCapsuleSegments;
-            const float angle1 =
-                DX_PI_F * 2.0f * (i + 1) / kCapsuleSegments;
-            const VECTOR offset0 = VGet(std::cos(angle0) * stats.capsuleRadius,
-                                        0.0f,
-                                        std::sin(angle0) * stats.capsuleRadius);
-            const VECTOR offset1 = VGet(std::cos(angle1) * stats.capsuleRadius,
-                                        0.0f,
-                                        std::sin(angle1) * stats.capsuleRadius);
-            DrawLine3D(VAdd(bottom, offset0), VAdd(bottom, offset1),
-                       capsuleColor);
-            DrawLine3D(VAdd(top, offset0), VAdd(top, offset1), capsuleColor);
-            if (i % 4 == 0) {
-                DrawLine3D(VAdd(bottom, offset0), VAdd(top, offset0),
-                           capsuleColor);
-            }
-        }
-        // 上下の半球の輪郭も描き、カプセル全体の形が分かるようにする。
-        for (int i = 0; i < kCapsuleSegments; ++i) {
-            const float angle0 = DX_PI_F * i / kCapsuleSegments;
-            const float angle1 = DX_PI_F * (i + 1) / kCapsuleSegments;
-            DrawLine3D(
-                VAdd(top, VGet(std::cos(angle0) * stats.capsuleRadius,
-                               std::sin(angle0) * stats.capsuleRadius, 0.0f)),
-                VAdd(top, VGet(std::cos(angle1) * stats.capsuleRadius,
-                               std::sin(angle1) * stats.capsuleRadius, 0.0f)),
-                capsuleColor);
-            DrawLine3D(
-                VAdd(bottom, VGet(std::cos(angle0) * stats.capsuleRadius,
-                                  -std::sin(angle0) * stats.capsuleRadius,
-                                  0.0f)),
-                VAdd(bottom, VGet(std::cos(angle1) * stats.capsuleRadius,
-                                  -std::sin(angle1) * stats.capsuleRadius,
-                                  0.0f)),
-                capsuleColor);
-        }
-    }
-#endif
     if (type_ == EnemyType::Shield && !isWeak_ && downTimer_ <= 0.0f) {
         // 正面の盾を板ポリゴンで描く。通常射撃が効かない向きが
         // 一目で分かるよう、金の縁と赤い面で大きく出す。
@@ -1269,6 +1223,11 @@ float Enemy::GetAttackDamage() const
 {
     return CurrentStats().attackDamage *
            tuningConfig_->GetValues().gameplay.enemyDamageScale;
+}
+
+float Enemy::GetAttackRange() const
+{
+    return CurrentStats().attackRange;
 }
 
 float Enemy::GetCapsuleRadius() const
