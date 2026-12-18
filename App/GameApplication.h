@@ -27,10 +27,5 @@ private:
     SceneManager sceneManager_;
     FrameLimiter frameLimiter_{60};
     bool isFullscreen_ = false;
-    bool hasAppliedMonitor_ = false; ///< 適用済みモニター矩形があるか。
-    int appliedMonitorLeft_ = 0;
-    int appliedMonitorTop_ = 0;
-    int appliedMonitorWidth_ = 0;
-    int appliedMonitorHeight_ = 0;
     int monitorCheckCounter_ = 0; ///< モニター確認の間引き用。
 };
