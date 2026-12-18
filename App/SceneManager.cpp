@@ -305,7 +305,7 @@ void SceneManager::Initialize(bool isTuningPreview, bool isAnimationPreview)
     titleScene_->SetHighScores(normalHighScore_, rushHighScore_);
     titleScene_->SetCoinUnlockLevel(coinUnlockLevel_);
 
-    previousTimeMilliseconds_ = GetNowCount();
+    previousTimeMicroseconds_ = GetNowHiPerformanceCount();
     if (isAnimationPreview_) {
         ResetAnimationPreview();
     } else if (isTuningPreview_) {
@@ -437,7 +437,7 @@ void SceneManager::ResetBattle()
         player_->TopUpCoinsTo(player_->GetMaxCoinCount());
         StartTutorialStep(0);
         isBattleReady_ = true;
-        previousTimeMilliseconds_ = GetNowCount();
+        previousTimeMicroseconds_ = GetNowHiPerformanceCount();
         DebugLog::Write("Tutorial: 開始\n");
         return;
     }
@@ -445,7 +445,7 @@ void SceneManager::ResetBattle()
     DebugLog::Write("Battle: ResetBattle完了 enemies=%d\n",
                     static_cast<int>(enemies_.size()));
     isBattleReady_ = true;
-    previousTimeMilliseconds_ = GetNowCount();
+    previousTimeMicroseconds_ = GetNowHiPerformanceCount();
 }
 
 void SceneManager::Update()
@@ -480,10 +480,13 @@ void SceneManager::Update()
         audioManager_.ToggleMute();
     }
 
-    const unsigned int nowMilliseconds = GetNowCount();
+    // 経過時間はマイクロ秒精度で測る。ミリ秒精度だと60fpsでも
+    // 16ミリ秒と17ミリ秒が混ざり、移動やタイマーの進みが波打つ。
+    const long long nowMicroseconds = GetNowHiPerformanceCount();
     float rawDeltaTime =
-        static_cast<float>(nowMilliseconds - previousTimeMilliseconds_) / 1000.0f;
-    previousTimeMilliseconds_ = nowMilliseconds;
+        static_cast<float>(nowMicroseconds - previousTimeMicroseconds_) /
+        1000000.0f;
+    previousTimeMicroseconds_ = nowMicroseconds;
     rawDeltaTime = std::clamp(rawDeltaTime, 0.0f, 0.05f);
     // カメラ・銃・コイン等の数値は、外部ツールの保存を実行中へ反映する。
     tuningConfig_.UpdateHotReload(rawDeltaTime);
@@ -916,7 +919,7 @@ void SceneManager::UpdateTitle(const InputState& input, float deltaTime)
         isBattleTransition_ = false;
         isBattleReady_ = false;
         titleBackdropReady_ = false;
-        previousTimeMilliseconds_ = GetNowCount();
+        previousTimeMicroseconds_ = GetNowHiPerformanceCount();
         currentScene_ = Scene::Battle;
         DebugLog::Write("Battle: 戦闘シーンへ遷移\n");
     }
@@ -4723,7 +4726,7 @@ void SceneManager::ResetPreview()
     }
     previewEnemyAnimation_ = 0;
     battleTimeSeconds_ = 0.0f;
-    previousTimeMilliseconds_ = GetNowCount();
+    previousTimeMicroseconds_ = GetNowHiPerformanceCount();
 }
 
 void SceneManager::UpdatePreview(const InputState& input, float rawDeltaTime)
@@ -4971,7 +4974,7 @@ void SceneManager::ResetAnimationPreview()
     isAnimationPreviewPaused_ = false;
     animationPreviewSpeedScale_ = 1.0f;
     battleTimeSeconds_ = 0.0f;
-    previousTimeMilliseconds_ = GetNowCount();
+    previousTimeMicroseconds_ = GetNowHiPerformanceCount();
 }
 
 void SceneManager::UpdateAnimationPreview(const InputState& input,

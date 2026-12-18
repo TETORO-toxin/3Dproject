@@ -166,7 +166,7 @@ private:
     bool isOptionsReturnConfirm_ = false; ///< タイトルへ戻る確認中。
     bool isOptionsReturnYes_ = false;     ///< 確認で「はい」を選んでいるか。
     Enemy* lockOnTarget_ = nullptr; ///< 借用。敵の削除時に必ず解除する。
-    unsigned int previousTimeMilliseconds_ = 0;
+    long long previousTimeMicroseconds_ = 0; ///< 前フレームの時刻（マイクロ秒）。
     bool isInitialized_ = false;
     bool isTuningPreview_ = false;
     bool isAnimationPreview_ = false;
