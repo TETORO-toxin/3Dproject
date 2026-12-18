@@ -4014,6 +4014,9 @@
       "y": 0.35,
       "z": 0.18
     },
+    "orientationYawOffsetDegrees": 0.0,
+    "orientationPitchOffsetDegrees": 0.0,
+    "orientationRollOffsetDegrees": 0.0,
     "magazineCapacity": 6,
     "reloadSeconds": 1.1,
     "fireIntervalSeconds": 0.1,

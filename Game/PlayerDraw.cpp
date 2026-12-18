@@ -1522,6 +1522,35 @@ Player::GunTransform Player::GetGunTransform() const
         baseRight);
     result.up = NormalizeOr(VCross(result.forward, result.right), baseUp);
 
+    // 銃の向きの微調整。基準は手の指先方向で、ここで設定した
+    // ずれだけを足す。カメラや照準の方向は使わないため、手が
+    // 動かなければカメラを回しても銃の向きは変わらない。
+    // ヨーは+で銃口が右、ピッチは+で銃口が上、ロールは+で右側が上。
+    const float orientationYaw =
+        degreesToRadians(gunTuning.orientationYawOffsetDegrees);
+    result.forward = RotateAroundAxis(result.forward, result.up,
+                                      orientationYaw);
+    result.right = RotateAroundAxis(result.right, result.up,
+                                    orientationYaw);
+    const float orientationPitch =
+        degreesToRadians(gunTuning.orientationPitchOffsetDegrees);
+    result.forward = RotateAroundAxis(result.forward, result.right,
+                                      -orientationPitch);
+    result.up = RotateAroundAxis(result.up, result.right,
+                                 -orientationPitch);
+    const float orientationRoll =
+        degreesToRadians(gunTuning.orientationRollOffsetDegrees);
+    result.right = RotateAroundAxis(result.right, result.forward,
+                                    orientationRoll);
+    result.up = RotateAroundAxis(result.up, result.forward,
+                                 orientationRoll);
+    result.forward = NormalizeOr(result.forward, baseForward);
+    result.right = NormalizeOr(
+        VSub(result.right,
+             VScale(result.forward, VDot(result.right, result.forward))),
+        baseRight);
+    result.up = NormalizeOr(VCross(result.forward, result.right), baseUp);
+
     // 反動・コイン投げ・リロードの手続き的な動きは位置だけに付け、
     // 向きは変えない。回転を足すと銃口が指先方向からずれるため。
     if (shootActionTimer_ > 0.0f) {

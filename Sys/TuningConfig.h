@@ -202,6 +202,11 @@ struct GunTuning {
     TuningVector3 modelUpAxis{0.0f, 1.0f, 0.0f};     ///< モデル空間で上が向く軸。
     // グリップ基準点の位置（範囲内の割合。X横 Y上下 Z前後）。
     TuningVector3 gripAnchorRates{0.5f, 0.35f, 0.18f};
+    // 銃の向きの微調整（度）。基準は手の指先方向で、0ならそのまま。
+    // ヨーは+で銃口が右、ピッチは+で銃口が上、ロールは+で右側が上。
+    float orientationYawOffsetDegrees = 0.0f;
+    float orientationPitchOffsetDegrees = 0.0f;
+    float orientationRollOffsetDegrees = 0.0f;
     int magazineCapacity = 6;
     float reloadSeconds = 1.10f;
     float fireIntervalSeconds = 0.10f;
