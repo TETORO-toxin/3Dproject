@@ -1447,6 +1447,11 @@ TuningValues ValuesFromJson(const JsonValue& root)
     readUiElement("title", values.ui.title);
 
     const JsonValue* title = FindChild(&root, "title");
+    values.title.useClassicTitle =
+        ReadBool(title, "useClassicTitle", values.title.useClassicTitle);
+    values.title.accentLightStrength = ReadNumber(
+        title, "accentLightStrength", values.title.accentLightStrength,
+        0.0f, 2.0f);
     values.title.logoPath = ReadString(title, "logoPath", values.title.logoPath);
     values.title.logoOffsetX =
         ReadNumber(title, "logoOffsetX", values.title.logoOffsetX, -640.0f, 640.0f);

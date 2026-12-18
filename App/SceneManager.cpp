@@ -881,6 +881,19 @@ void SceneManager::UpdateTitle(const InputState& input, float deltaTime)
 
     // アリーナとモデルを3D背景として描き、その上へロゴとメニューを重ねる。
     const TuningValues& tuning = tuningConfig_.GetValues();
+    // 新構成ではプレイヤーを左前景へ置き、ステージを見ている後ろ姿に
+    // する。旧表示では従来どおり中央基壇の前に置く。影パスでも同じ
+    // 位置で描けるよう、描画前に姿勢を決める。
+    const bool useClassicTitle = tuning.title.useClassicTitle;
+    const VECTOR titlePlayerPosition =
+        useClassicTitle
+            ? VGet(0.0f, 1.2f, -5.0f)
+            : VGet(-2.55f, Arena::GroundHeight(-2.55f, -10.3f), -10.3f);
+    const float titlePlayerYaw =
+        useClassicTitle
+            ? std::sin(titleElapsedSeconds_ * 0.35f) * 0.45f
+            : 0.30f + std::sin(titleElapsedSeconds_ * 0.35f) * 0.06f;
+    player_->SetPreviewPose(titlePlayerPosition, titlePlayerYaw);
     // ライトと影を先に用意する。影パスは描画先とカメラを切り替えるため、
     // 終了後に描画先を戻し、この後のカメラ設定で上書きする。
     SceneLighting::Apply(tuning, VGet(0.0f, 1.2f, -5.0f),
@@ -900,10 +913,7 @@ void SceneManager::UpdateTitle(const InputState& input, float deltaTime)
     SetCameraPositionAndTarget_UpVecY(titleScene_->GetCameraPosition(),
                                       titleScene_->GetCameraTarget());
     Arena::Draw(titleElapsedSeconds_);
-    Arena::DrawContactShadow(VGet(0.0f, 1.2f, -5.0f), 0.55f);
-    player_->SetPreviewPose(
-        VGet(0.0f, 1.2f, -5.0f), // 中央基壇の南側、反応炉の前
-        std::sin(titleElapsedSeconds_ * 0.35f) * 0.45f);
+    Arena::DrawContactShadow(titlePlayerPosition, 0.55f);
     player_->UpdatePreviewAnimation(deltaTime);
     SceneLighting::SetReceiverEnabled(true);
     player_->Draw();

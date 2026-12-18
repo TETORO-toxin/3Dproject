@@ -561,6 +561,7 @@ def default_config():
         ],
         "ui": _ui_defaults(),
         "title": {
+            "useClassicTitle": False, "accentLightStrength": 1.0,
             "logoPath": "",
             "logoOffsetX": 0.0, "logoOffsetY": 0.0,
             "logoScale": 1.0, "logoOpacity": 1.0,
@@ -3729,6 +3730,15 @@ class TunerApp:
                          "Scene欄にタイトル画面の簡易プレビューが出ます。"
                          "タイトル／メニュー／ロードのSEはAudioで"
                          "差し替えと試聴ができます。")
+        display = self._section(parent, "表示構成")
+        self._checkbox_row(display, "旧タイトル表示へ戻す",
+                           ("title", "useClassicTitle"))
+        self._note(display, "既定は展示向けの新構成（左前景のプレイヤー、"
+                            "青緑の差し色、枠の少ないメニュー）です。"
+                            "チェックすると従来の見た目へ戻ります。"
+                            "実行中のタイトルへそのまま反映されます。")
+        self._number_row(display, "差し色の光の強さ",
+                         ("title", "accentLightStrength"), 0, 2, 0.05)
         logo = self._section(parent, "ロゴ")
         self._path_row(logo, "ロゴ画像（空欄で埋め込みロゴ）",
                        ("title", "logoPath"),
