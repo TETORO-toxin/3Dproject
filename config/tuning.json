@@ -3685,9 +3685,9 @@
         "attackTrailEnabled": true,
         "attackTrailHasWeapon": false,
         "attackTrailReachMeters": 0.35,
-        "attackTrailWidthScale": 1.0,
-        "attackTrailLifetimeSeconds": 0.22,
-        "attackTrailOpacity": 0.55,
+        "attackTrailWidthScale": 1.5,
+        "attackTrailLifetimeSeconds": 0.4,
+        "attackTrailOpacity": 1.0,
         "attackTrailColor": {
           "red": 255,
           "green": 120,
