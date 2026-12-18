@@ -158,6 +158,8 @@ private:
     void DrawMenuItems(int centerX, int topY, float slideRate,
                        const char* const* labels, int itemCount,
                        int selectedIndex, MenuItemRect* rects) const;
+    /// @brief 選択表示画像を設定に合わせて読み直す。付け替えを反映する。
+    void EnsureSelectionGraph();
     int HitTestMenuItem(const MenuItemRect* rects, int itemCount,
                         int mouseX, int mouseY) const;
 
@@ -166,6 +168,9 @@ private:
     int logoGraphHandle_ = -1;
     int logoWidth_ = 0;
     int logoHeight_ = 0;
+    int selectionGraphHandle_ = -1;
+    std::string loadedSelectionPath_; ///< 読み込み済みの選択表示画像パス。
+    bool hasLoadedSelection_ = false;
 
     State state_ = State::Intro;
     float stateSeconds_ = 0.0f;   ///< 現在の状態に入ってからの秒数。

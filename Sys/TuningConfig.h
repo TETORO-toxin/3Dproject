@@ -656,6 +656,8 @@ struct TitleTuning {
     /// @brief 青緑の差し色と警告灯の光の強さ。0で追加の光なし。
     float accentLightStrength = 1.0f;
     std::string logoPath; ///< 空欄なら埋め込みロゴを使う。
+    /// @brief メニュー選択表示の画像。空欄なら埋め込み画像を使う。
+    std::string selectionImagePath;
     float logoOffsetX = 0.0f;
     float logoOffsetY = 0.0f;
     float logoScale = 1.0f;

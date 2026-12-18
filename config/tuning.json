@@ -5178,6 +5178,7 @@
     "useClassicTitle": false,
     "accentLightStrength": 1.0,
     "logoPath": "",
+    "selectionImagePath": "",
     "logoOffsetX": 0.0,
     "logoOffsetY": 0.0,
     "logoScale": 1.0,
