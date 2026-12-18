@@ -1165,18 +1165,22 @@ void TitleScene::DrawOverlay()
                  shineRate);
     }
 
-    if (!useClassicTitle &&
+    if (!useClassicTitle && TitleSettings().showSubtitle &&
+        !TitleSettings().subtitleText.empty() &&
         (state_ == State::Intro || state_ == State::MainMenu) &&
         logoAlpha > 0) {
         // ポスターと揃えたキャッチコピー。ゲーム性を説明せず想像させる。
+        // エディタで表示のオン/オフと文言を変更できる。
         const int taglineY = logoDrawY + layout.Scale(logoWidth * 0.30f);
         const int taglineAlpha = logoAlpha * 235 / 255;
         UiDraw::DrawText(centerX + layout.Scale(2.0f),
                          taglineY + layout.Scale(2.0f),
-                         "投げた運命を、撃ち抜け。", GetColor(0, 0, 0),
+                         TitleSettings().subtitleText.c_str(),
+                         GetColor(0, 0, 0),
                          UiDraw::FontRole::Heading, scale * 0.92f,
                          taglineAlpha, UiDraw::TextAlign::Center);
-        UiDraw::DrawText(centerX, taglineY, "投げた運命を、撃ち抜け。",
+        UiDraw::DrawText(centerX, taglineY,
+                         TitleSettings().subtitleText.c_str(),
                          GetColor(255, 232, 170), UiDraw::FontRole::Heading,
                          scale * 0.92f, taglineAlpha,
                          UiDraw::TextAlign::Center);
