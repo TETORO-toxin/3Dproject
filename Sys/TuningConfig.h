@@ -146,6 +146,25 @@ struct EnemyTypeTuning {
     ///          クリップを差し替えたらここで合わせ直す。予備動作の
     ///          最低時間より早くはならない。
     float attackHitTimingRate = 0.45f;
+    /// @brief 近接攻撃の軌跡を出すか。射撃型には出さない。
+    bool attackTrailEnabled = true;
+    /// @brief 武器を持っているか。軌跡の先端を武器の先として扱う。
+    /// @details 素手なら手（指先方向へ少し伸ばした位置）が先端になる。
+    ///          武器持ちでは先端までの長さを長く取る前提で、
+    ///          attackTrailReachMeters を武器の長さに合わせて調整する。
+    bool attackTrailHasWeapon = false;
+    /// @brief 手から軌跡の先端までの長さ（メートル）。
+    /// @details 素手は0.3前後、武器持ちは武器の長さ（0.8〜1.2程度）。
+    ///          体格の大きい種類ではカプセル高さに比例して伸びる。
+    float attackTrailReachMeters = 0.35f;
+    /// @brief 軌跡の太さ倍率。先端までの伸びに掛かる。
+    float attackTrailWidthScale = 1.0f;
+    /// @brief 軌跡が残る時間（秒）。長いほど帯が長く残る。
+    float attackTrailLifetimeSeconds = 0.22f;
+    /// @brief 軌跡の濃さ。0で見えなくなる。
+    float attackTrailOpacity = 0.55f;
+    /// @brief 軌跡の色。
+    TuningColor attackTrailColor{255, 120, 60};
     EnemyAnimationTuning animations;
     SpringBonesTuning springBones; ///< チェーンが無ければ敵共通設定を使う。
 };

@@ -428,6 +428,8 @@ AnimationTuning ReadAnimation(const JsonValue* parent, const char* key,
 }
 
 SpringBonesTuning ReadSpringBones(const JsonValue* parent);
+TuningColor ReadColor(const JsonValue* parent, const char* key,
+                      const TuningColor& fallback);
 
 EnemyTypeTuning ReadEnemyType(const JsonValue* parent, const char* key,
                               const EnemyTypeTuning& fallback)
@@ -479,6 +481,24 @@ EnemyTypeTuning ReadEnemyType(const JsonValue* parent, const char* key,
     result.attackHitTimingRate = ReadNumber(
         child, "attackHitTimingRate", fallback.attackHitTimingRate,
         0.05f, 0.95f);
+    result.attackTrailEnabled = ReadBool(
+        child, "attackTrailEnabled", fallback.attackTrailEnabled);
+    result.attackTrailHasWeapon = ReadBool(
+        child, "attackTrailHasWeapon", fallback.attackTrailHasWeapon);
+    result.attackTrailReachMeters = ReadNumber(
+        child, "attackTrailReachMeters",
+        fallback.attackTrailReachMeters, 0.05f, 3.0f);
+    result.attackTrailWidthScale = ReadNumber(
+        child, "attackTrailWidthScale", fallback.attackTrailWidthScale,
+        0.1f, 3.0f);
+    result.attackTrailLifetimeSeconds = ReadNumber(
+        child, "attackTrailLifetimeSeconds",
+        fallback.attackTrailLifetimeSeconds, 0.05f, 1.0f);
+    result.attackTrailOpacity = ReadNumber(
+        child, "attackTrailOpacity", fallback.attackTrailOpacity, 0.0f,
+        1.5f);
+    result.attackTrailColor = ReadColor(
+        child, "attackTrailColor", fallback.attackTrailColor);
     const JsonValue* animations = FindChild(child, "animations");
     result.animations.idle = ReadAnimation(
         animations, "idle", fallback.animations.idle, 0.0f);

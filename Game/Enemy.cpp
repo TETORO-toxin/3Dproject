@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 
 #include "../Sys/AssetManager.h"
 #include "../Sys/DebugLog.h"
@@ -1324,6 +1325,7 @@ void Enemy::Draw(bool isMonochrome) const
         MV1SetRotationXYZ(directAnimationModelHandle_,
                           VGet(0.0f, modelYaw, 0.0f));
         drawWithRim(directAnimationModelHandle_);
+        DrawAttackTrail(directAnimationModelHandle_, isMonochrome);
         return;
     }
     if (modelHandle_ != -1) {
@@ -1344,6 +1346,7 @@ void Enemy::Draw(bool isMonochrome) const
         MV1SetRotationXYZ(modelHandle_, VGet(pitch, modelYaw, 0.0f));
         // 薄い板ポリゴンの両面表示のため裏面カリングを切る。
         drawWithRim(modelHandle_);
+        DrawAttackTrail(modelHandle_, isMonochrome);
         return;
     }
 
@@ -1369,6 +1372,221 @@ void Enemy::Draw(bool isMonochrome) const
     for (const auto& edge : kEdges) {
         DrawLine3D(corners[edge[0]], corners[edge[1]], color);
     }
+    DrawAttackTrail(-1, isMonochrome);
+}
+
+void Enemy::DrawAttackTrail(int modelHandle, bool isMonochrome) const
+{
+    const EnemyTypeTuning& typeTuning = TypeTuning();
+    const bool isAttackingNow = attackAnimationTimer_ > 0.0f;
+    // WIPEOUT中・死亡時・射撃型・設定オフでは軌跡を出さない。
+    // 予兆の地面円とは役割を分け、こちらは振りの動きだけを見せる。
+    if (isMonochrome || isDead_ || type_ == EnemyType::Shooter ||
+        !typeTuning.attackTrailEnabled ||
+        typeTuning.attackTrailOpacity <= 0.01f) {
+        attackTrailSamples_.clear();
+        wasAttackMotionPlaying_ = isAttackingNow;
+        return;
+    }
+    if (isAttackingNow && !wasAttackMotionPlaying_) {
+        // 新しい攻撃の軌跡は前の攻撃とつながない。
+        attackTrailSamples_.clear();
+    }
+    wasAttackMotionPlaying_ = isAttackingNow;
+
+    const float lifetime = std::clamp(
+        typeTuning.attackTrailLifetimeSeconds, 0.05f, 1.0f);
+    const float now = attackTrailClockSeconds_;
+    while (!attackTrailSamples_.empty() &&
+           now - attackTrailSamples_.front().timeSeconds > lifetime) {
+        attackTrailSamples_.erase(attackTrailSamples_.begin());
+    }
+
+    if (isAttackingNow) {
+        // 手・指・武器のフレームを探す。モデルが変わったら探し直す。
+        if (trailFrameModelHandle_ != modelHandle) {
+            trailFrameModelHandle_ = modelHandle;
+            trailHandFrameIndex_ = -2;
+            trailFingerFrameIndex_ = -2;
+            trailWeaponFrameIndex_ = -2;
+        }
+        const auto searchFrame =
+            [modelHandle](std::initializer_list<const char*> candidates) {
+                if (modelHandle == -1) {
+                    return -1;
+                }
+                for (const char* candidate : candidates) {
+                    const int frameIndex =
+                        MV1SearchFrame(modelHandle, candidate);
+                    if (frameIndex >= 0) {
+                        return frameIndex;
+                    }
+                }
+                return -1;
+            };
+        if (trailHandFrameIndex_ == -2) {
+            trailHandFrameIndex_ = searchFrame(
+                {"mixamorig:RightHand", "RightHand", "J_Bip_R_Hand",
+                 "右手首", "Hand_R", "R_Hand", "Right_Hand", "right_hand",
+                 "hand_r", "Bip01 R Hand", "mixamorig:LeftHand",
+                 "LeftHand", "J_Bip_L_Hand", "左手首", "Hand_L"});
+        }
+        if (trailFingerFrameIndex_ == -2) {
+            trailFingerFrameIndex_ = searchFrame(
+                {"mixamorig:RightHandMiddle1", "RightHandMiddle1",
+                 "J_Bip_R_Middle1", "mixamorig:RightHandIndex1",
+                 "RightHandIndex1", "J_Bip_R_Index1",
+                 "mixamorig:LeftHandMiddle1", "LeftHandMiddle1",
+                 "J_Bip_L_Middle1"});
+        }
+        if (trailWeaponFrameIndex_ == -2) {
+            trailWeaponFrameIndex_ = searchFrame(
+                {"Weapon", "weapon", "Sword", "sword", "Blade", "Knife",
+                 "Axe", "Club", "Mace", "Hammer", "武器", "右手武器"});
+        }
+        const auto framePosition = [modelHandle](int frameIndex,
+                                                 VECTOR& position) {
+            if (modelHandle == -1 || frameIndex < 0) {
+                return false;
+            }
+            const MATRIX matrix =
+                MV1GetFrameLocalWorldMatrix(modelHandle, frameIndex);
+            position = VGet(matrix.m[3][0], matrix.m[3][1],
+                            matrix.m[3][2]);
+            return std::isfinite(position.x) &&
+                   std::isfinite(position.y) &&
+                   std::isfinite(position.z);
+        };
+        const VECTOR facing = VGet(-std::sin(yaw_), 0.0f, -std::cos(yaw_));
+        VECTOR handPosition{};
+        const bool hasHand =
+            framePosition(trailHandFrameIndex_, handPosition);
+        VECTOR basePosition{};
+        VECTOR tipDirection = facing;
+        if (hasHand) {
+            basePosition = handPosition;
+            VECTOR fingerPosition{};
+            if (framePosition(trailFingerFrameIndex_, fingerPosition) &&
+                VSize(VSub(fingerPosition, handPosition)) > 0.02f) {
+                // 指先方向が素手の先端、武器持ちでは刃の向きの基準。
+                tipDirection = VNorm(VSub(fingerPosition, handPosition));
+            }
+            VECTOR weaponPosition{};
+            if (typeTuning.attackTrailHasWeapon &&
+                framePosition(trailWeaponFrameIndex_, weaponPosition)) {
+                // 武器フレームがあれば、そちらを手元側の基準にする。
+                if (VSize(VSub(weaponPosition, handPosition)) > 0.05f) {
+                    tipDirection =
+                        VNorm(VSub(weaponPosition, handPosition));
+                }
+                basePosition = weaponPosition;
+            }
+        } else {
+            // 手ボーンが見つからないモデルでも振りが見えるよう、
+            // 胸の前を予備動作の進行で横へ振る位置を基準にする。
+            const float progress =
+                std::clamp(GetAttackWindupProgress(), 0.0f, 1.0f);
+            const VECTOR side = VGet(facing.z, 0.0f, -facing.x);
+            basePosition = VAdd(
+                GetChestPosition(),
+                VAdd(VScale(facing, 0.55f),
+                     VScale(side, 0.7f - 1.4f * progress)));
+            tipDirection = facing;
+        }
+        // 体格の大きい種類ほど軌跡も大きくなるよう高さで比例させる。
+        const float bodyScale = std::clamp(
+            CurrentStats().capsuleHeight / 1.85f, 0.6f, 2.0f);
+        const float reach = std::clamp(
+                                 typeTuning.attackTrailReachMeters, 0.05f,
+                                 3.0f) *
+                             std::clamp(typeTuning.attackTrailWidthScale,
+                                        0.1f, 3.0f) *
+                             bodyScale;
+        const VECTOR tipPosition =
+            VAdd(basePosition, VScale(tipDirection, reach));
+        // 振りの速さで濃さを決める。予備動作の遅い動きでは薄く、
+        // 振り下ろしの速い区間ほど濃くなる。判定直前はさらに強める。
+        float intensity = 0.25f;
+        if (!attackTrailSamples_.empty()) {
+            const AttackTrailSample& last = attackTrailSamples_.back();
+            const float elapsed = now - last.timeSeconds;
+            if (elapsed > 0.001f) {
+                const float speed =
+                    VSize(VSub(tipPosition, last.outer)) / elapsed;
+                intensity = std::clamp(speed / 7.0f, 0.08f, 1.0f);
+            }
+        }
+        const float urgency =
+            attackWindupTimer_ > 0.0f
+                ? std::clamp(GetAttackWindupProgress(), 0.0f, 1.0f)
+                : 1.0f;
+        intensity *= 0.35f + 0.65f * urgency;
+        const bool isFarFromLast =
+            attackTrailSamples_.empty() ||
+            VSize(VSub(tipPosition,
+                       attackTrailSamples_.back().outer)) > 0.03f ||
+            now - attackTrailSamples_.back().timeSeconds > 1.0f / 30.0f;
+        if (isFarFromLast) {
+            if (!attackTrailSamples_.empty() &&
+                VSize(VSub(tipPosition,
+                           attackTrailSamples_.back().outer)) > 2.5f) {
+                // 位置が跳んだ場合は帯をつながない。
+                attackTrailSamples_.clear();
+            }
+            attackTrailSamples_.push_back(
+                {basePosition, tipPosition, now, intensity});
+            constexpr size_t kMaxTrailSamples = 48;
+            while (attackTrailSamples_.size() > kMaxTrailSamples) {
+                attackTrailSamples_.erase(attackTrailSamples_.begin());
+            }
+        }
+    }
+
+    if (attackTrailSamples_.size() < 2) {
+        return;
+    }
+    const TuningColor& color = typeTuning.attackTrailColor;
+    const float opacity =
+        std::clamp(typeTuning.attackTrailOpacity, 0.0f, 1.5f);
+    SetUseBackCulling(FALSE);
+    for (size_t i = 1; i < attackTrailSamples_.size(); ++i) {
+        const AttackTrailSample& previous = attackTrailSamples_[i - 1];
+        const AttackTrailSample& current = attackTrailSamples_[i];
+        // 古い点ほど薄くし、帯の尾が消えていくようにする。
+        const float ageRate = std::clamp(
+            1.0f - (now - current.timeSeconds) / lifetime, 0.0f, 1.0f);
+        const float alpha = 200.0f * opacity * current.intensity *
+                            ageRate * ageRate;
+        if (alpha < 2.0f) {
+            continue;
+        }
+        const VECTOR corners[4] = {previous.inner, previous.outer,
+                                   current.outer, current.inner};
+        VERTEX3D vertices[6]{};
+        const int indices[6] = {0, 1, 2, 0, 2, 3};
+        for (int j = 0; j < 6; ++j) {
+            vertices[j].pos = corners[indices[j]];
+            vertices[j].norm = VGet(0.0f, 1.0f, 0.0f);
+            vertices[j].dif = GetColorU8(
+                static_cast<unsigned char>(std::clamp(color.red, 0, 255)),
+                static_cast<unsigned char>(
+                    std::clamp(color.green, 0, 255)),
+                static_cast<unsigned char>(
+                    std::clamp(color.blue, 0, 255)),
+                255);
+            vertices[j].spc = GetColorU8(0, 0, 0, 0);
+            vertices[j].u = 0.0f;
+            vertices[j].v = 0.0f;
+            vertices[j].su = 0.0f;
+            vertices[j].sv = 0.0f;
+        }
+        SetDrawBlendMode(
+            DX_BLENDMODE_ADD,
+            std::clamp(static_cast<int>(alpha), 0, 255));
+        DrawPolygon3D(vertices, 2, DX_NONE_GRAPH, FALSE);
+    }
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    SetUseBackCulling(TRUE);
 }
 
 bool Enemy::ConsumeAttackHit()
