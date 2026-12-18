@@ -3570,7 +3570,7 @@
     "animations": {
       "idle": {
         "path": "assets/models/imported/player_animations/Dwarf_Idle_idle.mv1",
-        "durationSeconds": 3.263020833333333,
+        "durationSeconds": 1.0,
         "sourcePath": "assets/models/imported/player_animations/Walking_mixamo.fbx"
       },
       "move": {
