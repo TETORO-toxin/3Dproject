@@ -3670,7 +3670,7 @@
         "texturePaths": [],
         "yawOffsetDegrees": 0.0,
         "modelBrightness": 0.8,
-        "deathGroundOffset": -0.15,
+        "deathGroundOffset": -1.5,
         "animations": {
           "idle": {
             "path": "assets/models/imported/enemy_melee_animations/Idle_idle.mv1",
