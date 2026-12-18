@@ -306,6 +306,11 @@ def _enemy_type(scale, hit_points, move_speed, attack_damage,
         "yawOffsetDegrees": 0.0, "modelBrightness": 0.8,
         "deathGroundOffset": 0.0,
         "attackHitTimingRate": attack_hit_timing_rate,
+        "attackTrailEnabled": True, "attackTrailHasWeapon": False,
+        "attackTrailReachMeters": 0.35, "attackTrailWidthScale": 1.0,
+        "attackTrailLifetimeSeconds": 0.22,
+        "attackTrailOpacity": 0.55,
+        "attackTrailColor": _color(255, 120, 60),
         "animations": {
             "idle": _animation("", 0.0), "move": _animation("", 0.0),
             "attack": _animation("", 0.0), "hit": _animation("", 0.0),
@@ -2733,6 +2738,32 @@ class TunerApp:
                          "します。振り下ろしや発射の見た目の瞬間に"
                          "合わせてください。実行中のゲームへ反映"
                          "されます。")
+        trail = self._section(parent, "攻撃の軌跡")
+        self._checkbox_row(trail, "近接攻撃の軌跡を出す",
+                           (*base, "attackTrailEnabled"))
+        self._checkbox_row(trail, "武器を持っている（武器の軌跡）",
+                           (*base, "attackTrailHasWeapon"))
+        self._number_row(trail, "手から先端までの長さ（m）",
+                         (*base, "attackTrailReachMeters"),
+                         0.05, 3.0, 0.01)
+        self._number_row(trail, "軌跡の太さ倍率",
+                         (*base, "attackTrailWidthScale"),
+                         0.1, 3.0, 0.05)
+        self._number_row(trail, "軌跡が残る時間（秒）",
+                         (*base, "attackTrailLifetimeSeconds"),
+                         0.05, 1.0, 0.01)
+        self._number_row(trail, "軌跡の濃さ",
+                         (*base, "attackTrailOpacity"),
+                         0, 1.5, 0.05)
+        self._color_row(trail, "軌跡の色",
+                        (*base, "attackTrailColor"))
+        self._note(trail, "素手は手の軌跡、武器持ちは武器の先の"
+                          "軌跡になります。素手は長さ0.3前後、"
+                          "武器持ちは武器の長さ（0.8〜1.2程度）に"
+                          "合わせてください。予備動作では薄く、"
+                          "振りが速い区間ほど濃くなります。"
+                          "射撃型には出ません。実行中のゲームへ"
+                          "反映されます。")
         self._number_row(body, "被弾カプセル半径",
                          (*base, "capsuleRadius"), 0.05, 3.0, 0.01)
         self._number_row(body, "被弾カプセル高さ",

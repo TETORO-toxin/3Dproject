@@ -3682,6 +3682,17 @@
         "modelBrightness": 0.8,
         "deathGroundOffset": -1.5,
         "attackHitTimingRate": 0.45,
+        "attackTrailEnabled": true,
+        "attackTrailHasWeapon": false,
+        "attackTrailReachMeters": 0.35,
+        "attackTrailWidthScale": 1.0,
+        "attackTrailLifetimeSeconds": 0.22,
+        "attackTrailOpacity": 0.55,
+        "attackTrailColor": {
+          "red": 255,
+          "green": 120,
+          "blue": 60
+        },
         "animations": {
           "idle": {
             "path": "assets/models/imported/enemy_melee_animations/Idle_idle.mv1",
@@ -3741,6 +3752,17 @@
         "modelBrightness": 0.8,
         "deathGroundOffset": 0.0,
         "attackHitTimingRate": 0.4,
+        "attackTrailEnabled": true,
+        "attackTrailHasWeapon": false,
+        "attackTrailReachMeters": 0.35,
+        "attackTrailWidthScale": 1.0,
+        "attackTrailLifetimeSeconds": 0.22,
+        "attackTrailOpacity": 0.55,
+        "attackTrailColor": {
+          "red": 255,
+          "green": 120,
+          "blue": 60
+        },
         "animations": {
           "idle": {
             "path": "",
@@ -3800,6 +3822,17 @@
         "modelBrightness": 0.8,
         "deathGroundOffset": 0.0,
         "attackHitTimingRate": 0.5,
+        "attackTrailEnabled": true,
+        "attackTrailHasWeapon": false,
+        "attackTrailReachMeters": 0.35,
+        "attackTrailWidthScale": 1.0,
+        "attackTrailLifetimeSeconds": 0.22,
+        "attackTrailOpacity": 0.55,
+        "attackTrailColor": {
+          "red": 255,
+          "green": 120,
+          "blue": 60
+        },
         "animations": {
           "idle": {
             "path": "",
@@ -3859,6 +3892,17 @@
         "modelBrightness": 0.8,
         "deathGroundOffset": 0.0,
         "attackHitTimingRate": 0.45,
+        "attackTrailEnabled": true,
+        "attackTrailHasWeapon": false,
+        "attackTrailReachMeters": 0.35,
+        "attackTrailWidthScale": 1.0,
+        "attackTrailLifetimeSeconds": 0.22,
+        "attackTrailOpacity": 0.55,
+        "attackTrailColor": {
+          "red": 255,
+          "green": 120,
+          "blue": 60
+        },
         "animations": {
           "idle": {
             "path": "",
@@ -3918,6 +3962,17 @@
         "modelBrightness": 0.8,
         "deathGroundOffset": 0.0,
         "attackHitTimingRate": 0.5,
+        "attackTrailEnabled": true,
+        "attackTrailHasWeapon": false,
+        "attackTrailReachMeters": 0.35,
+        "attackTrailWidthScale": 1.0,
+        "attackTrailLifetimeSeconds": 0.22,
+        "attackTrailOpacity": 0.55,
+        "attackTrailColor": {
+          "red": 255,
+          "green": 120,
+          "blue": 60
+        },
         "animations": {
           "idle": {
             "path": "",

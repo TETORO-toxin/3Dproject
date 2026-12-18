@@ -468,6 +468,8 @@ void Enemy::ClearAnimationBlendPreview()
 
 void Enemy::UpdateAnimation(float deltaTime)
 {
+    // 攻撃の軌跡の経過時計。描画側で古い点を落とすのに使う。
+    attackTrailClockSeconds_ += deltaTime;
     const AnimationClip& clip = animationClips_[static_cast<size_t>(currentAnimation_)];
     animationTime_ += deltaTime * clip.playbackSpeed * playbackSpeedScale_;
     if (!isBlendRateManual_) {

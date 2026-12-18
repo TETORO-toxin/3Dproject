@@ -293,6 +293,19 @@ private:
     ///          見えるため、種類別の補正値を死亡アニメーションの進行に
     ///          合わせて滑らかに効かせる。生存中は0。
     float DeathGroundOffsetY() const;
+    /// @brief 攻撃の軌跡1点分。内側（手元）と外側（先端）の組。
+    struct AttackTrailSample {
+        VECTOR inner{}; ///< 手元側の位置。
+        VECTOR outer{}; ///< 先端側の位置（武器の先／指先の先）。
+        float timeSeconds = 0.0f; ///< 記録した時刻（軌跡用時計）。
+        float intensity = 0.0f;   ///< 振りの速さによる濃さ（0〜1）。
+    };
+    /// @brief 攻撃の軌跡を記録して描く。モデル描画後に呼ぶ。
+    /// @details 手ボーン（武器持ちなら武器フレームがあればそちら）の
+    ///          現在位置を毎フレーム記録し、帯状の軌跡として描く。
+    ///          予備動作では薄く、振りが速い区間ほど濃くなる。
+    ///          WIPEOUT中と死亡時は記録も描画もしない。
+    void DrawAttackTrail(int modelHandle, bool isMonochrome) const;
 
     const TuningConfig* tuningConfig_ = nullptr; ///< 借用。所有者はSceneManager。
     EnemyType type_ = EnemyType::Melee;
@@ -375,4 +388,12 @@ private:
     bool isAirborne_ = false;
     float verticalVelocity_ = 0.0f;
     VECTOR knockbackVelocity_ = VGet(0.0f, 0.0f, 0.0f); ///< 吹き飛び速度。
+    // 攻撃の軌跡。描画時に記録するため mutable にする。
+    mutable std::vector<AttackTrailSample> attackTrailSamples_;
+    mutable float attackTrailClockSeconds_ = 0.0f; ///< 軌跡の経過時計。
+    mutable bool wasAttackMotionPlaying_ = false;   ///< 攻撃開始の検出用。
+    mutable int trailHandFrameIndex_ = -2;    ///< 手ボーンのフレーム番号。
+    mutable int trailFingerFrameIndex_ = -2;  ///< 指ボーンのフレーム番号。
+    mutable int trailWeaponFrameIndex_ = -2;  ///< 武器フレームの番号。
+    mutable int trailFrameModelHandle_ = -1;  ///< フレーム番号の対象モデル。
 };
