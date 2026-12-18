@@ -12,12 +12,14 @@
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdint>
 #include <cstring>
 #include <map>
 #include <string>
 #include <vector>
 
 #include "DxLib.h"
+#include "KeyIconImages.h"
 #include "TuningConfig.h"
 
 namespace UiDraw {
@@ -944,7 +946,91 @@ inline std::map<std::string, KeyIconGraph>& KeyIconCache()
 }
 } // namespace detail
 
+namespace detail {
+/// @brief Base64文字列をバイト列へ戻す。不正な文字があれば空を返す。
+inline std::vector<std::uint8_t> DecodeBase64(const char* text)
+{
+    std::vector<std::uint8_t> bytes;
+    int accumulator = 0;
+    int bitCount = 0;
+    for (const char* cursor = text; *cursor != '\0'; ++cursor) {
+        const char character = *cursor;
+        int value = -1;
+        if (character >= 'A' && character <= 'Z') {
+            value = character - 'A';
+        } else if (character >= 'a' && character <= 'z') {
+            value = character - 'a' + 26;
+        } else if (character >= '0' && character <= '9') {
+            value = character - '0' + 52;
+        } else if (character == '+') {
+            value = 62;
+        } else if (character == '/') {
+            value = 63;
+        } else if (character == '=') {
+            break;
+        } else {
+            return {};
+        }
+        accumulator = (accumulator << 6) | value;
+        bitCount += 6;
+        if (bitCount >= 8) {
+            bitCount -= 8;
+            bytes.push_back(static_cast<std::uint8_t>(
+                (accumulator >> bitCount) & 0xFF));
+        }
+    }
+    return bytes;
+}
+
+/// @brief 設定パスが初期同梱のキー表示画像を指すか。
+/// @details エディタで付け替えた別画像の読込失敗まで埋め込みで
+///          隠さないよう、初期パス
+///          （assets/ui/key_icons/<ID>.png）のときだけ真にする。
+inline bool IsBundledKeyIconPath(const std::string& path,
+                                 const char* iconId)
+{
+    const std::string suffix =
+        std::string("key_icons/") + iconId + ".png";
+    const std::string windowsSuffix =
+        std::string("key_icons\\") + iconId + ".png";
+    const auto endsWith = [&path](const std::string& tail) {
+        return path.size() >= tail.size() &&
+               path.compare(path.size() - tail.size(), tail.size(),
+                            tail) == 0;
+    };
+    return endsWith(suffix) || endsWith(windowsSuffix);
+}
+
+/// @brief 埋め込みキー表示画像を読み込む。無ければhandle=-1。
+inline KeyIconGraph LoadEmbeddedKeyIcon(const char* iconId)
+{
+    for (const auto& icon : KeyIconImages::kIcons) {
+        if (std::string(icon.id) != iconId) {
+            continue;
+        }
+        const std::vector<std::uint8_t> png =
+            DecodeBase64(icon.pngBase64);
+        if (png.empty() ||
+            static_cast<int>(png.size()) != icon.pngByteCount) {
+            return {};
+        }
+        KeyIconGraph graph;
+        graph.handle =
+            CreateGraphFromMem(png.data(), static_cast<int>(png.size()));
+        if (graph.handle != -1) {
+            graph.width = icon.width;
+            graph.height = icon.height;
+        }
+        return graph;
+    }
+    return {};
+}
+} // namespace detail
+
 /// @brief 設定されたキー表示画像を返す。未設定・読込失敗ならhandle=-1。
+/// @details 初期同梱パスで画像ファイルが無い場合は、埋め込み画像を
+///          使う。エディタで付け替えた画像や、外した（空の）設定は
+///          従来どおりファイル読込と文字表示に従う。
 inline detail::KeyIconGraph KeyIconGraphFor(
     const TuningConfig* tuningConfig, int device, const char* key)
 {
@@ -975,6 +1061,10 @@ inline detail::KeyIconGraph KeyIconGraphFor(
             DeleteGraph(graph.handle);
             graph = {};
         }
+    }
+    if (graph.handle == -1 &&
+        detail::IsBundledKeyIconPath(found->second, iconId)) {
+        graph = detail::LoadEmbeddedKeyIcon(iconId);
     }
     cache[resolved] = graph;
     return graph;
