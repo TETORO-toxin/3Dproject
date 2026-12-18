@@ -1427,29 +1427,62 @@ Player::GunTransform Player::GetGunTransform() const
         result.origin.y += gunTuning.offset.y;
         result.origin = VAdd(
             result.origin, VScale(baseForward, gunTuning.offset.z));
-        // 腰撃ちでは手の向きを一部だけ使い、構え・射撃では
-        // 銃口が照準方向（手の先）を向くよう手の向きを混ぜない。
-        const float handWeight = shootActionTimer_ > 0.0f
-                                     ? 0.0f
-                                     : 0.45f * (1.0f - aimBlend_);
-        VECTOR aimForward = baseForward;
-        if (camera_ != nullptr) {
-            aimForward = NormalizeOr(camera_->GetAimDirection(), baseForward);
+        // 銃口は構え・射撃・通常時のすべてで、指先が向く方向へ
+        // 必ず一致させる。照準方向へ寄せると手の向きとずれるため、
+        // ここでは照準方向を使わない。
+        VECTOR fingertipDirection = forward;
+        const TuningVector3& fingertipAxis = gunTuning.handFingertipAxis;
+        const bool useAxis = std::abs(fingertipAxis.x) > 0.001f ||
+                             std::abs(fingertipAxis.y) > 0.001f ||
+                             std::abs(fingertipAxis.z) > 0.001f;
+        if (useAxis) {
+            // エディタで選んだ手ボーン空間の軸を指先方向とする。
+            fingertipDirection = NormalizeOr(
+                VAdd(VAdd(VScale(right, fingertipAxis.x),
+                          VScale(up, fingertipAxis.y)),
+                     VScale(forward, fingertipAxis.z)),
+                forward);
+        } else {
+            // 既定は指ボーンの位置から求める。骨軸の向きがリグごとに
+            // 違っても、手首から指の付け根への方向は指先方向になる。
+            if (rightFingerFrameIndex_ == -2) {
+                rightFingerFrameIndex_ = SearchFrameCandidates(
+                    baseModelHandle_,
+                    {"mixamorig:RightHandMiddle1", "RightHandMiddle1",
+                     "J_Bip_R_Middle1", "右中指１", "RightMiddleProximal",
+                     "Middle1_R", "mixamorig:RightHandIndex1",
+                     "RightHandIndex1", "J_Bip_R_Index1", "右人指１",
+                     "RightIndexProximal", "Index1_R"});
+            }
+            if (rightFingerFrameIndex_ >= 0) {
+                // GetHandTransformでモデル変換は設定済み。
+                const MATRIX fingerMatrix = MV1GetFrameLocalWorldMatrix(
+                    baseModelHandle_, rightFingerFrameIndex_);
+                const VECTOR fingerPosition =
+                    VGet(fingerMatrix.m[3][0], fingerMatrix.m[3][1],
+                         fingerMatrix.m[3][2]);
+                const VECTOR toFinger =
+                    VSub(fingerPosition, handPosition);
+                if (VSize(toFinger) > 0.005f) {
+                    fingertipDirection =
+                        NormalizeOr(toFinger, forward);
+                }
+            }
         }
-        const VECTOR aimRight = NormalizeOr(
-            VCross(baseUp, aimForward), baseRight);
-        const VECTOR aimUp = NormalizeOr(VCross(aimForward, aimRight), baseUp);
-        result.forward = NormalizeOr(
-            VAdd(VScale(forward, handWeight),
-                 VScale(aimForward, 1.0f - handWeight)),
-            aimForward);
-        result.right = NormalizeOr(
-            VAdd(VScale(right, handWeight),
-                 VScale(aimRight, 1.0f - handWeight)),
-            aimRight);
-        result.up = NormalizeOr(
-            VAdd(VScale(up, handWeight), VScale(aimUp, 1.0f - handWeight)),
-            aimUp);
+        result.forward = fingertipDirection;
+        // 上方向は手の上軸を指先方向へ直交化して決める。平行に
+        // 近い場合は手の右軸、それも駄目なら世界の上を使う。
+        VECTOR upCandidate = up;
+        if (std::abs(VDot(upCandidate, result.forward)) > 0.9f) {
+            upCandidate = right;
+        }
+        if (std::abs(VDot(upCandidate, result.forward)) > 0.9f) {
+            upCandidate = baseUp;
+        }
+        result.right = NormalizeOr(VCross(upCandidate, result.forward),
+                                   baseRight);
+        result.up = NormalizeOr(VCross(result.forward, result.right),
+                                baseUp);
     } else {
         // 手ボーンが無い場合は従来の固定位置へ戻す。
         result.forward = RotateAroundAxis(
@@ -1489,42 +1522,29 @@ Player::GunTransform Player::GetGunTransform() const
         baseRight);
     result.up = NormalizeOr(VCross(result.forward, result.right), baseUp);
 
-    float pitch = 0.0f;
-    float roll = 0.0f;
+    // 反動・コイン投げ・リロードの手続き的な動きは位置だけに付け、
+    // 向きは変えない。回転を足すと銃口が指先方向からずれるため。
     if (shootActionTimer_ > 0.0f) {
         const float rate = shootActionTimer_ / 0.14f;
-        pitch -= 0.13f * rate * rate *
-                 std::max(0.0f, gunTuning.recoilStrength);
-        result.origin =
-            VSub(result.origin, VScale(result.forward, 0.055f * rate));
+        result.origin = VSub(
+            result.origin,
+            VScale(result.forward,
+                   0.055f * rate *
+                       std::max(0.0f, gunTuning.recoilStrength)));
     }
     if (coinThrowActionTimer_ > 0.0f) {
         const float rate = 1.0f - coinThrowActionTimer_ / 0.45f;
         const float swing = std::sin(rate * DX_PI_F);
-        pitch += 0.20f * swing;
-        roll -= 0.16f * swing;
         result.origin.y -= 0.05f * swing;
     }
     if (IsReloading()) {
         const float swing = std::sin(GetReloadRate() * DX_PI_F);
-        pitch += 0.55f * swing;
-        roll += 0.38f * swing;
         result.origin.y -= 0.08f * swing;
         result.origin =
             VSub(result.origin, VScale(result.forward, 0.04f * swing));
     }
-    if (pitch != 0.0f) {
-        result.forward =
-            RotateAroundAxis(result.forward, result.right, pitch);
-        result.up = RotateAroundAxis(result.up, result.right, pitch);
-    }
-    if (roll != 0.0f) {
-        result.right =
-            RotateAroundAxis(result.right, result.forward, roll);
-        result.up = RotateAroundAxis(result.up, result.forward, roll);
-    }
 
-    // モデル空間の銃口軸・上軸から、銃口が照準方向を向き上が
+    // モデル空間の銃口軸・上軸から、銃口が指先方向を向き上が
     // 上を向く基底を作る。モデルの軸が違ってもここで吸収する。
     const VECTOR muzzleAxis = NormalizeOr(
         VGet(gunTuning.modelMuzzleAxis.x, gunTuning.modelMuzzleAxis.y,
@@ -1563,7 +1583,7 @@ Player::GunTransform Player::GetGunTransform() const
              VScale(result.forward, ez.z)),
         result.forward);
 
-    result.scale = std::max(0.0001f, gunTuning.scale);
+    result.scale = std::max(0.00001f, gunTuning.scale);
     if (gunBounds_.isValid) {
         // 範囲の8頂点を右・上・前（銃口）軸へ射影して実寸を測る。
         float minSide = 1.0e9f, maxSide = -1.0e9f;
@@ -1590,7 +1610,7 @@ Player::GunTransform Player::GetGunTransform() const
             // 全長が目標メートルになるスケールへ、倍率を掛ける。
             result.scale = std::clamp(
                 gunTuning.targetLengthMeters / length *
-                    std::max(0.01f, gunTuning.scale),
+                    std::clamp(gunTuning.scale, 0.00001f, 10.0f),
                 0.00001f, 100.0f);
         }
         const float anchorSide = minSide + (maxSide - minSide) *
