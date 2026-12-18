@@ -333,6 +333,9 @@ void Enemy::Update(float deltaTime,
                    const VECTOR& playerPosition, float playerCapsuleRadius)
 {
     if (isDead_) {
+        // 被弾フラッシュは死亡中も減らす。止めたままだと、倒した一撃の
+        // 透明な球が死亡モーションの間ずっと残ってしまう。
+        hitFlashTimer_ = std::max(0.0f, hitFlashTimer_ - deltaTime);
         // 死亡アニメーション中だけ姿勢を進める。攻撃・移動・被弾は止まる。
         if (deathTimer_ > 0.0f) {
             deathTimer_ = std::max(0.0f, deathTimer_ - deltaTime);
@@ -1038,7 +1041,7 @@ void Enemy::Draw(bool isMonochrome) const
             SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
         }
     }
-    if (hitFlashTimer_ > 0.0f) {
+    if (!isDead_ && hitFlashTimer_ > 0.0f) {
         // 被弾した瞬間だけ暖色に光らせる。全身を白い球で覆うと
         // モデルとコインが見えなくなるため、薄く小さく短くする。
         const VECTOR center = GetChestPosition();
@@ -1370,6 +1373,8 @@ bool Enemy::ApplyHit(float damage, float weakGain)
         isAttackHitPending_ = false;
         isShotPending_ = false;
         hitReactionTimer_ = 0.0f;
+        // 倒した一撃の被弾フラッシュ球を死亡モーション中へ残さない。
+        hitFlashTimer_ = 0.0f;
         isHitTriggerPending_ = false;
         // 死亡スロットが使える場合だけ、クリップを最後まで再生する
         // 時間ぶんモデルを残す。短い上限で切ると、長い死亡モーション
