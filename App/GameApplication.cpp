@@ -27,6 +27,13 @@ bool GetWindowMonitorRect(HWND windowHandle, RECT& monitorRect)
     return true;
 }
 
+/// @brief 矩形同士が同じ位置・大きさか。
+bool IsSameRect(const RECT& a, const RECT& b)
+{
+    return a.left == b.left && a.top == b.top && a.right == b.right &&
+           a.bottom == b.bottom;
+}
+
 } // namespace
 
 void GameApplication::FollowFullscreenMonitor()
@@ -50,28 +57,44 @@ void GameApplication::FollowFullscreenMonitor()
     if (width <= 0 || height <= 0) {
         return;
     }
-    if (hasAppliedMonitor_ && monitorRect.left == appliedMonitorLeft_ &&
-        monitorRect.top == appliedMonitorTop_ &&
-        width == appliedMonitorWidth_ && height == appliedMonitorHeight_) {
+
+    // 適用したつもりでも、拡大率やDPIの変化でウィンドウだけが
+    // モニターより大きくなることがある。モニター矩形だけでなく
+    // 実際のウィンドウ矩形と描画サイズを確認し、ずれていたら
+    // 合わせ直す。
+    RECT windowRect{};
+    const bool hasWindowRect =
+        GetWindowRect(windowHandle, &windowRect) != FALSE;
+    int screenWidth = 0;
+    int screenHeight = 0;
+    int colorBitDepth = 0;
+    GetScreenState(&screenWidth, &screenHeight, &colorBitDepth);
+    const bool isScreenSizeWrong =
+        screenWidth != width || screenHeight != height;
+    const bool isWindowRectWrong =
+        !hasWindowRect || !IsSameRect(windowRect, monitorRect);
+    if (!isScreenSizeWrong && !isWindowRectWrong) {
         return;
     }
 
-    // Windows+Shift+矢印などで別のモニターへ移った、またはモニターの
-    // 解像度が変わった。移動先モニター全体を覆うよう表示を合わせ直す。
+    // Windows+Shift+矢印などで別のモニターへ移った、モニターの
+    // 解像度が変わった、または拡大率でウィンドウがはみ出した。
+    // 移動先モニター全体を覆うよう表示を合わせ直す。
     // UI・レティクル・カメラは描画先サイズから毎回求めるため、
     // 解像度とアスペクト比の変更にそのまま追従する。
-    SetGraphMode(width, height, 32);
+    if (isScreenSizeWrong) {
+        SetGraphMode(width, height, 32);
+        // 表示モードの変更で垂直同期待ちが戻っても、フレームレートが
+        // 移動先モニターのリフレッシュレートに引かれないようにする。
+        SetWaitVSyncFlag(FALSE);
+        SetDrawScreen(DX_SCREEN_BACK);
+    }
+    // ウィンドウ拡大率は等倍に固定し、ウィンドウ矩形をモニターの
+    // 実ピクセル矩形ちょうどへ強制する。描画サイズが合っていても
+    // ウィンドウだけ大きい状態をここで直す。
+    SetWindowSizeExtendRate(1.0);
     SetWindowPos(windowHandle, HWND_TOP, monitorRect.left, monitorRect.top,
                  width, height, SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
-    SetDrawScreen(DX_SCREEN_BACK);
-
-    // 適用できなくても同じ目標へ繰り返し試行しない。モニターが
-    // 変わったときに改めて合わせる。
-    hasAppliedMonitor_ = true;
-    appliedMonitorLeft_ = monitorRect.left;
-    appliedMonitorTop_ = monitorRect.top;
-    appliedMonitorWidth_ = width;
-    appliedMonitorHeight_ = height;
 }
 
 void GameApplication::Run(bool isTuningPreview, bool isAnimationPreview,
@@ -79,16 +102,11 @@ void GameApplication::Run(bool isTuningPreview, bool isAnimationPreview,
 {
     isFullscreen_ = isFullscreen;
     if (isFullscreen_) {
-        // 起動時のモニターは表示設定済みとして記録し、移動したときだけ
-        // 合わせ直す。
-        RECT monitorRect{};
-        if (GetWindowMonitorRect(GetMainWindowHandle(), monitorRect)) {
-            hasAppliedMonitor_ = true;
-            appliedMonitorLeft_ = monitorRect.left;
-            appliedMonitorTop_ = monitorRect.top;
-            appliedMonitorWidth_ = monitorRect.right - monitorRect.left;
-            appliedMonitorHeight_ = monitorRect.bottom - monitorRect.top;
-        }
+        // 起動直後からモニター全体に収める。リソースを読み込む前に
+        // 合わせるため、描画サイズの変更が必要でも影響しない。
+        // 次の確認がすぐ来るよう、カウンタを進めておく。
+        monitorCheckCounter_ = 14;
+        FollowFullscreenMonitor();
     }
     sceneManager_.Initialize(isTuningPreview, isAnimationPreview);
 
