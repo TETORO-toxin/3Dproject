@@ -1799,6 +1799,14 @@ class TunerApp:
                     self.log(f"アタッチ失敗（{attach_label or label}）: "
                              f"ファイルが見つかりません: {chosen}", "error")
                     return
+                if allow_fbx and source_path is not None and \
+                        source.suffix.lower() in (".glb", ".gltf"):
+                    # GLB/glTFはゲームが直接読めないため、モデル欄へ
+                    # そのまま入れず、取込からMV1変換まで進める。
+                    if self.import_fbx(path, source_path,
+                                       chosen=str(source)):
+                        self.convert_fbx(path, source_path)
+                    return
                 attached = source
                 if import_dir is not None:
                     # プロジェクト内へ取り込んで相対パスで保持する。
@@ -1896,17 +1904,19 @@ class TunerApp:
         if allow_fbx and source_path is not None:
             source_value = self.get_value(source_path)
             if source_value:
-                kind_label = "元VRM" if source_value.lower().endswith(
-                    ".vrm") else "元FBX"
+                lowered = source_value.lower()
+                kind_label = "元VRM" if lowered.endswith(".vrm") else \
+                    "元GLB" if lowered.endswith((".glb", ".gltf")) \
+                    else "元FBX"
                 self._note(parent, f"{kind_label}: {source_value}"
                                    "（再インポート後は再変換が必要です）")
             button_row = ttk.Frame(parent, style="Panel.TFrame")
             button_row.pack(fill=tk.X, pady=1)
             ttk.Button(
-                button_row, text="FBX取込",
+                button_row, text="FBX/GLB取込",
                 command=lambda: self.import_fbx(path, source_path)).pack(side=tk.LEFT)
             ttk.Button(
-                button_row, text="FBXを変換",
+                button_row, text="MV1へ変換",
                 command=lambda: self.convert_fbx(path, source_path)).pack(
                     side=tk.LEFT, padx=2)
             ttk.Button(
@@ -2113,9 +2123,10 @@ class TunerApp:
     def _inspector_player(self, parent):
         self._model_preview_section(parent, "player")
         model = self._section(parent, "Model")
-        self._path_row(model, "プレイヤーモデル（.mv1 / .vrm）",
+        self._path_row(model, "プレイヤーモデル（.mv1 / .vrm / .glb）",
                        ("player", "modelPath"),
-                       [("モデル", "*.mv1 *.vrm"), ("DxLibモデル", "*.mv1"),
+                       [("モデル", "*.mv1 *.vrm *.glb *.gltf"),
+                        ("DxLibモデル", "*.mv1"), ("GLB/glTFモデル", "*.glb *.gltf"),
                         ("VRoidモデル", "*.vrm"),
                         ("すべてのファイル", "*.*")],
                        source_path=("player", "modelSourcePath"),
@@ -2604,9 +2615,10 @@ class TunerApp:
                           "Enemiesの下の各種類を選んで編集して"
                           "ください。モデルとアニメーションの差し替えは"
                           "ゲーム再起動で反映されます。")
-        self._path_row(model, "敵共通モデル（.mv1 / .vrm）",
+        self._path_row(model, "敵共通モデル（.mv1 / .vrm / .glb）",
                        ("enemy", "modelPath"),
-                       [("モデル", "*.mv1 *.vrm"), ("DxLibモデル", "*.mv1"),
+                       [("モデル", "*.mv1 *.vrm *.glb *.gltf"),
+                        ("DxLibモデル", "*.mv1"), ("GLB/glTFモデル", "*.glb *.gltf"),
                         ("VRoidモデル", "*.vrm"),
                         ("すべてのファイル", "*.*")],
                        source_path=("enemy", "modelSourcePath"),
@@ -2650,9 +2662,11 @@ class TunerApp:
         body = self._section(parent, f"{label}（{key}）")
         base = ("enemy", "types", key)
         self._path_row(
-            body, f"{label}モデル（.mv1 / .vrm、空欄は敵共通）",
+            body, f"{label}モデル（.mv1 / .vrm / .glb、空欄は敵共通）",
             (*base, "modelPath"),
-            [("モデル", "*.mv1 *.vrm"), ("DxLibモデル", "*.mv1"),
+            [("モデル", "*.mv1 *.vrm *.glb *.gltf"),
+             ("DxLibモデル", "*.mv1"),
+             ("GLB/glTFモデル", "*.glb *.gltf"),
              ("VRoidモデル", "*.vrm"),
              ("すべてのファイル", "*.*")],
             source_path=(*base, "modelSourcePath"),
@@ -3008,9 +3022,10 @@ class TunerApp:
     def _inspector_gun(self, parent):
         self._model_preview_section(parent, "gun")
         model = self._section(parent, "Model")
-        self._path_row(model, "銃モデル（.mv1 / .vrm、空欄でコード描画銃）",
+        self._path_row(model, "銃モデル（.mv1 / .vrm / .glb、空欄でコード描画銃）",
                        ("gun", "modelPath"),
-                       [("モデル", "*.mv1 *.vrm"), ("DxLibモデル", "*.mv1"),
+                       [("モデル", "*.mv1 *.vrm *.glb *.gltf"),
+                        ("DxLibモデル", "*.mv1"), ("GLB/glTFモデル", "*.glb *.gltf"),
                         ("VRoidモデル", "*.vrm"),
                         ("すべてのファイル", "*.*")],
                        source_path=("gun", "modelSourcePath"), allow_fbx=True,
@@ -7982,12 +7997,21 @@ class TunerApp:
     # ------------------------------------------------------------------
     # FBX取込・変換
     # ------------------------------------------------------------------
-    def import_fbx(self, model_path, source_path):
-        chosen = filedialog.askopenfilename(
-            title="FBXを取り込む",
-            filetypes=[("FBX", "*.fbx"), ("すべてのファイル", "*.*")])
+    def import_fbx(self, model_path, source_path, chosen=None):
+        """FBX / GLB / glTF をプロジェクト内へ取り込む。
+
+        取り込めたら True。モデル欄でGLBを選んだ場合は、この後に
+        convert_fbx が続けてMV1化まで行う。
+        """
         if not chosen:
-            return
+            chosen = filedialog.askopenfilename(
+                title="FBX / GLBモデルを取り込む",
+                filetypes=[("FBX / GLB / glTF", "*.fbx *.glb *.gltf"),
+                           ("FBX", "*.fbx"),
+                           ("GLB/glTFモデル", "*.glb *.gltf"),
+                           ("すべてのファイル", "*.*")])
+        if not chosen:
+            return False
         source = Path(chosen)
         destination_dir = (self.repository_root / "assets" / "models" /
                            "imported" / source.stem)
@@ -8002,24 +8026,31 @@ class TunerApp:
                 if texture.resolve() != target.resolve():
                     shutil.copy2(texture, target)
         except OSError as error:
-            self.log(f"FBXを取り込めません: {error}", "error")
-            return
+            self.log(f"モデルを取り込めません: {error}", "error")
+            messagebox.showerror("モデル取込",
+                                 f"取り込めませんでした。\n{error}")
+            return False
         self.set_value(source_path, self.to_relative_path(destination),
                        record_history=False)
         self.push_history()
         self.refresh_inspector()
         self.update_project_panel(self.get_value(model_path),
                                   self.get_value(source_path))
-        self.log(f"FBXを取り込みました: {self.to_relative_path(destination)}",
-                 "ok")
+        self.log(f"モデルを取り込みました: "
+                 f"{self.to_relative_path(destination)}", "ok")
         if textures:
             self.log(f"テクスチャ{len(textures)}件もコピーしました。")
+        elif source.suffix.lower() in (".glb", ".gltf"):
+            self.log("GLB内のテクスチャ・マテリアル色は変換時に"
+                     "FBXへ引き継ぎます。")
         else:
             self.log("同階層にテクスチャが見つかりません。"
                      "変換後に模様が出ない場合はテクスチャ配置を確認して"
                      "ください。", "warning")
-        self.log("DxLibはFBXを直接読めません。「FBXを変換」を押すと"
-                 "MV1へ変換して設定へ自動で反映します。", "warning")
+        self.log("DxLibはFBX/GLBを直接読めません。「MV1へ変換」を"
+                 "押すとMV1へ変換して設定へ自動で反映します。",
+                 "warning")
+        return True
 
     def find_model_viewer(self):
         configured = self.editor_settings.get("modelViewerPath", "")
@@ -8054,7 +8085,13 @@ class TunerApp:
                  "テクスチャ参照の検証と不足補完もそのとき行います。")
 
     def _fbx_embed_blender_script(self):
-        """FBXのテクスチャを書き出し・接続・埋め込みし直す脚本。"""
+        """FBX/GLBを読み、テクスチャ埋め込みFBXへ書き出す脚本。
+
+        GLB/glTFはBlender標準のglTFインポータで読む。テクスチャが
+        無くマテリアル色だけのモデル（銃など）は、色をそのまま
+        書き出すとMV1で白くなりやすいため、単色テクスチャを
+        作って接続し、UVが無ければ展開してから埋め込む。
+        """
         return """import bpy
 import os
 import re
@@ -8077,7 +8114,10 @@ def fail(stage, error):
 for obj in list(bpy.data.objects):
     bpy.data.objects.remove(obj, do_unlink=True)
 try:
-    bpy.ops.import_scene.fbx(filepath=source)
+    if source.lower().endswith(('.glb', '.gltf')):
+        bpy.ops.import_scene.gltf(filepath=source)
+    else:
+        bpy.ops.import_scene.fbx(filepath=source)
 except Exception as error:
     fail('import', error)
 print('FBX_IMPORTED_OBJECTS ' + str(len(bpy.data.objects)), flush=True)
@@ -8099,7 +8139,38 @@ for material in list(bpy.data.materials):
             if image_node is None or linked:
                 image_node = node
     if image_node is None or image_node.image is None:
-        continue
+        # テクスチャ無し・マテリアル色だけのモデル。単色画像を
+        # 作って接続しないと、MV1化で色が落ちて白くなる。
+        if principled is None:
+            continue
+        base_input = principled.inputs.get('Base Color')
+        color = tuple(base_input.default_value) if base_input else \
+            (1.0, 1.0, 1.0, 1.0)
+        material.diffuse_color = color
+        image = bpy.data.images.new(
+            stem + '_' + re.sub(r'[^A-Za-z0-9_.-]+', '_',
+                                material.name) + '.png',
+            width=4, height=4, alpha=True)
+        image.pixels = list(color) * 16
+        image_node = tree.nodes.new('ShaderNodeTexImage')
+        image_node.image = image
+        if base_input is not None and not base_input.links:
+            tree.links.new(image_node.outputs['Color'], base_input)
+        # UVが無いメッシュは単色でもUVが要るため展開する。
+        for obj in bpy.data.objects:
+            if obj.type != 'MESH' or \
+                    material.name not in [slot.material.name
+                                          for slot in obj.material_slots
+                                          if slot.material]:
+                continue
+            if not obj.data.uv_layers:
+                bpy.context.view_layer.objects.active = obj
+                obj.select_set(True)
+                bpy.ops.object.mode_set(mode='EDIT')
+                bpy.ops.mesh.select_all(action='SELECT')
+                bpy.ops.uv.smart_project(angle_limit=1.15)
+                bpy.ops.object.mode_set(mode='OBJECT')
+                obj.select_set(False)
     image = image_node.image
     if id(image) not in saved:
         name = re.sub(r'[^A-Za-z0-9_.-]+', '_',
@@ -8139,6 +8210,8 @@ for material in list(bpy.data.materials):
     base = principled.inputs.get('Base Color')
     if base is not None and not base.links:
         tree.links.new(image_node.outputs['Color'], base)
+    if base is not None and not base.links:
+        material.diffuse_color = tuple(base.default_value)
     # 不透明マテリアルへアルファをつなぐとメッシュが抜けるため、
     # 透過設定のマテリアルだけに限る。
     if getattr(material, 'blend_method', 'OPAQUE') != 'OPAQUE':
@@ -8239,8 +8312,44 @@ print('FBX_EMBED_OK ' + str(os.path.getsize(destination)), flush=True)
                        f"（終了コード {return_code}）"
                        + (f": {tail}" if tail else ""))
 
+    def _run_glb_to_fbx_fallback(self, glb_path, output_path):
+        """同梱の変換スクリプトでGLB/glTFをFBXへ変換する。
+
+        Blenderが無い環境向けのフォールバック。マテリアル色と
+        テクスチャ参照をFBXへ書き出す。
+        """
+        script = (self.repository_root / "tools" / "glb_to_fbx.py")
+        if not script.is_file():
+            return False, f"変換スクリプトが見つかりません: {script}"
+        command = [sys.executable, str(script), str(glb_path),
+                   str(output_path)]
+        self._post_to_ui(self.log, "実行: " + " ".join(command))
+        try:
+            result = subprocess.run(
+                command, cwd=str(self.repository_root),
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding="utf-8", errors="replace",
+                timeout=300, **self._hidden_process_kwargs())
+        except (OSError, subprocess.TimeoutExpired) as error:
+            return False, f"GLB変換に失敗しました: {error}"
+        lines = [line for line in (result.stdout or "").splitlines()
+                 if line.strip()]
+        for line in lines:
+            if line.startswith("GLB_TEXTURE_SAVED"):
+                self._post_to_ui(self.log, line, "ok")
+        if result.returncode == 0 and output_path.exists() and \
+                output_path.stat().st_size > 0:
+            return True, ""
+        errors = [line for line in lines
+                  if line.startswith("GLB_ERROR")]
+        detail = errors[-1][len("GLB_ERROR "):] if errors else \
+            (lines[-1] if lines else "")
+        return False, (f"GLB変換に失敗しました"
+                       f"（終了コード {result.returncode}）"
+                       + (f": {detail}" if detail else ""))
+
     def convert_fbx(self, model_path, source_path):
-        """FBXをMV1へ変換し、設定へ反映まで行う。
+        """FBX/GLBをMV1へ変換し、設定へ反映まで行う。
 
         以前はDxLibModelViewerを開くだけで、保存と設定への反映を
         手作業に任せていたため「変換を押したのにMV1にならない」
@@ -8254,10 +8363,10 @@ print('FBX_EMBED_OK ' + str(os.path.getsize(destination)), flush=True)
             return
         source_value = self.get_value(source_path)
         if not source_value:
-            self.log("先に「FBX取込」でFBXを指定してください。", "warning")
+            self.log("先に「FBX/GLB取込」でモデルを指定してください。", "warning")
             messagebox.showwarning(
-                "FBXを変換",
-                "先に「FBX取込」でFBXを指定してください。")
+                "MV1へ変換",
+                "先に「FBX/GLB取込」でモデルを指定してください。")
             return
         if source_value.lower().endswith(".vrm"):
             derived = self.resolve_path(source_value).with_suffix(".fbx")
@@ -8266,19 +8375,19 @@ print('FBX_EMBED_OK ' + str(os.path.getsize(destination)), flush=True)
                          "「VRM→FBX変換（Blender）」を実行してください。",
                          "warning")
                 messagebox.showwarning(
-                    "FBXを変換",
+                    "MV1へ変換",
                     "VRMから変換したFBXがまだありません。先に"
                     "「VRM→FBX変換（Blender）」を実行してください。")
                 return
             source_value = self.to_relative_path(derived)
         fbx_path = self.resolve_path(source_value)
         if not fbx_path.exists():
-            self.log(f"FBX変換失敗: 元FBXが見つかりません: "
+            self.log(f"変換失敗: 元モデルが見つかりません: "
                      f"{source_value}", "error")
             messagebox.showerror(
-                "FBXを変換",
-                f"元FBXが見つかりません。\n{source_value}\n"
-                "「FBX取込」で取り込み直してください。")
+                "MV1へ変換",
+                f"元モデルが見つかりません。\n{source_value}\n"
+                "「FBX/GLB取込」で取り込み直してください。")
             return
         viewer = self.find_model_viewer()
         if viewer is None:
@@ -8287,14 +8396,14 @@ print('FBX_EMBED_OK ' + str(os.path.getsize(destination)), flush=True)
                 filetypes=[("実行ファイル", "*.exe"),
                            ("すべてのファイル", "*.*")])
             if not chosen:
-                self.log("FBX変換失敗: DxLibModelViewerが見つかり"
+                self.log("変換失敗: DxLibModelViewerが見つかり"
                          "ません。DxLib公式のモデルビューアを"
                          "用意してください。", "error")
                 messagebox.showerror(
-                    "FBXを変換",
+                    "MV1へ変換",
                     "DxLibModelViewerが見つかりません。DxLib公式の"
                     "モデルビューアを用意してから、もう一度"
-                    "「FBXを変換」を押してください。")
+                    "「MV1へ変換」を押してください。")
                 return
             viewer = Path(chosen)
             self.editor_settings["modelViewerPath"] = str(viewer)
@@ -8302,13 +8411,13 @@ print('FBX_EMBED_OK ' + str(os.path.getsize(destination)), flush=True)
         blender = self.find_blender()
         self.fbx_conversion_running = True
         self.vrm_job_cancelled = False
-        self.log(f"FBXをMV1へ変換します: {source_value}")
+        self.log(f"MV1へ変換します: {source_value}")
 
         def finish(success, message, mv1_path=None):
             self.fbx_conversion_running = False
             if not success:
-                self.log(f"FBX変換失敗: {message}", "error")
-                messagebox.showerror("FBXを変換",
+                self.log(f"変換失敗: {message}", "error")
+                messagebox.showerror("MV1へ変換",
                                      f"変換に失敗しました。\n{message}")
                 return
             self.set_value(model_path, self.to_relative_path(mv1_path),
@@ -8328,7 +8437,39 @@ print('FBX_EMBED_OK ' + str(os.path.getsize(destination)), flush=True)
 
         def worker():
             target = fbx_path
-            if blender is not None and \
+            if fbx_path.suffix.lower() in (".glb", ".gltf"):
+                # GLB/glTFはまずFBXへ変換する。Blenderがあれば
+                # テクスチャ埋め込みまで行い、無ければ同梱の
+                # 変換スクリプトでFBXを作る。どちらも失敗したら
+                # 理由を表示して止める（白いモデルのまま進めない）。
+                converted = fbx_path.with_suffix(".fbx")
+                success = False
+                reason = ""
+                if blender is not None:
+                    self._post_to_ui(
+                        self.log,
+                        "BlenderでGLBをテクスチャ埋め込みFBXへ"
+                        "変換します…")
+                    success, reason = self._run_blender_fbx_embed(
+                        blender, fbx_path, converted)
+                    if not success:
+                        self._post_to_ui(
+                            self.log,
+                            "BlenderでのGLB変換に失敗したため、"
+                            f"同梱スクリプトで変換します: {reason}",
+                            "warning")
+                if not success:
+                    success, reason = self._run_glb_to_fbx_fallback(
+                        fbx_path, converted)
+                if not success:
+                    self._post_to_ui(finish, False, reason)
+                    return
+                target = converted
+                self._post_to_ui(
+                    self.log,
+                    "GLBからFBXを用意しました: "
+                    + self.to_relative_path(converted), "ok")
+            elif blender is not None and \
                     fbx_path.suffix.lower() == ".fbx":
                 # テクスチャがサブフォルダ参照や未接続マテリアルの
                 # ままだとMV1へ埋め込まれず白くなるため、VRM変換と
@@ -8366,7 +8507,7 @@ print('FBX_EMBED_OK ' + str(os.path.getsize(destination)), flush=True)
             saved_mv1 = target.with_suffix(".mv1")
             success, reason = self._convert_fbx_to_mv1(
                 viewer, target, saved_mv1,
-                retry_hint="もう一度「FBXを変換」を押してください。")
+                retry_hint="もう一度「MV1へ変換」を押してください。")
             if not success:
                 self._post_to_ui(finish, False, reason)
                 return
