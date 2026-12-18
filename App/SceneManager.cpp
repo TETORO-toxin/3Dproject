@@ -1799,15 +1799,30 @@ void SceneManager::DrawTutorialGuide() const
          {{"L1", "F", "F", "コイン投げ"},
           {"R2", "クリック", "クリック", "頂点で撃つ"}}, 2},
     };
+    if (isOptionsOpen_ || currentScene_ != Scene::Battle) {
+        // オプション表示中とWIPEOUT中は案内を出さない。
+        return;
+    }
     const TutorialGuide& guide =
         kGuides[std::clamp(tutorialStep_, 0, kTutorialBossStep)];
     const UiDraw::Layout layout = UiDraw::GetLayout();
-    const float scale = layout.scale;
+    const float guideScale =
+        std::clamp(tuningConfig_.GetValues().ui.tutorialGuideScale, 0.5f,
+                   2.0f);
+    const float scale = layout.scale * guideScale;
     const int centerX = layout.screenWidth / 2;
-    const int panelWidth = std::min(layout.Scale(840.0f),
-                                    layout.screenWidth - layout.Scale(48.0f));
-    const int panelHeight = layout.Scale(132.0f);
-    const int panelX = centerX - panelWidth / 2;
+    // ステップ切替直後だけ大きく出し、設定秒数が過ぎたら隅の小さな
+    // 表示へ引っ込む。常時大きなパネルがあると画面が見えづらいため。
+    const float expandSeconds = std::clamp(
+        tuningConfig_.GetValues().ui.tutorialGuideSeconds, 0.5f, 10.0f);
+    constexpr float kShrinkSeconds = 0.45f;
+    const float shrinkRate = std::clamp(
+        (tutorialStepSeconds_ - expandSeconds) / kShrinkSeconds, 0.0f,
+        1.0f);
+    const float shrinkEase = shrinkRate * shrinkRate * (3.0f - 2.0f * shrinkRate);
+    const int largeAlpha =
+        static_cast<int>(255.0f * (1.0f - shrinkEase));
+    const int smallAlpha = static_cast<int>(255.0f * shrinkEase);
     // ボスHPバーの下へずらし、重ならないようにする。
     bool hasBoss = false;
     for (const std::unique_ptr<Enemy>& enemy : enemies_) {
@@ -1815,21 +1830,8 @@ void SceneManager::DrawTutorialGuide() const
             hasBoss = true;
         }
     }
-    const int panelY = layout.Scale(98.0f) + (hasBoss ? layout.Scale(66.0f) : 0);
-    UiDraw::DrawSlantedPanel(panelX, panelY, panelWidth, panelHeight,
-                             layout.Scale(14.0f), UiDraw::ColorPanel(), 190,
-                             UiDraw::ColorGold(), 220);
-    UiDraw::DrawSlantedQuad(panelX + layout.Scale(4.0f),
-                            panelY + layout.Scale(7.0f), layout.Scale(5.0f),
-                            panelHeight - layout.Scale(14.0f),
-                            layout.Scale(4.0f), UiDraw::ColorGold(), 230);
-    UiDraw::DrawTextFormat(panelX + layout.Scale(22.0f),
-                           panelY + layout.Scale(8.0f), UiDraw::ColorGold(),
-                           UiDraw::FontRole::Heading, scale, 255,
-                           UiDraw::TextAlign::Left, "TUTORIAL %d/%d  %s",
-                           tutorialStep_ + 1, kTutorialStepCount,
-                           guide.title);
-    // 進み具合を右上へ出す。
+    const int topY = layout.Scale(98.0f) + (hasBoss ? layout.Scale(66.0f) : 0);
+    // 進み具合の文言。大きな表示では右上、小さな表示では題名の横へ出す。
     char progressBuffer[64] = {};
     switch (tutorialStep_) {
     case 0:
@@ -1869,33 +1871,113 @@ void SceneManager::DrawTutorialGuide() const
     default:
         break;
     }
-    if (progressBuffer[0] != '\0') {
-        UiDraw::DrawText(panelX + panelWidth - layout.Scale(22.0f),
-                         panelY + layout.Scale(12.0f), progressBuffer,
-                         UiDraw::ColorCyan(), UiDraw::FontRole::Caption,
-                         scale, 255, UiDraw::TextAlign::Right);
+    if (largeAlpha > 0) {
+        const int panelWidth = std::min(
+            static_cast<int>(layout.Scale(840.0f) * guideScale),
+            layout.screenWidth - layout.Scale(48.0f));
+        const int panelHeight =
+            static_cast<int>(layout.Scale(132.0f) * guideScale);
+        const int panelX = centerX - panelWidth / 2;
+        const int panelY = topY;
+        UiDraw::DrawSlantedPanel(panelX, panelY, panelWidth, panelHeight,
+                                 layout.Scale(14.0f), UiDraw::ColorPanel(),
+                                 190 * largeAlpha / 255,
+                                 UiDraw::ColorGold(),
+                                 220 * largeAlpha / 255);
+        UiDraw::DrawSlantedQuad(panelX + layout.Scale(4.0f),
+                                panelY + layout.Scale(7.0f),
+                                layout.Scale(5.0f),
+                                panelHeight - layout.Scale(14.0f),
+                                layout.Scale(4.0f), UiDraw::ColorGold(),
+                                230 * largeAlpha / 255);
+        UiDraw::DrawTextFormat(panelX + layout.Scale(22.0f),
+                               panelY + static_cast<int>(layout.Scale(8.0f) * guideScale),
+                               UiDraw::ColorGold(),
+                               UiDraw::FontRole::Heading, scale, largeAlpha,
+                               UiDraw::TextAlign::Left, "TUTORIAL %d/%d  %s",
+                               tutorialStep_ + 1, kTutorialStepCount,
+                               guide.title);
+        if (progressBuffer[0] != '\0') {
+            UiDraw::DrawText(panelX + panelWidth - layout.Scale(22.0f),
+                             panelY + static_cast<int>(layout.Scale(12.0f) * guideScale),
+                             progressBuffer, UiDraw::ColorCyan(),
+                             UiDraw::FontRole::Caption, scale, largeAlpha,
+                             UiDraw::TextAlign::Right);
+        }
+        UiDraw::DrawText(panelX + layout.Scale(22.0f),
+                         panelY + static_cast<int>(layout.Scale(44.0f) * guideScale),
+                         guide.body, UiDraw::ColorText(),
+                         UiDraw::FontRole::Body, scale, largeAlpha);
+        UiDraw::DrawText(panelX + layout.Scale(22.0f),
+                         panelY + static_cast<int>(layout.Scale(72.0f) * guideScale),
+                         guide.note, UiDraw::ColorMuted(),
+                         UiDraw::FontRole::Caption, scale,
+                         240 * largeAlpha / 255);
+        if (shrinkRate <= 0.0f) {
+            // キー表示画像は不透明度を渡せないため、引っ込む途中は出さない。
+            DrawKeyHints(centerX,
+                         panelY + panelHeight - layout.Scale(38.0f),
+                         lastInputDevice_, guide.hints, guide.hintCount,
+                         layout, &tuningConfig_);
+        }
     }
-    UiDraw::DrawText(panelX + layout.Scale(22.0f),
-                     panelY + layout.Scale(44.0f), guide.body,
-                     UiDraw::ColorText(), UiDraw::FontRole::Body, scale, 255);
-    UiDraw::DrawText(panelX + layout.Scale(22.0f),
-                     panelY + layout.Scale(72.0f), guide.note,
-                     UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale,
-                     240);
-    DrawKeyHints(centerX, panelY + panelHeight - layout.Scale(38.0f),
-                 lastInputDevice_, guide.hints, guide.hintCount, layout,
-                 &tuningConfig_);
+    if (smallAlpha > 0) {
+        // 隅の小さな表示。目的の題名と進み具合、進行ドットだけ残す。
+        const int panelWidth =
+            static_cast<int>(layout.Scale(360.0f) * guideScale);
+        const int panelHeight =
+            static_cast<int>(layout.Scale(66.0f) * guideScale);
+        const int panelX = layout.Scale(22.0f);
+        // 左上のHPパネル（高さ108）の下へ置き、重ならないようにする。
+        const int panelY = layout.Scale(142.0f);
+        UiDraw::DrawSlantedPanel(panelX, panelY, panelWidth, panelHeight,
+                                 layout.Scale(10.0f), UiDraw::ColorPanel(),
+                                 170 * smallAlpha / 255,
+                                 UiDraw::ColorGold(),
+                                 200 * smallAlpha / 255);
+        UiDraw::DrawTextFormat(panelX + layout.Scale(16.0f),
+                               panelY + static_cast<int>(layout.Scale(6.0f) * guideScale),
+                               UiDraw::ColorGold(),
+                               UiDraw::FontRole::Caption, scale, smallAlpha,
+                               UiDraw::TextAlign::Left, "%d/%d  %s",
+                               tutorialStep_ + 1, kTutorialStepCount,
+                               guide.title);
+        if (progressBuffer[0] != '\0') {
+            UiDraw::DrawText(panelX + panelWidth - layout.Scale(16.0f),
+                             panelY + static_cast<int>(layout.Scale(6.0f) * guideScale),
+                             progressBuffer, UiDraw::ColorCyan(),
+                             UiDraw::FontRole::Caption, scale, smallAlpha,
+                             UiDraw::TextAlign::Right);
+        }
+        // 進行ドット。済んだステップは金、現在は水色、先は薄く出す。
+        const int dotY =
+            panelY + static_cast<int>(layout.Scale(46.0f) * guideScale);
+        const int dotRadius = std::max(2, layout.Scale(5.0f));
+        const int dotGap = layout.Scale(22.0f);
+        SetDrawBlendMode(DX_BLENDMODE_ALPHA, smallAlpha);
+        for (int i = 0; i < kTutorialStepCount; ++i) {
+            const int dotX = panelX + layout.Scale(22.0f) + i * dotGap;
+            const unsigned int color = i < tutorialStep_
+                                           ? UiDraw::ColorGold()
+                                           : (i == tutorialStep_
+                                                  ? UiDraw::ColorCyan()
+                                                  : UiDraw::ColorMuted());
+            DrawCircle(dotX, dotY, dotRadius, color, i <= tutorialStep_);
+        }
+        SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    }
     if (tutorialMessageTimer_ > 0.0f) {
         const int alpha = std::clamp(
             static_cast<int>(255.0f *
                              std::min(1.0f, tutorialMessageTimer_ / 0.5f)),
             0, 255);
-        UiDraw::DrawText(centerX, panelY + panelHeight + layout.Scale(18.0f),
+        UiDraw::DrawText(centerX, topY + layout.Scale(150.0f),
                          "STEP CLEAR!", UiDraw::ColorCyan(),
-                         UiDraw::FontRole::Display, scale, alpha,
+                         UiDraw::FontRole::Display, layout.scale, alpha,
                          UiDraw::TextAlign::Center);
     }
 }
+
 
 
 void SceneManager::UpdateOptions(const InputState& input)
