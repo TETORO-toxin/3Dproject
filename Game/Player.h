@@ -512,10 +512,18 @@ private:
     VECTOR GetCameraForwardXZ() const;
     /// @brief 銃の原点と軸。右手ボーンがあれば手へ追従する。
     struct GunTransform {
-        VECTOR origin = VGet(0.0f, 0.0f, 0.0f);
+        VECTOR origin = VGet(0.0f, 0.0f, 0.0f); ///< グリップ基準点。
         VECTOR right = VGet(1.0f, 0.0f, 0.0f);
         VECTOR up = VGet(0.0f, 1.0f, 0.0f);
-        VECTOR forward = VGet(0.0f, 0.0f, 1.0f);
+        VECTOR forward = VGet(0.0f, 0.0f, 1.0f); ///< 銃口・照準方向。
+        // モデル各軸がワールドで向く方向。銃口軸補正済み。
+        VECTOR modelAxisX = VGet(1.0f, 0.0f, 0.0f);
+        VECTOR modelAxisY = VGet(0.0f, 1.0f, 0.0f);
+        VECTOR modelAxisZ = VGet(0.0f, 0.0f, 1.0f);
+        VECTOR modelAnchor = VGet(0.0f, 0.0f, 0.0f); ///< モデル空間のグリップ点。
+        float scale = 1.0f;              ///< 実際に使う表示スケール。
+        float muzzleForwardDistance = 0.18f; ///< 基準点から銃口までの前距離。
+        float muzzleUpDistance = 0.03f;      ///< 基準点から銃口までの上距離。
         bool hasHand = false;
     };
     GunTransform GetGunTransform() const;
@@ -550,6 +558,7 @@ private:
     ModelBounds::Bounds modelBounds_; ///< 実寸計測の結果。
     SpringBoneSystem springBones_; ///< 髪やスカート等の揺れもの。
     int gunModelHandle_ = -1; ///< AssetManager所有。空設定や失敗時は-1。
+    ModelBounds::Bounds gunBounds_; ///< 銃モデルの実寸計測の結果。
     mutable int rightHandFrameIndex_ = -2; ///< -2は未探索、-1は見つからない。
     mutable int leftHandFrameIndex_ = -2;
     mutable int headFrameIndex_ = -2;

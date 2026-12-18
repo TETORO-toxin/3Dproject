@@ -867,6 +867,16 @@ TuningValues ValuesFromJson(const JsonValue& root)
         ReadVector(gun, "handOffset", values.gun.handOffset, 5.0f);
     values.gun.handRotationDegrees = ReadVector(
         gun, "handRotationDegrees", values.gun.handRotationDegrees, 360.0f);
+    values.gun.autoFitToHand =
+        ReadBool(gun, "autoFitToHand", values.gun.autoFitToHand);
+    values.gun.targetLengthMeters = ReadNumber(
+        gun, "targetLengthMeters", values.gun.targetLengthMeters, 0.03f, 2.0f);
+    values.gun.modelMuzzleAxis =
+        ReadVector(gun, "modelMuzzleAxis", values.gun.modelMuzzleAxis, 1.0f);
+    values.gun.modelUpAxis =
+        ReadVector(gun, "modelUpAxis", values.gun.modelUpAxis, 1.0f);
+    values.gun.gripAnchorRates =
+        ReadVector(gun, "gripAnchorRates", values.gun.gripAnchorRates, 1.0f);
     values.gun.magazineCapacity = static_cast<int>(ReadNumber(
         gun, "magazineCapacity",
         static_cast<float>(values.gun.magazineCapacity), 1.0f, 999.0f));

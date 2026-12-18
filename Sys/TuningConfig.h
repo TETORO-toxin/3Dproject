@@ -191,6 +191,14 @@ struct GunTuning {
     std::string handBoneName; ///< 空欄なら候補名から自動で探す。
     TuningVector3 handOffset;
     TuningVector3 handRotationDegrees;
+    // 自動フィット: メッシュ範囲から実寸とグリップ位置を決め、
+    // 銃口軸を照準方向へ一致させる。scaleは倍率として効く。
+    bool autoFitToHand = true;
+    float targetLengthMeters = 0.21f; ///< 銃の全長（メートル）。
+    TuningVector3 modelMuzzleAxis{0.0f, 0.0f, 1.0f}; ///< モデル空間で銃口が向く軸。
+    TuningVector3 modelUpAxis{0.0f, 1.0f, 0.0f};     ///< モデル空間で上が向く軸。
+    // グリップ基準点の位置（範囲内の割合。X横 Y上下 Z前後）。
+    TuningVector3 gripAnchorRates{0.5f, 0.35f, 0.18f};
     int magazineCapacity = 6;
     float reloadSeconds = 1.10f;
     float fireIntervalSeconds = 0.10f;

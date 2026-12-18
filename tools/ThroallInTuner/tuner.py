@@ -401,6 +401,11 @@ def default_config():
             "handBoneName": "",
             "handOffset": _vec(),
             "handRotationDegrees": _vec(),
+            "autoFitToHand": True,
+            "targetLengthMeters": 0.21,
+            "modelMuzzleAxis": {"x": 0.0, "y": 0.0, "z": 1.0},
+            "modelUpAxis": {"x": 0.0, "y": 1.0, "z": 0.0},
+            "gripAnchorRates": {"x": 0.5, "y": 0.35, "z": 0.18},
             "magazineCapacity": 6,
             "reloadSeconds": 1.1,
             "fireIntervalSeconds": 0.1,
@@ -3050,12 +3055,53 @@ class TunerApp:
             "。変換後にテクスチャが無くても、画像を選ぶと"
             "MV1の参照名でモデル横へ置き、設定へも保存します。"
             "複数選択で複数マテリアルへ順に付けられます。")
-        transform = self._section(parent, "Transform")
-        self._vector_rows(transform, "Position Offset（X右 Y上 Z前）",
+        fit = self._section(parent, "向き・大きさ・手への付き方（自動フィット）")
+        self._checkbox_row(
+            fit, "自動フィット（実寸・グリップ位置・銃口の向き）",
+            ("gun", "autoFitToHand"))
+        self._number_row(fit, "銃の全長（m）",
+                         ("gun", "targetLengthMeters"), 0.05, 0.6, 0.01)
+        self._number_row(fit, "大きさ倍率", ("gun", "scale"), 0.1, 3, 0.01)
+        muzzle_axis = self.get_value(("gun", "modelMuzzleAxis")) or {}
+        axis_label = {(0, 0, 1): "+Z", (0, 0, -1): "-Z",
+                      (1, 0, 0): "+X", (-1, 0, 0): "-X",
+                      (0, 1, 0): "+Y", (0, -1, 0): "-Y"}.get(
+            tuple(int(round(float(muzzle_axis.get(k, 0))))
+                  for k in ("x", "y", "z")), "カスタム")
+        self._note(fit, f"モデルで銃口が向いている軸: {axis_label}。"
+                        "選んだ軸が照準方向（手の先）へ一致するよう"
+                        "自動で回転します。向きが逆なら反対の軸を"
+                        "押してください。")
+        axis_row = ttk.Frame(fit, style="Panel.TFrame")
+        axis_row.pack(fill=tk.X, pady=1)
+        for label, axis, up in (
+                ("銃口 +Z", (0, 0, 1), (0, 1, 0)),
+                ("銃口 -Z", (0, 0, -1), (0, 1, 0)),
+                ("銃口 +X", (1, 0, 0), (0, 1, 0)),
+                ("銃口 -X", (-1, 0, 0), (0, 1, 0)),
+                ("銃口 +Y", (0, 1, 0), (0, 0, -1)),
+                ("銃口 -Y", (0, -1, 0), (0, 0, 1))):
+            def apply_axis(axis=axis, up=up):
+                for key, value in zip(("x", "y", "z"), axis):
+                    self.set_value(("gun", "modelMuzzleAxis", key),
+                                   float(value))
+                for key, value in zip(("x", "y", "z"), up):
+                    self.set_value(("gun", "modelUpAxis", key), float(value))
+                self.refresh_inspector()
+            ttk.Button(axis_row, text=label,
+                       command=apply_axis).pack(side=tk.LEFT, padx=1)
+        self._vector_rows(
+            fit, "グリップ位置（割合 X横 Y上下 Z前後、0=下端・後端）",
+            ("gun", "gripAnchorRates"), 0, 1, 0.01)
+        self._note(fit, "グリップ位置が右手ボーンへ来ます。銃が手より"
+                        "前へ出過ぎる場合はZを大きく、下へ沈む場合は"
+                        "Yを小さくしてください。変更は約0.5秒で"
+                        "実行中のゲームへ反映されます。")
+        transform = self._section(parent, "Transform（微調整）")
+        self._vector_rows(transform, "手からの位置（X右 Y上 Z前）",
                           ("gun", "offset"), -5, 5, 0.01)
-        self._vector_rows(transform, "Rotation Offset（度）",
+        self._vector_rows(transform, "Rotation Offset（度、手なし時のみ）",
                           ("gun", "rotationDegrees"), -180, 180, 1)
-        self._number_row(transform, "Scale", ("gun", "scale"), 0.01, 10, 0.01)
         self._vector_rows(transform, "Muzzle Offset",
                           ("gun", "muzzleOffset"), -5, 5, 0.01)
         hand = self._section(parent, "Hand Attachment（手持ち）")

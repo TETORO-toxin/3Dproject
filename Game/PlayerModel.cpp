@@ -101,6 +101,8 @@ void Player::LoadModelAndAnimations(AssetManager& assetManager)
             ? -1
             : assetManager.LoadModel(
                   tuningConfig_->ResolveAssetPath(gunModelPath));
+    // 向き・大きさ・グリップ位置の自動フィットに使う実寸。
+    gunBounds_ = ModelBounds::Measure(gunModelHandle_);
 
     // 後入れテクスチャ: エディタで付けた画像を、順にモデルの
     // テクスチャ枠へ差し替える。枠が無いモデルでは付けられないため
