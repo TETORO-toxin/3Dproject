@@ -1277,6 +1277,11 @@ TuningValues ValuesFromJson(const JsonValue& root)
         ReadString(ui, "fontFileFamily", values.ui.fontFileFamily);
     values.ui.keyIconHeightScale = ReadNumber(
         ui, "keyIconHeightScale", values.ui.keyIconHeightScale, 0.3f, 3.0f);
+    values.ui.tutorialGuideSeconds = ReadNumber(
+        ui, "tutorialGuideSeconds", values.ui.tutorialGuideSeconds, 0.5f,
+        10.0f);
+    values.ui.tutorialGuideScale = ReadNumber(
+        ui, "tutorialGuideScale", values.ui.tutorialGuideScale, 0.5f, 2.0f);
     if (const JsonValue* keyIcons = FindChild(ui, "keyIcons");
         keyIcons != nullptr &&
         keyIcons->type == JsonValue::Type::Object) {

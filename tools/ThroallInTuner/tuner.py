@@ -721,6 +721,8 @@ def _ui_defaults():
         "elements": elements,
         "keyIcons": {key: "" for key, _label in KEY_ICON_KEYS},
         "keyIconHeightScale": 1.0,
+        "tutorialGuideSeconds": 3.0,
+        "tutorialGuideScale": 1.0,
         "resultImages": {key: "" for key, _label in RESULT_IMAGE_KEYS},
         "resultImageFraming": {
             key: {"offsetX": 0.0, "offsetY": -0.7, "scale": 1.0}
@@ -3858,6 +3860,15 @@ class TunerApp:
                          ("ui", "vignetteStrength"), 0, 4, 0.05)
         self._number_row(body, "低HP時の縁の強さ",
                          ("ui", "lowHitPointEdgeStrength"), 0, 4, 0.05)
+        tutorial = self._section(parent, "チュートリアル表示")
+        self._note(tutorial, "ステップが切り替わった直後だけ大きな案内を"
+                             "出し、設定した秒数が過ぎると画面隅の小さな"
+                             "表示と進行ドットへ引っ込みます。変更は自動"
+                             "保存され、実行中のゲームへ反映されます。")
+        self._number_row(tutorial, "大きな案内を出す秒数",
+                         ("ui", "tutorialGuideSeconds"), 0.5, 10, 0.1)
+        self._number_row(tutorial, "案内の大きさ倍率",
+                         ("ui", "tutorialGuideScale"), 0.5, 2, 0.05)
         button_row = ttk.Frame(body, style="Panel.TFrame")
         button_row.pack(fill=tk.X, pady=2)
         ttk.Button(button_row, text="UIプリセット保存",

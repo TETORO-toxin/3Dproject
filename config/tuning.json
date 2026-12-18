@@ -5020,6 +5020,8 @@
       "mouseWheel": ""
     },
     "keyIconHeightScale": 1.0,
+    "tutorialGuideSeconds": 3.0,
+    "tutorialGuideScale": 1.0,
     "resultImages": {
       "player": "assets/ui/result/player_Character.png",
       "melee": "",
