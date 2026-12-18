@@ -12,11 +12,35 @@
 
 namespace {
 
-/// @brief カーソルがあるモニターの解像度でフルスクリーン表示にする。
+/// @brief モニターごとのDPIで座標と解像度を実ピクセルで扱えるようにする。
+/// @details 拡大率の違うモニターへ移したときに、Windowsの仮想化で
+///          ウィンドウサイズがずれないようにする。古いWindowsでも
+///          起動できるよう、関数は実行時に解決する。
+void EnablePerMonitorDpiAwareness()
+{
+    using SetProcessDpiAwarenessContextFn = BOOL(WINAPI*)(HANDLE);
+    const HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    if (user32 == nullptr) {
+        return;
+    }
+    const auto setAwareness = reinterpret_cast<SetProcessDpiAwarenessContextFn>(
+        GetProcAddress(user32, "SetProcessDpiAwarenessContext"));
+    if (setAwareness == nullptr) {
+        return;
+    }
+    // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 の値。
+    setAwareness(reinterpret_cast<HANDLE>(static_cast<INT_PTR>(-4)));
+}
+
+/// @brief カーソルがあるモニター全体を覆うフルスクリーン表示にする。
+/// @details 排他フルスクリーンは起動時のモニター解像度に固定され、
+///          Windows+Shift+矢印で別のモニターへ移しても比率が合わない。
+///          そのため枠なしウィンドウでモニター全体を覆い、移動先の
+///          モニターに合わせて表示サイズを追従させる。
 void ConfigureFullscreenDisplay()
 {
-    int width = GetSystemMetrics(SM_CXSCREEN);
-    int height = GetSystemMetrics(SM_CYSCREEN);
+    RECT monitorRect{0, 0, GetSystemMetrics(SM_CXSCREEN),
+                     GetSystemMetrics(SM_CYSCREEN)};
 
     POINT cursorPosition{};
     if (GetCursorPos(&cursorPosition) != FALSE) {
@@ -25,14 +49,15 @@ void ConfigureFullscreenDisplay()
         MONITORINFO monitorInfo{};
         monitorInfo.cbSize = sizeof(monitorInfo);
         if (GetMonitorInfo(monitor, &monitorInfo) != FALSE) {
-            width = monitorInfo.rcMonitor.right - monitorInfo.rcMonitor.left;
-            height = monitorInfo.rcMonitor.bottom - monitorInfo.rcMonitor.top;
+            monitorRect = monitorInfo.rcMonitor;
         }
     }
 
-    // ウィンドウ／フルスクリーンの切替は、解像度設定より前に行う。
-    ChangeWindowMode(FALSE);
-    SetGraphMode(width, height, 32);
+    ChangeWindowMode(TRUE);
+    SetWindowStyleMode(2); // 枠なし。
+    SetGraphMode(monitorRect.right - monitorRect.left,
+                 monitorRect.bottom - monitorRect.top, 32);
+    SetWindowInitPosition(monitorRect.left, monitorRect.top);
 }
 
 /// @brief 表示モードの指定。
@@ -89,6 +114,7 @@ bool InitializeDxLib(bool isModelPreview = false,
         SetWindowInitPosition(-10000, -10000);
         SetAlwaysRunFlag(TRUE);
     } else if (display.isFullscreen) {
+        EnablePerMonitorDpiAwareness();
         ConfigureFullscreenDisplay();
     } else {
         // ChangeWindowMode を先に呼ぶ。後から呼ぶと解像度設定が
@@ -155,7 +181,8 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR commandLine, int)
             std::strstr(commandLine, "--animation-preview") != nullptr;
         // DxLibの終了処理より前に、モデル等のリソースを解放させる。
         GameApplication application;
-        application.Run(isTuningPreview, isAnimationPreview);
+        application.Run(isTuningPreview, isAnimationPreview,
+                        displayOptions.isFullscreen);
     }
     DxLib_End();
     return 0;
