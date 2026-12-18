@@ -290,6 +290,36 @@ float UpperTwistShareForName(const char* frameName)
     return 0.0f;
 }
 
+/// @brief フレーム名を小文字化してキーワードを含むか調べる。
+bool FrameNameContains(const char* frameName, const char* keyword)
+{
+    if (frameName == nullptr) {
+        return false;
+    }
+    std::string name(frameName);
+    for (char& character : name) {
+        character = static_cast<char>(
+            std::tolower(static_cast<unsigned char>(character)));
+    }
+    return name.find(keyword) != std::string::npos;
+}
+
+/// @brief 肩・鎖骨のフレームか。共通アームスペースの付け根になる。
+bool IsShoulderFrameName(const char* frameName)
+{
+    return FrameNameContains(frameName, "shoulder") ||
+           FrameNameContains(frameName, "clavicle") ||
+           FrameNameContains(frameName, "肩") ||
+           FrameNameContains(frameName, "鎖骨");
+}
+
+/// @brief 上腕のフレームか。肩が無いリグではこちらが付け根になる。
+bool IsUpperArmFrameName(const char* frameName)
+{
+    return FrameNameContains(frameName, "upperarm") ||
+           FrameNameContains(frameName, "上腕");
+}
+
 /// @brief 角度差を -π〜π へ丸める。
 float WrapAngle(float angle)
 {
@@ -686,13 +716,28 @@ void Player::ApplyUpperBodyMask()
     if (!isUpperMaskBuilt_) {
         isUpperMaskBuilt_ = true;
         const int frameCount = MV1GetFrameNum(baseModelHandle_);
+        // 共通アームスペースは両腕の付け根へ効かせる。肩がある
+        // リグでは肩、無いリグでは上腕を付け根にする。両方へ
+        // 効かせると二重にずれるため、どちらか一方だけ選ぶ。
+        bool hasShoulderFrame = false;
         for (int frameIndex = 0; frameIndex < frameCount; ++frameIndex) {
-            const float weight = UpperMaskWeightForName(
-                MV1GetFrameName(baseModelHandle_, frameIndex));
+            if (IsShoulderFrameName(
+                    MV1GetFrameName(baseModelHandle_, frameIndex))) {
+                hasShoulderFrame = true;
+                break;
+            }
+        }
+        for (int frameIndex = 0; frameIndex < frameCount; ++frameIndex) {
+            const char* frameName =
+                MV1GetFrameName(baseModelHandle_, frameIndex);
+            const float weight = UpperMaskWeightForName(frameName);
             if (weight > 0.0f) {
-                const float twistShare = UpperTwistShareForName(
-                    MV1GetFrameName(baseModelHandle_, frameIndex));
-                upperMaskFrames_.push_back({frameIndex, weight, twistShare});
+                const float twistShare = UpperTwistShareForName(frameName);
+                const bool isArmRoot =
+                    hasShoulderFrame ? IsShoulderFrameName(frameName)
+                                     : IsUpperArmFrameName(frameName);
+                upperMaskFrames_.push_back(
+                    {frameIndex, weight, twistShare, isArmRoot});
             }
         }
         DebugLog::Write(
@@ -710,10 +755,20 @@ void Player::ApplyUpperBodyMask()
     // 移動や旋回の遅れで照準からずれるため、その差を背骨と胸へ分けて
     // ねじる。上下も照準の仰角へ割合分だけ追従させる。
     const PlayerTuning& playerTuning = tuningConfig_->GetValues().player;
-    float aimYawCorrection =
-        playerTuning.aimUpperYawOffsetDegrees * DX_PI_F / 180.0f;
-    float aimPitchCorrection =
-        playerTuning.aimUpperPitchOffsetDegrees * DX_PI_F / 180.0f;
+    // 腕の向き補正は構え用と射撃用を別々に持ち、射撃モーション中は
+    // 射撃用へ滑らかに寄せる。構えで合わせた数値が射撃でもそのまま
+    // 効いてずれる、という状態を避けるための分離。
+    const float shootRate = EaseBlendRate(shootArmWeight_);
+    const float yawOffsetDegrees =
+        playerTuning.aimUpperYawOffsetDegrees +
+        (playerTuning.shootUpperYawOffsetDegrees -
+         playerTuning.aimUpperYawOffsetDegrees) * shootRate;
+    const float pitchOffsetDegrees =
+        playerTuning.aimUpperPitchOffsetDegrees +
+        (playerTuning.shootUpperPitchOffsetDegrees -
+         playerTuning.aimUpperPitchOffsetDegrees) * shootRate;
+    float aimYawCorrection = yawOffsetDegrees * DX_PI_F / 180.0f;
+    float aimPitchCorrection = pitchOffsetDegrees * DX_PI_F / 180.0f;
     // WIPEOUT演出中は演出カメラの向きへ上半身をねじらない。
     // カットの切り替えでカメラが跳んでも、腕と胸は決めポーズのまま。
     if (camera_ != nullptr && !isAimDirectionFrozen_) {
@@ -730,7 +785,9 @@ void Player::ApplyUpperBodyMask()
         if (aimLength > 0.0001f) {
             const float aimPitch = std::asin(std::clamp(
                 aimDirection.y / aimLength, -1.0f, 1.0f));
-            aimPitchCorrection = aimPitch *
+            // 上下補正は照準追従へ加算する。代入すると補正値が
+            // 消えてしまい、上下だけ調整が効かなくなる。
+            aimPitchCorrection += aimPitch *
                 std::clamp(playerTuning.aimUpperPitchScale, 0.0f, 1.0f);
         }
     }
@@ -748,6 +805,28 @@ void Player::ApplyUpperBodyMask()
                 MGetRotX(aimPitchCorrection * share),
                 MGetRotY(aimYawCorrection * share));
             blended = MMult(correction, blended);
+        }
+        if (frame.isArmRoot) {
+            // 共通アームスペース。構え・射撃のどちらでも両腕の
+            // 付け根を同じだけずらし、銃モデルが収まる空間を
+            // まとめて調整する。手に付く銃も一緒に動く。
+            // 上半身の重みで薄めるため、構えの入り・抜けで跳ねない。
+            const float degreesToRadians = DX_PI_F / 180.0f;
+            const MATRIX armSpaceRotation = MMult(
+                MMult(MGetRotZ(playerTuning.armSpaceRollOffsetDegrees *
+                               degreesToRadians * easedWeight),
+                      MGetRotX(playerTuning.armSpacePitchOffsetDegrees *
+                               degreesToRadians * easedWeight)),
+                MGetRotY(playerTuning.armSpaceYawOffsetDegrees *
+                         degreesToRadians * easedWeight));
+            blended = MMult(armSpaceRotation, blended);
+            // 位置ずれはメートル指定。ボーンのローカル単位へは
+            // モデル倍率で割り戻して換算する。
+            const float localScale =
+                easedWeight / std::max(0.001f, playerTuning.scale);
+            blended.m[3][0] += playerTuning.armSpaceOffset.x * localScale;
+            blended.m[3][1] += playerTuning.armSpaceOffset.y * localScale;
+            blended.m[3][2] += playerTuning.armSpaceOffset.z * localScale;
         }
         MV1SetFrameUserLocalMatrix(baseModelHandle_, frame.frameIndex,
                                    blended);
@@ -776,6 +855,31 @@ void Player::UpdateAnimation(float deltaTime)
     if (upperWeightTarget_ <= 0.0f && upperWeight_ <= 0.001f &&
         upperAnimation_.hasCurrentAnimation && !isUpperPreviewManual_) {
         ClearUpperAnimation();
+    }
+    // 射撃用腕補正への移行割合を平滑化する。射撃クリップが無い
+    // 場合は構えポーズへフォールバックするため、射撃タイマーでも
+    // 射撃中として扱う。WIPEOUT中は決めポーズを保つため凍結する。
+    if (!isAimDirectionFrozen_) {
+        const bool isShooting =
+            (upperAnimation_.hasCurrentAnimation &&
+             upperAnimation_.currentAnimation == PlayerAnimation::Shoot) ||
+            shootActionTimer_ > 0.0f;
+        float shootTarget = isShooting ? 1.0f : 0.0f;
+        if (isUpperPreviewManual_) {
+            // ブレンド確認で射撃を選んだら、射撃用の数値で確認できる
+            // よう即座に射撃側へ寄せる。
+            shootTarget =
+                upperAnimation_.currentAnimation == PlayerAnimation::Shoot
+                    ? 1.0f
+                    : 0.0f;
+            shootArmWeight_ = shootTarget;
+        } else {
+            const float step = deltaTime / 0.12f;
+            shootArmWeight_ =
+                shootArmWeight_ < shootTarget
+                    ? std::min(shootTarget, shootArmWeight_ + step)
+                    : std::max(shootTarget, shootArmWeight_ - step);
+        }
     }
     ApplyUpperBodyMask();
     // 腰の移動を正規化し、足が地面から離れないよう補正する。

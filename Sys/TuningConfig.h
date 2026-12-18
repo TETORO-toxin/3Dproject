@@ -86,7 +86,16 @@ struct PlayerTuning {
     float aimUpperYawOffsetDegrees = 0.0f; ///< 構え上半身の正面ずれ補正（度）。
     float aimUpperPitchScale = 0.55f; ///< 照準上下へ上半身が追従する割合。
     float aimUpperTwistLimitDegrees = 60.0f; ///< 上半身ねじれ補正の上限（度）。
-    float aimUpperPitchOffsetDegrees = 0.0f;
+    float aimUpperPitchOffsetDegrees = 0.0f; ///< 構え上半身の上下ずれ補正（度）。
+    float shootUpperYawOffsetDegrees = 0.0f; ///< 射撃モーション中の上半身の正面ずれ補正（度）。
+    float shootUpperPitchOffsetDegrees = 0.0f; ///< 射撃モーション中の上半身の上下ずれ補正（度）。
+    /// @brief 構え・射撃に共通のアームスペース位置ずれ（メートル）。
+    /// @details x=左右、y=上下、z=前後。両腕の付け根へ同じだけ
+    ///          ずらすため、手に付く銃モデルも一緒に動く。
+    TuningVector3 armSpaceOffset;
+    float armSpaceYawOffsetDegrees = 0.0f; ///< 共通アームスペースの左右回転（度）。
+    float armSpacePitchOffsetDegrees = 0.0f; ///< 共通アームスペースの上下回転（度）。
+    float armSpaceRollOffsetDegrees = 0.0f; ///< 共通アームスペースの傾き（度）。
     float maxHitPoints = 100.0f;
     float capsuleRadius = 0.42f; ///< 当たり判定カプセルの半径（メートル）。
     float capsuleHeight = 1.8f;  ///< 当たり判定カプセルの全高（メートル）。

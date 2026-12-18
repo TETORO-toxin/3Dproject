@@ -362,6 +362,7 @@ private:
         int frameIndex = -1;
         float weight = 1.0f; ///< 胸で弱く、腕で最大になる段階的な重み。
         float twistShare = 0.0f; ///< 照準方向への上半身補正の分担率。
+        bool isArmRoot = false; ///< 共通アームスペースを効かせる腕の付け根か。
     };
     /// @brief 上半身ポーズを胸から上のボーンだけへ重ねる。
     /// @details DxLibのアタッチブレンドは全身単位のため、上半身
@@ -561,6 +562,7 @@ private:
     float upperFadeSeconds_ = 0.14f; ///< 上半身の入り／抜け時間。
     bool isUpperPreviewManual_ = false; ///< ブレンド確認で重みを固定中か。
     float upperPreviewWeight_ = 0.0f;   ///< ブレンド確認の固定重み。
+    float shootArmWeight_ = 0.0f; ///< 射撃用腕補正への移行割合。跳ね防止に平滑化する。
     BehaviorTreeAnimator animator_; ///< ステート選択はツリー評価に任せる。
     AnimatorParameters lastAnimatorParameters_{}; ///< プレビュー表示用。
     AnimatorState previousAnimatorState_ = AnimatorState::Idle;

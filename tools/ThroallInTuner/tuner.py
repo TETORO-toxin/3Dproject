@@ -333,6 +333,12 @@ def default_config():
             "aimUpperPitchOffsetDegrees": 0.0,
             "aimUpperPitchScale": 0.55,
             "aimUpperTwistLimitDegrees": 60.0,
+            "shootUpperYawOffsetDegrees": 0.0,
+            "shootUpperPitchOffsetDegrees": 0.0,
+            "armSpaceOffset": _vec(),
+            "armSpaceYawOffsetDegrees": 0.0,
+            "armSpacePitchOffsetDegrees": 0.0,
+            "armSpaceRollOffsetDegrees": 0.0,
             "maxHitPoints": 100.0,
             "capsuleRadius": 0.42,
             "capsuleHeight": 1.8,
@@ -2129,17 +2135,47 @@ class TunerApp:
                          ("player", "jumpVelocity"), 0, 30, 0.1)
         self._number_row(params, "ダッシュ速度倍率",
                          ("player", "dashSpeedScale"), 1.0, 3.0, 0.05)
-        self._number_row(params, "構え上半身の正面補正（度）",
+        arm = self._section(parent, "構え・射撃の腕の向き")
+        self._note(arm, "構え用と射撃用は別々に調整できます。"
+                        "射撃モーション中は射撃用の数値へ"
+                        "滑らかに切り替わります。")
+        ttk.Label(arm, text="構え用").pack(anchor=tk.W, pady=(4, 0))
+        self._number_row(arm, "正面補正（度）",
                          ("player", "aimUpperYawOffsetDegrees"),
                          -90.0, 90.0, 1.0)
-        self._number_row(params, "構え上半身の上下補正（度）",
+        self._number_row(arm, "上下補正（度）",
                          ("player", "aimUpperPitchOffsetDegrees"),
                          -90.0, 90.0, 1.0)
-        self._number_row(params, "構え上半身の上下追従",
+        ttk.Label(arm, text="射撃用").pack(anchor=tk.W, pady=(4, 0))
+        self._number_row(arm, "正面補正（度）",
+                         ("player", "shootUpperYawOffsetDegrees"),
+                         -90.0, 90.0, 1.0)
+        self._number_row(arm, "上下補正（度）",
+                         ("player", "shootUpperPitchOffsetDegrees"),
+                         -90.0, 90.0, 1.0)
+        ttk.Label(arm, text="共通").pack(anchor=tk.W, pady=(4, 0))
+        self._number_row(arm, "上下追従",
                          ("player", "aimUpperPitchScale"), 0.0, 1.0, 0.05)
-        self._number_row(params, "構え上半身のねじれ上限（度）",
+        self._number_row(arm, "ねじれ上限（度）",
                          ("player", "aimUpperTwistLimitDegrees"),
                          0.0, 90.0, 1.0)
+        ttk.Label(arm, text="共通アームスペース").pack(
+            anchor=tk.W, pady=(4, 0))
+        self._note(arm, "構え・射撃の両方で両腕の付け根を同じだけ"
+                        "ずらします。手に付く銃モデルも一緒に動くので、"
+                        "銃が収まる空間の調整に使えます。"
+                        "位置はメートル、X=左右 Y=上下 Z=前後です。")
+        self._vector_rows(arm, "位置ずれ", ("player", "armSpaceOffset"),
+                          -0.5, 0.5, 0.01)
+        self._number_row(arm, "左右回転（度）",
+                         ("player", "armSpaceYawOffsetDegrees"),
+                         -90.0, 90.0, 1.0)
+        self._number_row(arm, "上下回転（度）",
+                         ("player", "armSpacePitchOffsetDegrees"),
+                         -90.0, 90.0, 1.0)
+        self._number_row(arm, "傾き（度）",
+                         ("player", "armSpaceRollOffsetDegrees"),
+                         -90.0, 90.0, 1.0)
         self._number_row(params, "HP", ("player", "maxHitPoints"), 1, 10000, 1)
         self._number_row(params, "当たり判定カプセル半径",
                          ("player", "capsuleRadius"), 0.05, 3.0, 0.01)
