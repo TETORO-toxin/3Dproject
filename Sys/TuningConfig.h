@@ -655,6 +655,10 @@ struct TitleTuning {
     bool useClassicTitle = false;
     /// @brief 青緑の差し色と警告灯の光の強さ。0で追加の光なし。
     float accentLightStrength = 1.0f;
+    /// @brief ロゴ下のサブタイトルを表示するか。既定は表示。
+    bool showSubtitle = true;
+    /// @brief ロゴ下のサブタイトルの文言。空欄なら表示しない。
+    std::string subtitleText = "投げた運命を、撃ち抜け。";
     std::string logoPath; ///< 空欄なら埋め込みロゴを使う。
     /// @brief メニュー選択表示の画像。空欄なら埋め込み画像を使う。
     std::string selectionImagePath;
