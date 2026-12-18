@@ -137,6 +137,27 @@ float Enemy::ClipDurationSeconds(EnemyAnimation animation) const
     return speed > 0.0f ? totalTime / speed : 0.0f;
 }
 
+float Enemy::DeathGroundOffsetY() const
+{
+    if (!isDead_) {
+        return 0.0f;
+    }
+    const float offset = std::clamp(TypeTuning().deathGroundOffset,
+                                    -2.0f, 2.0f);
+    if (offset == 0.0f) {
+        return 0.0f;
+    }
+    // 倒れ切るまでの間に滑らかに効かせ、死亡した瞬間に跳ねないように
+    // する。クリップが無い場合は倒れた姿勢として全量を効かせる。
+    const float progress =
+        deathDuration_ > 0.0f
+            ? std::clamp(1.0f - deathTimer_ / deathDuration_, 0.0f, 1.0f)
+            : 1.0f;
+    const float rate = std::clamp(progress / 0.7f, 0.0f, 1.0f);
+    const float eased = rate * rate * (3.0f - 2.0f * rate);
+    return offset * eased;
+}
+
 void Enemy::LoadAnimations(AssetManager& assetManager)
 {
     const EnemyTuning& tuning = tuningConfig_->GetValues().enemy;
@@ -556,6 +577,8 @@ void Enemy::UpdateAnimation(float deltaTime)
         VECTOR drawPosition = position_;
         drawPosition = VAdd(drawPosition, VScale(right, typeTuning.offset.x));
         drawPosition.y += typeTuning.offset.y;
+        // 描画側と同じ接地補正を入れ、揺れものだけ浮かないようにする。
+        drawPosition.y += DeathGroundOffsetY();
         drawPosition = VAdd(drawPosition, VScale(forward, typeTuning.offset.z));
         springBones_.Update(modelHandle_, springBones, deltaTime,
                             drawPosition,

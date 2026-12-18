@@ -1061,6 +1061,9 @@ void Enemy::Draw(bool isMonochrome) const
     VECTOR drawPosition = position_;
     drawPosition = VAdd(drawPosition, VScale(right, typeTuning.offset.x));
     drawPosition.y += typeTuning.offset.y;
+    // 倒れた姿勢では立ち姿勢向けの上下調整の分だけ浮くことがあるため、
+    // 死亡モーションの進行に合わせて接地補正を効かせる。
+    drawPosition.y += DeathGroundOffsetY();
     drawPosition = VAdd(drawPosition, VScale(forward, typeTuning.offset.z));
     drawPosition = VAdd(drawPosition, rootMotionCorrection_);
     const float modelScale = stats.modelScale;
@@ -1374,6 +1377,7 @@ bool Enemy::ApplyHit(float damage, float weakGain)
         // 終わってから進む。異常に長いクリップだけ安全上限で止める。
         deathTimer_ = std::min(
             ClipDurationSeconds(EnemyAnimation::Death), 12.0f);
+        deathDuration_ = deathTimer_;
         verticalVelocity_ = 0.0f;
         // 空中で倒れても死亡アニメーションは足元の高さで再生する。
         position_.y =

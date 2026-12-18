@@ -125,6 +125,12 @@ struct EnemyTypeTuning {
     std::vector<std::string> texturePaths;
     float yawOffsetDegrees = 0.0f; ///< 種類別モデルの正面ずれ補正（度）。
     float modelBrightness = 0.8f; ///< モデルの明るさ倍率。1で素材そのまま。
+    /// @brief 死亡モーション中の接地補正（メートル）。
+    /// @details 立ち姿勢に合わせてモデルを上へずらすと、倒れた姿勢では
+    ///          その分だけ浮いて見えることがある。死亡アニメーションの
+    ///          進行に合わせてこの分だけ上下へずらし、倒れ切った姿勢で
+    ///          地面へ接するよう合わせる。負の値で沈ませる。
+    float deathGroundOffset = 0.0f;
     EnemyAnimationTuning animations;
     SpringBonesTuning springBones; ///< チェーンが無ければ敵共通設定を使う。
 };
