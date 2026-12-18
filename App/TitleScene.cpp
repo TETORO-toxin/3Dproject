@@ -136,15 +136,23 @@ struct LogoPose {
 };
 
 /// @brief 状態ごとのロゴ配置。メニューへ進むほど小さく上へ寄る。
-LogoPose PoseForState(int stateIndex)
+/// @param useClassicTitle 旧表示では従来の配置をそのまま使う。
+LogoPose PoseForState(int stateIndex, bool useClassicTitle)
 {
     // State列挙の並び（Intro, MainMenu, ModeSelect, Loading,
     // BattleTransition）に合わせる。
-    constexpr LogoPose kPoses[] = {
+    constexpr LogoPose kClassicPoses[] = {
         {235.0f, 760.0f}, {235.0f, 760.0f}, {150.0f, 520.0f},
         {145.0f, 470.0f}, {235.0f, 760.0f},
     };
-    return kPoses[std::clamp(stateIndex, 0, 4)];
+    // 新構成はロゴを少し上へ寄せて大きくし、下にキャッチコピーと
+    // メニューの余白を作る。左前景のプレイヤーとは重ならない。
+    constexpr LogoPose kPoses[] = {
+        {200.0f, 800.0f}, {200.0f, 800.0f}, {150.0f, 520.0f},
+        {145.0f, 470.0f}, {200.0f, 800.0f},
+    };
+    const int index = std::clamp(stateIndex, 0, 4);
+    return useClassicTitle ? kClassicPoses[index] : kPoses[index];
 }
 
 /// @brief 状態ごとのカメラ距離と高さ。
@@ -583,6 +591,40 @@ TitleAction TitleScene::Update(float deltaTime, const InputState& input)
 
 VECTOR TitleScene::GetCameraPosition() const
 {
+    if (!TitleSettings().useClassicTitle) {
+        // 新構成: 左前景のプレイヤー越しにアリーナを見る固定寄りの
+        // カメラ。ゆっくり揺らして展示でも動きが見えるようにする。
+        // 状態が進むほど少し寄り、戦闘遷移では大きく寄る。
+        constexpr float kStateDistance[] = {1.0f, 1.0f, 0.86f, 0.92f, 0.66f};
+        const float fromDistance =
+            kStateDistance[std::clamp(static_cast<int>(previousState_), 0, 4)];
+        const float toDistance =
+            kStateDistance[std::clamp(static_cast<int>(state_), 0, 4)];
+        float distance = Lerp(fromDistance, toDistance,
+                              EaseInOut(transitionRate_));
+        if (state_ == State::Intro) {
+            const float introRate = EaseInOut(
+                stateSeconds_ /
+                std::max(0.1f, TitleSettings().introSeconds * (1.4f / 2.2f)));
+            distance = Lerp(1.18f, 1.0f, introRate);
+        }
+        distance *= TitleSettings().cameraDistanceScale;
+        const VECTOR target = GetCameraTarget();
+        VECTOR position = VGet(
+            target.x + 1.7f * distance +
+                std::sin(elapsedSeconds_ * 0.11f) * 0.55f +
+                mouseParallaxX_ * 0.7f,
+            (2.9f + std::sin(elapsedSeconds_ * 0.07f + 1.0f) * 0.18f) *
+                    TitleSettings().cameraHeightScale +
+                mouseParallaxY_ * -0.35f,
+            target.z - 12.8f * distance);
+        if (shakeSeconds_ > 0.0f) {
+            const float shake = shakeSeconds_ * 0.55f;
+            position.x += std::sin(elapsedSeconds_ * 91.0f) * shake;
+            position.y += std::cos(elapsedSeconds_ * 113.0f) * shake * 0.7f;
+        }
+        return position;
+    }
     float fromRadius = 0.0f;
     float fromHeight = 0.0f;
     float toRadius = 0.0f;
@@ -618,26 +660,61 @@ VECTOR TitleScene::GetCameraPosition() const
 
 VECTOR TitleScene::GetCameraTarget() const
 {
+    if (!TitleSettings().useClassicTitle) {
+        // アリーナ中央の反応炉寄りを見て、左前景のプレイヤーと
+        // ステージの奥行きが同時に入る注視点。
+        return VGet(0.1f + mouseParallaxX_ * 0.4f,
+                    2.5f - mouseParallaxY_ * 0.2f, -2.0f);
+    }
     return VGet(mouseParallaxX_ * 0.5f, 2.2f - mouseParallaxY_ * 0.25f, -2.0f);
 }
 
 void TitleScene::DrawWorldEffects() const
 {
-    // プレイヤーの周囲を回る金コイン。回転で厚みと光沢を見せる。
-    constexpr int kCoinCount = 3;
+    const bool useClassicTitle = TitleSettings().useClassicTitle;
+    const float accentStrength =
+        std::clamp(TitleSettings().accentLightStrength, 0.0f, 2.0f);
+
+    if (!useClassicTitle && accentStrength > 0.0f) {
+        // 差し色の青緑は床の細い光の筋だけに絞り、赤い警告灯の
+        // 点滅と対にする。ステージ自体の造形は変えない。
+        const float pulse = 0.65f + 0.35f * std::sin(elapsedSeconds_ * 1.6f);
+        SetDrawBlendMode(
+            DX_BLENDMODE_ADD,
+            static_cast<int>(120.0f * accentStrength * pulse));
+        const unsigned int teal = GetColor(0, 215, 190);
+        DrawLine3D(VGet(-1.7f, 0.07f, -11.5f), VGet(-1.1f, 0.07f, -6.2f),
+                   teal);
+        DrawLine3D(VGet(3.6f, 0.07f, -11.5f), VGet(2.4f, 0.07f, -6.2f),
+                   teal);
+        DrawLine3D(VGet(-1.1f, 0.07f, -6.2f), VGet(2.4f, 0.07f, -6.2f),
+                   teal);
+        const float warnPulse =
+            0.5f + 0.5f * std::sin(elapsedSeconds_ * 2.4f);
+        SetDrawBlendMode(
+            DX_BLENDMODE_ADD,
+            static_cast<int>(150.0f * accentStrength * warnPulse));
+        const unsigned int warningRed = GetColor(255, 60, 45);
+        DrawLine3D(VGet(-6.5f, 0.4f, -8.0f), VGet(-6.5f, 2.6f, -8.0f),
+                   warningRed);
+        DrawLine3D(VGet(7.0f, 0.4f, -8.0f), VGet(7.0f, 2.6f, -8.0f),
+                   warningRed);
+        SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    }
+
+    // 金コイン1枚を回転する円盤として描く。
     constexpr int kCoinSegments = 20;
-    std::array<VERTEX3D, kCoinSegments * 3> coinVertices{};
-    for (int coinIndex = 0; coinIndex < kCoinCount; ++coinIndex) {
-        const float orbitAngle =
-            elapsedSeconds_ * 0.85f + coinIndex * (kPi * 2.0f / kCoinCount);
-        const VECTOR center = VGet(std::cos(orbitAngle) * 2.2f,
-                                   2.35f + std::sin(elapsedSeconds_ * 1.7f +
-                                                   coinIndex * 2.1f) * 0.35f,
-                                   -5.0f + std::sin(orbitAngle) * 2.2f);
-        const float spinAngle = elapsedSeconds_ * 4.2f + coinIndex * 1.3f;
-        const VECTOR axisU = VGet(std::cos(spinAngle), 0.0f, std::sin(spinAngle));
+    const auto drawCoin = [](const VECTOR& center, float coinRadius,
+                             float spinAngle) {
+        std::array<VERTEX3D, kCoinSegments * 3> coinVertices{};
+        const VECTOR axisU =
+            VGet(std::cos(spinAngle), 0.0f, std::sin(spinAngle));
         const VECTOR axisV = VGet(0.0f, 1.0f, 0.0f);
-        const float coinRadius = 0.34f;
+        const float shade = 0.55f + 0.45f * std::abs(std::cos(spinAngle));
+        const COLOR_U8 color = GetColorU8(
+            static_cast<int>(255.0f * shade),
+            static_cast<int>(205.0f * shade),
+            static_cast<int>(70.0f * shade), 255);
         for (int segment = 0; segment < kCoinSegments; ++segment) {
             const float angle0 = kPi * 2.0f * segment / kCoinSegments;
             const float angle1 = kPi * 2.0f * (segment + 1) / kCoinSegments;
@@ -647,11 +724,6 @@ void TitleScene::DrawWorldEffects() const
             const VECTOR point1 = VAdd(
                 center, VAdd(VScale(axisU, std::cos(angle1) * coinRadius),
                              VScale(axisV, std::sin(angle1) * coinRadius)));
-            const float shade = 0.55f + 0.45f * std::abs(std::cos(spinAngle));
-            const COLOR_U8 color = GetColorU8(
-                static_cast<int>(255.0f * shade),
-                static_cast<int>(205.0f * shade),
-                static_cast<int>(70.0f * shade), 255);
             VERTEX3D vertex{};
             vertex.norm = VGet(0.0f, 0.0f, -1.0f);
             vertex.dif = color;
@@ -665,8 +737,63 @@ void TitleScene::DrawWorldEffects() const
             coinVertices[static_cast<size_t>(segment * 3 + 2)] = vertex;
         }
         SetUseBackCulling(FALSE);
-        DrawPolygon3D(coinVertices.data(), kCoinSegments, DX_NONE_GRAPH, FALSE);
+        DrawPolygon3D(coinVertices.data(), kCoinSegments, DX_NONE_GRAPH,
+                      FALSE);
         SetUseBackCulling(TRUE);
+    };
+
+    if (useClassicTitle) {
+        // 旧表示: プレイヤーの周囲を回る金コイン。
+        constexpr int kCoinCount = 3;
+        for (int coinIndex = 0; coinIndex < kCoinCount; ++coinIndex) {
+            const float orbitAngle = elapsedSeconds_ * 0.85f +
+                                     coinIndex * (kPi * 2.0f / kCoinCount);
+            const VECTOR center =
+                VGet(std::cos(orbitAngle) * 2.2f,
+                     2.35f + std::sin(elapsedSeconds_ * 1.7f +
+                                      coinIndex * 2.1f) * 0.35f,
+                     -5.0f + std::sin(orbitAngle) * 2.2f);
+            drawCoin(center, 0.34f, elapsedSeconds_ * 4.2f + coinIndex * 1.3f);
+        }
+    } else {
+        // 新構成: 中景に浮く5枚のコインへ、跳弾の光が順に跳ねる。
+        // 実際の跳弾と同じ金色の軌跡で、遊びが一目で伝わる。
+        constexpr int kCoinCount = 5;
+        std::array<VECTOR, kCoinCount> coinCenters{};
+        for (int coinIndex = 0; coinIndex < kCoinCount; ++coinIndex) {
+            const float rate =
+                static_cast<float>(coinIndex) / (kCoinCount - 1);
+            coinCenters[static_cast<size_t>(coinIndex)] = VGet(
+                -1.4f + rate * 5.2f,
+                3.1f + std::sin(rate * kPi) * 1.1f +
+                    std::sin(elapsedSeconds_ * 1.5f + coinIndex * 1.7f) *
+                        0.16f,
+                -6.8f + rate * 2.4f);
+            drawCoin(coinCenters[static_cast<size_t>(coinIndex)], 0.30f,
+                     elapsedSeconds_ * 3.6f + coinIndex * 1.3f);
+        }
+        // 光の跳ねは数秒周期で左から右へ渡り、最後に少し間を置く。
+        const float cycle = std::fmod(elapsedSeconds_, 3.6f);
+        const float travelRate = ClampRate(cycle / 2.4f);
+        if (cycle < 2.6f && accentStrength > 0.0f) {
+            const float segmentPosition = travelRate * (kCoinCount - 1);
+            for (int i = 0; i + 1 < kCoinCount; ++i) {
+                const float segmentRate =
+                    ClampRate(segmentPosition - static_cast<float>(i));
+                if (segmentRate <= 0.0f) {
+                    continue;
+                }
+                const VECTOR from = coinCenters[static_cast<size_t>(i)];
+                const VECTOR to = coinCenters[static_cast<size_t>(i + 1)];
+                const VECTOR head =
+                    VAdd(from, VScale(VSub(to, from), segmentRate));
+                SetDrawBlendMode(
+                    DX_BLENDMODE_ADD,
+                    static_cast<int>(170.0f * accentStrength));
+                DrawLine3D(from, head, GetColor(255, 220, 120));
+                SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+            }
+        }
     }
 
     // 粒子は速度方向の短い線で描き、加算で光らせる。
@@ -680,7 +807,10 @@ void TitleScene::DrawWorldEffects() const
         const VECTOR tail =
             VSub(particle.position, VScale(particle.velocity, 0.045f));
         const unsigned int color =
-            particle.isGold ? GetColor(255, 205, 80) : GetColor(255, 90, 70);
+            particle.isGold
+                ? GetColor(255, 205, 80)
+                : (useClassicTitle ? GetColor(255, 90, 70)
+                                   : GetColor(0, 215, 190));
         if (lifeRate > 0.12f) {
             DrawLine3D(tail, particle.position, color);
         }
@@ -771,12 +901,40 @@ void TitleScene::DrawMenuItems(int centerX, int topY, float slideRate,
         }
         const float selectedPulse =
             isSelected ? 0.5f + 0.5f * std::sin(elapsedSeconds_ * 6.0f) : 0.0f;
-        UiDraw::DrawSlantedPanel(
-            itemX, itemY, itemWidth, itemHeight, layout.Scale(14.0f),
-            isSelected ? GetColor(46, 14, 16) : UiDraw::ColorPanel(),
-            alpha * (isSelected ? 215 : 150) / 255,
-            isSelected ? UiDraw::ColorGold() : UiDraw::ColorCyanDim(),
-            alpha);
+        const bool useClassicTitle = TitleSettings().useClassicTitle;
+        if (useClassicTitle) {
+            UiDraw::DrawSlantedPanel(
+                itemX, itemY, itemWidth, itemHeight, layout.Scale(14.0f),
+                isSelected ? GetColor(46, 14, 16) : UiDraw::ColorPanel(),
+                alpha * (isSelected ? 215 : 150) / 255,
+                isSelected ? UiDraw::ColorGold() : UiDraw::ColorCyanDim(),
+                alpha);
+        } else {
+            // 新構成: 枠を消し、文字と光だけで選ばせる。未選択は
+            // 青緑の細い下線、選択中は金の発光と赤い下線で示す。
+            const int ruleY = itemY + itemHeight - layout.Scale(6.0f);
+            const int ruleWidth = layout.Scale(isSelected ? 300.0f : 190.0f);
+            SetDrawBlendMode(DX_BLENDMODE_ALPHA,
+                             alpha * (isSelected ? 90 : 130) / 255);
+            DrawBox(centerX + slideOffset - ruleWidth / 2, ruleY,
+                    centerX + slideOffset + ruleWidth / 2,
+                    ruleY + std::max(2, layout.Scale(2.0f)),
+                    isSelected ? UiDraw::ColorGold()
+                               : UiDraw::ColorCyanDim(),
+                    TRUE);
+            SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+            if (isSelected) {
+                SetDrawBlendMode(
+                    DX_BLENDMODE_ADD,
+                    static_cast<int>(alpha * (0.16f + 0.10f * selectedPulse)));
+                DrawOvalAA(static_cast<float>(centerX + slideOffset),
+                           static_cast<float>(itemY + itemHeight / 2),
+                           static_cast<float>(layout.Scale(230.0f)),
+                           static_cast<float>(layout.Scale(34.0f)), 32,
+                           UiDraw::ColorGold(), TRUE);
+                SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+            }
+        }
         if (isSelected) {
             // 選択項目の左端に回転するコインを置く。
             const float coinSpin = std::abs(std::cos(elapsedSeconds_ * 3.4f));
@@ -801,11 +959,24 @@ void TitleScene::DrawMenuItems(int centerX, int topY, float slideRate,
                 layout.Scale(3.0f), layout.Scale(3.0f), GetColor(235, 45, 45),
                 alpha);
         }
+        const int textX =
+            centerX + slideOffset + (isSelected ? layout.Scale(16.0f) : 0);
+        const int textY = itemY + layout.Scale(13.0f);
+        if (!useClassicTitle) {
+            // 背景へ溶け込ませても読めるよう、文字へ影を落とす。
+            UiDraw::DrawText(textX + layout.Scale(2.0f),
+                             textY + layout.Scale(2.0f), labels[i],
+                             GetColor(0, 0, 0), UiDraw::FontRole::Heading,
+                             scale * 1.15f * TitleSettings().menuTextScale,
+                             alpha, UiDraw::TextAlign::Center);
+        }
         UiDraw::DrawText(
-            centerX + slideOffset + (isSelected ? layout.Scale(16.0f) : 0),
-            itemY + layout.Scale(13.0f), labels[i],
-            isSelected ? ToColor(TitleSettings().menuSelectedColor)
-                       : ToColor(TitleSettings().menuColor),
+            textX, textY, labels[i],
+            isSelected
+                ? (useClassicTitle
+                       ? ToColor(TitleSettings().menuSelectedColor)
+                       : UiDraw::ColorGold())
+                : ToColor(TitleSettings().menuColor),
             UiDraw::FontRole::Heading,
             scale * 1.15f * TitleSettings().menuTextScale, alpha,
             UiDraw::TextAlign::Center);
@@ -831,10 +1002,12 @@ void TitleScene::DrawOverlay()
     const int centerY = layout.screenHeight / 2;
 
     // 背景を少し落とし、ロゴとメニューを際立たせる。
+    const bool useClassicTitle = TitleSettings().useClassicTitle;
+    // 新構成はステージを明るく見せ、ロゴの後ろだけを暗く保つ。
     const int dimAlpha = state_ == State::Intro
                              ? static_cast<int>(200.0f *
                                                 (1.0f - EaseInOut(stateSeconds_ / 1.2f)))
-                             : 88;
+                             : (useClassicTitle ? 88 : 42);
     if (dimAlpha > 0) {
         SetDrawBlendMode(DX_BLENDMODE_ALPHA, dimAlpha);
         DrawBox(0, 0, layout.screenWidth, layout.screenHeight,
@@ -845,8 +1018,10 @@ void TitleScene::DrawOverlay()
                          GetColor(0, 0, 0), 110);
 
     // ロゴの配置は状態遷移で補間し、視差と呼吸を重ねる。
-    const LogoPose fromPose = PoseForState(static_cast<int>(previousState_));
-    const LogoPose toPose = PoseForState(static_cast<int>(state_));
+    const LogoPose fromPose =
+        PoseForState(static_cast<int>(previousState_), useClassicTitle);
+    const LogoPose toPose =
+        PoseForState(static_cast<int>(state_), useClassicTitle);
     const float poseRate = EaseInOut(transitionRate_);
     float logoWidth = Lerp(fromPose.width, toPose.width, poseRate);
     float logoCenterY = Lerp(fromPose.centerY, toPose.centerY, poseRate);
@@ -901,6 +1076,17 @@ void TitleScene::DrawOverlay()
     }
     const bool isTitleVisible =
         tuningConfig_ == nullptr || tuningConfig_->GetValues().ui.title.isVisible;
+    if (isTitleVisible && !useClassicTitle &&
+        state_ != State::BattleTransition) {
+        // ロゴの後ろだけを暗く落とし、明るいステージでも視認性を保つ。
+        SetDrawBlendMode(DX_BLENDMODE_ALPHA, 120);
+        DrawOvalAA(static_cast<float>(logoDrawX),
+                   static_cast<float>(logoDrawY),
+                   layout.Scale(logoWidth) * 0.56f,
+                   layout.Scale(logoWidth) * 0.30f, 40, GetColor(2, 3, 8),
+                   TRUE);
+        SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    }
     if (isTitleVisible) {
         DrawLogo(logoDrawX, logoDrawY, layout.Scale(logoWidth), logoAngle,
                  static_cast<int>(logoAlpha *
@@ -908,6 +1094,22 @@ void TitleScene::DrawOverlay()
                  shineRate);
     }
 
+    if (!useClassicTitle &&
+        (state_ == State::Intro || state_ == State::MainMenu) &&
+        logoAlpha > 0) {
+        // ポスターと揃えたキャッチコピー。ゲーム性を説明せず想像させる。
+        const int taglineY = logoDrawY + layout.Scale(logoWidth * 0.30f);
+        const int taglineAlpha = logoAlpha * 235 / 255;
+        UiDraw::DrawText(centerX + layout.Scale(2.0f),
+                         taglineY + layout.Scale(2.0f),
+                         "投げた運命を、撃ち抜け。", GetColor(0, 0, 0),
+                         UiDraw::FontRole::Heading, scale * 0.92f,
+                         taglineAlpha, UiDraw::TextAlign::Center);
+        UiDraw::DrawText(centerX, taglineY, "投げた運命を、撃ち抜け。",
+                         GetColor(255, 232, 170), UiDraw::FontRole::Heading,
+                         scale * 0.92f, taglineAlpha,
+                         UiDraw::TextAlign::Center);
+    }
     // 起動アニメーション中は、コインが弧を描いてロゴへ飛ぶ。
     if (state_ == State::Intro && stateSeconds_ < introSlamSeconds + 0.08f * introTimeScale) {
         const float coinRate = ClampRate(stateSeconds_ / introSlamSeconds);

@@ -5175,6 +5175,8 @@
     }
   },
   "title": {
+    "useClassicTitle": false,
+    "accentLightStrength": 1.0,
     "logoPath": "",
     "logoOffsetX": 0.0,
     "logoOffsetY": 0.0,

@@ -649,6 +649,12 @@ struct GameplayTuning {
 
 /// @brief タイトル画面の設定。既定値は現在の見た目と一致する。
 struct TitleTuning {
+    /// @brief 旧タイトル表示へ戻すか。既定は展示向けの新構成。
+    /// @details 有効にすると、周回カメラ・中央のプレイヤー・枠付き
+    ///          メニューという従来の見た目へ切り替わる。
+    bool useClassicTitle = false;
+    /// @brief 青緑の差し色と警告灯の光の強さ。0で追加の光なし。
+    float accentLightStrength = 1.0f;
     std::string logoPath; ///< 空欄なら埋め込みロゴを使う。
     float logoOffsetX = 0.0f;
     float logoOffsetY = 0.0f;
