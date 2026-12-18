@@ -3671,6 +3671,7 @@
         "yawOffsetDegrees": 0.0,
         "modelBrightness": 0.8,
         "deathGroundOffset": -1.5,
+        "attackHitTimingRate": 0.45,
         "animations": {
           "idle": {
             "path": "assets/models/imported/enemy_melee_animations/Idle_idle.mv1",
@@ -3729,6 +3730,7 @@
         "yawOffsetDegrees": 0.0,
         "modelBrightness": 0.8,
         "deathGroundOffset": 0.0,
+        "attackHitTimingRate": 0.4,
         "animations": {
           "idle": {
             "path": "",
@@ -3787,6 +3789,7 @@
         "yawOffsetDegrees": 0.0,
         "modelBrightness": 0.8,
         "deathGroundOffset": 0.0,
+        "attackHitTimingRate": 0.5,
         "animations": {
           "idle": {
             "path": "",
@@ -3845,6 +3848,7 @@
         "yawOffsetDegrees": 0.0,
         "modelBrightness": 0.8,
         "deathGroundOffset": 0.0,
+        "attackHitTimingRate": 0.45,
         "animations": {
           "idle": {
             "path": "",
@@ -3903,6 +3907,7 @@
         "yawOffsetDegrees": 0.0,
         "modelBrightness": 0.8,
         "deathGroundOffset": 0.0,
+        "attackHitTimingRate": 0.5,
         "animations": {
           "idle": {
             "path": "",

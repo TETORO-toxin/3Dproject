@@ -178,6 +178,19 @@ public:
     float GetAttackDamage() const;
     /// @brief 近接攻撃が届く距離。デバッグ表示の攻撃判定リングに使う。
     float GetAttackRange() const;
+    /// @brief 判定発生時に実際に当たる距離。表示と判定で共用する。
+    float GetAttackHitRange() const;
+    /// @brief 判定発生の瞬間かどうか。デバッグ表示でリングを光らせる。
+    /// @details 判定そのものは一瞬だけ発生し、この表示用タイマーは
+    ///          発生直後の短い間だけ残る。
+    bool IsAttackHitMoment() const { return attackHitFlashTimer_ > 0.0f; }
+    /// @brief 予備動作の進み具合（0〜1）。警告表示の強さに使う。
+    float GetAttackWindupProgress() const
+    {
+        return attackWindupDuration_ > 0.0f
+                   ? 1.0f - attackWindupTimer_ / attackWindupDuration_
+                   : 0.0f;
+    }
     /// @brief 現在の向き（ラジアン）。デバッグ表示に使う。
     float GetYaw() const { return yaw_; }
     /// @brief 被弾カプセルの半径。モデル実寸から自動決定する。
@@ -327,6 +340,8 @@ private:
     bool isDead_ = false;
     float attackCooldownTimer_ = 1.2f;
     float attackWindupTimer_ = 0.0f;
+    float attackWindupDuration_ = 0.0f; ///< 今回の予備動作の全長。
+    float attackHitFlashTimer_ = 0.0f;  ///< 判定発生直後の表示用。
     float attackAnimationTimer_ = 0.0f; ///< 攻撃モーション全体の残り時間。
     float downTimer_ = 0.0f; ///< ボスの大ダウン残り時間。
     bool isAttackHitPending_ = false;

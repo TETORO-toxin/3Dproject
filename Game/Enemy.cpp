@@ -431,19 +431,29 @@ void Enemy::Update(float deltaTime,
     // 発生させる。モーション自体はクリップの最後まで再生し、振り
     // 終わるまでは移動や次の行動へ移らない。予備動作の長さだけで
     // ステートを抜けると、長い攻撃クリップが一瞬で切れてしまう。
+    attackHitFlashTimer_ =
+        std::max(0.0f, attackHitFlashTimer_ - deltaTime);
     if (attackAnimationTimer_ > 0.0f) {
         attackAnimationTimer_ =
             std::max(0.0f, attackAnimationTimer_ - deltaTime);
         if (attackWindupTimer_ > 0.0f) {
             attackWindupTimer_ -= deltaTime;
-            facePlayer();
+            // 振り始めだけ向きを合わせ、後半は追尾しない。判定まで
+            // 向きを合わせ続けると、横へ逃げても振りが付いてきて
+            // 避けられない。後半は振り下ろしの見た目どおり固定する。
+            if (attackWindupDuration_ <= 0.0f ||
+                attackWindupTimer_ > attackWindupDuration_ * 0.55f) {
+                facePlayer();
+            }
             if (attackWindupTimer_ <= 0.0f) {
                 attackWindupTimer_ = 0.0f;
+                // 判定はこの瞬間に1回だけ発生する。持続判定にはしない。
                 if (type_ == EnemyType::Shooter) {
                     isShotPending_ = true;
                 } else {
                     isAttackHitPending_ = true;
                 }
+                attackHitFlashTimer_ = 0.18f;
                 attackCooldownTimer_ = stats.attackCooldownSeconds;
             }
         }
@@ -492,10 +502,19 @@ void Enemy::Update(float deltaTime,
         facingDifference <= (isShooter ? 0.45f : 0.65f);
     if (!isAirborne_ && isInAttackRange && attackCooldownTimer_ <= 0.0f &&
         hasAttackToken && isFacingPlayer) {
-        attackWindupTimer_ = stats.attackWindupSeconds;
-        attackAnimationTimer_ = std::max(
-            stats.attackWindupSeconds,
-            ClipDurationSeconds(EnemyAnimation::Attack));
+        // 判定は固定秒数ではなく、攻撃クリップの振り下ろし位置で
+        // 発生させる。長いクリップで固定秒数のまま判定すると、
+        // モーションの始まりで当たって見える。予備動作の最低時間は
+        // 警告表示と回避の猶予として下限に残す。
+        const float clipDuration =
+            ClipDurationSeconds(EnemyAnimation::Attack);
+        const float hitTimingRate = std::clamp(
+            TypeTuning().attackHitTimingRate, 0.05f, 0.95f);
+        attackWindupTimer_ = std::max(
+            stats.attackWindupSeconds, clipDuration * hitTimingRate);
+        attackWindupDuration_ = attackWindupTimer_;
+        attackAnimationTimer_ =
+            std::max(attackWindupTimer_, clipDuration);
         facePlayer();
         AnimatorParameters parameters;
         parameters.isGrounded = !isAirborne_;
@@ -1252,6 +1271,20 @@ float Enemy::GetAttackDamage() const
 float Enemy::GetAttackRange() const
 {
     return CurrentStats().attackRange;
+}
+
+float Enemy::GetAttackHitRange() const
+{
+    // 振り下ろしの届く距離。デバッグ表示のリングと実際の判定で
+    // 同じ値を使い、表示より外で当たる食い違いをなくす。
+    switch (type_) {
+    case EnemyType::Boss:
+        return 4.4f;
+    case EnemyType::Heavy:
+        return 3.7f;
+    default:
+        return 2.7f;
+    }
 }
 
 float Enemy::GetCapsuleRadius() const

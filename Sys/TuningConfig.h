@@ -131,6 +131,12 @@ struct EnemyTypeTuning {
     ///          進行に合わせてこの分だけ上下へずらし、倒れ切った姿勢で
     ///          地面へ接するよう合わせる。負の値で沈ませる。
     float deathGroundOffset = 0.0f;
+    /// @brief 攻撃判定が発生する位置（攻撃クリップ全体に対する割合）。
+    /// @details 0.45ならクリップの45%地点で判定が1回だけ発生する。
+    ///          振り下ろしや発射の見た目の瞬間に合わせるための値で、
+    ///          クリップを差し替えたらここで合わせ直す。予備動作の
+    ///          最低時間より早くはならない。
+    float attackHitTimingRate = 0.45f;
     EnemyAnimationTuning animations;
     SpringBonesTuning springBones; ///< チェーンが無ければ敵共通設定を使う。
 };
