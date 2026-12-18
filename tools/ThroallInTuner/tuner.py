@@ -722,6 +722,9 @@ def _ui_defaults():
         "keyIcons": {key: "" for key, _label in KEY_ICON_KEYS},
         "keyIconHeightScale": 1.0,
         "resultImages": {key: "" for key, _label in RESULT_IMAGE_KEYS},
+        "resultImageFraming": {
+            key: {"offsetX": 0.0, "offsetY": -0.7, "scale": 1.0}
+            for key, _label in RESULT_IMAGE_KEYS},
     }
 
 
@@ -3716,6 +3719,75 @@ class TunerApp:
                  "プレースホルダ表示へ戻ります。", "ok")
         self.refresh_inspector()
 
+    def _result_image_preview(self, parent, image_id, current):
+        """枠の縦横比で切り取り位置が見える小さなプレビューを描く。
+
+        プレイヤーは320x104、敵は118x56の枠を使う。TkのPhotoImageで
+        読める形式（PNG等）だけ画像を出し、読めない形式は枠だけ示す。
+        拡大率は整数倍率の制約で近似になるため、位置の目安として使う。
+        """
+        frame_width, frame_height = ((320, 104) if image_id == "player"
+                                     else (236, 112))
+        preview_width = 320
+        preview_height = max(40, round(preview_width * frame_height /
+                                       frame_width))
+        canvas = tk.Canvas(parent, width=preview_width,
+                           height=preview_height, bg="#211a17",
+                           highlightthickness=1,
+                           highlightbackground="#5a4636")
+        canvas.pack(side=tk.LEFT, padx=4, pady=2)
+        framing = (self.config.get("ui", {}).get("resultImageFraming")
+                   or {}).get(image_id) or {}
+        self._draw_result_image_preview(
+            canvas, preview_width, preview_height, current,
+            float(framing.get("offsetX", 0.0)),
+            float(framing.get("offsetY", -0.7)),
+            float(framing.get("scale", 1.0)))
+        return canvas
+
+    def _draw_result_image_preview(self, canvas, preview_width,
+                                   preview_height, current, offset_x,
+                                   offset_y, zoom):
+        canvas.delete("all")
+        offset_x = max(-1.0, min(1.0, offset_x))
+        offset_y = max(-1.0, min(1.0, offset_y))
+        zoom = max(0.25, min(4.0, zoom))
+        image = None
+        if current:
+            try:
+                image = tk.PhotoImage(
+                    file=str(self.repository_root / current))
+            except tk.TclError:
+                image = None
+        if image is None:
+            canvas.create_text(
+                preview_width // 2, preview_height // 2,
+                text="プレビューなし" if current else "（プレースホルダ）",
+                fill="#a89880")
+            return
+        # 枠を覆う倍率へ整数倍率で近づけ、中心位置でずらす。
+        cover = max(preview_width / image.width(),
+                    preview_height / image.height()) * zoom
+        if cover >= 1.0:
+            image = image.zoom(max(1, round(cover)),
+                               max(1, round(cover)))
+        else:
+            factor = max(1, round(1.0 / cover))
+            image = image.subsample(factor, factor)
+        center_x = (0.5 + 0.5 * offset_x) * image.width()
+        center_y = (0.5 + 0.5 * offset_y) * image.height()
+        draw_x = preview_width / 2 - center_x
+        draw_y = preview_height / 2 - center_y
+        draw_x = min(0.0, max(preview_width - image.width(), draw_x)) \
+            if image.width() >= preview_width else \
+            (preview_width - image.width()) / 2
+        draw_y = min(0.0, max(preview_height - image.height(), draw_y)) \
+            if image.height() >= preview_height else \
+            (preview_height - image.height()) / 2
+        canvas.create_image(draw_x, draw_y, anchor=tk.NW, image=image)
+        # PhotoImageが消えないようCanvasへ保持させる。
+        canvas._result_image = image
+
     def _inspector_result_images(self, parent):
         body = self._section(parent, "リザルト画面の画像")
         self._note(body, "リザルト画面の左にプレイヤー画像、右に敵の"
@@ -3723,6 +3795,11 @@ class TunerApp:
                          "プレースホルダ表示になります。選んだ画像は"
                          "assets/ui/result へ取り込み、相対パスで"
                          "保存します。変更は自動保存されます。")
+        self._note(body, "表示位置は切り取る中心で、上下は-1が上端、"
+                         "0が中央、1が下端です。既定は顔や上半身が"
+                         "写るよう上寄せ（-0.7）です。拡大率は1で"
+                         "枠いっぱい、大きくすると寄り、小さくすると"
+                         "全体が入ります。")
         images = self.config.get("ui", {}).get("resultImages") or {}
         for image_id, label in RESULT_IMAGE_KEYS:
             row = ttk.Frame(body, style="Panel.TFrame")
@@ -3742,7 +3819,32 @@ class TunerApp:
                 command=lambda image_id=image_id, label=label:
                     self.clear_result_image(image_id, label)).pack(
                         side=tk.LEFT, padx=2)
+            preview_row = ttk.Frame(body, style="Panel.TFrame")
+            preview_row.pack(fill=tk.X, pady=1)
+            canvas = self._result_image_preview(
+                preview_row, image_id, current)
+            sliders = ttk.Frame(preview_row, style="Panel.TFrame")
+            sliders.pack(side=tk.LEFT, fill=tk.X, expand=True)
+            base = ("ui", "resultImageFraming", image_id)
+            offset_x_var = self._number_row(
+                sliders, "左右の位置", base + ("offsetX",),
+                -1.0, 1.0, 0.05)
+            offset_y_var = self._number_row(
+                sliders, "上下の位置", base + ("offsetY",),
+                -1.0, 1.0, 0.05)
+            scale_var = self._number_row(
+                sliders, "拡大率", base + ("scale",), 0.25, 4.0, 0.05)
 
+            def update_preview(*_args, canvas=canvas, current=current,
+                               preview_width=320,
+                               preview_height=canvas.winfo_reqheight()):
+                self._draw_result_image_preview(
+                    canvas, preview_width, preview_height, current,
+                    offset_x_var.get(), offset_y_var.get(),
+                    scale_var.get())
+
+            for variable in (offset_x_var, offset_y_var, scale_var):
+                variable.trace_add("write", update_preview)
 
     def _inspector_ui(self, parent):
         body = self._section(parent, "UI全体")
