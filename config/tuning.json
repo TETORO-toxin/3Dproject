@@ -3570,7 +3570,7 @@
     "animations": {
       "idle": {
         "path": "assets/models/imported/player_animations/Dwarf_Idle_idle.mv1",
-        "durationSeconds": 1.0,
+        "durationSeconds": 3.8,
         "sourcePath": "assets/models/imported/player_animations/Walking_mixamo.fbx"
       },
       "move": {
@@ -5177,7 +5177,7 @@
   "title": {
     "useClassicTitle": false,
     "accentLightStrength": 1.0,
-    "showSubtitle": true,
+    "showSubtitle": false,
     "subtitleText": "投げた運命を、撃ち抜け。",
     "logoPath": "",
     "selectionImagePath": "",
@@ -5283,7 +5283,7 @@
       "states": {
         "idle": {
           "blendSeconds": 0.139,
-          "playbackSpeed": 1.0,
+          "playbackSpeed": 0.01,
           "loop": true,
           "rootMotion": false,
           "rootMotionScale": 1.0,
