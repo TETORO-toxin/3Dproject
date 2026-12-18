@@ -4001,7 +4001,7 @@
     "pitchMaximumDegrees": 54.4309905374282,
     "aimDistance": 3.4,
     "aimHeightOffset": 0.0,
-    "aimSideOffset": 0.0,
+    "aimSideOffset": 1.0,
     "aimFieldOfViewDegrees": 50.0,
     "aimSensitivityScale": 0.55,
     "aimMoveSpeedScale": 0.55,
@@ -5020,8 +5020,6 @@
       "mouseWheel": ""
     },
     "keyIconHeightScale": 1.0,
-    "tutorialGuideSeconds": 3.0,
-    "tutorialGuideScale": 1.0,
     "resultImages": {
       "player": "assets/ui/result/player_Character.png",
       "melee": "",
@@ -5379,7 +5377,7 @@
           "blendSeconds": 0.0,
           "playbackSpeed": 1.0,
           "loop": false,
-          "rootMotion": false,
+          "rootMotion": true,
           "rootMotionScale": 1.0,
           "rootMotionVertical": false
         }
