@@ -1540,10 +1540,6 @@ Player::GunTransform Player::GetGunTransform() const
     const VECTOR ez = muzzleAxis;
     const VECTOR ex = NormalizeOr(VCross(modelUp, ez), VGet(1.0f, 0.0f, 0.0f));
     const VECTOR ey = NormalizeOr(VCross(ez, ex), baseUp);
-    // ex/ey/ez はモデル空間で右・上・前（銃口）に対応する単位ベクトル。
-    const VECTOR ez = muzzleAxis;
-    const VECTOR ex = NormalizeOr(VCross(modelUp, ez), VGet(1.0f, 0.0f, 0.0f));
-    const VECTOR ey = NormalizeOr(VCross(ez, ex), baseUp);
     const auto modelAxisToWorld = [&result](const VECTOR& axis) {
         // モデル軸ベクトルを右・上・前成分へ分解してワールドへ写す。
         return NormalizeOr(
