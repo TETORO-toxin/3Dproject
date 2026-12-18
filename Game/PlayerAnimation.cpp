@@ -320,18 +320,6 @@ bool IsUpperArmFrameName(const char* frameName)
            FrameNameContains(frameName, "上腕");
 }
 
-/// @brief 角度差を -π〜π へ丸める。
-float WrapAngle(float angle)
-{
-    while (angle > DX_PI_F) {
-        angle -= DX_PI_F * 2.0f;
-    }
-    while (angle < -DX_PI_F) {
-        angle += DX_PI_F * 2.0f;
-    }
-    return angle;
-}
-
 } // namespace
 
 
@@ -658,8 +646,8 @@ void Player::ReleaseAimForWipeout()
     isAimHeld_ = false;
     wasAimHeld_ = false;
     aimBlend_ = 0.0f;
-    // 上半身ポーズは決めポーズとして残すが、照準方向へのねじり補正は
-    // ApplyUpperBodyMask 側で止めるため、演出カメラを追わない。
+    // 上半身ポーズは決めポーズとして残す。腕の向きはカメラへ
+    // 追従しないため、演出カメラのカットでも腕と胸はそのまま。
 }
 
 void Player::EndWipeoutPose()
@@ -751,9 +739,11 @@ void Player::ApplyUpperBodyMask()
     // 上書きしたまま読むと、自分の結果を混ぜ続けてしまう。
     ResetUpperBodyMask();
     const float easedWeight = EaseBlendRate(upperWeight_);
-    // 上半身を照準方向へ向ける補正。モデル全体の向き（currentYaw_）は
-    // 移動や旋回の遅れで照準からずれるため、その差を背骨と胸へ分けて
-    // ねじる。上下も照準の仰角へ割合分だけ追従させる。
+    // 腕の向き補正は、構え・射撃用に設定した固定のずれだけを
+    // 背骨と胸へ分けてねじる。カメラや照準の方向は使わない。
+    // 銃口は手の指先方向で決まるため、上半身をカメラへ追従させると
+    // 手ごと回ってしまい、プレビューでカメラを回すだけでも
+    // 銃がついてくる。手が動かなければ銃の向きも変わらない。
     const PlayerTuning& playerTuning = tuningConfig_->GetValues().player;
     // 腕の向き補正は構え用と射撃用を別々に持ち、射撃モーション中は
     // 射撃用へ滑らかに寄せる。構えで合わせた数値が射撃でもそのまま
@@ -767,30 +757,10 @@ void Player::ApplyUpperBodyMask()
         playerTuning.aimUpperPitchOffsetDegrees +
         (playerTuning.shootUpperPitchOffsetDegrees -
          playerTuning.aimUpperPitchOffsetDegrees) * shootRate;
-    float aimYawCorrection = yawOffsetDegrees * DX_PI_F / 180.0f;
-    float aimPitchCorrection = pitchOffsetDegrees * DX_PI_F / 180.0f;
-    // WIPEOUT演出中は演出カメラの向きへ上半身をねじらない。
-    // カットの切り替えでカメラが跳んでも、腕と胸は決めポーズのまま。
-    if (camera_ != nullptr && !isAimDirectionFrozen_) {
-        const VECTOR cameraForward = camera_->GetForwardXZ();
-        const float cameraYaw =
-            std::atan2(cameraForward.x, cameraForward.z);
-        const float twistLimit =
-            std::clamp(playerTuning.aimUpperTwistLimitDegrees, 0.0f, 90.0f) *
-            DX_PI_F / 180.0f;
-        aimYawCorrection += std::clamp(WrapAngle(cameraYaw - currentYaw_),
-                                       -twistLimit, twistLimit);
-        const VECTOR aimDirection = camera_->GetAimDirection();
-        const float aimLength = VSize(aimDirection);
-        if (aimLength > 0.0001f) {
-            const float aimPitch = std::asin(std::clamp(
-                aimDirection.y / aimLength, -1.0f, 1.0f));
-            // 上下補正は照準追従へ加算する。代入すると補正値が
-            // 消えてしまい、上下だけ調整が効かなくなる。
-            aimPitchCorrection += aimPitch *
-                std::clamp(playerTuning.aimUpperPitchScale, 0.0f, 1.0f);
-        }
-    }
+    const float aimYawCorrection =
+        yawOffsetDegrees * DX_PI_F / 180.0f;
+    const float aimPitchCorrection =
+        pitchOffsetDegrees * DX_PI_F / 180.0f;
     for (const UpperMaskFrame& frame : upperMaskFrames_) {
         const MATRIX baseLocal =
             MV1GetFrameLocalMatrix(baseModelHandle_, frame.frameIndex);
