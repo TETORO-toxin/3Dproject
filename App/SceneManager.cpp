@@ -3197,10 +3197,7 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
             const VECTOR difference = VSub(playerPosition, enemy->GetPosition());
             const float horizontalDistance =
                 std::sqrt(difference.x * difference.x + difference.z * difference.z);
-            const float hitRange =
-                enemy->GetType() == EnemyType::Boss
-                    ? 4.4f
-                    : (enemy->GetType() == EnemyType::Heavy ? 3.7f : 2.7f);
+            const float hitRange = enemy->GetAttackHitRange();
             if (horizontalDistance <= hitRange &&
                 std::abs(difference.y) < 1.1f) {
                 player_->TakeDamage(enemy->GetAttackDamage());
@@ -3563,16 +3560,21 @@ void SceneManager::DrawDebugColliders() const
         if (enemy->GetType() != EnemyType::Shooter) {
             const VECTOR ground = VAdd(enemy->GetPosition(),
                                        VGet(0.0f, 0.05f, 0.0f));
-            drawRing(ground, enemy->GetAttackRange(),
-                     enemy->IsAttacking() ? GetColor(255, 60, 60)
-                                          : GetColor(255, 140, 60));
+            // 判定の瞬間だけ白く光らせ、予備動作中は赤、それ以外は
+            // 橙にする。リング半径は実際に当たる距離と一致させる。
+            drawRing(ground, enemy->GetAttackHitRange(),
+                     enemy->IsAttackHitMoment()
+                         ? GetColor(255, 255, 255)
+                         : (enemy->IsAttacking()
+                                ? GetColor(255, 60, 60)
+                                : GetColor(255, 140, 60)));
             // 正面方向の線。盾の向きや攻撃方向の確認用。
             const float yaw = enemy->GetYaw();
             const VECTOR facing =
                 VGet(-std::sin(yaw), 0.0f, -std::cos(yaw));
             DrawLine3D(ground,
                        VAdd(ground, VScale(facing,
-                                           enemy->GetAttackRange())),
+                                           enemy->GetAttackHitRange())),
                        GetColor(255, 140, 60));
         }
     }

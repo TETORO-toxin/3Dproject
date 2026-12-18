@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """THROALL`IN 外部エディタ。
 
 Unity Editor風のレイアウトで、config/tuning.json を編集する。
@@ -292,7 +292,8 @@ def _character_animator(blend):
 
 
 def _enemy_type(scale, hit_points, move_speed, attack_damage,
-                attack_cooldown, capsule_radius, capsule_height):
+                attack_cooldown, capsule_radius, capsule_height,
+                attack_hit_timing_rate=0.45):
     """敵1種類分の既定値。モデルとアニメーションは空欄＝敵共通を使う。"""
     return {
         "scale": scale, "offset": _vec(), "hitPoints": hit_points,
@@ -304,6 +305,7 @@ def _enemy_type(scale, hit_points, move_speed, attack_damage,
         "modelPath": "", "modelSourcePath": "", "texturePaths": [],
         "yawOffsetDegrees": 0.0, "modelBrightness": 0.8,
         "deathGroundOffset": 0.0,
+        "attackHitTimingRate": attack_hit_timing_rate,
         "animations": {
             "idle": _animation("", 0.0), "move": _animation("", 0.0),
             "attack": _animation("", 0.0), "hit": _animation("", 0.0),
@@ -371,14 +373,14 @@ def default_config():
                 "melee": _enemy_type(0.024, 70.0, 4.7, 12.0, 1.35,
                                      0.45, 1.85),
                 "shooter": _enemy_type(0.025, 85.0, 3.4, 10.0, 2.2,
-                                       0.45, 1.85),
+                                       0.45, 1.85, 0.40),
                 "heavy": _enemy_type(0.037, 280.0, 2.3, 26.0, 2.0,
-                                     0.75, 2.7),
+                                     0.75, 2.7, 0.50),
                 # 盾は近接、ボスは大型を土台にする従来挙動に合わせる。
                 "shield": _enemy_type(0.024, 70.0, 4.7, 12.0, 1.35,
                                       0.45, 1.85),
                 "boss": _enemy_type(0.037, 280.0, 2.3, 26.0, 2.0,
-                                    0.75, 2.7),
+                                    0.75, 2.7, 0.50),
             },
         },
         "gun": {
@@ -2650,6 +2652,14 @@ class TunerApp:
         self._number_row(body, "攻撃間隔（秒）",
                          (*base, "attackCooldownSeconds"),
                          0.05, 10, 0.05)
+        self._number_row(body, "攻撃判定のタイミング（クリップ割合）",
+                         (*base, "attackHitTimingRate"),
+                         0.05, 0.95, 0.01)
+        self._note(body, "攻撃モーション全体に対する判定発生の位置"
+                         "です。0.45なら45%地点で判定が1回だけ発生"
+                         "します。振り下ろしや発射の見た目の瞬間に"
+                         "合わせてください。実行中のゲームへ反映"
+                         "されます。")
         self._number_row(body, "被弾カプセル半径",
                          (*base, "capsuleRadius"), 0.05, 3.0, 0.01)
         self._number_row(body, "被弾カプセル高さ",
