@@ -260,6 +260,11 @@ private:
     EnemyDetail::Stats CurrentStats() const;
     /// @brief クリップを最後まで再生するのにかかる秒数。未設定なら0。
     float ClipDurationSeconds(EnemyAnimation animation) const;
+    /// @brief 死亡モーション中に描画位置へ足す接地補正（メートル）。
+    /// @details 立ち姿勢向けの上下オフセットのまま倒れると浮いて
+    ///          見えるため、種類別の補正値を死亡アニメーションの進行に
+    ///          合わせて滑らかに効かせる。生存中は0。
+    float DeathGroundOffsetY() const;
 
     const TuningConfig* tuningConfig_ = nullptr; ///< 借用。所有者はSceneManager。
     EnemyType type_ = EnemyType::Melee;
@@ -332,6 +337,7 @@ private:
     float hitReactionTimer_ = 0.0f; ///< 被弾リアクションの残り時間。
     bool isHitTriggerPending_ = false; ///< 次の更新で被弾をアニメーターへ渡す。
     float deathTimer_ = 0.0f; ///< 死亡アニメーション表示の残り時間。
+    float deathDuration_ = 0.0f; ///< 死亡アニメーション表示の全時間。
     bool isDefeatCounted_ = false;
     float weakGauge_ = 0.0f; ///< 0〜100。満タンでWEAK状態になる。
     bool isWeak_ = false;

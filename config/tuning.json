@@ -3670,6 +3670,7 @@
         "texturePaths": [],
         "yawOffsetDegrees": 0.0,
         "modelBrightness": 0.8,
+        "deathGroundOffset": -0.15,
         "animations": {
           "idle": {
             "path": "assets/models/imported/enemy_melee_animations/Idle_idle.mv1",
@@ -3727,6 +3728,7 @@
         "texturePaths": [],
         "yawOffsetDegrees": 0.0,
         "modelBrightness": 0.8,
+        "deathGroundOffset": 0.0,
         "animations": {
           "idle": {
             "path": "",
@@ -3784,6 +3786,7 @@
         "texturePaths": [],
         "yawOffsetDegrees": 0.0,
         "modelBrightness": 0.8,
+        "deathGroundOffset": 0.0,
         "animations": {
           "idle": {
             "path": "",
@@ -3841,6 +3844,7 @@
         "texturePaths": [],
         "yawOffsetDegrees": 0.0,
         "modelBrightness": 0.8,
+        "deathGroundOffset": 0.0,
         "animations": {
           "idle": {
             "path": "",
@@ -3898,6 +3902,7 @@
         "texturePaths": [],
         "yawOffsetDegrees": 0.0,
         "modelBrightness": 0.8,
+        "deathGroundOffset": 0.0,
         "animations": {
           "idle": {
             "path": "",

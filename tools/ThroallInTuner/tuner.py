@@ -303,6 +303,7 @@ def _enemy_type(scale, hit_points, move_speed, attack_damage,
         "capsuleAutoFit": True,
         "modelPath": "", "modelSourcePath": "", "texturePaths": [],
         "yawOffsetDegrees": 0.0, "modelBrightness": 0.8,
+        "deathGroundOffset": 0.0,
         "animations": {
             "idle": _animation("", 0.0), "move": _animation("", 0.0),
             "attack": _animation("", 0.0), "hit": _animation("", 0.0),
@@ -2635,6 +2636,12 @@ class TunerApp:
                 self.refresh_inspector())).pack(side=tk.LEFT, padx=2)
         self._scale_row(body, "Scale", (*base, "scale"))
         self._vector_rows(body, "Position Offset", (*base, "offset"))
+        self._number_row(body, "死亡時の接地オフセット",
+                         (*base, "deathGroundOffset"), -2.0, 2.0, 0.01)
+        self._note(body, "倒れた姿勢が浮く場合は負の値で沈ませ、"
+                         "めり込む場合は正の値で上げてください。"
+                         "死亡モーションの進行に合わせて効き、"
+                         "実行中のゲームへ反映されます。")
         self._number_row(body, "HP", (*base, "hitPoints"), 1, 10000, 1)
         self._number_row(body, "移動速度", (*base, "moveSpeed"),
                          0, 30, 0.1)
