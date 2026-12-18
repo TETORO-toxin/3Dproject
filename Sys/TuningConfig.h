@@ -153,6 +153,14 @@ struct EnemyTypeTuning {
     ///          武器持ちでは先端までの長さを長く取る前提で、
     ///          attackTrailReachMeters を武器の長さに合わせて調整する。
     bool attackTrailHasWeapon = false;
+    /// @brief 素手の軌跡を付ける手。"auto" / "right" / "left"。
+    /// @details autoは右手優先で、右手が無ければ左手を使う。
+    ///          right / leftはその手のボーン位置で軌跡を記録する
+    ///          （その手が見つからなければ反対の手、手ボーン自体が
+    ///          無ければ選んだ側へ寄せた代替位置を使う）。
+    ///          武器持ちで武器フレームがある場合はそちらが優先で、
+    ///          この選択は素手のとき（武器フレームが無いとき）に効く。
+    std::string attackTrailHand = "auto";
     /// @brief 手から軌跡の先端までの長さ（メートル）。
     /// @details 素手は0.3前後、武器持ちは武器の長さ（0.8〜1.2程度）。
     ///          体格の大きい種類ではカプセル高さに比例して伸びる。

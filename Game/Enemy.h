@@ -392,8 +392,11 @@ private:
     mutable std::vector<AttackTrailSample> attackTrailSamples_;
     mutable float attackTrailClockSeconds_ = 0.0f; ///< 軌跡の経過時計。
     mutable bool wasAttackMotionPlaying_ = false;   ///< 攻撃開始の検出用。
-    mutable int trailHandFrameIndex_ = -2;    ///< 手ボーンのフレーム番号。
-    mutable int trailFingerFrameIndex_ = -2;  ///< 指ボーンのフレーム番号。
+    mutable int trailRightHandFrameIndex_ = -2;   ///< 右手ボーンの番号。
+    mutable int trailLeftHandFrameIndex_ = -2;    ///< 左手ボーンの番号。
+    mutable int trailRightFingerFrameIndex_ = -2; ///< 右手指ボーンの番号。
+    mutable int trailLeftFingerFrameIndex_ = -2;  ///< 左手指ボーンの番号。
+    mutable std::string trailHandSelection_; ///< 前回の手の選択。
     mutable int trailWeaponFrameIndex_ = -2;  ///< 武器フレームの番号。
     mutable int trailFrameModelHandle_ = -1;  ///< フレーム番号の対象モデル。
 };

@@ -1404,11 +1404,20 @@ void Enemy::DrawAttackTrail(int modelHandle, bool isMonochrome) const
 
     if (isAttackingNow) {
         // 手・指・武器のフレームを探す。モデルが変わったら探し直す。
+        // 左右どちらの手も探しておくので、手の選択を変えると
+        // 実行中でも次の攻撃からその手の軌跡になる。
         if (trailFrameModelHandle_ != modelHandle) {
             trailFrameModelHandle_ = modelHandle;
-            trailHandFrameIndex_ = -2;
-            trailFingerFrameIndex_ = -2;
+            trailRightHandFrameIndex_ = -2;
+            trailLeftHandFrameIndex_ = -2;
+            trailRightFingerFrameIndex_ = -2;
+            trailLeftFingerFrameIndex_ = -2;
             trailWeaponFrameIndex_ = -2;
+        }
+        if (trailHandSelection_ != typeTuning.attackTrailHand) {
+            // 手を切り替えたら、反対の手の軌跡と帯をつながない。
+            trailHandSelection_ = typeTuning.attackTrailHand;
+            attackTrailSamples_.clear();
         }
         const auto searchFrame =
             [modelHandle](std::initializer_list<const char*> candidates) {
@@ -1424,25 +1433,35 @@ void Enemy::DrawAttackTrail(int modelHandle, bool isMonochrome) const
                 }
                 return -1;
             };
-        if (trailHandFrameIndex_ == -2) {
-            trailHandFrameIndex_ = searchFrame(
+        if (trailRightHandFrameIndex_ == -2) {
+            trailRightHandFrameIndex_ = searchFrame(
                 {"mixamorig:RightHand", "RightHand", "J_Bip_R_Hand",
                  "右手首", "Hand_R", "R_Hand", "Right_Hand", "right_hand",
-                 "hand_r", "Bip01 R Hand", "mixamorig:LeftHand",
-                 "LeftHand", "J_Bip_L_Hand", "左手首", "Hand_L"});
+                 "hand_r", "Bip01 R Hand"});
         }
-        if (trailFingerFrameIndex_ == -2) {
-            trailFingerFrameIndex_ = searchFrame(
+        if (trailLeftHandFrameIndex_ == -2) {
+            trailLeftHandFrameIndex_ = searchFrame(
+                {"mixamorig:LeftHand", "LeftHand", "J_Bip_L_Hand",
+                 "左手首", "Hand_L", "L_Hand", "Left_Hand", "left_hand",
+                 "hand_l", "Bip01 L Hand"});
+        }
+        if (trailRightFingerFrameIndex_ == -2) {
+            trailRightFingerFrameIndex_ = searchFrame(
                 {"mixamorig:RightHandMiddle1", "RightHandMiddle1",
                  "J_Bip_R_Middle1", "mixamorig:RightHandIndex1",
-                 "RightHandIndex1", "J_Bip_R_Index1",
-                 "mixamorig:LeftHandMiddle1", "LeftHandMiddle1",
-                 "J_Bip_L_Middle1"});
+                 "RightHandIndex1", "J_Bip_R_Index1"});
+        }
+        if (trailLeftFingerFrameIndex_ == -2) {
+            trailLeftFingerFrameIndex_ = searchFrame(
+                {"mixamorig:LeftHandMiddle1", "LeftHandMiddle1",
+                 "J_Bip_L_Middle1", "mixamorig:LeftHandIndex1",
+                 "LeftHandIndex1", "J_Bip_L_Index1"});
         }
         if (trailWeaponFrameIndex_ == -2) {
             trailWeaponFrameIndex_ = searchFrame(
                 {"Weapon", "weapon", "Sword", "sword", "Blade", "Knife",
-                 "Axe", "Club", "Mace", "Hammer", "武器", "右手武器"});
+                 "Axe", "Club", "Mace", "Hammer", "武器", "右手武器",
+                 "左手武器"});
         }
         const auto framePosition = [modelHandle](int frameIndex,
                                                  VECTOR& position) {
@@ -1458,39 +1477,61 @@ void Enemy::DrawAttackTrail(int modelHandle, bool isMonochrome) const
                    std::isfinite(position.z);
         };
         const VECTOR facing = VGet(-std::sin(yaw_), 0.0f, -std::cos(yaw_));
-        VECTOR handPosition{};
-        const bool hasHand =
-            framePosition(trailHandFrameIndex_, handPosition);
+        // 素手の軌跡を付ける手。autoは右手優先、right / leftは
+        // その手を使い、見つからなければ反対の手へ落とす。
+        const bool preferLeftHand =
+            typeTuning.attackTrailHand == "left";
+        VECTOR rightHandPosition{};
+        VECTOR leftHandPosition{};
+        const bool hasRightHand =
+            framePosition(trailRightHandFrameIndex_, rightHandPosition);
+        const bool hasLeftHand =
+            framePosition(trailLeftHandFrameIndex_, leftHandPosition);
+        const bool useLeftHand =
+            preferLeftHand ? hasLeftHand : !hasRightHand && hasLeftHand;
+        const bool hasHand = hasRightHand || hasLeftHand;
+        const VECTOR handPosition =
+            useLeftHand ? leftHandPosition : rightHandPosition;
         VECTOR basePosition{};
         VECTOR tipDirection = facing;
+        VECTOR weaponPosition{};
+        const bool hasWeaponFrame =
+            typeTuning.attackTrailHasWeapon &&
+            framePosition(trailWeaponFrameIndex_, weaponPosition);
         if (hasHand) {
             basePosition = handPosition;
             VECTOR fingerPosition{};
-            if (framePosition(trailFingerFrameIndex_, fingerPosition) &&
+            if (framePosition(useLeftHand
+                                  ? trailLeftFingerFrameIndex_
+                                  : trailRightFingerFrameIndex_,
+                              fingerPosition) &&
                 VSize(VSub(fingerPosition, handPosition)) > 0.02f) {
                 // 指先方向が素手の先端、武器持ちでは刃の向きの基準。
                 tipDirection = VNorm(VSub(fingerPosition, handPosition));
             }
-            VECTOR weaponPosition{};
-            if (typeTuning.attackTrailHasWeapon &&
-                framePosition(trailWeaponFrameIndex_, weaponPosition)) {
-                // 武器フレームがあれば、そちらを手元側の基準にする。
-                if (VSize(VSub(weaponPosition, handPosition)) > 0.05f) {
-                    tipDirection =
-                        VNorm(VSub(weaponPosition, handPosition));
-                }
-                basePosition = weaponPosition;
+        }
+        if (hasWeaponFrame) {
+            // 武器持ちでは武器フレームが優先で、手の選択は
+            // 武器フレームが無いときにだけ効く。
+            if (hasHand &&
+                VSize(VSub(weaponPosition, handPosition)) > 0.05f) {
+                tipDirection =
+                    VNorm(VSub(weaponPosition, handPosition));
             }
-        } else {
+            basePosition = weaponPosition;
+        } else if (!hasHand) {
             // 手ボーンが見つからないモデルでも振りが見えるよう、
             // 胸の前を予備動作の進行で横へ振る位置を基準にする。
+            // 左手選択では左側から振り始めるよう左右を反転する。
             const float progress =
                 std::clamp(GetAttackWindupProgress(), 0.0f, 1.0f);
             const VECTOR side = VGet(facing.z, 0.0f, -facing.x);
+            const float handSign = preferLeftHand ? -1.0f : 1.0f;
             basePosition = VAdd(
                 GetChestPosition(),
                 VAdd(VScale(facing, 0.55f),
-                     VScale(side, 0.7f - 1.4f * progress)));
+                     VScale(side,
+                            handSign * (0.7f - 1.4f * progress))));
             tipDirection = facing;
         }
         // 体格の大きい種類ほど軌跡も大きくなるよう高さで比例させる。
