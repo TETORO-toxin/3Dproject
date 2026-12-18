@@ -1196,6 +1196,18 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.lights.materialRoughness = ReadNumber(
         lights, "materialRoughness", values.lights.materialRoughness,
         0.0f, 1.0f);
+    values.lights.shaderLightingEnabled = ReadBool(
+        lights, "shaderLightingEnabled",
+        values.lights.shaderLightingEnabled);
+    values.lights.hemisphereLightStrength = ReadNumber(
+        lights, "hemisphereLightStrength",
+        values.lights.hemisphereLightStrength, 0.0f, 2.0f);
+    values.lights.environmentReflectionStrength = ReadNumber(
+        lights, "environmentReflectionStrength",
+        values.lights.environmentReflectionStrength, 0.0f, 2.0f);
+    values.lights.materialMetalness = ReadNumber(
+        lights, "materialMetalness", values.lights.materialMetalness,
+        0.0f, 1.0f);
 
     const JsonValue* spawnPoints = FindChild(&root, "spawnPoints");
     if (spawnPoints != nullptr &&

@@ -4626,7 +4626,11 @@
     "modelRimLightStrength": 0.8958333333333333,
     "textureFilterEnabled": true,
     "materialSpecularStrength": 0.45,
-    "materialRoughness": 0.55
+    "materialRoughness": 0.55,
+    "shaderLightingEnabled": true,
+    "hemisphereLightStrength": 0.55,
+    "environmentReflectionStrength": 0.45,
+    "materialMetalness": 0.35
   },
   "spawnPoints": [
     {

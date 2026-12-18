@@ -124,6 +124,13 @@ void Apply(const TuningValues& tuning, const VECTOR& focusPosition,
     // バイリニア補間で斜め面のちらつきを抑える。
     SetDrawMode(lights.textureFilterEnabled ? DX_DRAWMODE_BILINEAR
                                             : DX_DRAWMODE_NEAREST);
+    // 頂点単位ではなくピクセル単位で光を計算する。大きな面や
+    // 点光源の近くでもハイライトと陰影の階調が滑らかになる。
+    // シェーダー品質が軽量のときは従来の頂点単位へ戻す。
+    SetUsePixelLighting(lights.shaderLightingEnabled &&
+                                tuning.shader.quality > 0
+                            ? TRUE
+                            : FALSE);
     if (!g_isDynamicLightingActive) {
         SetUseLighting(FALSE);
         SetLightEnable(FALSE);
@@ -145,15 +152,36 @@ void Apply(const TuningValues& tuning, const VECTOR& focusPosition,
     SetLightDifColor(ScaledColor(lights.directionalColor,
                                  0.65f * lights.directionalIntensity *
                                      brightness));
-    SetLightAmbColor(ScaledColor(lights.ambientColor,
-                                 0.45f * lights.ambientIntensity *
-                                     brightness));
+    const float hemisphere = std::clamp(
+        lights.hemisphereLightStrength, 0.0f, 2.0f);
+    // 空側の色を少し青く寄せ、地面側の暖色と分けることで、
+    // 環境光が一色で塗りつぶしたように見えるのを避ける。
+    SetLightAmbColor(GetColorF(
+        std::clamp(lights.ambientColor.red / 255.0f * 0.42f *
+                       lights.ambientIntensity * brightness,
+                   0.0f, 1.0f),
+        std::clamp(lights.ambientColor.green / 255.0f * 0.46f *
+                       lights.ambientIntensity * brightness,
+                   0.0f, 1.0f),
+        std::clamp(lights.ambientColor.blue / 255.0f *
+                           (0.46f + 0.22f * hemisphere) *
+                           lights.ambientIntensity * brightness,
+                   0.0f, 1.0f),
+        1.0f));
     // PBR寄りの鏡面反射。粗さが低いほど強く鋭いハイライトにし、
     // 金属面の光の回り込みを近似する（法線マップは生成テクスチャ側）。
     const float roughness = std::clamp(lights.materialRoughness, 0.0f, 1.0f);
-    const float specularScale = std::clamp(lights.materialSpecularStrength,
-                                           0.0f, 2.0f) *
-                                (1.15f - roughness) * brightness;
+    const float metalness =
+        std::clamp(lights.materialMetalness, 0.0f, 1.0f);
+    const float environmentReflection = std::clamp(
+        lights.environmentReflectionStrength, 0.0f, 2.0f);
+    // GGXに近い見え方を、粗さによる反射の広がりと金属感による
+    // 反射の強さへ置き換える。材質側の鏡面指数も同じ粗さで決める。
+    const float specularScale =
+        std::clamp(lights.materialSpecularStrength, 0.0f, 2.0f) *
+        (0.35f + 0.65f * (1.0f - roughness) * (1.0f - roughness)) *
+        (0.75f + 0.55f * metalness) *
+        (0.8f + 0.35f * environmentReflection) * brightness;
     SetLightSpcColor(ScaledColor(lights.directionalColor,
                                  0.55f * specularScale));
     // 影の濃さで環境光を下げすぎると、影の中が真っ黒になって
@@ -162,11 +190,23 @@ void Apply(const TuningValues& tuning, const VECTOR& focusPosition,
     const float shadowFloor = std::clamp(lights.shadowFloor, 0.0f, 1.0f);
     const float globalAmbientScale = std::clamp(
         std::max((1.15f - 0.65f * shadowStrength) *
-                     lights.ambientIntensity * brightness,
+                     lights.ambientIntensity * brightness *
+                     (0.72f + 0.38f * hemisphere),
                  shadowFloor * brightness),
-        0.0f, 1.2f);
-    SetGlobalAmbientLight(
-        ScaledColor(lights.ambientColor, globalAmbientScale));
+        0.0f, 1.35f);
+    // 地面から跳ね返る暖色を全体の環境光へ残し、影の中でも
+    // 青一色や真っ黒へ潰れないようにする。
+    SetGlobalAmbientLight(GetColorF(
+        std::clamp(lights.ambientColor.red / 255.0f *
+                       globalAmbientScale * (0.92f + 0.10f * hemisphere),
+                   0.0f, 1.0f),
+        std::clamp(lights.ambientColor.green / 255.0f *
+                       globalAmbientScale * 0.88f,
+                   0.0f, 1.0f),
+        std::clamp(lights.ambientColor.blue / 255.0f *
+                       globalAmbientScale * 0.82f,
+                   0.0f, 1.0f),
+        1.0f));
 
     if (!EnsurePointLightHandles()) {
         return;
@@ -192,8 +232,12 @@ void Apply(const TuningValues& tuning, const VECTOR& focusPosition,
         const float intensity = lights.pointLightIntensity * brightness *
                                 (candidate.isPulsing ? pulse : 1.0f);
         SetLightPositionHandle(handle, candidate.position);
-        SetLightRangeAttenHandle(handle, lights.pointLightRange, 1.25f,
-                                 0.06f, 0.008f);
+        // 距離の二乗に近い減衰にして、光源の近くは明るく、
+        // 離れるにつれて自然に弱まるようにする。
+        const float range = std::max(lights.pointLightRange, 1.0f);
+        SetLightRangeAttenHandle(handle, range, 1.0f,
+                                 2.2f / range,
+                                 2.6f / (range * range));
         SetLightDifColorHandle(
             handle, GetColorF(std::clamp(candidate.red * intensity, 0.0f, 1.0f),
                               std::clamp(candidate.green * intensity, 0.0f, 1.0f),
@@ -282,6 +326,17 @@ void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning,
     const float floorValue =
         std::clamp(tuning.lights.shadowFloor, 0.0f, 1.0f);
     const float brightness = std::clamp(brightnessScale, 0.05f, 2.0f);
+    const float roughness =
+        std::clamp(tuning.lights.materialRoughness, 0.0f, 1.0f);
+    const float metalness =
+        std::clamp(tuning.lights.materialMetalness, 0.0f, 1.0f);
+    const float environmentReflection = std::clamp(
+        tuning.lights.environmentReflectionStrength, 0.0f, 2.0f);
+    const float specularStrength = std::clamp(
+        tuning.lights.materialSpecularStrength, 0.0f, 2.0f);
+    // 粗さが低いほど鋭く、高いほど広く弱いハイライトにする。
+    const float specularPower =
+        4.0f + 124.0f * (1.0f - roughness) * (1.0f - roughness);
     const auto scaled = [brightness](const COLOR_F& color) {
         return GetColorF(std::clamp(color.r * brightness, 0.0f, 1.0f),
                          std::clamp(color.g * brightness, 0.0f, 1.0f),
@@ -307,7 +362,17 @@ void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning,
         // 元の色味は残しつつ明るさ倍率を掛け、環境光には影の中の
         // 下限（倍率ぶん暗くした値）を付ける。自己発光の強い素材でも
         // 倍率で落とせるため、モデルだけ浮いて明るくならない。
-        MV1SetMaterialDifColor(modelHandle, index, scaled(original.diffuse));
+        // 金属ほど拡散光を抑え、反射へ素材色を回す。
+        const float diffuseScale = brightness * (1.0f - 0.38f * metalness);
+        MV1SetMaterialDifColor(
+            modelHandle, index,
+            GetColorF(std::clamp(original.diffuse.r * diffuseScale,
+                                 0.0f, 1.0f),
+                      std::clamp(original.diffuse.g * diffuseScale,
+                                 0.0f, 1.0f),
+                      std::clamp(original.diffuse.b * diffuseScale,
+                                 0.0f, 1.0f),
+                      original.diffuse.a));
         const float ambientFloor = floorValue * brightness;
         MV1SetMaterialAmbColor(
             modelHandle, index,
@@ -318,8 +383,28 @@ void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning,
                       std::max(original.ambient.b * brightness,
                                ambientFloor),
                       original.ambient.a));
-        MV1SetMaterialSpcColor(modelHandle, index,
-                               scaled(original.specular));
+        const float reflectionScale =
+            brightness * specularStrength *
+            (0.35f + 0.65f * environmentReflection);
+        const auto reflectionChannel = [&](float specular,
+                                           float diffuse) {
+            const float dielectric = specular * 0.55f + 0.08f;
+            const float metal = diffuse;
+            return std::clamp(
+                (dielectric * (1.0f - metalness) + metal * metalness) *
+                    reflectionScale,
+                0.0f, 1.0f);
+        };
+        MV1SetMaterialSpcColor(
+            modelHandle, index,
+            GetColorF(reflectionChannel(original.specular.r,
+                                        original.diffuse.r),
+                      reflectionChannel(original.specular.g,
+                                        original.diffuse.g),
+                      reflectionChannel(original.specular.b,
+                                        original.diffuse.b),
+                      original.specular.a));
+        MV1SetMaterialSpcPower(modelHandle, index, specularPower);
         MV1SetMaterialEmiColor(modelHandle, index,
                                scaled(original.emissive));
     }

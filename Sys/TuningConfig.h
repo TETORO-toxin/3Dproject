@@ -399,6 +399,10 @@ struct LightsTuning {
     bool textureFilterEnabled = true; ///< バイリニア補間で質感を滑らかにする。
     float materialSpecularStrength = 0.45f; ///< 金属感の鏡面反射の強さ（PBR寄り近似）。
     float materialRoughness = 0.55f; ///< 粗さ。低いほど鋭いハイライトになる。
+    bool shaderLightingEnabled = true; ///< ピクセル単位のシェーダーライティングを使うか。
+    float hemisphereLightStrength = 0.55f; ///< 空と地面から回り込む環境光の強さ。
+    float environmentReflectionStrength = 0.45f; ///< 環境反射の強さ。
+    float materialMetalness = 0.35f; ///< 金属感。反射色へ素材色を混ぜる割合。
 };
 
 /// @brief ウェーブ1つ分の敵編成。

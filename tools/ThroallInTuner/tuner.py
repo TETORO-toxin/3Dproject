@@ -516,6 +516,10 @@ def default_config():
             "textureFilterEnabled": True,
             "materialSpecularStrength": 0.45,
             "materialRoughness": 0.55,
+            "shaderLightingEnabled": True,
+            "hemisphereLightStrength": 0.55,
+            "environmentReflectionStrength": 0.45,
+            "materialMetalness": 0.35,
         },
         "spawnPoints": [
             _vec(0, 0.8, 31), _vec(25.5, 2.4, 14),
@@ -3259,10 +3263,25 @@ class TunerApp:
                          ("lights", "modelRimLightStrength"), 0, 1.5, 0.05)
         self._checkbox_row(shadow, "テクスチャ補間を滑らかにする",
                            ("lights", "textureFilterEnabled"))
-        self._number_row(shadow, "金属感（鏡面反射の強さ）",
+        shader_lighting = self._section(parent, "シェーダーライティング")
+        self._checkbox_row(shader_lighting,
+                           "ピクセル単位のライティングを使う",
+                           ("lights", "shaderLightingEnabled"))
+        self._number_row(shader_lighting, "空と地面の環境光",
+                         ("lights", "hemisphereLightStrength"), 0, 2, 0.05)
+        self._number_row(shader_lighting, "環境反射の強さ",
+                         ("lights", "environmentReflectionStrength"),
+                         0, 2, 0.05)
+        self._number_row(shader_lighting, "金属感（反射へ素材色を混ぜる）",
+                         ("lights", "materialMetalness"), 0, 1, 0.05)
+        self._number_row(shader_lighting, "鏡面反射の強さ",
                          ("lights", "materialSpecularStrength"), 0, 2, 0.05)
-        self._number_row(shadow, "材質の粗さ（低いほど鋭い光）",
+        self._number_row(shader_lighting, "材質の粗さ（低いほど鋭い光）",
                          ("lights", "materialRoughness"), 0, 1, 0.05)
+        self._note(shader_lighting,
+                   "自動保存され、実行中のゲームへ約0.5秒で反映されます。"
+                   "重い場合はこのチェックを外すか、シェーダー品質を"
+                   "軽量にしてください。")
         self._note(shadow, "明るさと影の濃さは自動保存され、実行中の"
                            "ゲームへ約0.5秒で反映されます。")
         self._note(shadow, "重い場合は影の解像度を下げるか、影を切って"
