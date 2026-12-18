@@ -562,7 +562,7 @@ def default_config():
         "ui": _ui_defaults(),
         "title": {
             "useClassicTitle": False, "accentLightStrength": 1.0,
-            "logoPath": "",
+            "logoPath": "", "selectionImagePath": "",
             "logoOffsetX": 0.0, "logoOffsetY": 0.0,
             "logoScale": 1.0, "logoOpacity": 1.0,
             "introSeconds": 2.2, "introSkippable": True,
@@ -3776,6 +3776,18 @@ class TunerApp:
                          ("title", "menuOffsetY"), -360, 360, 1)
         self._number_row(menu, "メニュー文字大きさ",
                          ("title", "menuTextScale"), 0.3, 3, 0.05)
+        self._path_row(menu, "選択表示画像（空欄で標準の帯）",
+                       ("title", "selectionImagePath"),
+                       [("画像", "*.png *.jpg *.jpeg *.bmp"),
+                        ("すべてのファイル", "*.*")],
+                       import_dir=Path("assets") / "ui",
+                       attach_label="タイトル選択表示",
+                       import_stem="title_selection_custom",
+                       auto_save=True)
+        self._note(menu, "選択中の項目の背後に表示する画像です。"
+                         "空欄、または指定ファイルが読めない場合は、"
+                         "標準の斜めの帯を表示します。"
+                         "付け替えは実行中のタイトルへ反映されます。")
         self._color_row(menu, "メニュー文字色", ("title", "menuColor"))
         self._color_row(menu, "選択中文字色",
                         ("title", "menuSelectedColor"))

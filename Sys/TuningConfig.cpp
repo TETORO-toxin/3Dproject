@@ -1453,6 +1453,8 @@ TuningValues ValuesFromJson(const JsonValue& root)
         title, "accentLightStrength", values.title.accentLightStrength,
         0.0f, 2.0f);
     values.title.logoPath = ReadString(title, "logoPath", values.title.logoPath);
+    values.title.selectionImagePath = ReadString(
+        title, "selectionImagePath", values.title.selectionImagePath);
     values.title.logoOffsetX =
         ReadNumber(title, "logoOffsetX", values.title.logoOffsetX, -640.0f, 640.0f);
     values.title.logoOffsetY =

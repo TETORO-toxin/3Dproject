@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "TitleLogoImage.h"
+#include "TitleSelectionImage.h"
 
 #include "../Sys/AudioManager.h"
 #include "../Sys/DebugLog.h"
@@ -222,6 +223,19 @@ int LoadEmbeddedLogoGraph()
     return CreateGraphFromMem(png.data(), static_cast<int>(png.size()));
 }
 
+/// @brief ゲーム本体へ埋め込んだ選択表示画像を読み込む。失敗時は-1。
+int LoadEmbeddedSelectionGraph()
+{
+    const std::vector<std::uint8_t> png =
+        DecodeBase64(TitleSelectionImage::kPngBase64);
+    if (png.empty() ||
+        static_cast<int>(png.size()) !=
+            TitleSelectionImage::kPngByteCount) {
+        return -1;
+    }
+    return CreateGraphFromMem(png.data(), static_cast<int>(png.size()));
+}
+
 } // namespace
 
 const TitleTuning& TitleScene::TitleSettings() const
@@ -243,6 +257,40 @@ TitleScene::~TitleScene()
     if (logoGraphHandle_ != -1) {
         DeleteGraph(logoGraphHandle_);
     }
+    if (selectionGraphHandle_ != -1) {
+        DeleteGraph(selectionGraphHandle_);
+    }
+}
+
+void TitleScene::EnsureSelectionGraph()
+{
+    const std::string& selectionPath = TitleSettings().selectionImagePath;
+    if (hasLoadedSelection_ && selectionPath == loadedSelectionPath_) {
+        return;
+    }
+    // エディタで付け替えたら、実行中のタイトルへそのまま反映する。
+    // 読めない場合は標準の帯へ戻し、同じパスでは読み直しを繰り返さない。
+    if (selectionGraphHandle_ != -1) {
+        DeleteGraph(selectionGraphHandle_);
+        selectionGraphHandle_ = -1;
+    }
+    if (!selectionPath.empty()) {
+        const std::string resolvedPath = tuningConfig_ != nullptr
+                                             ? tuningConfig_->ResolveAssetPath(
+                                                   selectionPath)
+                                             : selectionPath;
+        selectionGraphHandle_ = LoadGraph(resolvedPath.c_str());
+        if (selectionGraphHandle_ == -1) {
+            DebugLog::Write("Title: 選択表示画像を読めないため標準の帯を"
+                            "使う path=%s resolved=%s\n",
+                            selectionPath.c_str(), resolvedPath.c_str());
+        }
+    }
+    if (selectionGraphHandle_ == -1) {
+        selectionGraphHandle_ = LoadEmbeddedSelectionGraph();
+    }
+    loadedSelectionPath_ = selectionPath;
+    hasLoadedSelection_ = true;
 }
 
 void TitleScene::Initialize()
@@ -273,6 +321,7 @@ void TitleScene::Initialize()
     if (logoGraphHandle_ != -1) {
         GetGraphSize(logoGraphHandle_, &logoWidth_, &logoHeight_);
     }
+    EnsureSelectionGraph();
     SetUseZBuffer3D(TRUE);
     SetWriteZBuffer3D(TRUE);
     SetUseBackCulling(TRUE);
@@ -909,31 +958,42 @@ void TitleScene::DrawMenuItems(int centerX, int topY, float slideRate,
                 alpha * (isSelected ? 215 : 150) / 255,
                 isSelected ? UiDraw::ColorGold() : UiDraw::ColorCyanDim(),
                 alpha);
+        } else if (isSelected) {
+            // 新構成の選択中: 楕円の発光ではなく、斜めに切り欠いた
+            // 帯状の画像で示す。エディタで画像を付け替えられる。
+            const int bandWidth = layout.Scale(560.0f);
+            const int bandHeight = layout.Scale(88.0f);
+            const int bandCenterX = centerX + slideOffset;
+            const int bandCenterY = itemY + itemHeight / 2;
+            if (selectionGraphHandle_ != -1) {
+                SetDrawBlendMode(
+                    DX_BLENDMODE_ALPHA,
+                    static_cast<int>(alpha *
+                                     (0.86f + 0.14f * selectedPulse)));
+                DrawExtendGraph(bandCenterX - bandWidth / 2,
+                                bandCenterY - bandHeight / 2,
+                                bandCenterX + bandWidth / 2,
+                                bandCenterY + bandHeight / 2,
+                                selectionGraphHandle_, TRUE);
+                SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+            } else {
+                // 画像が読めない場合も楕円には戻さず、斜めのパネルで示す。
+                UiDraw::DrawSlantedPanel(
+                    bandCenterX - bandWidth / 2,
+                    bandCenterY - bandHeight / 2, bandWidth, bandHeight,
+                    layout.Scale(28.0f), GetColor(38, 16, 20),
+                    alpha * 205 / 255, UiDraw::ColorGold(), alpha);
+            }
         } else {
-            // 新構成: 枠を消し、文字と光だけで選ばせる。未選択は
-            // 青緑の細い下線、選択中は金の発光と赤い下線で示す。
+            // 未選択は青緑の細い下線だけにし、選択中との差を付ける。
             const int ruleY = itemY + itemHeight - layout.Scale(6.0f);
-            const int ruleWidth = layout.Scale(isSelected ? 300.0f : 190.0f);
-            SetDrawBlendMode(DX_BLENDMODE_ALPHA,
-                             alpha * (isSelected ? 90 : 130) / 255);
+            const int ruleWidth = layout.Scale(190.0f);
+            SetDrawBlendMode(DX_BLENDMODE_ALPHA, alpha * 130 / 255);
             DrawBox(centerX + slideOffset - ruleWidth / 2, ruleY,
                     centerX + slideOffset + ruleWidth / 2,
                     ruleY + std::max(2, layout.Scale(2.0f)),
-                    isSelected ? UiDraw::ColorGold()
-                               : UiDraw::ColorCyanDim(),
-                    TRUE);
+                    UiDraw::ColorCyanDim(), TRUE);
             SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
-            if (isSelected) {
-                SetDrawBlendMode(
-                    DX_BLENDMODE_ADD,
-                    static_cast<int>(alpha * (0.16f + 0.10f * selectedPulse)));
-                DrawOvalAA(static_cast<float>(centerX + slideOffset),
-                           static_cast<float>(itemY + itemHeight / 2),
-                           static_cast<float>(layout.Scale(230.0f)),
-                           static_cast<float>(layout.Scale(34.0f)), 32,
-                           UiDraw::ColorGold(), TRUE);
-                SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
-            }
         }
         if (isSelected) {
             // 選択項目の左端に回転するコインを置く。
@@ -952,12 +1012,16 @@ void TitleScene::DrawMenuItems(int centerX, int topY, float slideRate,
                        coinRadius * 0.72f * (0.25f + 0.75f * coinSpin),
                        coinRadius * 0.72f, 24, GetColor(255, 232, 150), TRUE);
             SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
-            UiDraw::DrawSlantedQuad(
-                itemX + layout.Scale(70.0f), itemY + itemHeight - layout.Scale(5.0f),
-                static_cast<int>((itemWidth - layout.Scale(120.0f)) *
-                                 (0.75f + 0.25f * selectedPulse)),
-                layout.Scale(3.0f), layout.Scale(3.0f), GetColor(235, 45, 45),
-                alpha);
+            if (useClassicTitle) {
+                // 新構成は帯画像の下辺が赤いため、二重に引かない。
+                UiDraw::DrawSlantedQuad(
+                    itemX + layout.Scale(70.0f),
+                    itemY + itemHeight - layout.Scale(5.0f),
+                    static_cast<int>((itemWidth - layout.Scale(120.0f)) *
+                                     (0.75f + 0.25f * selectedPulse)),
+                    layout.Scale(3.0f), layout.Scale(3.0f),
+                    GetColor(235, 45, 45), alpha);
+            }
         }
         const int textX =
             centerX + slideOffset + (isSelected ? layout.Scale(16.0f) : 0);
@@ -996,6 +1060,7 @@ void TitleScene::DrawMenuItems(int centerX, int topY, float slideRate,
 
 void TitleScene::DrawOverlay()
 {
+    EnsureSelectionGraph();
     const UiDraw::Layout layout = UiDraw::GetLayout();
     const float scale = layout.scale;
     const int centerX = layout.screenWidth / 2;
@@ -1079,12 +1144,18 @@ void TitleScene::DrawOverlay()
     if (isTitleVisible && !useClassicTitle &&
         state_ != State::BattleTransition) {
         // ロゴの後ろだけを暗く落とし、明るいステージでも視認性を保つ。
-        SetDrawBlendMode(DX_BLENDMODE_ALPHA, 120);
-        DrawOvalAA(static_cast<float>(logoDrawX),
-                   static_cast<float>(logoDrawY),
-                   layout.Scale(logoWidth) * 0.56f,
-                   layout.Scale(logoWidth) * 0.30f, 40, GetColor(2, 3, 8),
-                   TRUE);
+        // 硬い楕円の輪郭が見えないよう、大きな薄い層から重ねて
+        // 中心ほど濃く、外へ滑らかに抜ける暗がりにする。
+        for (int layer = 0; layer < 7; ++layer) {
+            const float layerRate = static_cast<float>(layer) / 6.0f;
+            const float radiusScale = Lerp(1.30f, 0.88f, layerRate);
+            SetDrawBlendMode(DX_BLENDMODE_ALPHA, 17);
+            DrawOvalAA(static_cast<float>(logoDrawX),
+                       static_cast<float>(logoDrawY),
+                       layout.Scale(logoWidth) * 0.56f * radiusScale,
+                       layout.Scale(logoWidth) * 0.30f * radiusScale, 40,
+                       GetColor(2, 3, 8), TRUE);
+        }
         SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
     }
     if (isTitleVisible) {
