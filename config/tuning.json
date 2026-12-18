@@ -5029,12 +5029,36 @@
       "boss": ""
     },
     "resultImageFraming": {
-      "player": {"offsetX": 0.0, "offsetY": -0.7, "scale": 1.0},
-      "melee": {"offsetX": 0.0, "offsetY": -0.7, "scale": 1.0},
-      "shooter": {"offsetX": 0.0, "offsetY": -0.7, "scale": 1.0},
-      "heavy": {"offsetX": 0.0, "offsetY": -0.7, "scale": 1.0},
-      "shield": {"offsetX": 0.0, "offsetY": -0.7, "scale": 1.0},
-      "boss": {"offsetX": 0.0, "offsetY": -0.7, "scale": 1.0}
+      "player": {
+        "offsetX": 0.0,
+        "offsetY": -0.6,
+        "scale": 1.5
+      },
+      "melee": {
+        "offsetX": 0.0,
+        "offsetY": -0.7,
+        "scale": 1.0
+      },
+      "shooter": {
+        "offsetX": 0.0,
+        "offsetY": -0.7,
+        "scale": 1.0
+      },
+      "heavy": {
+        "offsetX": 0.0,
+        "offsetY": -0.7,
+        "scale": 1.0
+      },
+      "shield": {
+        "offsetX": 0.0,
+        "offsetY": -0.7,
+        "scale": 1.0
+      },
+      "boss": {
+        "offsetX": 0.0,
+        "offsetY": -0.7,
+        "scale": 1.0
+      }
     }
   },
   "title": {
