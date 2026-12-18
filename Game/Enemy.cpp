@@ -332,6 +332,26 @@ void Enemy::Update(float deltaTime,
                    const std::vector<std::unique_ptr<Enemy>>& neighbors,
                    const VECTOR& playerPosition, float playerCapsuleRadius)
 {
+    // 吹き飛びは状態によらず滑らせ、短く減衰させる。死亡直後の
+    // 滑りも含め、命中した手応えが体の動きで返るようにする。
+    if (VSize(knockbackVelocity_) > 0.01f) {
+        const float previousY = position_.y;
+        position_.x += knockbackVelocity_.x * deltaTime;
+        position_.z += knockbackVelocity_.z * deltaTime;
+        Arena::ResolveCollision(position_,
+                                CurrentStats().capsuleRadius + 0.1f);
+        if (!isAirborne_) {
+            const float groundHeight = Arena::SupportHeight(
+                position_.x, position_.z, previousY);
+            if (groundHeight <= previousY + 0.55f &&
+                groundHeight >= previousY - 0.9f) {
+                position_.y = groundHeight;
+            }
+        }
+        const float decay = std::exp(-7.0f * deltaTime);
+        knockbackVelocity_.x *= decay;
+        knockbackVelocity_.z *= decay;
+    }
     if (isDead_) {
         // 被弾フラッシュは死亡中も減らす。止めたままだと、倒した一撃の
         // 透明な球が死亡モーションの間ずっと残ってしまう。
@@ -1623,6 +1643,40 @@ bool Enemy::ApplyHit(float damage, float weakGain)
         Launch();
     }
     return false;
+}
+
+void Enemy::ApplyKnockback(const VECTOR& direction, float speed)
+{
+    if (speed <= 0.0f) {
+        return;
+    }
+    VECTOR horizontal = VGet(direction.x, 0.0f, direction.z);
+    const float length = VSize(horizontal);
+    if (length <= 0.001f) {
+        return;
+    }
+    horizontal = VScale(horizontal, 1.0f / length);
+    // 重い種類は動きにくく、ボスはほとんど動かない。攻撃の予備動作中は
+    // 判定の位置がずれないよう、さらに抑える。
+    float weightScale = 1.0f;
+    switch (type_) {
+    case EnemyType::Heavy: weightScale = 0.45f; break;
+    case EnemyType::Shield: weightScale = 0.65f; break;
+    case EnemyType::Boss: weightScale = 0.12f; break;
+    default: break;
+    }
+    if (attackAnimationTimer_ > 0.0f && !isDead_) {
+        weightScale *= 0.35f;
+    }
+    knockbackVelocity_.x += horizontal.x * speed * weightScale;
+    knockbackVelocity_.z += horizontal.z * speed * weightScale;
+    // 連打で際限なく加速しないよう上限を置く。
+    const float knockbackSpeed = VSize(knockbackVelocity_);
+    constexpr float kMaxKnockbackSpeed = 7.0f;
+    if (knockbackSpeed > kMaxKnockbackSpeed) {
+        knockbackVelocity_ =
+            VScale(knockbackVelocity_, kMaxKnockbackSpeed / knockbackSpeed);
+    }
 }
 
 bool Enemy::IsShieldBlocking(const VECTOR& fromPosition) const

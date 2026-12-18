@@ -1221,6 +1221,9 @@ void AudioManager::LoadEffects()
             originalHandle = LoadPcmAsSound(synthesized.pcm);
         }
         pool.handles[0] = originalHandle;
+        pool.baseFrequency = originalHandle != -1
+                                 ? GetFrequencySoundMem(originalHandle)
+                                 : 0;
         if (originalHandle == -1) {
             pool.voiceCount = 0;
             continue;
@@ -1336,7 +1339,8 @@ void AudioManager::ApplyMusicVolumes()
     }
 }
 
-void AudioManager::Play(SoundEffect effect, float volumeScale)
+void AudioManager::Play(SoundEffect effect, float volumeScale,
+                        float pitchScale)
 {
     if (!isInitialized_) {
         if (tuningConfig_ == nullptr) {
@@ -1390,6 +1394,13 @@ void AudioManager::Play(SoundEffect effect, float volumeScale)
     const float volume = pool.baseVolume * masterVolume_ * seVolume_ * configuredVolume *
                          std::clamp(volumeScale, 0.0f, 1.0f);
     ChangeVolumeSoundMem(ToDxLibVolume(volume), handle);
+    if (pool.baseFrequency > 0) {
+        // 前回のピッチが残らないよう、毎回基準から掛け直す。
+        SetFrequencySoundMem(
+            static_cast<int>(pool.baseFrequency *
+                             std::clamp(pitchScale, 0.5f, 2.0f)),
+            handle);
+    }
     // 前回の再生状態やループ指定が残っていても、必ず頭から1回だけ鳴らす。
     StopSoundMem(handle);
     PlaySoundMem(handle, DX_PLAYTYPE_BACK, TRUE);

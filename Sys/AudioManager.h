@@ -90,7 +90,9 @@ public:
     /// @brief 効果音を1回再生する。間隔制限に掛かった場合は鳴らさない。
     /// @param effect 効果音の種類。
     /// @param volumeScale 個別の音量倍率（0.0〜1.0）。
-    void Play(SoundEffect effect, float volumeScale = 1.0f);
+    /// @param pitchScale 再生ピッチ倍率。1.0が元の高さ。
+    void Play(SoundEffect effect, float volumeScale = 1.0f,
+              float pitchScale = 1.0f);
 
     /// @brief 希望する遅延を、BGM（152BPM）の16分音符グリッドへ寄せた
     ///        遅延へ量子化する。予兆音のテンポ同期に使う。
@@ -122,6 +124,7 @@ private:
         int voiceCount = 0;
         int nextVoiceIndex = 0;
         float baseVolume = 0.5f;
+        int baseFrequency = 0; ///< 元の再生周波数。ピッチ変更の基準。
         float minimumIntervalSeconds = 0.0f;
         float lastPlayedSeconds = -10.0f;
         float lastLoggedSeconds = -10.0f;

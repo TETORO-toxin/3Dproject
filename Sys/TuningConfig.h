@@ -77,7 +77,7 @@ struct PlayerTuning {
     AnimationTuning aim{"assets/models/mirai_Aim.mv1", 1.0f};
     AnimationTuning shoot{"", 0.35f};
     AnimationTuning coinThrow{"", 0.45f};
-    AnimationTuning reload{"", 1.35f};
+    AnimationTuning reload{"", 1.10f};
     AnimationTuning dash{"", 0.8f}; ///< 未設定時は移動へフォールバック。
     float moveSpeed = 9.6f;
     float aimingMoveSpeed = 8.6f;
@@ -192,8 +192,8 @@ struct GunTuning {
     TuningVector3 handOffset;
     TuningVector3 handRotationDegrees;
     int magazineCapacity = 6;
-    float reloadSeconds = 1.35f;
-    float fireIntervalSeconds = 0.12f;
+    float reloadSeconds = 1.10f;
+    float fireIntervalSeconds = 0.10f;
     float damage = 14.0f;
     float hipSpreadDegrees = 3.2f;
     float aimInitialSpreadDegrees = 1.6f;
@@ -250,11 +250,11 @@ struct CoinTuning {
     /// @brief 連鎖1枚ごとに増えるダメージ倍率の加算分。
     float chainDamageScalePerCoin = 0.35f;
     /// @brief アクティブリロードのバーが片道を進む時間（秒）。
-    float activeReloadSeconds = 0.90f;
+    float activeReloadSeconds = 0.80f;
     /// @brief アクティブリロードのジャストエリア中心（0.0〜1.0）。
     float activeReloadJustCenter = 0.72f;
     /// @brief アクティブリロードのジャストエリア半幅（0.0〜0.5）。
-    float activeReloadJustHalfWidth = 0.07f;
+    float activeReloadJustHalfWidth = 0.085f;
     /// @brief アクティブリロード失敗時に回復する枚数。
     int activeReloadFailRecovery = 1;
     /// @brief コインの前方初速（m/s）。小さいほど手前に留まる。
@@ -270,7 +270,7 @@ struct CoinTuning {
     /// @brief ジャスト判定になる垂直速度の絶対値上限（m/s）。
     float justVerticalSpeedThreshold = 1.2f;
     /// @brief ストックが1枚自動回復するまでの秒数。0で無効。
-    float autoRecoverySeconds = 2.5f;
+    float autoRecoverySeconds = 1.8f;
     /// @brief 空中コインを収めるため構え中に広げる画角（度）の上限。
     float autoZoomFieldOfViewDegrees = 10.0f;
     /// @brief 空中コインを収めるため構え中に引く距離（m）の上限。
@@ -577,6 +577,15 @@ struct GameplayTuning {
     int scorePerCombo = 100;
     float hitStopScale = 1.0f; ///< ヒットストップの長さ倍率。
     float shakeScale = 1.0f;   ///< 画面揺れの強さ倍率。
+    /// @brief 跳弾・ジャスト・撃破の返しの強さ倍率。
+    /// @details ヒットストップ、画面揺れ、画角の跳ね、火花と
+    ///          光の軌跡、命中音の上がり方へまとめて掛かる。
+    ///          1.0が従来の強さで、既定は一段だけ上。
+    float impactFeedbackScale = 1.25f;
+    /// @brief 命中で敵が吹き飛ぶ強さ倍率。0で吹き飛びなし。
+    float knockbackScale = 1.0f;
+    /// @brief 連続撃破として数える受付時間（秒）。
+    float killChainWindowSeconds = 2.5f;
     float shootTriggerThreshold = 0.9f; ///< R2／RTの発射しきい値。ほぼ全押しで発射。
     float footstepVibrationScale = 0.5f; ///< 材質別足音振動の強さ倍率。0で無効。
     float coinThrowVibrationScale = 1.0f; ///< コイン投げ振動の強さ倍率。0で無効。

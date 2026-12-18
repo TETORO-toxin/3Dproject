@@ -353,7 +353,7 @@ def default_config():
                 "aim": _animation("assets/models/mirai_Aim.mv1", 1.0),
                 "shoot": _animation("", 0.35),
                 "coinThrow": _animation("", 0.45),
-                "reload": _animation("", 1.35),
+                "reload": _animation("", 1.1),
                 "dash": _animation("", 0.8),
             },
         },
@@ -402,8 +402,8 @@ def default_config():
             "handOffset": _vec(),
             "handRotationDegrees": _vec(),
             "magazineCapacity": 6,
-            "reloadSeconds": 1.35,
-            "fireIntervalSeconds": 0.12,
+            "reloadSeconds": 1.1,
+            "fireIntervalSeconds": 0.1,
             "damage": 14.0,
             "hipSpreadDegrees": 3.2,
             "aimInitialSpreadDegrees": 1.6,
@@ -449,9 +449,9 @@ def default_config():
             "throwSpreadSpeed": 0.55,
             "throwRandomSpreadSpeed": 0.12,
             "chainDamageScalePerCoin": 0.35,
-            "activeReloadSeconds": 0.9,
+            "activeReloadSeconds": 0.8,
             "activeReloadJustCenter": 0.72,
-            "activeReloadJustHalfWidth": 0.07,
+            "activeReloadJustHalfWidth": 0.085,
             "activeReloadFailRecovery": 1,
             "forwardSpeed": 4.2,
             "upwardSpeed": 7.5,
@@ -459,7 +459,7 @@ def default_config():
             "timescale": 0.55,
             "aimSlowTimescaleScale": 0.55,
             "justVerticalSpeedThreshold": 1.2,
-            "autoRecoverySeconds": 2.5,
+            "autoRecoverySeconds": 1.8,
             "autoZoomFieldOfViewDegrees": 10.0,
             "autoZoomDistance": 1.2,
         },
@@ -574,6 +574,8 @@ def default_config():
             "enemyDamageScale": 1.0, "playerDamageScale": 1.0,
             "scorePerDefeat": 1000, "scorePerJust": 500,
             "scorePerCombo": 100, "hitStopScale": 1.0, "shakeScale": 1.0,
+            "impactFeedbackScale": 1.25, "knockbackScale": 1.0,
+            "killChainWindowSeconds": 2.5,
             "shootTriggerThreshold": 0.9, "footstepVibrationScale": 0.5,
             "coinThrowVibrationScale": 1.0,
             "triggerStiffness": 1.0, "vibrationEnabled": True,
@@ -2063,6 +2065,12 @@ class TunerApp:
                          ("gameplay", "hitStopScale"), 0, 3, 0.05)
         self._number_row(gameplay, "画面揺れ倍率",
                          ("gameplay", "shakeScale"), 0, 3, 0.05)
+        self._number_row(gameplay, "爽快感（跳弾・ジャスト・撃破の返し）",
+                         ("gameplay", "impactFeedbackScale"), 0, 3, 0.05)
+        self._number_row(gameplay, "敵の吹き飛びの強さ",
+                         ("gameplay", "knockbackScale"), 0, 3, 0.05)
+        self._number_row(gameplay, "連続撃破の受付時間（秒）",
+                         ("gameplay", "killChainWindowSeconds"), 0.5, 10, 0.1)
         self._number_row(gameplay, "射撃トリガーしきい値（R2／RT）",
                          ("gameplay", "shootTriggerThreshold"), 0.5, 1.0, 0.01)
         self._number_row(gameplay, "足音振動の強さ（材質別）",

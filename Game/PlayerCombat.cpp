@@ -548,14 +548,69 @@ void Player::ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
         damage *= GameParameters::kAirborneDamageMultiplier;
     }
     const bool wasKilled = enemy.ApplyHit(damage, weakGain);
+    // WEAKへ入った瞬間と、ボスが大ダウンへ入った瞬間を拾う。
+    // 音・吹き飛び・演出の段階分けで共用する。
+    const bool becameWeak = !wasKilled && !wasWeak && enemy.IsWeak();
+    const bool becameDown = !wasKilled && !wasDown && enemy.IsDown();
+    const bool isBoss = enemy.GetType() == EnemyType::Boss;
+    const float impactScale = std::clamp(
+        tuningConfig_->GetValues().gameplay.impactFeedbackScale, 0.0f,
+        3.0f);
+    // 連続撃破は受付時間内に倒し続けた数。2体目から追加スコアと
+    // スタイルが跳ね、表示と音程でも勢いが分かるようにする。
+    if (wasKilled) {
+        killChainCount_ = killChainTimer_ > 0.0f ? killChainCount_ + 1 : 1;
+        killChainTimer_ = std::clamp(
+            tuningConfig_->GetValues().gameplay.killChainWindowSeconds,
+            0.5f, 10.0f);
+        if (killChainCount_ >= 2) {
+            killChainBonusScore_ += (killChainCount_ - 1) * 250;
+        }
+    }
+    // 命中方向へ吹き飛ばす。跳弾・ジャスト・撃破ほど強く、
+    // 通常射撃は軽く押す程度に留める。
+    {
+        const float knockbackScale = std::clamp(
+            tuningConfig_->GetValues().gameplay.knockbackScale, 0.0f,
+            3.0f);
+        const float knockbackSpeed =
+            (becameDown ? 4.5f
+             : wasKilled ? (isJust ? 5.5f : isReflect ? 4.5f : 3.0f)
+             : becameWeak ? 3.5f
+             : isJust ? 3.0f
+             : isReflect ? 2.2f
+                         : 1.0f) *
+            knockbackScale;
+        enemy.ApplyKnockback(VSub(hitPosition, position_),
+                             knockbackSpeed);
+    }
     if (isReflect) {
         // 跳弾が敵へ届いた時点で数える。コインはこの前に消えているため、
         // 空中コインの有無から後追いで判定すると取りこぼす。
         ++ricochetHitCount_;
     }
     if (audioManager_ != nullptr) {
+        // 強い命中ほど音量と音程を上げる。連続撃破では倒すたびに
+        // 少しずつ高くなり、勢いが耳でも分かる。
+        const float stagePitch =
+            becameDown ? 1.18f
+            : wasKilled ? 1.10f
+            : becameWeak ? 1.12f
+            : isJust ? 1.08f
+            : isReflect ? 1.04f
+                        : 1.0f;
+        const float chainPitch =
+            wasKilled && killChainCount_ >= 2
+                ? 1.0f + 0.04f * std::min(killChainCount_ - 1, 5)
+                : 1.0f;
+        const float pitch = 1.0f + (stagePitch * chainPitch - 1.0f) *
+                                       std::min(impactScale, 1.5f);
         audioManager_->Play(wasKilled ? SoundEffect::EnemyKill
-                                      : SoundEffect::EnemyHit);
+                                      : SoundEffect::EnemyHit,
+                            wasKilled || becameDown || becameWeak ? 1.0f
+                            : isReflect || isJust ? 0.9f
+                                                  : 0.75f,
+                            pitch);
     }
     if (effectManager_ != nullptr) {
         effectManager_->Play(wasKilled ? EffectEvent::EnemyKill
@@ -585,6 +640,9 @@ void Player::ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
         if (wasAirborne) {
             stylePoints += 150.0f;
         }
+        if (killChainCount_ >= 2) {
+            stylePoints += 60.0f * static_cast<float>(killChainCount_ - 1);
+        }
     }
     AddStylePoints(stylePoints);
 
@@ -596,27 +654,29 @@ void Player::ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
     number.isJust = isJust;
     number.isKill = wasKilled;
 
-    // WEAKへ入った瞬間と、ボスが大ダウンへ入った瞬間を拾う。
-    // どちらも「攻めへ転じる合図」なので、通常命中とは色を変えて大きく出す。
-    const bool becameWeak = !wasKilled && !wasWeak && enemy.IsWeak();
-    const bool becameDown = !wasKilled && !wasDown && enemy.IsDown();
-    const bool isBoss = enemy.GetType() == EnemyType::Boss;
+    // WEAK・大ダウンは通常命中とは色を変えて大きく出す。
 
     // 命中方向へ火花を噴き出す。等方に散らすより、弾が貫いた向きが読める。
     VECTOR hitDirection = VSub(hitPosition, position_);
     hitDirection.y = std::abs(hitDirection.y) * 0.35f + 0.55f;
     const unsigned int sparkColor = isJust ? GetColor(255, 248, 205)
                                            : GetColor(255, 190, 90);
+    const auto scaledCount = [impactScale](int count) {
+        return std::max(
+            1, static_cast<int>(std::lround(
+                   static_cast<float>(count) *
+                   std::clamp(impactScale, 0.25f, 2.0f))));
+    };
     SpawnHitFlash(hitPosition, sparkColor,
                   wasKilled ? 1.05f : (isJust ? 0.90f : (isReflect ? 0.62f : 0.42f)),
                   wasKilled ? 0.16f : 0.11f,
                   wasKilled ? 10 : (isJust ? 9 : 6));
     SpawnDirectedParticles(hitPosition, sparkColor,
-                           wasKilled ? 26 : (isReflect ? 16 : 8),
+                           scaledCount(wasKilled ? 26 : (isReflect ? 16 : 8)),
                            wasKilled ? 8.5f : 6.0f, 0.055f,
                            ParticleKind::Streak, hitDirection, 0.85f);
     SpawnVfxParticles(hitPosition, sparkColor,
-                      wasKilled ? 30 : (isReflect ? 14 : 7),
+                      scaledCount(wasKilled ? 30 : (isReflect ? 14 : 7)),
                       wasKilled ? 6.0f : 3.8f, wasKilled ? 0.09f : 0.065f,
                       ParticleKind::Spark);
     if (isReflect && !wasKilled) {
@@ -631,15 +691,15 @@ void Player::ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
     if (wasKilled) {
         // 撃破は光の破片を上へ噴き上げ、暗い破片と二重の地面リングで締める。
         // 煙は視界を塞ぐため少量に抑え、薄く短くする。
-        SpawnDirectedParticles(hitPosition, GetColor(255, 226, 150), 18,
+        SpawnDirectedParticles(hitPosition, GetColor(255, 226, 150), scaledCount(18),
                                6.5f, 0.11f, ParticleKind::Shard,
                                VGet(hitDirection.x * 0.4f, 1.0f,
                                     hitDirection.z * 0.4f),
                                0.95f);
-        SpawnVfxParticles(hitPosition, GetColor(255, 240, 180), 16, 3.2f,
+        SpawnVfxParticles(hitPosition, GetColor(255, 240, 180), scaledCount(16), 3.2f,
                           0.12f, ParticleKind::Spark);
         SpawnVfxParticles(hitPosition, GetColor(70, 62, 58),
-                          isBoss ? 26 : 16, 5.0f, 0.09f,
+                          scaledCount(isBoss ? 26 : 16), 5.0f, 0.09f,
                           ParticleKind::Debris);
         SpawnVfxParticles(hitPosition, GetColor(96, 90, 88), 5, 0.9f,
                           0.24f, ParticleKind::Smoke);
@@ -661,7 +721,7 @@ void Player::ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
         SpawnHitFlash(chestPosition, breakColor, becameDown ? 1.7f : 1.25f,
                       0.18f, 12);
         SpawnDirectedParticles(chestPosition, breakColor,
-                               becameDown ? 30 : 22, 7.5f, 0.06f,
+                               scaledCount(becameDown ? 30 : 22), 7.5f, 0.06f,
                                ParticleKind::Streak, VGet(0.0f, 1.0f, 0.0f),
                                1.0f);
         SpawnDirectedParticles(chestPosition, GetColor(255, 250, 235), 12,
@@ -691,7 +751,7 @@ void Player::ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
     hitStopTimer_ = std::max(
         hitStopTimer_,
         std::min(0.14f,
-                 hitStopSeconds *
+                 hitStopSeconds * impactScale *
                      std::clamp(tuningConfig_->GetValues()
                                     .gameplay.hitStopScale,
                                 0.0f, 3.0f)));
@@ -709,15 +769,16 @@ void Player::ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
             (becameDown || wasKilled) ? 0.30f
             : (becameWeak || isJust) ? 0.24f
                                      : 0.16f;
-        camera_->AddShake(shakeAmount * shakeScale, shakeDuration);
+        camera_->AddShake(shakeAmount * shakeScale * impactScale,
+                          shakeDuration);
         // 大ダウンは引いて規模を見せ、WEAK・撃破・ジャストは寄せて弾けさせる。
         // 通常命中では画角を動かさず、狙いを崩さない。
         if (becameDown) {
-            camera_->AddFovPunch(0.045f * shakeScale);
+            camera_->AddFovPunch(0.045f * shakeScale * impactScale);
         } else if (becameWeak || (wasKilled && isReflect)) {
-            camera_->AddFovPunch(-0.028f * shakeScale);
+            camera_->AddFovPunch(-0.028f * shakeScale * impactScale);
         } else if (isJust) {
-            camera_->AddFovPunch(-0.016f * shakeScale);
+            camera_->AddFovPunch(-0.016f * shakeScale * impactScale);
         }
     }
 }
@@ -1048,8 +1109,11 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
 
         if (audioManager_ != nullptr) {
             audioManager_->Play(SoundEffect::CoinHit);
-            audioManager_->Play(isJust ? SoundEffect::JustShot
-                                       : SoundEffect::Reflect);
+            audioManager_->Play(
+                isJust ? SoundEffect::JustShot : SoundEffect::Reflect,
+                1.0f,
+                1.0f + 0.03f * static_cast<float>(
+                                   std::min(chainCount - 1, 4)));
         }
         if (effectManager_ != nullptr) {
             effectManager_->Play(EffectEvent::CoinHit, firstCoinPosition,
@@ -1061,10 +1125,16 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
         // プレイヤー→狙ったコイン→残りのコイン→敵へ、太い光のラインでつなぐ。
         const unsigned int chainColor =
             isJust ? GetColor(255, 246, 195) : GetColor(255, 205, 95);
+        const float impactScale = std::clamp(
+            tuningConfig_->GetValues().gameplay.impactFeedbackScale, 0.0f,
+            3.0f);
         const float chainWidth =
             (isJust ? 0.110f : 0.075f) *
-            (0.5f + 0.5f * std::min(GetVfxAmount(), 1.5f));
-        const float chainTracerSeconds = isJust ? 0.26f : 0.20f;
+            (0.5f + 0.5f * std::min(GetVfxAmount(), 1.5f)) *
+            std::clamp(impactScale, 0.5f, 1.6f);
+        const float chainTracerSeconds =
+            (isJust ? 0.26f : 0.20f) *
+            std::clamp(impactScale, 0.6f, 1.4f);
         AddTracer(muzzle, firstCoinPosition, GetColor(255, 225, 130),
                   chainTracerSeconds * 0.8f, chainWidth);
         for (int i = 0; i < chainCount; ++i) {
@@ -1144,8 +1214,10 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
                     const float shakeScale = std::clamp(
                         tuningConfig_->GetValues().gameplay.shakeScale, 0.0f,
                         3.0f);
-                    camera_->AddShake(0.22f * shakeScale, 0.34f);
-                    camera_->AddFovPunch(0.050f * shakeScale);
+                    camera_->AddShake(0.22f * shakeScale * impactScale,
+                                      0.34f);
+                    camera_->AddFovPunch(0.050f * shakeScale *
+                                         impactScale);
                 }
             }
             ApplyShotHit(*targetEnemy, targetPosition, damage, weakGain, true,
@@ -1161,7 +1233,8 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
                 const float shakeScale = std::clamp(
                     tuningConfig_->GetValues().gameplay.shakeScale, 0.0f, 3.0f);
                 camera_->AddShake(
-                    std::min(0.20f, 0.11f + 0.025f * chainCount) * shakeScale,
+                    std::min(0.20f, 0.11f + 0.025f * chainCount) *
+                        shakeScale * impactScale,
                     0.26f);
             }
         } else {
@@ -1369,6 +1442,12 @@ void Player::UpdateCombat(float rawDeltaTime,
         comboTimer_ -= rawDeltaTime;
         if (comboTimer_ <= 0.0f) {
             comboCount_ = 0;
+        }
+    }
+    if (killChainTimer_ > 0.0f) {
+        killChainTimer_ -= rawDeltaTime;
+        if (killChainTimer_ <= 0.0f) {
+            killChainCount_ = 0;
         }
     }
     if (styleDecayTimer_ > 0.0f) {
