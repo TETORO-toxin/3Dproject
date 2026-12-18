@@ -3684,7 +3684,7 @@
         "attackHitTimingRate": 0.45,
         "attackTrailEnabled": true,
         "attackTrailHasWeapon": false,
-        "attackTrailHand": "auto",
+        "attackTrailHand": "left",
         "attackTrailReachMeters": 0.35,
         "attackTrailWidthScale": 1.5,
         "attackTrailLifetimeSeconds": 0.4,
@@ -5438,7 +5438,7 @@
           "blendSeconds": 0.0,
           "playbackSpeed": 1.0,
           "loop": false,
-          "rootMotion": false,
+          "rootMotion": true,
           "rootMotionScale": 1.0,
           "rootMotionVertical": false
         },
