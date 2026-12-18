@@ -401,8 +401,9 @@ def default_config():
             "handBoneName": "",
             "handOffset": _vec(),
             "handRotationDegrees": _vec(),
+            "handFingertipAxis": _vec(),
             "autoFitToHand": True,
-            "targetLengthMeters": 0.21,
+            "targetLengthMeters": 0.18,
             "modelMuzzleAxis": {"x": 0.0, "y": 0.0, "z": 1.0},
             "modelUpAxis": {"x": 0.0, "y": 1.0, "z": 0.0},
             "gripAnchorRates": {"x": 0.5, "y": 0.35, "z": 0.18},
@@ -1613,7 +1614,7 @@ class TunerApp:
         return variable
 
 
-    def _scale_row(self, parent, label, path):
+    def _scale_row(self, parent, label, path, maximum=1.0):
         """モデルScale専用の対数スライダー行。
 
         既定値が0.024前後と小さいため、線形スライダーでは小さい側の
@@ -1621,7 +1622,7 @@ class TunerApp:
         細かく指定できるようにする。単位の大きいモデルでも十分小さく
         できるよう下限を従来の0.001から下げている。
         """
-        minimum, maximum = 0.00001, 1.0
+        minimum = 0.00001
         log_min = math.log10(minimum)
         log_span = math.log10(maximum) - log_min
         row = ttk.Frame(parent, style="Panel.TFrame")
@@ -3060,8 +3061,12 @@ class TunerApp:
             fit, "自動フィット（実寸・グリップ位置・銃口の向き）",
             ("gun", "autoFitToHand"))
         self._number_row(fit, "銃の全長（m）",
-                         ("gun", "targetLengthMeters"), 0.05, 0.6, 0.01)
-        self._number_row(fit, "大きさ倍率", ("gun", "scale"), 0.1, 3, 0.01)
+                         ("gun", "targetLengthMeters"), 0.01, 0.6, 0.005)
+        self._scale_row(fit, "大きさ倍率", ("gun", "scale"), maximum=3.0)
+        self._note(fit, "大きさ倍率は対数スライダーです"
+                        "（0.00001〜3.0、数値入力も可）。自動フィット中は"
+                        "全長へ掛かる倍率、切っている場合はそのままの"
+                        "表示スケールになります。")
         muzzle_axis = self.get_value(("gun", "modelMuzzleAxis")) or {}
         axis_label = {(0, 0, 1): "+Z", (0, 0, -1): "-Z",
                       (1, 0, 0): "+X", (-1, 0, 0): "-X",
@@ -3069,7 +3074,7 @@ class TunerApp:
             tuple(int(round(float(muzzle_axis.get(k, 0))))
                   for k in ("x", "y", "z")), "カスタム")
         self._note(fit, f"モデルで銃口が向いている軸: {axis_label}。"
-                        "選んだ軸が照準方向（手の先）へ一致するよう"
+                        "選んだ軸が指先の向きへ一致するよう"
                         "自動で回転します。向きが逆なら反対の軸を"
                         "押してください。")
         axis_row = ttk.Frame(fit, style="Panel.TFrame")
@@ -3090,6 +3095,30 @@ class TunerApp:
                 self.refresh_inspector()
             ttk.Button(axis_row, text=label,
                        command=apply_axis).pack(side=tk.LEFT, padx=1)
+        fingertip_axis = self.get_value(("gun", "handFingertipAxis")) or {}
+        fingertip_label = {(0, 0, 0): "自動（指ボーン）",
+                           (1, 0, 0): "+X", (-1, 0, 0): "-X",
+                           (0, 1, 0): "+Y", (0, -1, 0): "-Y",
+                           (0, 0, 1): "+Z", (0, 0, -1): "-Z"}.get(
+            tuple(int(round(float(fingertip_axis.get(k, 0))))
+                  for k in ("x", "y", "z")), "カスタム")
+        self._note(fit, f"指先方向の決め方: {fingertip_label}。"
+                        "銃口は構え・射撃・通常時のすべてで指先方向へ"
+                        "一致します。自動でずれる場合は、手ボーン空間で"
+                        "指先が向く軸を選んでください。")
+        fingertip_row = ttk.Frame(fit, style="Panel.TFrame")
+        fingertip_row.pack(fill=tk.X, pady=1)
+        for label, axis in (("指先 自動", (0, 0, 0)),
+                            ("指先 +X", (1, 0, 0)), ("指先 -X", (-1, 0, 0)),
+                            ("指先 +Y", (0, 1, 0)), ("指先 -Y", (0, -1, 0)),
+                            ("指先 +Z", (0, 0, 1)), ("指先 -Z", (0, 0, -1))):
+            def apply_fingertip(axis=axis):
+                for key, value in zip(("x", "y", "z"), axis):
+                    self.set_value(("gun", "handFingertipAxis", key),
+                                   float(value))
+                self.refresh_inspector()
+            ttk.Button(fingertip_row, text=label,
+                       command=apply_fingertip).pack(side=tk.LEFT, padx=1)
         self._vector_rows(
             fit, "グリップ位置（割合 X横 Y上下 Z前後、0=下端・後端）",
             ("gun", "gripAnchorRates"), 0, 1, 0.01)

@@ -561,6 +561,7 @@ private:
     ModelBounds::Bounds gunBounds_; ///< 銃モデルの実寸計測の結果。
     mutable int rightHandFrameIndex_ = -2; ///< -2は未探索、-1は見つからない。
     mutable int leftHandFrameIndex_ = -2;
+    mutable int rightFingerFrameIndex_ = -2; ///< 指先方向の基準にする指ボーン。
     mutable int headFrameIndex_ = -2;
     mutable int rightShoulderFrameIndex_ = -2;
     mutable std::string cachedHandBoneName_;

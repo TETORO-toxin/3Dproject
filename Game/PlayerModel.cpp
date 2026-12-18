@@ -3,6 +3,9 @@
 
 #include "Player.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include "../Sys/AssetManager.h"
 #include "../Sys/DebugLog.h"
 #include "../Sys/TuningConfig.h"
@@ -103,6 +106,46 @@ void Player::LoadModelAndAnimations(AssetManager& assetManager)
                   tuningConfig_->ResolveAssetPath(gunModelPath));
     // 向き・大きさ・グリップ位置の自動フィットに使う実寸。
     gunBounds_ = ModelBounds::Measure(gunModelHandle_);
+    if (gunBounds_.isValid && gunModelHandle_ != -1) {
+        // メッシュ範囲はフレーム変換を含まない。FBXの単位変換などで
+        // ルートフレームに100倍などが入っていると、描画される大きさと
+        // 測った実寸がその倍率だけずれて銃が巨大になる。回転のない
+        // 一様スケール＋平行移動だけなら範囲へ取り込んで一致させる。
+        const MATRIX root = MV1GetFrameLocalWorldMatrix(gunModelHandle_, 0);
+        const float scaleX = std::sqrt(root.m[0][0] * root.m[0][0] +
+                                       root.m[0][1] * root.m[0][1] +
+                                       root.m[0][2] * root.m[0][2]);
+        const float scaleY = std::sqrt(root.m[1][0] * root.m[1][0] +
+                                       root.m[1][1] * root.m[1][1] +
+                                       root.m[1][2] * root.m[1][2]);
+        const float scaleZ = std::sqrt(root.m[2][0] * root.m[2][0] +
+                                       root.m[2][1] * root.m[2][1] +
+                                       root.m[2][2] * root.m[2][2]);
+        const float frameScale = std::max({scaleX, scaleY, scaleZ});
+        const float offDiagonal =
+            std::max({std::abs(root.m[0][1]), std::abs(root.m[0][2]),
+                      std::abs(root.m[1][0]), std::abs(root.m[1][2]),
+                      std::abs(root.m[2][0]), std::abs(root.m[2][1])});
+        const bool uniformScale =
+            frameScale > 0.0001f && root.m[0][0] > 0.0f &&
+            root.m[1][1] > 0.0f && root.m[2][2] > 0.0f &&
+            std::abs(scaleX - frameScale) < frameScale * 0.05f &&
+            std::abs(scaleY - frameScale) < frameScale * 0.05f &&
+            std::abs(scaleZ - frameScale) < frameScale * 0.05f &&
+            offDiagonal < frameScale * 0.01f;
+        if (uniformScale &&
+            (std::abs(frameScale - 1.0f) > 0.001f ||
+             std::abs(root.m[3][0]) > 0.001f ||
+             std::abs(root.m[3][1]) > 0.001f ||
+             std::abs(root.m[3][2]) > 0.001f)) {
+            gunBounds_.minimum = VAdd(
+                VScale(gunBounds_.minimum, frameScale),
+                VGet(root.m[3][0], root.m[3][1], root.m[3][2]));
+            gunBounds_.maximum = VAdd(
+                VScale(gunBounds_.maximum, frameScale),
+                VGet(root.m[3][0], root.m[3][1], root.m[3][2]));
+        }
+    }
 
     // 後入れテクスチャ: エディタで付けた画像を、順にモデルの
     // テクスチャ枠へ差し替える。枠が無いモデルでは付けられないため

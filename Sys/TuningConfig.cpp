@@ -856,7 +856,7 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.gun.offset = ReadVector(gun, "offset", values.gun.offset, 5.0f);
     values.gun.rotationDegrees =
         ReadVector(gun, "rotationDegrees", values.gun.rotationDegrees, 360.0f);
-    values.gun.scale = ReadNumber(gun, "scale", values.gun.scale, 0.0001f, 10.0f);
+    values.gun.scale = ReadNumber(gun, "scale", values.gun.scale, 0.00001f, 10.0f);
     values.gun.muzzleOffset =
         ReadVector(gun, "muzzleOffset", values.gun.muzzleOffset, 5.0f);
     values.gun.attachToHand =
@@ -867,10 +867,12 @@ TuningValues ValuesFromJson(const JsonValue& root)
         ReadVector(gun, "handOffset", values.gun.handOffset, 5.0f);
     values.gun.handRotationDegrees = ReadVector(
         gun, "handRotationDegrees", values.gun.handRotationDegrees, 360.0f);
+    values.gun.handFingertipAxis = ReadVector(
+        gun, "handFingertipAxis", values.gun.handFingertipAxis, 1.0f);
     values.gun.autoFitToHand =
         ReadBool(gun, "autoFitToHand", values.gun.autoFitToHand);
     values.gun.targetLengthMeters = ReadNumber(
-        gun, "targetLengthMeters", values.gun.targetLengthMeters, 0.03f, 2.0f);
+        gun, "targetLengthMeters", values.gun.targetLengthMeters, 0.01f, 2.0f);
     values.gun.modelMuzzleAxis =
         ReadVector(gun, "modelMuzzleAxis", values.gun.modelMuzzleAxis, 1.0f);
     values.gun.modelUpAxis =
