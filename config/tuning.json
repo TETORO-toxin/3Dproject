@@ -3974,7 +3974,7 @@
       "y": 0.0,
       "z": 0.0
     },
-    "scale": 1.0,
+    "scale": 0.1,
     "muzzleOffset": {
       "x": 0.0,
       "y": 0.0,
@@ -3992,17 +3992,6 @@
       "y": 0.0,
       "z": 0.0
     },
-    "magazineCapacity": 6,
-    "reloadSeconds": 1.1,
-    "fireIntervalSeconds": 0.1,
-    "damage": 14.0,
-    "hipSpreadDegrees": 3.2,
-    "aimInitialSpreadDegrees": 1.6,
-    "aimMinimumSpreadDegrees": 0.12,
-    "spreadConvergencePerSecond": 2.8,
-    "spreadBloomPerShotDegrees": 0.55,
-    "moveSpreadDegrees": 1.4,
-    "recoilStrength": 1.5104166666666665,
     "autoFitToHand": true,
     "targetLengthMeters": 0.21,
     "modelMuzzleAxis": {
@@ -4019,7 +4008,18 @@
       "x": 0.5,
       "y": 0.35,
       "z": 0.18
-    }
+    },
+    "magazineCapacity": 6,
+    "reloadSeconds": 1.1,
+    "fireIntervalSeconds": 0.1,
+    "damage": 14.0,
+    "hipSpreadDegrees": 3.2,
+    "aimInitialSpreadDegrees": 1.6,
+    "aimMinimumSpreadDegrees": 0.12,
+    "spreadConvergencePerSecond": 2.8,
+    "spreadBloomPerShotDegrees": 0.55,
+    "moveSpreadDegrees": 1.4,
+    "recoilStrength": 1.5104166666666665
   },
   "camera": {
     "normalDistance": 9.5,
