@@ -3967,14 +3967,14 @@
     "offset": {
       "x": 0.0,
       "y": 0.0,
-      "z": 0.0
+      "z": 0.2
     },
     "rotationDegrees": {
       "x": 180,
       "y": 0.0,
       "z": 0.0
     },
-    "scale": 0.02,
+    "scale": 0.025,
     "muzzleOffset": {
       "x": 0.0,
       "y": 0.0,
@@ -4012,10 +4012,10 @@
     "gripAnchorRates": {
       "x": 0.5,
       "y": 0.35,
-      "z": 0.18
+      "z": 0.1
     },
-    "orientationYawOffsetDegrees": 0.0,
-    "orientationPitchOffsetDegrees": 0.0,
+    "orientationYawOffsetDegrees": 90.0,
+    "orientationPitchOffsetDegrees": -90.0,
     "orientationRollOffsetDegrees": 0.0,
     "magazineCapacity": 6,
     "reloadSeconds": 1.1,
