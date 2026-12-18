@@ -1427,8 +1427,11 @@ Player::GunTransform Player::GetGunTransform() const
         result.origin.y += gunTuning.offset.y;
         result.origin = VAdd(
             result.origin, VScale(baseForward, gunTuning.offset.z));
-        // 腰撃ちでは手の向きを一部だけ使い、構えでは照準方向へ寄せる。
-        const float handWeight = 0.45f * (1.0f - aimBlend_);
+        // 腰撃ちでは手の向きを一部だけ使い、構え・射撃では
+        // 銃口が照準方向（手の先）を向くよう手の向きを混ぜない。
+        const float handWeight = shootActionTimer_ > 0.0f
+                                     ? 0.0f
+                                     : 0.45f * (1.0f - aimBlend_);
         VECTOR aimForward = baseForward;
         if (camera_ != nullptr) {
             aimForward = NormalizeOr(camera_->GetAimDirection(), baseForward);
@@ -1520,6 +1523,96 @@ Player::GunTransform Player::GetGunTransform() const
             RotateAroundAxis(result.right, result.forward, roll);
         result.up = RotateAroundAxis(result.up, result.forward, roll);
     }
+
+    // モデル空間の銃口軸・上軸から、銃口が照準方向を向き上が
+    // 上を向く基底を作る。モデルの軸が違ってもここで吸収する。
+    const VECTOR muzzleAxis = NormalizeOr(
+        VGet(gunTuning.modelMuzzleAxis.x, gunTuning.modelMuzzleAxis.y,
+             gunTuning.modelMuzzleAxis.z),
+        VGet(0.0f, 0.0f, 1.0f));
+    VECTOR modelUp = VGet(gunTuning.modelUpAxis.x, gunTuning.modelUpAxis.y,
+                          gunTuning.modelUpAxis.z);
+    if (std::abs(VDot(NormalizeOr(modelUp, baseUp), muzzleAxis)) > 0.9f) {
+        modelUp = std::abs(muzzleAxis.y) < 0.9f ? baseUp
+                                                : VGet(1.0f, 0.0f, 0.0f);
+    }
+    // ex/ey/ez はモデル空間で右・上・前（銃口）に対応する単位ベクトル。
+    const VECTOR ez = muzzleAxis;
+    const VECTOR ex = NormalizeOr(VCross(modelUp, ez), VGet(1.0f, 0.0f, 0.0f));
+    const VECTOR ey = NormalizeOr(VCross(ez, ex), baseUp);
+    // ex/ey/ez はモデル空間で右・上・前（銃口）に対応する単位ベクトル。
+    const VECTOR ez = muzzleAxis;
+    const VECTOR ex = NormalizeOr(VCross(modelUp, ez), VGet(1.0f, 0.0f, 0.0f));
+    const VECTOR ey = NormalizeOr(VCross(ez, ex), baseUp);
+    const auto modelAxisToWorld = [&result](const VECTOR& axis) {
+        // モデル軸ベクトルを右・上・前成分へ分解してワールドへ写す。
+        return NormalizeOr(
+            VAdd(VAdd(VScale(result.right, axis.x),
+                      VScale(result.up, axis.y)),
+                 VScale(result.forward, axis.z)),
+            result.forward);
+    };
+    // ex/ey/ez の成分は「モデル軸が右・上・前のどれだけか」ではなく
+    // 基底そのものなので、モデルX軸の行き先は基底のX成分を集める。
+    result.modelAxisX = NormalizeOr(
+        VAdd(VAdd(VScale(result.right, ex.x), VScale(result.up, ey.x)),
+             VScale(result.forward, ez.x)),
+        result.right);
+    result.modelAxisY = NormalizeOr(
+        VAdd(VAdd(VScale(result.right, ex.y), VScale(result.up, ey.y)),
+             VScale(result.forward, ez.y)),
+        result.up);
+    result.modelAxisZ = NormalizeOr(
+        VAdd(VAdd(VScale(result.right, ex.z), VScale(result.up, ey.z)),
+             VScale(result.forward, ez.z)),
+        result.forward);
+
+    result.scale = std::max(0.0001f, gunTuning.scale);
+    if (gunBounds_.isValid) {
+        // 範囲の8頂点を右・上・前（銃口）軸へ射影して実寸を測る。
+        float minSide = 1.0e9f, maxSide = -1.0e9f;
+        float minUp = 1.0e9f, maxUp = -1.0e9f;
+        float minForward = 1.0e9f, maxForward = -1.0e9f;
+        for (int corner = 0; corner < 8; ++corner) {
+            const VECTOR point = VGet(
+                (corner & 1) ? gunBounds_.maximum.x : gunBounds_.minimum.x,
+                (corner & 2) ? gunBounds_.maximum.y : gunBounds_.minimum.y,
+                (corner & 4) ? gunBounds_.maximum.z : gunBounds_.minimum.z);
+            const float side = VDot(point, ex);
+            const float upValue = VDot(point, ey);
+            const float forwardValue = VDot(point, ez);
+            minSide = std::min(minSide, side);
+            maxSide = std::max(maxSide, side);
+            minUp = std::min(minUp, upValue);
+            maxUp = std::max(maxUp, upValue);
+            minForward = std::min(minForward, forwardValue);
+            maxForward = std::max(maxForward, forwardValue);
+        }
+        const float length = std::max(0.0001f, maxForward - minForward);
+        const float height = std::max(0.0001f, maxUp - minUp);
+        if (gunTuning.autoFitToHand) {
+            // 全長が目標メートルになるスケールへ、倍率を掛ける。
+            result.scale = std::clamp(
+                gunTuning.targetLengthMeters / length *
+                    std::max(0.01f, gunTuning.scale),
+                0.00001f, 100.0f);
+        }
+        const float anchorSide = minSide + (maxSide - minSide) *
+            std::clamp(gunTuning.gripAnchorRates.x, 0.0f, 1.0f);
+        const float anchorUp = minUp + height *
+            std::clamp(gunTuning.gripAnchorRates.y, 0.0f, 1.0f);
+        const float anchorForward = minForward + length *
+            std::clamp(gunTuning.gripAnchorRates.z, 0.0f, 1.0f);
+        // 右・上・前成分からモデル空間のグリップ点へ戻す。
+        result.modelAnchor = VAdd(
+            VAdd(VScale(ex, anchorSide), VScale(ey, anchorUp)),
+            VScale(ez, anchorForward));
+        result.muzzleForwardDistance =
+            std::max(0.0f, (maxForward - anchorForward) * result.scale);
+        // 銃口の高さは上端付近（照星の下）として見積もる。
+        result.muzzleUpDistance =
+            (minUp + height * 0.85f - anchorUp) * result.scale;
+    }
     return result;
 }
 
@@ -1528,9 +1621,8 @@ VECTOR Player::GetMuzzlePosition() const
     const GunTuning& gunTuning = tuningConfig_->GetValues().gun;
     const GunTransform gun = GetGunTransform();
     VECTOR muzzle = gun.origin;
-    muzzle = VAdd(muzzle,
-                  VScale(gun.forward, 0.40f * gunTuning.scale));
-    muzzle = VAdd(muzzle, VScale(gun.up, 0.01f * gunTuning.scale));
+    muzzle = VAdd(muzzle, VScale(gun.forward, gun.muzzleForwardDistance));
+    muzzle = VAdd(muzzle, VScale(gun.up, gun.muzzleUpDistance));
     muzzle = VAdd(muzzle, VScale(gun.right, gunTuning.muzzleOffset.x));
     muzzle = VAdd(muzzle, VScale(gun.up, gunTuning.muzzleOffset.y));
     muzzle = VAdd(muzzle,
@@ -1560,18 +1652,27 @@ void Player::DrawCombatEffects(bool isMonochrome) const
     if (gunModelHandle_ != -1) {
         // 設定モデルが読めた場合はそちらを描く。失敗時は下のコード描画になる。
         MATRIX gunMatrix = MGetIdent();
-        gunMatrix.m[0][0] = right.x * gunTuning.scale;
-        gunMatrix.m[0][1] = right.y * gunTuning.scale;
-        gunMatrix.m[0][2] = right.z * gunTuning.scale;
-        gunMatrix.m[1][0] = up.x * gunTuning.scale;
-        gunMatrix.m[1][1] = up.y * gunTuning.scale;
-        gunMatrix.m[1][2] = up.z * gunTuning.scale;
-        gunMatrix.m[2][0] = forward.x * gunTuning.scale;
-        gunMatrix.m[2][1] = forward.y * gunTuning.scale;
-        gunMatrix.m[2][2] = forward.z * gunTuning.scale;
-        gunMatrix.m[3][0] = gunOrigin.x;
-        gunMatrix.m[3][1] = gunOrigin.y;
-        gunMatrix.m[3][2] = gunOrigin.z;
+        const float gunScale = gunTransform.scale;
+        gunMatrix.m[0][0] = gunTransform.modelAxisX.x * gunScale;
+        gunMatrix.m[0][1] = gunTransform.modelAxisX.y * gunScale;
+        gunMatrix.m[0][2] = gunTransform.modelAxisX.z * gunScale;
+        gunMatrix.m[1][0] = gunTransform.modelAxisY.x * gunScale;
+        gunMatrix.m[1][1] = gunTransform.modelAxisY.y * gunScale;
+        gunMatrix.m[1][2] = gunTransform.modelAxisY.z * gunScale;
+        gunMatrix.m[2][0] = gunTransform.modelAxisZ.x * gunScale;
+        gunMatrix.m[2][1] = gunTransform.modelAxisZ.y * gunScale;
+        gunMatrix.m[2][2] = gunTransform.modelAxisZ.z * gunScale;
+        // グリップ基準点が手の位置（origin）へ来るよう平行移動する。
+        const VECTOR anchorWorld = VAdd(
+            VAdd(VScale(gunTransform.modelAxisX,
+                        gunTransform.modelAnchor.x * gunScale),
+                 VScale(gunTransform.modelAxisY,
+                        gunTransform.modelAnchor.y * gunScale)),
+            VScale(gunTransform.modelAxisZ,
+                   gunTransform.modelAnchor.z * gunScale));
+        gunMatrix.m[3][0] = gunOrigin.x - anchorWorld.x;
+        gunMatrix.m[3][1] = gunOrigin.y - anchorWorld.y;
+        gunMatrix.m[3][2] = gunOrigin.z - anchorWorld.z;
         MV1SetMatrix(gunModelHandle_, gunMatrix);
         SceneLighting::ApplyModelShadowFloor(gunModelHandle_,
                                              tuningConfig_->GetValues());
