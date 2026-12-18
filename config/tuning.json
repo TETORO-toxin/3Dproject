@@ -5017,7 +5017,7 @@
     },
     "keyIconHeightScale": 1.0,
     "resultImages": {
-      "player": "",
+      "player": "assets/ui/result/player_Character.png",
       "melee": "",
       "shooter": "",
       "heavy": "",
