@@ -2163,7 +2163,9 @@ class TunerApp:
         arm = self._section(parent, "構え・射撃の腕の向き")
         self._note(arm, "構え用と射撃用は別々に調整できます。"
                         "射撃モーション中は射撃用の数値へ"
-                        "滑らかに切り替わります。")
+                        "滑らかに切り替わります。"
+                        "腕と銃はカメラへ追従せず、手の向きで決まります。"
+                        "レティクルとのずれはここの補正で合わせてください。")
         ttk.Label(arm, text="構え用").pack(anchor=tk.W, pady=(4, 0))
         self._number_row(arm, "正面補正（度）",
                          ("player", "aimUpperYawOffsetDegrees"),
@@ -2178,12 +2180,6 @@ class TunerApp:
         self._number_row(arm, "上下補正（度）",
                          ("player", "shootUpperPitchOffsetDegrees"),
                          -90.0, 90.0, 1.0)
-        ttk.Label(arm, text="共通").pack(anchor=tk.W, pady=(4, 0))
-        self._number_row(arm, "上下追従",
-                         ("player", "aimUpperPitchScale"), 0.0, 1.0, 0.05)
-        self._number_row(arm, "ねじれ上限（度）",
-                         ("player", "aimUpperTwistLimitDegrees"),
-                         0.0, 90.0, 1.0)
         ttk.Label(arm, text="共通アームスペース").pack(
             anchor=tk.W, pady=(4, 0))
         self._note(arm, "構え・射撃の両方で両腕の付け根を同じだけ"
