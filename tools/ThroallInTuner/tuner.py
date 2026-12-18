@@ -562,6 +562,8 @@ def default_config():
         "ui": _ui_defaults(),
         "title": {
             "useClassicTitle": False, "accentLightStrength": 1.0,
+            "showSubtitle": True,
+            "subtitleText": "投げた運命を、撃ち抜け。",
             "logoPath": "", "selectionImagePath": "",
             "logoOffsetX": 0.0, "logoOffsetY": 0.0,
             "logoScale": 1.0, "logoOpacity": 1.0,
@@ -3715,6 +3717,22 @@ class TunerApp:
         combo.bind("<<ComboboxSelected>>", on_selected)
         return combo
 
+    def _text_row(self, parent, label, path):
+        row = ttk.Frame(parent, style="Panel.TFrame")
+        row.pack(fill=tk.X, pady=1)
+        ttk.Label(row, text=label, width=24).pack(side=tk.LEFT)
+        variable = tk.StringVar(value=str(self.get_value(path)))
+        entry = ttk.Entry(row, textvariable=variable)
+        entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4)
+
+        def commit(_event=None):
+            if variable.get() != str(self.get_value(path)):
+                self.set_value(path, variable.get())
+
+        entry.bind("<Return>", commit)
+        entry.bind("<FocusOut>", commit)
+        return variable
+
     def _checkbox_row(self, parent, label, path):
         variable = tk.BooleanVar(value=bool(self.get_value(path)))
         ttk.Checkbutton(
@@ -3739,6 +3757,14 @@ class TunerApp:
                             "実行中のタイトルへそのまま反映されます。")
         self._number_row(display, "差し色の光の強さ",
                          ("title", "accentLightStrength"), 0, 2, 0.05)
+        self._checkbox_row(display, "ロゴ下のサブタイトルを表示",
+                           ("title", "showSubtitle"))
+        self._text_row(display, "サブタイトルの文言",
+                       ("title", "subtitleText"))
+        self._note(display, "チェックを外すか文言を空欄にすると、"
+                            "ロゴ下のサブタイトルは表示されません。"
+                            "文言は入力欄から離れるかEnterで保存され、"
+                            "実行中のタイトルへそのまま反映されます。")
         logo = self._section(parent, "ロゴ")
         self._path_row(logo, "ロゴ画像（空欄で埋め込みロゴ）",
                        ("title", "logoPath"),

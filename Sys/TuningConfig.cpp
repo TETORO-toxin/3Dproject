@@ -1452,6 +1452,10 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.title.accentLightStrength = ReadNumber(
         title, "accentLightStrength", values.title.accentLightStrength,
         0.0f, 2.0f);
+    values.title.showSubtitle =
+        ReadBool(title, "showSubtitle", values.title.showSubtitle);
+    values.title.subtitleText =
+        ReadString(title, "subtitleText", values.title.subtitleText);
     values.title.logoPath = ReadString(title, "logoPath", values.title.logoPath);
     values.title.selectionImagePath = ReadString(
         title, "selectionImagePath", values.title.selectionImagePath);

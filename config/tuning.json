@@ -5177,6 +5177,8 @@
   "title": {
     "useClassicTitle": false,
     "accentLightStrength": 1.0,
+    "showSubtitle": true,
+    "subtitleText": "投げた運命を、撃ち抜け。",
     "logoPath": "",
     "selectionImagePath": "",
     "logoOffsetX": 0.0,
