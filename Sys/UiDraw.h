@@ -1026,7 +1026,8 @@ inline bool DrawKeyIcon(const TuningConfig* tuningConfig, int device,
 
 /// @brief リザルト画面の画像を枠いっぱいに切り取って描く。
 /// @details 未設定・読込失敗ならfalseを返し、呼び出し側が
-///          プレースホルダを描く。縦横比は保ち、はみ出す側を切る。
+///          プレースホルダを描く。縦横比は保ち、表示位置と拡大率に
+///          従ってはみ出す側を切る。
 inline bool DrawResultImage(const TuningConfig* tuningConfig,
                             const char* imageId, int x, int y, int width,
                             int height, int alpha)
@@ -1060,28 +1061,56 @@ inline bool DrawResultImage(const TuningConfig* tuningConfig,
     if (graph.handle == -1) {
         return false;
     }
-    // 枠と画像の縦横比を比べ、はみ出す側の中央を切り取る。
-    int sourceX = 0;
-    int sourceY = 0;
-    int sourceWidth = graph.width;
-    int sourceHeight = graph.height;
+    // 枠と画像の縦横比を比べ、はみ出す側を切り取る。切り取る中心は
+    // エディタの表示位置で決め、既定は顔や上半身が写るよう上寄せにする。
+    ResultImageFraming framing;
+    const auto& framingMap =
+        tuningConfig->GetValues().ui.resultImageFraming;
+    if (const auto foundFraming = framingMap.find(imageId);
+        foundFraming != framingMap.end()) {
+        framing = foundFraming->second;
+    }
+    const float offsetX = std::clamp(framing.offsetX, -1.0f, 1.0f);
+    const float offsetY = std::clamp(framing.offsetY, -1.0f, 1.0f);
+    const float zoom = std::clamp(framing.scale, 0.25f, 4.0f);
     const float frameRate =
         static_cast<float>(width) / static_cast<float>(height);
     const float imageRate = static_cast<float>(graph.width) /
                             static_cast<float>(graph.height);
+    float cropWidth = static_cast<float>(graph.width);
+    float cropHeight = static_cast<float>(graph.height);
     if (imageRate > frameRate) {
-        sourceWidth = std::max(
-            1, static_cast<int>(graph.height * frameRate + 0.5f));
-        sourceX = (graph.width - sourceWidth) / 2;
+        cropWidth = graph.height * frameRate;
     } else {
-        sourceHeight = std::max(
-            1, static_cast<int>(graph.width / frameRate + 0.5f));
-        sourceY = (graph.height - sourceHeight) / 2;
+        cropHeight = graph.width / frameRate;
     }
-    int left = x;
-    int top = y;
-    int right = x + width;
-    int bottom = y + height;
+    cropWidth /= zoom;
+    cropHeight /= zoom;
+    // 拡大率が1未満で切り取り範囲が画像を超える場合は、その側は
+    // 画像全体を使い、描画先を縮めて余った側に枠の背景が見える
+    // ようにする（全体が入る）。
+    const int sourceWidth = std::clamp(
+        static_cast<int>(cropWidth + 0.5f), 1, graph.width);
+    const int sourceHeight = std::clamp(
+        static_cast<int>(cropHeight + 0.5f), 1, graph.height);
+    const float centerX = (0.5f + 0.5f * offsetX) * graph.width;
+    const float centerY = (0.5f + 0.5f * offsetY) * graph.height;
+    const int sourceX = std::clamp(
+        static_cast<int>(centerX - sourceWidth * 0.5f + 0.5f), 0,
+        graph.width - sourceWidth);
+    const int sourceY = std::clamp(
+        static_cast<int>(centerY - sourceHeight * 0.5f + 0.5f), 0,
+        graph.height - sourceHeight);
+    const int drawWidth = std::clamp(
+        static_cast<int>(sourceWidth * width / cropWidth + 0.5f), 1,
+        width);
+    const int drawHeight = std::clamp(
+        static_cast<int>(sourceHeight * height / cropHeight + 0.5f), 1,
+        height);
+    int left = x + (width - drawWidth) / 2;
+    int top = y + (height - drawHeight) / 2;
+    int right = left + drawWidth;
+    int bottom = top + drawHeight;
     detail::TransformPoint(left, top);
     detail::TransformPoint(right, bottom);
     detail::SetAlpha(detail::TransformAlpha(alpha));

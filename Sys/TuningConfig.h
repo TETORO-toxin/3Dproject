@@ -484,6 +484,16 @@ struct FontGroupTuning {
     bool hasShadow = true;
 };
 
+/// @brief リザルト画像1枚分の枠内表示位置。
+/// @details offsetX／offsetYは切り取る中心の位置で、-1が左端／上端、
+///          0が中央、1が右端／下端。既定は顔や上半身が写るよう上寄せ。
+///          scaleは1で枠いっぱい、大きいほど拡大、小さいほど全体が入る。
+struct ResultImageFraming {
+    float offsetX = 0.0f;
+    float offsetY = -0.7f;
+    float scale = 1.0f;
+};
+
 /// @brief UI全体の設定。既定値は現在のUIと一致する。
 struct UiTuning {
     float fontScale = 1.0f;
@@ -501,6 +511,8 @@ struct UiTuning {
     /// リザルト画面の画像。player／melee／shooter／heavy／shield／boss
     /// からassets配下の相対パスへの対応。空欄ならプレースホルダ表示。
     std::map<std::string, std::string> resultImagePaths;
+    /// リザルト画像ごとの枠内表示位置。未設定の画像は既定値を使う。
+    std::map<std::string, ResultImageFraming> resultImageFraming;
     FontGroupTuning headingFont;
     FontGroupTuning hudFont;
     FontGroupTuning numbersFont;

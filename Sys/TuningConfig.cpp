@@ -1299,6 +1299,27 @@ TuningValues ValuesFromJson(const JsonValue& root)
             }
         }
     }
+    if (const JsonValue* framing = FindChild(ui, "resultImageFraming");
+        framing != nullptr &&
+        framing->type == JsonValue::Type::Object) {
+        values.ui.resultImageFraming.clear();
+        for (const auto& [imageId, imageFraming] : framing->object) {
+            if (imageFraming.type != JsonValue::Type::Object) {
+                continue;
+            }
+            ResultImageFraming valuesForImage;
+            valuesForImage.offsetX = ReadNumber(
+                &imageFraming, "offsetX", valuesForImage.offsetX,
+                -1.0f, 1.0f);
+            valuesForImage.offsetY = ReadNumber(
+                &imageFraming, "offsetY", valuesForImage.offsetY,
+                -1.0f, 1.0f);
+            valuesForImage.scale = ReadNumber(
+                &imageFraming, "scale", valuesForImage.scale,
+                0.25f, 4.0f);
+            values.ui.resultImageFraming[imageId] = valuesForImage;
+        }
+    }
     const auto readFontGroup = [&ui](const char* key,
                                      FontGroupTuning& group) {
         const JsonValue* child = FindChild(ui, key);
