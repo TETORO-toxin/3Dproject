@@ -678,6 +678,10 @@ KEY_ICON_KEYS = (
     ("psL1", "PS5 L1"), ("psR1", "PS5 R1"),
     ("psL1R1", "PS5 L1／R1"), ("psL2", "PS5 L2"),
     ("psR2", "PS5 R2"), ("psL3", "PS5 L3"), ("psR3", "PS5 R3"),
+    ("psLeftStick", "PS5 左スティック"),
+    ("psRightStick", "PS5 右スティック"),
+    ("psCircleOptions", "PS5 ○／Options"),
+    ("psCircleL3", "PS5 ○／L3"), ("psTriangleR3", "PS5 △／R3"),
     ("psOptions", "PS5 Options"), ("psCreate", "PS5 Create"),
     ("psDpad", "PS5 十字キー"),
     ("psDpadLeftRight", "PS5 十字キー ←→"),
@@ -692,6 +696,7 @@ KEY_ICON_KEYS = (
     ("mouseTabClick", "マウス タブをクリック"),
     ("mouseRightClick", "マウス 右クリック"),
     ("mouseHover", "マウス ホバー"), ("mouseWheel", "マウス ホイール"),
+    ("mouseMove", "マウス 移動"),
 )
 
 
