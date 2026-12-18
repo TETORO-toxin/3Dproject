@@ -61,6 +61,9 @@ void GameApplication::FollowFullscreenMonitor()
     // UI・レティクル・カメラは描画先サイズから毎回求めるため、
     // 解像度とアスペクト比の変更にそのまま追従する。
     SetGraphMode(width, height, 32);
+    // 表示モードの変更で垂直同期待ちが戻っても、フレームレートが
+    // 移動先モニターのリフレッシュレートに引かれないようにする。
+    SetWaitVSyncFlag(FALSE);
     SetWindowPos(windowHandle, HWND_TOP, monitorRect.left, monitorRect.top,
                  width, height, SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
     SetDrawScreen(DX_SCREEN_BACK);

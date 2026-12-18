@@ -122,6 +122,14 @@ bool InitializeDxLib(bool isModelPreview = false,
         ChangeWindowMode(TRUE);
         SetGraphMode(display.width, display.height, 32);
     }
+    // フレームレートはFrameLimiterが60fpsでそろえる。垂直同期を
+    // 待つと、ScreenFlipの待ち時間がモニターのリフレッシュレート
+    // （60Hz/120Hz/144Hz等）で変わり、二重待ちで間隔が乱れるため
+    // 待たない。枠なしウィンドウ表示ではWindowsの合成が表示を
+    // そろえるため、画面の裂けも出にくい。
+    if (!isModelPreview) {
+        SetWaitVSyncFlag(FALSE);
+    }
     // EffekseerとピクセルシェーダーのためDirect3D 11を使う。
     SetUseDirect3DVersion(DX_DIRECT3D_11);
     if (DxLib_Init() == -1) {
