@@ -17,7 +17,7 @@
     "aimUpperPitchOffsetDegrees": 0.0,
     "aimUpperPitchScale": 0.55,
     "aimUpperTwistLimitDegrees": 60.0,
-    "shootUpperYawOffsetDegrees": 25.0,
+    "shootUpperYawOffsetDegrees": 0.0,
     "shootUpperPitchOffsetDegrees": 0.0,
     "armSpaceOffset": {
       "x": 0.0,
@@ -3959,14 +3959,14 @@
     }
   },
   "gun": {
-    "modelPath": "assets/models/revolver_type零/revolver_type零.mv1",
-    "modelSourcePath": "assets/models/imported/revolver_type零/revolver_type零.fbx",
+    "modelPath": "assets/models/imported/snub-nose-revolver/snub-nose-revolver.mv1",
+    "modelSourcePath": "assets/models/imported/snub-nose-revolver/snub-nose-revolver.glb",
     "texturePaths": [
       "assets/models/imported/gun_textures/revolver_B.png"
     ],
     "offset": {
       "x": 0.0,
-      "y": 0.0,
+      "y": -0.2,
       "z": 0.0
     },
     "rotationDegrees": {
@@ -3974,7 +3974,7 @@
       "y": 0.0,
       "z": 0.0
     },
-    "scale": 0.01,
+    "scale": 0.02,
     "muzzleOffset": {
       "x": 0.0,
       "y": 0.0,
