@@ -78,16 +78,29 @@ void Draw(const Enemy& enemy, bool isLockedOn)
 
     if (enemy.GetType() == EnemyType::Boss) {
         // ボスのHP等は画面上部のバーへ集約し、頭上は攻撃予告だけ残す。
-        if (enemy.IsAttacking()) {
+        if (enemy.IsAttacking() && enemy.GetTelegraphStrength() > 0.01f) {
             const float bossPulse =
                 0.5f + 0.5f *
                            std::sin(static_cast<float>(GetNowCount()) *
                                     0.012f);
+            const float progress =
+                std::clamp(enemy.GetAttackWindupProgress(), 0.0f, 1.0f);
+            const int markerY =
+                std::max(layout.Scale(18.0f), centerY);
             UiDraw::DrawWarningMarker(
-                centerX, std::max(layout.Scale(16.0f), centerY),
-                layout.Scale(15.0f) +
+                centerX, markerY,
+                layout.Scale(15.0f + 9.0f * progress) +
                     static_cast<int>(3.0f * bossPulse * scale),
                 200 + static_cast<int>(55.0f * bossPulse));
+            // 判定までの進み具合をバーでも示し、避ける／ジャストを
+            // 狙う判断の材料にする。
+            const int gaugeWidth = layout.Scale(72.0f);
+            UiDraw::DrawGauge(centerX - gaugeWidth / 2,
+                              markerY + layout.Scale(24.0f), gaugeWidth,
+                              layout.Scale(6.0f), progress,
+                              progress > 0.82f ? GetColor(255, 240, 220)
+                                               : UiDraw::ColorRed(),
+                              245, 4);
         }
         return;
     }
@@ -139,13 +152,24 @@ void Draw(const Enemy& enemy, bool isLockedOn)
 
     // 上段は役割ラベル、WEAK中は状態表示を優先する。
     if (enemy.IsDown()) {
-        UiDraw::DrawText(barX, labelY, "DOWN!", UiDraw::ColorGold(),
-                         UiDraw::FontRole::Caption, scale,
-                         190 + static_cast<int>(65.0f * pulse));
+        // 残り秒数と追撃の合図を並べ、今攻めるべき状態だと伝える。
+        UiDraw::DrawTextFormat(barX, labelY, UiDraw::ColorGold(),
+                               UiDraw::FontRole::Caption, scale,
+                               190 + static_cast<int>(65.0f * pulse),
+                               UiDraw::TextAlign::Left, "DOWN! %.1f",
+                               enemy.GetDownTimer());
+        UiDraw::DrawText(panelX + panelWidth - padding, labelY, "追撃",
+                         UiDraw::ColorGold(), UiDraw::FontRole::Caption,
+                         scale, 190 + static_cast<int>(65.0f * pulse),
+                         UiDraw::TextAlign::Right);
     } else if (isWeak) {
         UiDraw::DrawText(barX, labelY, "WEAK!", UiDraw::ColorMagenta(),
                          UiDraw::FontRole::Caption, scale,
                          190 + static_cast<int>(65.0f * pulse));
+        UiDraw::DrawText(panelX + panelWidth - padding, labelY, "追撃",
+                         UiDraw::ColorMagenta(), UiDraw::FontRole::Caption,
+                         scale, 190 + static_cast<int>(65.0f * pulse),
+                         UiDraw::TextAlign::Right);
     } else if (const char* label = TypeLabel(enemy.GetType())) {
         UiDraw::DrawText(barX, labelY, label, UiDraw::ColorMuted(),
                          UiDraw::FontRole::Caption, scale, 220);
@@ -176,12 +200,23 @@ void Draw(const Enemy& enemy, bool isLockedOn)
                                 static_cast<int>(150.0f * hitFlashRate));
     }
 
-    // WEAKゲージ。満タンに近づくほどマゼンタへ寄せ、打ち上げの合図にする。
+    // WEAKゲージ。満タンに近づくほどマゼンタへ寄せて太くし、
+    // 打ち上げが近いことを蓄積の見た目で伝える。大ダウン中は
+    // 同じ場所を残り時間ゲージへ切り替え、終わり際が分かる。
     const float weakRate = std::clamp(enemy.GetWeakGauge() / 100.0f, 0.0f, 1.0f);
+    const bool isDown = enemy.IsDown();
     const unsigned int weakColor =
-        isWeak || weakRate >= 0.8f ? UiDraw::ColorMagenta() : UiDraw::ColorCyan();
-    UiDraw::DrawGauge(barX, panelY + layout.Scale(30.0f), innerWidth,
-                      layout.Scale(5.0f), weakRate, weakColor, 235, 10);
+        isDown ? UiDraw::ColorGold()
+        : isWeak || weakRate >= 0.8f ? UiDraw::ColorMagenta()
+                                     : UiDraw::ColorCyan();
+    UiDraw::DrawGauge(
+        barX, panelY + layout.Scale(30.0f), innerWidth,
+        layout.Scale(isDown || weakRate >= 0.8f ? 7.0f : 5.0f),
+        isDown ? enemy.GetDownRemainingRate() : weakRate, weakColor,
+        isDown || weakRate >= 0.8f
+            ? 200 + static_cast<int>(55.0f * pulse)
+            : 235,
+        10);
 
     if (isLockedOn) {
         // ロック中だけ対象を囲い、通常の敵と区別する。
@@ -199,15 +234,26 @@ void Draw(const Enemy& enemy, bool isLockedOn)
                             220);
     }
 
-    if (enemy.IsAttacking()) {
-        // 予備動作の警告。大きさと濃さを揺らし、視界の端でも気付けるようにする。
+    if (enemy.IsAttacking() && enemy.GetTelegraphStrength() > 0.01f) {
+        // 予備動作の警告。判定が近づくほど大きくし、進行バーも添えて
+        // 視界の端でも気付けて、避けるタイミングが読めるようにする。
+        const float progress =
+            std::clamp(enemy.GetAttackWindupProgress(), 0.0f, 1.0f);
         const int warningSize =
-            layout.Scale(13.0f) + static_cast<int>(3.0f * pulse * scale);
+            layout.Scale(13.0f + 10.0f * progress) +
+            static_cast<int>(3.0f * pulse * scale);
         const int warningY = std::max(
-            layout.Scale(16.0f),
-            panelY - layout.Scale(isLockedOn ? 34.0f : 20.0f));
+            layout.Scale(18.0f),
+            panelY - layout.Scale(isLockedOn ? 44.0f : 30.0f));
         UiDraw::DrawWarningMarker(centerX, warningY, warningSize,
                                   200 + static_cast<int>(55.0f * pulse));
+        const int gaugeWidth = layout.Scale(56.0f);
+        UiDraw::DrawGauge(centerX - gaugeWidth / 2,
+                          warningY + layout.Scale(20.0f), gaugeWidth,
+                          layout.Scale(5.0f), progress,
+                          progress > 0.82f ? GetColor(255, 240, 220)
+                                           : UiDraw::ColorRed(),
+                          245, 4);
     }
 }
 
@@ -247,7 +293,8 @@ void DrawBossBar(const Enemy& enemy)
                                UiDraw::ColorGold(),
                                UiDraw::FontRole::Heading, scale,
                                190 + static_cast<int>(65.0f * pulse),
-                               UiDraw::TextAlign::Center, "DOWN! %.1f",
+                               UiDraw::TextAlign::Center,
+                               "DOWN! %.1f  追撃チャンス",
                                enemy.GetDownTimer());
     } else if (enemy.IsWeak()) {
         UiDraw::DrawText(panelX + panelWidth / 2,
@@ -287,8 +334,10 @@ void DrawBossBar(const Enemy& enemy)
     }
     const float weakRate =
         std::clamp(enemy.GetWeakGauge() / 100.0f, 0.0f, 1.0f);
+    // 大ダウン中はWEAK蓄積ではなく残り時間を示す。
     UiDraw::DrawGauge(barX, panelY + layout.Scale(47.0f), barWidth,
-                      layout.Scale(5.0f), weakRate,
+                      layout.Scale(isDown ? 7.0f : 5.0f),
+                      isDown ? enemy.GetDownRemainingRate() : weakRate,
                       isDown || weakRate >= 0.8f
                           ? UiDraw::ColorGold()
                           : UiDraw::ColorCyan(),

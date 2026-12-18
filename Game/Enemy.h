@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <string>
@@ -171,6 +172,15 @@ public:
     bool IsDown() const { return downTimer_ > 0.0f; }
     /// @brief 大ダウンの残り時間。頭上表示に使う。
     float GetDownTimer() const { return downTimer_; }
+    /// @brief 大ダウン残り時間の割合（1→0）。残りゲージに使う。
+    float GetDownRemainingRate() const
+    {
+        return downDuration_ > 0.0f
+                   ? std::clamp(downTimer_ / downDuration_, 0.0f, 1.0f)
+                   : 0.0f;
+    }
+    /// @brief 攻撃予兆・ダウン表示の強さ（エディタ設定）。
+    float GetTelegraphStrength() const;
     /// @brief ボスを大ダウンさせる。攻撃の予備動作も中断する。
     void ApplyDown(float durationSeconds);
     EnemyType GetType() const { return type_; }
@@ -344,6 +354,7 @@ private:
     float attackHitFlashTimer_ = 0.0f;  ///< 判定発生直後の表示用。
     float attackAnimationTimer_ = 0.0f; ///< 攻撃モーション全体の残り時間。
     float downTimer_ = 0.0f; ///< ボスの大ダウン残り時間。
+    float downDuration_ = 0.0f; ///< 今回の大ダウンの全長。
     bool isAttackHitPending_ = false;
     bool isShotPending_ = false;
     float strafeDirection_ = 1.0f;

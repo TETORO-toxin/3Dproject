@@ -947,6 +947,175 @@ void Enemy::Draw(bool isMonochrome) const
                                        std::sin(angle1) * ringRadius)),
                    typeColor);
     }
+    {
+        // 攻撃予兆。TPSでは敵から離れて見るため、モーションだけでは
+        // 判定の瞬間が読みにくい。地面に実際の判定範囲を示し、予備
+        // 動作の進行に合わせて内側から満ちて濃くなる形にする。
+        // 判定そのもの（発生タイミング・範囲）はここでは変えない。
+        const float telegraphStrength = GetTelegraphStrength();
+        if (!isDead_ && attackWindupTimer_ > 0.0f &&
+            telegraphStrength > 0.01f) {
+            const float progress =
+                std::clamp(GetAttackWindupProgress(), 0.0f, 1.0f);
+            // 終盤ほど急に強める。序盤は構え、直前は警告として読める。
+            const float urgency =
+                progress * progress * (3.0f - 2.0f * progress);
+            const float strengthRate = std::min(telegraphStrength, 1.5f);
+            const unsigned int warningColor =
+                isMonochrome ? GetColor(240, 240, 240)
+                             : GetColor(255, 48, 40);
+            const unsigned int fillColor =
+                isMonochrome ? GetColor(210, 210, 210)
+                             : GetColor(255, 90, 48);
+            const VECTOR facing =
+                VGet(-std::sin(yaw_), 0.0f, -std::cos(yaw_));
+            const auto drawGroundFan = [&](float radius, float halfAngle,
+                                           int alpha) {
+                constexpr int kFanSegments = 36;
+                VERTEX3D vertices[kFanSegments * 3]{};
+                const float centerAngle = std::atan2(facing.z, facing.x);
+                for (int i = 0; i < kFanSegments; ++i) {
+                    const float rate0 =
+                        static_cast<float>(i) / kFanSegments;
+                    const float rate1 =
+                        static_cast<float>(i + 1) / kFanSegments;
+                    const float angle0 =
+                        centerAngle - halfAngle + halfAngle * 2.0f * rate0;
+                    const float angle1 =
+                        centerAngle - halfAngle + halfAngle * 2.0f * rate1;
+                    const VECTOR points[3] = {
+                        VAdd(position_, VGet(0.0f, 0.045f, 0.0f)),
+                        VAdd(position_,
+                             VGet(std::cos(angle0) * radius, 0.045f,
+                                  std::sin(angle0) * radius)),
+                        VAdd(position_,
+                             VGet(std::cos(angle1) * radius, 0.045f,
+                                  std::sin(angle1) * radius)),
+                    };
+                    for (int j = 0; j < 3; ++j) {
+                        VERTEX3D& vertex = vertices[i * 3 + j];
+                        vertex.pos = points[j];
+                        vertex.norm = VGet(0.0f, 1.0f, 0.0f);
+                        vertex.dif = isMonochrome
+                                         ? GetColorU8(215, 215, 215, 255)
+                                         : GetColorU8(255, 64, 40, 255);
+                        vertex.spc = GetColorU8(0, 0, 0, 0);
+                        vertex.u = 0.0f;
+                        vertex.v = 0.0f;
+                        vertex.su = 0.0f;
+                        vertex.sv = 0.0f;
+                    }
+                }
+                SetDrawBlendMode(DX_BLENDMODE_ALPHA,
+                                 std::clamp(alpha, 0, 255));
+                SetUseBackCulling(FALSE);
+                DrawPolygon3D(vertices, kFanSegments, DX_NONE_GRAPH, FALSE);
+                SetUseBackCulling(TRUE);
+                SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+            };
+            if (type_ == EnemyType::Shooter) {
+                // 射撃型は弾の通り道を細長い帯で示す。壁の向こうまで
+                // 長く引くと誤解を招くため、表示長には上限を置く。
+                const float length = 12.0f;
+                const float halfWidth = 0.30f + 0.18f * urgency;
+                const VECTOR side = VGet(facing.z, 0.0f, -facing.x);
+                const VECTOR origin =
+                    VAdd(position_, VGet(0.0f, 0.05f, 0.0f));
+                const auto drawStrip = [&](float stripLength, int alpha) {
+                    const VECTOR end =
+                        VAdd(origin, VScale(facing, stripLength));
+                    const VECTOR corners[4] = {
+                        VAdd(origin, VScale(side, -halfWidth)),
+                        VAdd(origin, VScale(side, halfWidth)),
+                        VAdd(end, VScale(side, halfWidth)),
+                        VAdd(end, VScale(side, -halfWidth)),
+                    };
+                    VERTEX3D vertices[6]{};
+                    const int indices[6] = {0, 1, 2, 0, 2, 3};
+                    for (int i = 0; i < 6; ++i) {
+                        vertices[i].pos = corners[indices[i]];
+                        vertices[i].norm = VGet(0.0f, 1.0f, 0.0f);
+                        vertices[i].dif = isMonochrome
+                                              ? GetColorU8(215, 215, 215, 255)
+                                              : GetColorU8(255, 64, 40, 255);
+                        vertices[i].spc = GetColorU8(0, 0, 0, 0);
+                        vertices[i].u = 0.0f;
+                        vertices[i].v = 0.0f;
+                        vertices[i].su = 0.0f;
+                        vertices[i].sv = 0.0f;
+                    }
+                    SetDrawBlendMode(DX_BLENDMODE_ALPHA,
+                                     std::clamp(alpha, 0, 255));
+                    SetUseBackCulling(FALSE);
+                    DrawPolygon3D(vertices, 2, DX_NONE_GRAPH, FALSE);
+                    SetUseBackCulling(TRUE);
+                    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+                };
+                drawStrip(length, static_cast<int>(
+                                      (34.0f + 46.0f * urgency) *
+                                      strengthRate));
+                drawStrip(length * progress,
+                          static_cast<int>((70.0f + 110.0f * urgency) *
+                                           strengthRate));
+            } else {
+                // 近接系の判定は向きによらず距離で当たるため、扇形では
+                // なく判定半径の円で示す。正面だけ明るい扇を重ねて、
+                // 振りの向きも分かるようにする。
+                const float hitRange = GetAttackHitRange();
+                drawGroundFan(hitRange, DX_PI_F,
+                              static_cast<int>((30.0f + 52.0f * urgency) *
+                                               strengthRate));
+                drawGroundFan(hitRange * progress, DX_PI_F,
+                              static_cast<int>((58.0f + 96.0f * urgency) *
+                                               strengthRate));
+                drawGroundFan(hitRange, 0.95f,
+                              static_cast<int>((26.0f + 70.0f * urgency) *
+                                               strengthRate));
+                // 外周は線を重ねて太く見せ、遠くからでも範囲が読める
+                // ようにする。判定直前は白へ寄せて合図にする。
+                const unsigned int edgeColor =
+                    urgency > 0.82f && !isMonochrome
+                        ? GetColor(255, 240, 220)
+                        : warningColor;
+                SetDrawBlendMode(
+                    DX_BLENDMODE_ADD,
+                    std::clamp(static_cast<int>(
+                                   (120.0f + 120.0f * urgency) *
+                                   strengthRate),
+                               0, 255));
+                constexpr int kEdgeSegments = 40;
+                for (int ring = 0; ring < 3; ++ring) {
+                    const float radius = hitRange - ring * 0.07f;
+                    for (int i = 0; i < kEdgeSegments; ++i) {
+                        const float angle0 =
+                            DX_PI_F * 2.0f * i / kEdgeSegments;
+                        const float angle1 =
+                            DX_PI_F * 2.0f * (i + 1) / kEdgeSegments;
+                        DrawLine3D(
+                            VAdd(position_,
+                                 VGet(std::cos(angle0) * radius, 0.08f,
+                                      std::sin(angle0) * radius)),
+                            VAdd(position_,
+                                 VGet(std::cos(angle1) * radius, 0.08f,
+                                      std::sin(angle1) * radius)),
+                            ring == 0 ? edgeColor : fillColor);
+                    }
+                }
+                SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+            }
+            // 体の周りの警告色の輪郭。地面が見えない位置関係でも、
+            // どの敵が攻撃しようとしているか判別できるようにする。
+            SetDrawBlendMode(
+                DX_BLENDMODE_ADD,
+                std::clamp(static_cast<int>((36.0f + 118.0f * urgency) *
+                                            strengthRate),
+                           0, 255));
+            DrawSphere3D(GetChestPosition(),
+                         stats.capsuleRadius * (1.12f + 0.10f * urgency),
+                         16, warningColor, fillColor, FALSE);
+            SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+        }
+    }
     if (type_ == EnemyType::Shield && !isWeak_ && downTimer_ <= 0.0f) {
         // 正面の盾を板ポリゴンで描く。通常射撃が効かない向きが
         // 一目で分かるよう、金の縁と赤い面で大きく出す。
@@ -1038,12 +1207,19 @@ void Enemy::Draw(bool isMonochrome) const
                                             : GetColor(255, 246, 220)));
                 }
             }
-            if (isDown) {
-                // 大ダウン中は頭上に金の輪を出し、追撃の合図にする。
+            {
+                // 頭上に輪を出し、追撃の合図にする。大ダウンでは残り
+                // 時間の分だけ輪が残り、終わり際が一目で分かる。
                 const VECTOR center = VAdd(
                     position_, VGet(0.0f, GetModelTopOffset() + 0.55f, 0.0f));
                 const float headRadius = 0.62f + 0.14f * pulse;
-                for (int i = 0; i < kStateSegments; ++i) {
+                const int visibleSegments =
+                    isDown ? std::max(
+                                 1, static_cast<int>(
+                                        kStateSegments *
+                                        GetDownRemainingRate()))
+                           : kStateSegments;
+                for (int i = 0; i < visibleSegments; ++i) {
                     const float angle0 =
                         DX_PI_F * 2.0f * i / kStateSegments;
                     const float angle1 =
@@ -1054,7 +1230,8 @@ void Enemy::Draw(bool isMonochrome) const
                         VAdd(center, VGet(std::cos(angle1) * headRadius, 0.0f,
                                           std::sin(angle1) * headRadius)),
                         isMonochrome ? GetColor(240, 240, 240)
-                                     : GetColor(255, 220, 90));
+                        : isDown     ? GetColor(255, 220, 90)
+                                     : GetColor(140, 245, 255));
                 }
             }
             SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
@@ -1287,6 +1464,13 @@ float Enemy::GetAttackHitRange() const
     }
 }
 
+float Enemy::GetTelegraphStrength() const
+{
+    return std::clamp(
+        tuningConfig_->GetValues().gameplay.enemyTelegraphStrength, 0.0f,
+        2.0f);
+}
+
 float Enemy::GetCapsuleRadius() const
 {
     return CurrentStats().capsuleRadius;
@@ -1401,6 +1585,7 @@ bool Enemy::ApplyHit(float damage, float weakGain)
         isAirborne_ = false;
         isWeak_ = false;
         downTimer_ = 0.0f;
+        downDuration_ = 0.0f;
         attackWindupTimer_ = 0.0f;
         attackAnimationTimer_ = 0.0f;
         isAttackHitPending_ = false;
@@ -1462,6 +1647,9 @@ void Enemy::ApplyDown(float durationSeconds)
 {
     if (isDead_ || durationSeconds <= 0.0f) {
         return;
+    }
+    if (durationSeconds >= downTimer_) {
+        downDuration_ = durationSeconds;
     }
     downTimer_ = std::max(downTimer_, durationSeconds);
     attackWindupTimer_ = 0.0f;

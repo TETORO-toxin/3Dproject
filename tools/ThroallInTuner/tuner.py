@@ -574,6 +574,7 @@ def default_config():
             "vibrationGain": 1.0, "vibrationPreset": "standard",
             "showDebugHud": False, "showFps": False,
             "showDebugColliders": True,
+            "enemyTelegraphStrength": 1.0,
         },
         "options": {
             "masterVolume": 0.8, "bgmVolume": 1.0, "seVolume": 1.0,
@@ -2580,6 +2581,15 @@ class TunerApp:
             self._animation_rows(
                 parent, f"敵共通 {label}", ("enemy", "animations", key),
                 allow_zero_duration=True)
+        telegraph = self._section(parent, "攻撃予兆・ダウン表示")
+        self._number_row(telegraph, "予兆・ダウン表示の強さ",
+                         ("gameplay", "enemyTelegraphStrength"),
+                         0, 2, 0.05)
+        self._note(telegraph, "攻撃の予備動作では地面の危険範囲と"
+                              "頭上の進行表示が判定直前に強くなり、"
+                              "WEAK・ダウン中は残り時間と追撃の合図を"
+                              "出します。0で追加表示を消します。"
+                              "実行中のゲームへ反映されます。")
         behavior = self._section(parent, "攻撃権と間合い")
         self._number_row(behavior, "近接の同時攻撃上限",
                          ("enemy", "meleeAttackTokenLimit"), 1, 16, 1)
