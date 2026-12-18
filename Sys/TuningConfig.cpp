@@ -737,6 +737,23 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.player.aimUpperTwistLimitDegrees = ReadNumber(
         player, "aimUpperTwistLimitDegrees",
         values.player.aimUpperTwistLimitDegrees, 0.0f, 90.0f);
+    values.player.shootUpperYawOffsetDegrees = ReadNumber(
+        player, "shootUpperYawOffsetDegrees",
+        values.player.shootUpperYawOffsetDegrees, -90.0f, 90.0f);
+    values.player.shootUpperPitchOffsetDegrees = ReadNumber(
+        player, "shootUpperPitchOffsetDegrees",
+        values.player.shootUpperPitchOffsetDegrees, -90.0f, 90.0f);
+    values.player.armSpaceOffset = ReadVector(
+        player, "armSpaceOffset", values.player.armSpaceOffset, 1.0f);
+    values.player.armSpaceYawOffsetDegrees = ReadNumber(
+        player, "armSpaceYawOffsetDegrees",
+        values.player.armSpaceYawOffsetDegrees, -90.0f, 90.0f);
+    values.player.armSpacePitchOffsetDegrees = ReadNumber(
+        player, "armSpacePitchOffsetDegrees",
+        values.player.armSpacePitchOffsetDegrees, -90.0f, 90.0f);
+    values.player.armSpaceRollOffsetDegrees = ReadNumber(
+        player, "armSpaceRollOffsetDegrees",
+        values.player.armSpaceRollOffsetDegrees, -90.0f, 90.0f);
     values.player.maxHitPoints = ReadNumber(
         player, "maxHitPoints", values.player.maxHitPoints, 1.0f, 100000.0f);
     values.player.capsuleRadius = ReadNumber(
