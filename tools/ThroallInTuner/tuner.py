@@ -307,6 +307,7 @@ def _enemy_type(scale, hit_points, move_speed, attack_damage,
         "deathGroundOffset": 0.0,
         "attackHitTimingRate": attack_hit_timing_rate,
         "attackTrailEnabled": True, "attackTrailHasWeapon": False,
+        "attackTrailHand": "auto",
         "attackTrailReachMeters": 0.35, "attackTrailWidthScale": 1.0,
         "attackTrailLifetimeSeconds": 0.22,
         "attackTrailOpacity": 0.55,
@@ -2743,6 +2744,11 @@ class TunerApp:
                            (*base, "attackTrailEnabled"))
         self._checkbox_row(trail, "武器を持っている（武器の軌跡）",
                            (*base, "attackTrailHasWeapon"))
+        self._choice_row(trail, "素手の軌跡を付ける手",
+                         (*base, "attackTrailHand"),
+                         {"auto": "自動（右手優先）",
+                          "right": "右手",
+                          "left": "左手"})
         self._number_row(trail, "手から先端までの長さ（m）",
                          (*base, "attackTrailReachMeters"),
                          0.05, 3.0, 0.01)
@@ -2757,7 +2763,8 @@ class TunerApp:
                          0, 1.5, 0.05)
         self._color_row(trail, "軌跡の色",
                         (*base, "attackTrailColor"))
-        self._note(trail, "素手は手の軌跡、武器持ちは武器の先の"
+        self._note(trail, "素手は選んだ手の軌跡（自動は右手優先）、"
+                          "武器持ちは武器フレームがあれば武器の先の"
                           "軌跡になります。素手は長さ0.3前後、"
                           "武器持ちは武器の長さ（0.8〜1.2程度）に"
                           "合わせてください。予備動作では薄く、"
@@ -3686,6 +3693,26 @@ class TunerApp:
                    lambda _e: self.set_value(path, variable.get().strip()))
         self._note(parent, "空欄は既定フォントです。存在しない名前は"
                            "ゲーム側で既定へ戻ります。")
+
+    def _choice_row(self, parent, label, path, choices):
+        row = ttk.Frame(parent, style="Panel.TFrame")
+        row.pack(fill=tk.X, pady=1)
+        ttk.Label(row, text=label, width=24).pack(side=tk.LEFT)
+        combo = ttk.Combobox(row, values=list(choices.values()),
+                             state="readonly", width=22)
+        current = str(self.get_value(path))
+        combo.set(choices.get(current, next(iter(choices.values()))))
+        combo.pack(side=tk.LEFT, padx=4)
+
+        def on_selected(_event, combo=combo, path=path, choices=choices):
+            selected = combo.get()
+            for key, text in choices.items():
+                if text == selected:
+                    self.set_value(path, key)
+                    break
+
+        combo.bind("<<ComboboxSelected>>", on_selected)
+        return combo
 
     def _checkbox_row(self, parent, label, path):
         variable = tk.BooleanVar(value=bool(self.get_value(path)))

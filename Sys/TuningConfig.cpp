@@ -485,6 +485,13 @@ EnemyTypeTuning ReadEnemyType(const JsonValue* parent, const char* key,
         child, "attackTrailEnabled", fallback.attackTrailEnabled);
     result.attackTrailHasWeapon = ReadBool(
         child, "attackTrailHasWeapon", fallback.attackTrailHasWeapon);
+    result.attackTrailHand = ReadString(
+        child, "attackTrailHand", fallback.attackTrailHand);
+    if (result.attackTrailHand != "right" &&
+        result.attackTrailHand != "left") {
+        // 未知の値は自動（右手優先）へ戻す。
+        result.attackTrailHand = "auto";
+    }
     result.attackTrailReachMeters = ReadNumber(
         child, "attackTrailReachMeters",
         fallback.attackTrailReachMeters, 0.05f, 3.0f);
