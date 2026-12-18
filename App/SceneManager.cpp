@@ -3897,9 +3897,12 @@ void SceneManager::DrawBattleHud() const
     }
 
     // コンボはスタイルパネルの下へ、攻めが続いている間だけ出す。
-    if (player_->GetComboCount() >= 2) {
+    // 連続撃破中は同じパネルへ撃破数を重ね、勢いを見せる。
+    if (player_->GetComboCount() >= 2 ||
+        player_->GetKillChainCount() >= 2) {
         const int panelWidth = layout.Scale(182.0f);
-        const int panelHeight = layout.Scale(58.0f);
+        const int panelHeight =
+            layout.Scale(player_->GetKillChainCount() >= 2 ? 84.0f : 58.0f);
         const int panelX = layout.screenWidth - margin - panelWidth;
         const int panelY = margin + layout.Scale(120.0f);
         const unsigned int comboColor = player_->GetComboCount() >= 10
@@ -3918,6 +3921,15 @@ void SceneManager::DrawBattleHud() const
                          panelY + layout.Scale(30.0f), "COMBO",
                          UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale,
                          240, UiDraw::TextAlign::Right);
+        if (player_->GetKillChainCount() >= 2) {
+            UiDraw::DrawTextFormat(
+                panelX + layout.Scale(16.0f),
+                panelY + layout.Scale(56.0f), UiDraw::ColorGold(),
+                UiDraw::FontRole::Body, scale, 255,
+                UiDraw::TextAlign::Left, "%d KILL CHAIN  +%d",
+                player_->GetKillChainCount(),
+                (player_->GetKillChainCount() - 1) * 250);
+        }
         }
         UiDraw::EndElement();
     }
@@ -4571,7 +4583,8 @@ int SceneManager::CurrentScore() const
     return static_cast<int>(
         (defeatedCount_ * gameplay.scorePerDefeat +
          player_->GetJustCount() * gameplay.scorePerJust +
-         player_->GetMaxComboCount() * gameplay.scorePerCombo) *
+         player_->GetMaxComboCount() * gameplay.scorePerCombo +
+         player_->GetKillChainBonusScore()) *
         scoreMultiplier * player_->GetStyleScoreMultiplier());
 }
 

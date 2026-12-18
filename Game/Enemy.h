@@ -234,6 +234,11 @@ public:
     /// @return この命中で倒れた場合はtrue。
     bool ApplyHit(float damage, float weakGain);
 
+    /// @brief 命中方向へ吹き飛ばす。重い種類ほど動きにくい。
+    /// @param direction 吹き飛ぶ向き（水平、長さは問わない）。
+    /// @param speed 初速（m/s）。種類別の重さで減衰する。
+    void ApplyKnockback(const VECTOR& direction, float speed);
+
     /// @brief 被弾フラッシュの残り時間。描画の強調表示に使う。
     float GetHitFlashTimer() const { return hitFlashTimer_; }
 
@@ -369,4 +374,5 @@ private:
     bool isWeak_ = false;
     bool isAirborne_ = false;
     float verticalVelocity_ = 0.0f;
+    VECTOR knockbackVelocity_ = VGet(0.0f, 0.0f, 0.0f); ///< 吹き飛び速度。
 };

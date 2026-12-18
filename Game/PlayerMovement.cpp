@@ -119,6 +119,9 @@ void Player::ResetForBattle()
     maxComboCount_ = 0;
     justCount_ = 0;
     comboTimer_ = 0.0f;
+    killChainCount_ = 0;
+    killChainTimer_ = 0.0f;
+    killChainBonusScore_ = 0;
     stylePoints_ = 0.0f;
     maxStylePoints_ = 0.0f;
     styleDecayTimer_ = 0.0f;
@@ -151,6 +154,8 @@ bool Player::TakeDamage(float damage)
     // 被弾でコンボとスタイルを落とす。空中のコインはそのまま使える。
     comboCount_ = 0;
     comboTimer_ = 0.0f;
+    killChainCount_ = 0;
+    killChainTimer_ = 0.0f;
     stylePoints_ *= 0.5f;
     styleDecayTimer_ = 0.0f;
     return true;

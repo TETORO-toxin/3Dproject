@@ -263,6 +263,10 @@ public:
     VECTOR GetReflectCandidatePosition() const;
     bool IsJustFeedbackActive() const { return justFeedbackTimer_ > 0.0f; }
     int GetComboCount() const { return comboCount_; }
+    /// @brief 短時間に続けて倒した数。2以上で連続撃破表示に使う。
+    int GetKillChainCount() const { return killChainCount_; }
+    /// @brief 連続撃破で得た追加スコアの累計。
+    int GetKillChainBonusScore() const { return killChainBonusScore_; }
     int GetMaxComboCount() const { return maxComboCount_; }
     int GetJustCount() const { return justCount_; }
     /// @brief 跳弾が敵へ当たった累計回数。チュートリアルの達成判定に使う。
@@ -627,6 +631,9 @@ private:
     int ricochetHitCount_ = 0; ///< 跳弾が敵へ当たった累計回数。
     int justShotCount_ = 0;    ///< ジャストでコインを撃った累計回数。
     float comboTimer_ = 0.0f;
+    int killChainCount_ = 0;      ///< 連続撃破の現在の数。
+    float killChainTimer_ = 0.0f; ///< 連続撃破の受付残り時間。
+    int killChainBonusScore_ = 0; ///< 連続撃破の追加スコア累計。
     float stylePoints_ = 0.0f;
     float maxStylePoints_ = 0.0f;
     float styleDecayTimer_ = 0.0f;
