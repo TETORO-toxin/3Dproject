@@ -901,6 +901,11 @@ inline const char* KeyIconIdForText(int device, const char* key)
         if (text == "R2") return "psR2";
         if (text == "L3") return "psL3";
         if (text == "R3") return "psR3";
+        if (text == "左スティック") return "psLeftStick";
+        if (text == "右スティック") return "psRightStick";
+        if (text == "○／Options") return "psCircleOptions";
+        if (text == "○／L3") return "psCircleL3";
+        if (text == "△／R3") return "psTriangleR3";
         if (text == "Options") return "psOptions";
         if (text == "Create") return "psCreate";
         if (text == "十字キー") return "psDpad";
@@ -908,15 +913,14 @@ inline const char* KeyIconIdForText(int device, const char* key)
         if (text == "タッチパッド") return "psTouchpad";
         return "";
     }
-    if (device == 0) {
-        if (text == "クリック") return "mouseClick";
-        if (text == "タブをクリック") return "mouseTabClick";
-        if (text == "右クリック") return "mouseRightClick";
-        if (text == "ホバー") return "mouseHover";
-        if (text == "ホイール") return "mouseWheel";
-        if (text == "ESC") return "keyEsc";
-        return "";
-    }
+    // キーボード・マウスは併用するため、最後に使ったデバイスが
+    // どちらでも、両方のキー表示を画像で描けるようにする。
+    if (text == "クリック") return "mouseClick";
+    if (text == "タブをクリック") return "mouseTabClick";
+    if (text == "右クリック") return "mouseRightClick";
+    if (text == "ホバー") return "mouseHover";
+    if (text == "ホイール") return "mouseWheel";
+    if (text == "マウス") return "mouseMove";
     if (text == "Enter") return "keyEnter";
     if (text == "ESC") return "keyEsc";
     if (text == "↑↓") return "keyArrowsUpDown";

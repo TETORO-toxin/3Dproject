@@ -4996,6 +4996,11 @@
       "psR2": "assets/ui/key_icons/psR2.png",
       "psL3": "assets/ui/key_icons/psL3.png",
       "psR3": "assets/ui/key_icons/psR3.png",
+      "psLeftStick": "assets/ui/key_icons/psLeftStick.png",
+      "psRightStick": "assets/ui/key_icons/psRightStick.png",
+      "psCircleOptions": "assets/ui/key_icons/psCircleOptions.png",
+      "psCircleL3": "assets/ui/key_icons/psCircleL3.png",
+      "psTriangleR3": "assets/ui/key_icons/psTriangleR3.png",
       "psOptions": "assets/ui/key_icons/psOptions.png",
       "psCreate": "assets/ui/key_icons/psCreate.png",
       "psDpad": "assets/ui/key_icons/psDpad.png",
@@ -5017,7 +5022,8 @@
       "mouseTabClick": "assets/ui/key_icons/mouseTabClick.png",
       "mouseRightClick": "assets/ui/key_icons/mouseRightClick.png",
       "mouseHover": "assets/ui/key_icons/mouseHover.png",
-      "mouseWheel": "assets/ui/key_icons/mouseWheel.png"
+      "mouseWheel": "assets/ui/key_icons/mouseWheel.png",
+      "mouseMove": "assets/ui/key_icons/mouseMove.png"
     },
     "keyIconHeightScale": 1.0,
     "tutorialGuideSeconds": 3.0,

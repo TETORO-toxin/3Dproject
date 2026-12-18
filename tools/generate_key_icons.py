@@ -1,4 +1,4 @@
-"""キー表示画像（全33種）を生成する。
+"""キー表示画像（全39種）を生成する。
 
 黒地に金の縁取りで、ポスターやゲームUIの雰囲気に合わせた自作描画。
 公式アイコン素材は使わない。生成先は assets/ui/key_icons/ で、
@@ -271,6 +271,102 @@ def mouse(kind):
     return finish(image, width)
 
 
+def analog_stick(side):
+    """倒せるアナログスティック。傾けたつまみと方向矢印で示す。"""
+    width = 160
+    image = canvas(width)
+    draw = ImageDraw.Draw(image)
+    cx, cy = width / 2, HEIGHT / 2
+    # 台座のリング
+    draw.ellipse([(cx - 52) * SS, (cy - 52) * SS,
+                  (cx + 52) * SS, (cy + 52) * SS],
+                 fill=BODY, outline=GOLD, width=6 * SS)
+    draw.ellipse([(cx - 40) * SS, (cy - 40) * SS,
+                  (cx + 40) * SS, (cy + 40) * SS],
+                 outline=GOLD_DIM, width=3 * SS)
+    # 倒し方向の矢印（上下左右）
+    for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0)):
+        tip = (cx + dx * 74, cy + dy * 60)
+        base = (cx + dx * 64, cy + dy * 50)
+        perp = (dy, dx)
+        line(draw, [(base[0] + perp[0] * 8, base[1] + perp[1] * 8), tip,
+                    (base[0] - perp[0] * 8, base[1] - perp[1] * 8)],
+             CYAN, width=7)
+    # 右上へ倒したつまみ
+    kx, ky = cx + 16, cy - 16
+    draw.ellipse([(kx - 30) * SS, (ky - 30) * SS,
+                  (kx + 30) * SS, (ky + 30) * SS],
+                 fill=(52, 52, 66, 255), outline=GOLD, width=6 * SS)
+    draw.ellipse([(kx - 19) * SS, (ky - 19) * SS,
+                  (kx + 19) * SS, (ky + 19) * SS],
+                 outline=GOLD_DIM, width=3 * SS)
+    text(draw, (kx, ky), side, 36)
+    return finish(image, width)
+
+
+def circle_options():
+    """○／Options の複合表示。"""
+    width = 416
+    image = canvas(width)
+    draw = ImageDraw.Draw(image)
+    draw.ellipse([8 * SS, 8 * SS, 120 * SS, 120 * SS], fill=BODY,
+                 outline=GOLD, width=6 * SS)
+    draw.ellipse([36 * SS, 36 * SS, 92 * SS, 92 * SS],
+                 outline=(255, 107, 107, 255), width=13 * SS)
+    line(draw, [(132, 92), (164, 36)], GOLD, width=9)
+    cap(draw, (176, 26, width - 6, HEIGHT - 26), radius=38)
+    for i in range(3):
+        y = 48 + i * 16
+        line(draw, [(198, y), (226, y)], GOLD, width=7)
+    text(draw, (320, 62), "Options", 38)
+    return finish(image, width)
+
+
+def mouse_move():
+    """マウス移動。周囲の矢印で動かすことを示す。"""
+    width = 176
+    image = canvas(width)
+    draw = ImageDraw.Draw(image)
+    cx = width / 2
+    body = [cx - 34, 18, cx + 34, 110]
+    draw.rounded_rectangle([v * SS for v in body], radius=34 * SS,
+                           fill=BODY, outline=GOLD, width=6 * SS)
+    line(draw, [(cx, 22), (cx, 64)], GOLD_DIM, width=4)
+    draw.rounded_rectangle([(cx - 6) * SS, 34 * SS, (cx + 6) * SS,
+                            56 * SS], radius=6 * SS, fill=WHITE)
+    for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0)):
+        tip = (cx + dx * 80, 64 + dy * 58)
+        base = (cx + dx * 68, 64 + dy * 46)
+        perp = (dy, dx)
+        line(draw, [(base[0] + perp[0] * 9, base[1] + perp[1] * 9), tip,
+                    (base[0] - perp[0] * 9, base[1] - perp[1] * 9)],
+             CYAN, width=8)
+    return finish(image, width)
+
+
+
+def face_stick_combo(symbol, color, label):
+    """○／L3・△／R3 の複合表示。"""
+    width = 288
+    image = canvas(width)
+    draw = ImageDraw.Draw(image)
+    draw.ellipse([8 * SS, 8 * SS, 120 * SS, 120 * SS], fill=BODY,
+                 outline=GOLD, width=6 * SS)
+    if symbol == "circle":
+        draw.ellipse([36 * SS, 36 * SS, 92 * SS, 92 * SS],
+                     outline=color, width=13 * SS)
+    else:
+        line(draw, [(64, 34), (94, 88), (34, 88), (64, 34)], color)
+    line(draw, [(132, 92), (160, 36)], GOLD, width=9)
+    draw.ellipse([168 * SS, 10 * SS, 280 * SS, 122 * SS], fill=BODY,
+                 outline=GOLD, width=6 * SS)
+    draw.ellipse([188 * SS, 30 * SS, 260 * SS, 102 * SS],
+                 outline=GOLD_DIM, width=4 * SS)
+    text(draw, (224, 66), label, 44)
+    return finish(image, width)
+
+
+
 def build_icons():
     return {
         "psCross": face_button("cross", (127, 178, 255, 255)),
@@ -284,6 +380,13 @@ def build_icons():
         "psR2": shoulder("R2"),
         "psL3": stick("L3"),
         "psR3": stick("R3"),
+        "psLeftStick": analog_stick("L"),
+        "psRightStick": analog_stick("R"),
+        "psCircleOptions": circle_options(),
+        "psCircleL3": face_stick_combo(
+            "circle", (255, 107, 107, 255), "L3"),
+        "psTriangleR3": face_stick_combo(
+            "triangle", (95, 214, 138, 255), "R3"),
         "psOptions": small_pill("Options", "lines"),
         "psCreate": small_pill("Create", "share"),
         "psDpad": dpad(),
@@ -306,6 +409,7 @@ def build_icons():
         "mouseRightClick": mouse("right"),
         "mouseHover": mouse("hover"),
         "mouseWheel": mouse("wheel"),
+        "mouseMove": mouse_move(),
     }
 
 
@@ -321,7 +425,7 @@ def write_header(root, icons):
     """Sys/KeyIconImages.h へ全アイコンをBase64で埋め込む。"""
     lines = [
         "/// @file KeyIconImages.h",
-        "/// @brief キー表示画像の埋め込みデータ（全33種）。",
+        "/// @brief キー表示画像の埋め込みデータ（全39種）。",
         "/// @details assets/ui/key_icons の画像ファイルが無くても",
         "///          初期表示できるよう、減色PNGをBase64文字列として",
         "///          埋め込んでいる。再生成は",
