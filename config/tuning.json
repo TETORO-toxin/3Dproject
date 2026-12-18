@@ -5145,7 +5145,8 @@
     "vibrationPreset": "standard",
     "showDebugHud": false,
     "showFps": false,
-    "showDebugColliders": true
+    "showDebugColliders": true,
+    "enemyTelegraphStrength": 1.0
   },
   "options": {
     "masterVolume": 0.8,

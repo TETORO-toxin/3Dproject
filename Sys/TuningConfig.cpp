@@ -1504,6 +1504,9 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.gameplay.showDebugColliders = ReadBool(
         gameplay, "showDebugColliders",
         values.gameplay.showDebugColliders);
+    values.gameplay.enemyTelegraphStrength = ReadNumber(
+        gameplay, "enemyTelegraphStrength",
+        values.gameplay.enemyTelegraphStrength, 0.0f, 2.0f);
 
     const JsonValue* shader = FindChild(&root, "shader");
     values.shader.isEnabled =

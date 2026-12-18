@@ -580,6 +580,10 @@ struct GameplayTuning {
     /// @brief 当たり判定の可視化。Debugビルドとエディタプレビューでのみ表示し、
     ///        Releaseの通常プレイでは設定によらず表示しない。
     bool showDebugColliders = true;
+    /// @brief 敵の攻撃予兆とWEAK・ダウン表示の強さ。0で追加表示なし。
+    /// @details 地面の危険範囲、体の警告色、頭上の進行表示と
+    ///          ダウン残り時間の目立ち方をまとめて調整する。
+    float enemyTelegraphStrength = 1.0f;
 };
 
 /// @brief タイトル画面の設定。既定値は現在の見た目と一致する。
