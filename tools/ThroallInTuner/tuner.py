@@ -719,7 +719,8 @@ def _ui_defaults():
         "headingFont": _font_group(), "hudFont": _font_group(),
         "numbersFont": _font_group(), "captionFont": _font_group(),
         "elements": elements,
-        "keyIcons": {key: "" for key, _label in KEY_ICON_KEYS},
+        "keyIcons": {key: f"assets/ui/key_icons/{key}.png"
+                         for key, _label in KEY_ICON_KEYS},
         "keyIconHeightScale": 1.0,
         "tutorialGuideSeconds": 3.0,
         "tutorialGuideScale": 1.0,
@@ -3640,7 +3641,8 @@ class TunerApp:
         body = self._section(parent, "キー表示／ボタン画像")
         self._note(body, "タイトル／オプション／CONTROLS／確認ダイアログ／"
                          "リザルトのキー記号ヒントへ、キーやボタンごとに"
-                         "画像を付けられます。未設定のキーは従来の"
+                         "画像を付けられます。初期状態では同梱の"
+                         "キー表示画像が設定されています。外すと従来の"
                          "キーキャップ風の文字表示になります。選んだ画像は"
                          "assets/ui/key_icons へ取り込み、相対パスで"
                          "保存します。変更は自動保存され、実行中の"
