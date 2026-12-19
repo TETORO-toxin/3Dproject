@@ -100,7 +100,7 @@ private:
     void AdvanceTutorialStep();
     /// @brief チュートリアル用の敵をプレイヤーの正面へ出す。
     /// @param enemyTypeIndex EnemyTypeの並び（0近接 1射撃 2大型 3盾 4ボス）。
-    void SpawnTutorialEnemy(int enemyTypeIndex);
+    void SpawnTutorialEnemy(int enemyTypeIndex, float lateralOffset = 0.0f);
     /// @brief チュートリアルの案内パネルを描く。
     void DrawTutorialGuide() const;
     void UpdateBattle(const InputState& input, float rawDeltaTime);
@@ -254,7 +254,7 @@ private:
     int previousPendingCoinThrowCount_ = 0;
     float previousHitPoints_ = -1.0f; ///< 被弾検知用。負は未初期化。
     // チュートリアルの進行状態。ステップごとに使い回す。
-    int tutorialStep_ = 0;              ///< 現在のステップ（0〜12）。
+    int tutorialStep_ = 0;              ///< 現在のステップ（0〜3）。
     float tutorialStepSeconds_ = 0.0f;  ///< 現在のステップの経過秒。
     float tutorialProgress_ = 0.0f;     ///< 距離・角度・時間などの進み具合。
     int tutorialCount_ = 0;             ///< 回数の進み具合。
