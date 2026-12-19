@@ -960,7 +960,7 @@ void Player::DetonatePlacedCoin(
         // 閃光・火花・破片・煙・衝撃波を重ね、爆発らしく派手にする。
         // 粒は固定長バッファとVFX量設定で上限が守られるため、
         // 誘爆が同時多発しても確保や描画が際限なく増えることはない。
-        const int scaled = [effectScale](int count) {
+        const auto scaled = [effectScale](int count) {
             return static_cast<int>(count * effectScale + 0.5f);
         };
         SpawnHitFlash(coinPosition, GetColor(255, 236, 175),
