@@ -750,9 +750,13 @@ void Player::Draw(bool isMonochrome) const
                 drawPosition.y += std::sin(phase * 2.0f) * 0.015f;
             }
         }
+        // アニメーションの単位違いで装着前後で大きさが変わらない
+        // よう、描画倍率へ補正を掛ける（通常は1）。
+        const float modelScale =
+            tuning.scale * AnimationScaleCorrection();
         MV1SetPosition(baseModelHandle_, drawPosition);
         MV1SetScale(baseModelHandle_,
-                    VGet(tuning.scale, tuning.scale, tuning.scale));
+                    VGet(modelScale, modelScale, modelScale));
         // 既定ではモデルの正面がヨー角と180度ずれているため180度を足す。
         MV1SetRotationXYZ(
             baseModelHandle_,
@@ -775,7 +779,7 @@ void Player::Draw(bool isMonochrome) const
             tuningConfig_->GetValues().lights.modelRimLightStrength,
             0.0f, 1.5f);
         if (rimStrength > 0.01f) {
-            const float rimScale = tuning.scale * 1.018f;
+            const float rimScale = modelScale * 1.018f;
             MV1SetScale(baseModelHandle_,
                         VGet(rimScale, rimScale, rimScale));
             SetDrawBlendMode(
@@ -783,7 +787,7 @@ void Player::Draw(bool isMonochrome) const
                 static_cast<int>(rimStrength * 36.0f * drawAlpha / 255.0f));
             MV1DrawModel(baseModelHandle_);
             MV1SetScale(baseModelHandle_,
-                        VGet(tuning.scale, tuning.scale, tuning.scale));
+                        VGet(modelScale, modelScale, modelScale));
             SetDrawBlendMode(DX_BLENDMODE_ALPHA, drawAlpha);
         }
         MV1DrawModel(baseModelHandle_);
@@ -1241,8 +1245,9 @@ bool Player::GetHandTransform(bool isRightHand, VECTOR& position,
     }
     const PlayerTuning& tuning = tuningConfig_->GetValues().player;
     MV1SetPosition(baseModelHandle_, GetModelDrawPosition());
+    const float modelScale = tuning.scale * AnimationScaleCorrection();
     MV1SetScale(baseModelHandle_,
-                VGet(tuning.scale, tuning.scale, tuning.scale));
+                VGet(modelScale, modelScale, modelScale));
     MV1SetRotationXYZ(
         baseModelHandle_,
         VGet(0.0f,
@@ -1291,10 +1296,10 @@ float Player::EstimateModelHeight() const
             const PlayerTuning& playerTuning =
                 tuningConfig_->GetValues().player;
             MV1SetPosition(baseModelHandle_, GetModelDrawPosition());
-            MV1SetScale(
-                baseModelHandle_,
-                VGet(playerTuning.scale, playerTuning.scale,
-                     playerTuning.scale));
+            const float modelScale =
+                playerTuning.scale * AnimationScaleCorrection();
+            MV1SetScale(baseModelHandle_,
+                        VGet(modelScale, modelScale, modelScale));
             MV1SetRotationXYZ(
                 baseModelHandle_,
                 VGet(0.0f,
@@ -1324,9 +1329,11 @@ VECTOR Player::GetAimAnchor() const
     if (cameraTuning.aimAutoShoulder &&
         baseModelHandle_ != -1 && rightShoulderFrameIndex_ >= 0) {
         const PlayerTuning& tuning = tuningConfig_->GetValues().player;
+        const float modelScale =
+            tuning.scale * AnimationScaleCorrection();
         MV1SetPosition(baseModelHandle_, GetModelDrawPosition());
         MV1SetScale(baseModelHandle_,
-                    VGet(tuning.scale, tuning.scale, tuning.scale));
+                    VGet(modelScale, modelScale, modelScale));
         MV1SetRotationXYZ(
             baseModelHandle_,
             VGet(0.0f,
@@ -1353,9 +1360,11 @@ float Player::GetAimSideOffset() const
     if (cameraTuning.aimAutoShoulder &&
         baseModelHandle_ != -1 && rightShoulderFrameIndex_ >= 0) {
         const PlayerTuning& tuning = tuningConfig_->GetValues().player;
+        const float modelScale =
+            tuning.scale * AnimationScaleCorrection();
         MV1SetPosition(baseModelHandle_, GetModelDrawPosition());
         MV1SetScale(baseModelHandle_,
-                    VGet(tuning.scale, tuning.scale, tuning.scale));
+                    VGet(modelScale, modelScale, modelScale));
         MV1SetRotationXYZ(
             baseModelHandle_,
             VGet(0.0f,

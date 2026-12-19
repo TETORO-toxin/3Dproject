@@ -17,6 +17,13 @@ struct AnimationBoneMatch {
     int baseHipsFrameIndex = -1; ///< 本体側の腰フレーム番号。
     VECTOR baseHipsRestPosition = VGet(0.0f, 0.0f, 0.0f); ///< 本体の腰の静止位置。
     float hipsHeightRatio = 1.0f; ///< 本体の腰高さ／アニメーションの腰高さ。
+    /// @brief アニメーション装着時の描画スケール補正。
+    /// @details アニメーション側スケルトンの単位（cmとm、ルート
+    ///          フレームに焼き込まれたスケール等）が本体モデルと
+    ///          大きく違う場合、アタッチしただけで見た目の大きさが
+    ///          変わってしまう。その分を打ち消し、装着前と同じ大きさ
+    ///          で描くための倍率。通常の体格差の範囲では1のまま。
+    float animationScaleCorrection = 1.0f;
 };
 
 /// @brief ボーン名を照合し、腰の高さ比を求める。

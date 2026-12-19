@@ -13,6 +13,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../Game/AnimationAttach.h"
 #include "../Game/ModelBounds.h"
 #include "DxLib.h"
 
@@ -133,6 +134,9 @@ int RenderModelPreview(const ModelPreviewRequest& request)
 
     int animationModelHandle = -1;
     int attachIndex = -1;
+    // アニメーションの単位違いでプレビューだけ巨大化しないよう、
+    // ゲーム描画と同じ補正を収まり倍率へ掛ける。
+    float animationScaleCorrection = 1.0f;
     if (!request.animationPath.empty() && request.animationPath != "-") {
         animationModelHandle = MV1LoadModel(request.animationPath.c_str());
         if (animationModelHandle == -1) {
@@ -142,6 +146,10 @@ int RenderModelPreview(const ModelPreviewRequest& request)
                 "animation load failed: " + request.animationPath);
         }
         if (animationModelHandle != -1) {
+            animationScaleCorrection =
+                EvaluateAnimationBoneMatch(modelHandle,
+                                           animationModelHandle)
+                    .animationScaleCorrection;
             attachIndex =
                 MV1AttachAnim(modelHandle, 0, animationModelHandle, FALSE);
             if (attachIndex != -1) {
@@ -199,7 +207,8 @@ int RenderModelPreview(const ModelPreviewRequest& request)
     const float modelHeight = std::max(size.y, 0.001f);
     const float modelWidth = std::max(std::max(size.x, size.z), 0.001f);
     // 高さ1.8m相当へ正規化し、横幅が大きいモデルはさらに縮める。
-    const float scale = std::min(1.8f / modelHeight, 2.4f / modelWidth);
+    const float scale = std::min(1.8f / modelHeight, 2.4f / modelWidth) *
+                        animationScaleCorrection;
     const VECTOR center =
         VScale(VAdd(rotatedMinimum, rotatedMaximum), 0.5f);
 

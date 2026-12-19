@@ -272,6 +272,10 @@ private:
     float ModelPitchOffsetDegrees() const;
     /// @brief 実際に使うモデルの左右倒れ補正（度）。
     float ModelRollOffsetDegrees() const;
+    /// @brief 現在のアニメーションの単位違いを打ち消す描画倍率。
+    /// @details アニメーション未装着時は1。ブレンド中は遷移元と
+    ///          遷移先の補正を混ぜ、大きさが跳ねないようにする。
+    float AnimationScaleCorrection() const;
     void PlayAnimation(EnemyAnimation animation, bool isLooping,
                        float blendSeconds = 0.0f,
                        float playbackSpeedScale = 1.0f,

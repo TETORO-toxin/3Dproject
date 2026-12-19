@@ -158,6 +158,29 @@ float Enemy::DeathGroundOffsetY() const
     return offset * eased;
 }
 
+float Enemy::AnimationScaleCorrection() const
+{
+    if (attachedAnimationIndex_ == -1) {
+        return 1.0f;
+    }
+    const float currentCorrection =
+        animationClips_[static_cast<size_t>(currentAnimation_)]
+            .boneMatch.animationScaleCorrection;
+    if (previousAttachedAnimationIndex_ == -1) {
+        return currentCorrection;
+    }
+    const float previousCorrection =
+        animationClips_[static_cast<size_t>(previousAnimation_)]
+            .boneMatch.animationScaleCorrection;
+    // 姿勢のブレンドと同じ滑らかさで倍率も混ぜる。倍率は対数的に
+    // 効くため、線形補間ではなく幾何補間にする。
+    const float rate = std::clamp(blendRate_, 0.0f, 1.0f);
+    const float eased = rate * rate * (3.0f - 2.0f * rate);
+    return std::exp(std::log(std::max(previousCorrection, 0.0001f)) *
+                        (1.0f - eased) +
+                    std::log(std::max(currentCorrection, 0.0001f)) * eased);
+}
+
 void Enemy::LoadAnimations(AssetManager& assetManager)
 {
     const EnemyTuning& tuning = tuningConfig_->GetValues().enemy;
@@ -194,10 +217,12 @@ void Enemy::LoadAnimations(AssetManager& assetManager)
                 EvaluateAnimationBoneMatch(modelHandle_, clip.modelHandle);
             if (!animationTuning.path.empty()) {
                 DebugLog::Write(
-                    "Enemy: ボーン照合 path=%s bones=%d/%d usable=%s\n",
+                    "Enemy: ボーン照合 path=%s bones=%d/%d usable=%s "
+                    "scaleCorrection=%.4f\n",
                     animationTuning.path.c_str(),
                     clip.boneMatch.matchedCount, clip.boneMatch.totalCount,
-                    clip.boneMatch.isUsable ? "YES" : "NO");
+                    clip.boneMatch.isUsable ? "YES" : "NO",
+                    clip.boneMatch.animationScaleCorrection);
                 if (!clip.boneMatch.isUsable) {
                     DebugLog::Write(
                         "Enemy: ボーン名が合っていないため動きません "
@@ -525,11 +550,13 @@ void Enemy::UpdateAnimation(float deltaTime)
             yaw_ + ModelYawOffsetDegrees() * DX_PI_F / 180.0f;
         const bool hasAnimation =
             attachedAnimationIndex_ != -1 && modelHandle_ != -1;
+        const float correctionScale =
+            correctionTypeTuning.scale * AnimationScaleCorrection();
         const VECTOR targetCorrection =
             hasAnimation
                 ? CalculateRootMotionCorrection(
-                      modelHandle_, clip.boneMatch,
-                      correctionTypeTuning.scale, modelYaw,
+                      modelHandle_, clip.boneMatch, correctionScale,
+                      modelYaw,
                       isRootMotionVertical_,
                       ModelPitchOffsetDegrees() * DX_PI_F / 180.0f,
                       ModelRollOffsetDegrees() * DX_PI_F / 180.0f)
@@ -541,8 +568,8 @@ void Enemy::UpdateAnimation(float deltaTime)
         const VECTOR rawDeviation =
             hasAnimation
                 ? CalculateRootMotionRawDeviation(
-                      modelHandle_, clip.boneMatch,
-                      correctionTypeTuning.scale, modelYaw,
+                      modelHandle_, clip.boneMatch, correctionScale,
+                      modelYaw,
                       ModelPitchOffsetDegrees() * DX_PI_F / 180.0f,
                       ModelRollOffsetDegrees() * DX_PI_F / 180.0f)
                 : VGet(0.0f, 0.0f, 0.0f);
@@ -590,7 +617,8 @@ void Enemy::UpdateAnimation(float deltaTime)
                             drawPosition,
                             yaw_ + ModelYawOffsetDegrees() * DX_PI_F /
                                        180.0f,
-                            typeTuning.scale,
+                            typeTuning.scale *
+                                AnimationScaleCorrection(),
                             VSize(VSub(targetPosition_, position_)),
                             ModelPitchOffsetDegrees() * DX_PI_F / 180.0f,
                             ModelRollOffsetDegrees() * DX_PI_F / 180.0f);

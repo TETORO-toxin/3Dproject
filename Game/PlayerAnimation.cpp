@@ -638,6 +638,29 @@ void Player::AttachAnimation(AnimationLayerState& layerState,
             : 0.0f;
 }
 
+float Player::AnimationScaleCorrection() const
+{
+    if (lowerAnimation_.currentAttachIndex == -1) {
+        return 1.0f;
+    }
+    const float currentCorrection =
+        animationClips_[static_cast<size_t>(
+                            lowerAnimation_.currentAnimation)]
+            .boneMatch.animationScaleCorrection;
+    if (lowerAnimation_.previousAttachIndex == -1) {
+        return currentCorrection;
+    }
+    const float previousCorrection =
+        animationClips_[static_cast<size_t>(
+                            lowerAnimation_.previousAnimation)]
+            .boneMatch.animationScaleCorrection;
+    const float rate = std::clamp(lowerAnimation_.blendRate, 0.0f, 1.0f);
+    const float eased = rate * rate * (3.0f - 2.0f * rate);
+    return std::exp(std::log(std::max(previousCorrection, 0.0001f)) *
+                        (1.0f - eased) +
+                    std::log(std::max(currentCorrection, 0.0001f)) * eased);
+}
+
 void Player::ReleaseAimForWipeout()
 {
     // 構え状態を解除する。演出中は世界がスローモーションで進むため、
@@ -868,7 +891,8 @@ void Player::UpdateAnimation(float deltaTime)
             hasAnimation
                 ? CalculateRootMotionCorrection(
                       baseModelHandle_, currentClip.boneMatch,
-                      playerTuning.scale, modelYaw, isRootMotionVertical_)
+                      playerTuning.scale * AnimationScaleCorrection(),
+                      modelYaw, isRootMotionVertical_)
                 : VGet(0.0f, 0.0f, 0.0f);
         rootMotionCorrection_ = SmoothRootMotionCorrection(
             rootMotionCorrection_, targetCorrection, deltaTime);
@@ -876,7 +900,8 @@ void Player::UpdateAnimation(float deltaTime)
             hasAnimation
                 ? CalculateRootMotionRawDeviation(
                       baseModelHandle_, currentClip.boneMatch,
-                      playerTuning.scale, modelYaw)
+                      playerTuning.scale * AnimationScaleCorrection(),
+                      modelYaw)
                 : VGet(0.0f, 0.0f, 0.0f);
         const VECTOR rootDelta = rootMotionTracker_.Update(
             rawDeviation, lowerAnimation_.currentTimeSeconds,

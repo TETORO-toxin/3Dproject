@@ -336,6 +336,10 @@ private:
     };
 
     void LoadModelAndAnimations(AssetManager& assetManager);
+    /// @brief 下半身アニメーションの単位違いを打ち消す描画倍率。
+    /// @details 敵と同じく、装着前後で大きさが変わらないように
+    ///          する。通常の組み合わせでは1。
+    float AnimationScaleCorrection() const;
     void PlayAnimation(PlayerAnimation animation, bool isLooping,
                        AnimationLayer layer, float blendSeconds = 0.139f,
                        float playbackSpeed = 1.0f);
