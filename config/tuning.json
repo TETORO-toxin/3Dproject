@@ -4122,7 +4122,7 @@
     "magazineCapacity": 6,
     "reloadSeconds": 1.1,
     "fireIntervalSeconds": 0.1,
-    "damage": 14.0,
+    "damage": 24.0,
     "hipSpreadDegrees": 3.2,
     "aimInitialSpreadDegrees": 1.6,
     "aimMinimumSpreadDegrees": 0.12,
@@ -4181,9 +4181,21 @@
     "timescale": 0.55,
     "aimSlowTimescaleScale": 0.55,
     "justVerticalSpeedThreshold": 1.2,
-    "autoRecoverySeconds": 1.8,
+    "autoRecoverySeconds": 2.6,
     "autoZoomFieldOfViewDegrees": 10.0,
-    "autoZoomDistance": 1.2
+    "autoZoomDistance": 1.2,
+    "shardCount": 7,
+    "shardJustCount": 12,
+    "shardDamage": 16.0,
+    "shardJustDamageScale": 1.8,
+    "shardRadius": 2.6,
+    "shardDelaySeconds": 0.09,
+    "placedLifetimeSeconds": 12.0,
+    "placedExplosionRadius": 3.2,
+    "placedExplosionDamage": 45.0,
+    "weakMarkDurationSeconds": 6.0,
+    "weakMarkCriticalScale": 2.0,
+    "bulletReflectRadius": 0.9
   },
   "audio": {
     "bgm": {

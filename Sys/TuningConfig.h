@@ -265,7 +265,7 @@ struct GunTuning {
     int magazineCapacity = 6;
     float reloadSeconds = 1.10f;
     float fireIntervalSeconds = 0.10f;
-    float damage = 14.0f;
+    float damage = 24.0f; ///< メイン攻撃。通常敵は銃だけで倒せる威力。
     float hipSpreadDegrees = 3.2f;
     float aimInitialSpreadDegrees = 1.6f;
     float aimMinimumSpreadDegrees = 0.12f;
@@ -341,11 +341,27 @@ struct CoinTuning {
     /// @brief ジャスト判定になる垂直速度の絶対値上限（m/s）。
     float justVerticalSpeedThreshold = 1.2f;
     /// @brief ストックが1枚自動回復するまでの秒数。0で無効。
-    float autoRecoverySeconds = 1.8f;
+    float autoRecoverySeconds = 2.6f;
     /// @brief 空中コインを収めるため構え中に広げる画角（度）の上限。
     float autoZoomFieldOfViewDegrees = 10.0f;
     /// @brief 空中コインを収めるため構え中に引く距離（m）の上限。
     float autoZoomDistance = 1.2f;
+    // 連鎖後の破片。コインが1枚ずつ砕け、真下へ扇状に降り注ぐ。
+    int shardCount = 7;               ///< 1枚が砕けたときの破片数。
+    int shardJustCount = 12;          ///< ジャスト時の破片数。
+    float shardDamage = 16.0f;        ///< 破片が当たった敵へのダメージ（1枚分）。
+    float shardJustDamageScale = 1.8f; ///< ジャスト時の破片ダメージ倍率。
+    float shardRadius = 2.6f;         ///< 真下で破片が届く半径（m）。
+    float shardDelaySeconds = 0.09f;  ///< 連鎖順に砕ける間隔（秒）。
+    // 置きコイン。地面に落ちたコインを撃つと範囲起爆する。
+    float placedLifetimeSeconds = 12.0f; ///< 置きコインが残る秒数。
+    float placedExplosionRadius = 3.2f;  ///< 起爆の半径（m）。
+    float placedExplosionDamage = 45.0f; ///< 起爆ダメージ。
+    // 弱点マーク。コインを直接当てた敵への銃撃がクリティカルになる。
+    float weakMarkDurationSeconds = 6.0f; ///< マークの持続秒数。
+    float weakMarkCriticalScale = 2.0f;   ///< マーク中の銃撃ダメージ倍率。
+    /// @brief 飛行中コインが敵弾を跳ね返す距離（m）。
+    float bulletReflectRadius = 0.9f;
 };
 
 /// @brief 音声ファイル1つ分の設定。空欄ならコード合成音を使う。

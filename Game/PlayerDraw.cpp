@@ -865,6 +865,41 @@ void Player::DrawCoins() const
             MakeCoinBasis(coin.spinAxis, coin.flipAngle, coin.spinAngle);
         const CoinPalette palette = MakeCoinPalette(isJust, pulse);
 
+        if (coin.isPlaced) {
+            // 置きコインは地面に寝かせ、起爆範囲の輪と短い光の柱で
+            // 撃つ対象だと分かるようにする。残り時間が短いと明滅する。
+            CoinBasis groundBasis;
+            groundBasis.axisU = VGet(1.0f, 0.0f, 0.0f);
+            groundBasis.axisV = VGet(0.0f, 0.0f, 1.0f);
+            groundBasis.normal = VGet(0.0f, 1.0f, 0.0f);
+            const float blink =
+                coin.placedTimer < 2.0f
+                    ? 0.45f + 0.55f * pulse
+                    : 0.75f + 0.25f * pulse;
+            AddCoinBody(coinBuffer, coin.position, groundBasis,
+                        coinRadiusScale, MakeCoinPalette(true, pulse));
+            const float explosionRadius = std::max(
+                0.0f, tuningConfig_->GetValues()
+                          .coin.placedExplosionRadius);
+            AddAnnulus(overlayBuffer, coin.position, groundBasis,
+                       explosionRadius - 0.06f, explosionRadius, 0.0f,
+                       kCoinSegments,
+                       ScaleColor(goldGlow, 0.30f * blink),
+                       ScaleColor(paleGlow, 0.18f * blink));
+            AddAnnulus(overlayBuffer, coin.position, groundBasis,
+                       0.42f + 0.10f * pulse, 0.50f + 0.10f * pulse, 0.0f,
+                       kCoinSegments,
+                       ScaleColor(paleGlow, 0.65f * blink),
+                       ScaleColor(goldGlow, 0.40f * blink));
+            AddRibbonSegment(
+                overlayBuffer, coin.position,
+                VAdd(coin.position, VGet(0.0f, 1.1f, 0.0f)), 0.045f,
+                0.020f, cameraPosition,
+                ScaleColor(goldGlow, 0.35f * blink),
+                ScaleColor(paleGlow, 0.10f * blink));
+            continue;
+        }
+
         // 残像：履歴を古い順にたどり、帯と薄い円盤の影を重ねる。
         const int trailSize = static_cast<int>(coin.trailPoints.size());
         const int trailStart =
@@ -1102,7 +1137,7 @@ void Player::DrawCoinMarkers() const
         isJustWindow ? GetColor(140, 245, 255) : GetColor(255, 205, 80);
     const float margin = 46.0f;
     for (const Coin& coin : coins_) {
-        if (!coin.isAlive) {
+        if (!coin.isAlive || coin.isPlaced) {
             continue;
         }
         const VECTOR toCoin = VSub(coin.position, cameraPosition);

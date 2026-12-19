@@ -165,6 +165,17 @@ public:
     bool IsDefeatCounted() const { return isDefeatCounted_; }
     void MarkDefeatCounted() { isDefeatCounted_ = true; }
     bool IsWeak() const { return isWeak_; }
+    /// @brief コインの弱点マークが付いているか。銃撃がクリティカルになる。
+    bool IsWeakMarked() const { return weakMarkTimer_ > 0.0f && !isDead_; }
+    /// @brief 弱点マークの残り秒数。頭上表示に使う。
+    float GetWeakMarkTimer() const { return weakMarkTimer_; }
+    /// @brief 弱点マークを付ける（コインを直接当てたとき）。
+    void ApplyWeakMark(float durationSeconds)
+    {
+        if (!isDead_) {
+            weakMarkTimer_ = std::max(weakMarkTimer_, durationSeconds);
+        }
+    }
     bool IsAirborne() const { return isAirborne_; }
     /// @brief 攻撃の予備動作中か。頭上の警告表示に使う。
     bool IsAttacking() const { return attackWindupTimer_ > 0.0f; }
@@ -405,6 +416,7 @@ private:
     float attackHitFlashTimer_ = 0.0f;  ///< 判定発生直後の表示用。
     float attackAnimationTimer_ = 0.0f; ///< 攻撃モーション全体の残り時間。
     float downTimer_ = 0.0f; ///< ボスの大ダウン残り時間。
+    float weakMarkTimer_ = 0.0f; ///< コイン弱点マークの残り時間。
     float downDuration_ = 0.0f; ///< 今回の大ダウンの全長。
     bool isAttackHitPending_ = false;
     bool isShotPending_ = false;

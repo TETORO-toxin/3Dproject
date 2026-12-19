@@ -391,6 +391,7 @@ void Enemy::Update(float deltaTime,
         return;
     }
     attackCooldownTimer_ = std::max(0.0f, attackCooldownTimer_ - deltaTime);
+    weakMarkTimer_ = std::max(0.0f, weakMarkTimer_ - deltaTime);
     hitFlashTimer_ = std::max(0.0f, hitFlashTimer_ - deltaTime);
     hitReactionTimer_ =
         std::max(0.0f, hitReactionTimer_ - deltaTime);

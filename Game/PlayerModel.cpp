@@ -302,7 +302,7 @@ int Player::GetAirCoinPositions(VECTOR* positions, int maxCount) const
         return count;
     }
     for (const Coin& coin : coins_) {
-        if (!coin.isAlive) {
+        if (!coin.isAlive || coin.isPlaced) {
             continue;
         }
         if (count >= maxCount) {
