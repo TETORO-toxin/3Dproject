@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <string>
+
 #include "DxLib.h"
 
 /// @brief 本体モデルとアニメーションモデルのボーン名照合結果。
@@ -65,6 +67,21 @@ struct AnimationBoneMatch {
     float rawSpreadRatioAtMiddle = 1.0f;
     float rawFrameScaleRatioAtStart = 1.0f;
     float rawFrameScaleRatioAtMiddle = 1.0f;
+    /// @brief 再生時に名前照合でアタッチするか。
+    /// @details フレーム名の接頭辞などが本体とアニメーションで
+    ///          違うと、名前照合アタッチは成功しても骨が一切
+    ///          駆動されず静止ポーズのままになる。検証でその
+    ///          状態を検出したら、フレーム番号順アタッチで
+    ///          姿勢が付くことを確認したうえで false に切り替える。
+    bool attachWithNameCheck = true;
+    float animationTotalTime = 0.0f; ///< クリップ総時間（検証時実測）。
+    int animationCount = 0;          ///< アニメーション数。
+    /// @brief 検証時刻での骨位置の最大変化量／静止の広がり。
+    /// @details 0に近い場合はアタッチしても姿勢が変化していない。
+    float poseChangeRate = 0.0f;
+    bool isPoseStatic = false; ///< 検証時刻で姿勢が変化しないか。
+    std::string baseHipsFrameName;      ///< 本体側の腰フレーム名。
+    std::string animationHipsFrameName; ///< アニメーション側の腰フレーム名。
 };
 
 /// @brief ボーン名を照合し、腰の高さ比を求める。
