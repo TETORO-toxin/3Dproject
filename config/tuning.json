@@ -3822,7 +3822,7 @@
         }
       },
       "heavy": {
-        "scale": 0.037,
+        "scale": 0.00025,
         "offset": {
           "x": 0.0,
           "y": 0.0,
@@ -3832,11 +3832,11 @@
         "moveSpeed": 2.3,
         "attackDamage": 26.0,
         "attackCooldownSeconds": 2.0,
-        "capsuleRadius": 1.2,
-        "capsuleHeight": 5.0,
+        "capsuleRadius": 1.8,
+        "capsuleHeight": 6.0,
         "capsuleAutoFit": true,
-        "modelPath": "",
-        "modelSourcePath": "",
+        "modelPath": "assets/models/imported/Pumpkinhulk L Shaw/Pumpkinhulk L Shaw.mv1",
+        "modelSourcePath": "assets/models/imported/Pumpkinhulk L Shaw/Pumpkinhulk L Shaw.fbx",
         "texturePaths": [],
         "yawOffsetDegrees": 0.0,
         "pitchOffsetDegrees": 0.0,
@@ -3846,7 +3846,7 @@
         "attackHitTimingRate": 0.5,
         "attackTrailEnabled": true,
         "attackTrailHasWeapon": false,
-        "attackTrailHand": "auto",
+        "attackTrailHand": "right",
         "attackTrailReachMeters": 0.35,
         "attackTrailWidthScale": 1.0,
         "attackTrailLifetimeSeconds": 0.22,
@@ -3864,9 +3864,9 @@
         },
         "animations": {
           "idle": {
-            "path": "",
-            "durationSeconds": 0.0,
-            "sourcePath": ""
+            "path": "assets/models/imported/enemy_heavy_animations/Mutant_Flexing_Muscles_idle.mv1",
+            "durationSeconds": 4.667,
+            "sourcePath": "assets/models/imported/enemy_heavy_animations/Mutant_Flexing_Muscles_mixamo.fbx"
           },
           "move": {
             "path": "",
