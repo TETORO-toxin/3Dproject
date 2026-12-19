@@ -359,6 +359,10 @@ struct CoinTuning {
     float placedLifetimeSeconds = 12.0f; ///< 置きコインが残る秒数。
     float placedExplosionRadius = 3.2f;  ///< 起爆の半径（m）。
     float placedExplosionDamage = 45.0f; ///< 起爆ダメージ。
+    /// @brief 誘爆が次の置きコインへ移るまでの間隔（秒）。近い順にずらす。
+    float chainDetonationDelaySeconds = 0.12f;
+    /// @brief 爆発エフェクトの派手さ倍率。0で爆発の粒・閃光を出さない。
+    float explosionEffectScale = 1.0f;
     // 弱点マーク。構えながら投げて直接当てた敵への銃撃がクリティカルになる。
     float weakMarkThrowSpeed = 26.0f;     ///< 弱点狙い投げの初速（m/s）。
     float weakMarkDurationSeconds = 6.0f; ///< マークの持続秒数。
@@ -417,6 +421,14 @@ struct AudioTuning {
     AudioFileTuning battleStart;
     AudioFileTuning justShot; ///< ジャスト発射音（重低音＋金属貫通）。
     AudioFileTuning coinReloadSuccess; ///< コイン専用リロード成功音。
+    // コインの遊びを増やした分。空欄ならコード合成音を使う。
+    AudioFileTuning coinShatter;        ///< コインが砕ける音。
+    AudioFileTuning coinShardImpact;    ///< 破片が降り注ぐ着弾音。
+    AudioFileTuning coinPlace;          ///< 置きコインを置く音。
+    AudioFileTuning coinExplosion;      ///< 置きコイン起爆音。
+    AudioFileTuning coinChainExplosion; ///< 誘爆音。
+    AudioFileTuning weakMark;           ///< 弱点マーク付与音。
+    AudioFileTuning bulletReflect;      ///< 敵弾を跳ね返す音。
     float slowLowPassStrength = 1.0f; ///< スロー時のBGMローパス近似の強さ。0で無効。
     bool omenTempoSyncEnabled = true; ///< 予兆音をBGMのビートへ量子化するか。
 };

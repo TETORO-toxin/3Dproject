@@ -872,8 +872,12 @@ void Player::DrawCoins() const
             groundBasis.axisU = VGet(1.0f, 0.0f, 0.0f);
             groundBasis.axisV = VGet(0.0f, 0.0f, 1.0f);
             groundBasis.normal = VGet(0.0f, 1.0f, 0.0f);
+            // 誘爆が予約された置きコインは、導火線のように速く明滅し、
+            // 起爆範囲の輪が内側へ縮んでいくことで爆発が近いと分かる。
             const float blink =
-                coin.placedTimer < 2.0f
+                coin.isDetonationPending
+                    ? 0.55f + 0.45f * std::sin(coin.ageSeconds * 70.0f)
+                    : coin.placedTimer < 2.0f
                     ? 0.45f + 0.55f * pulse
                     : 0.75f + 0.25f * pulse;
             AddCoinBody(coinBuffer, coin.position, groundBasis,
@@ -881,10 +885,19 @@ void Player::DrawCoins() const
             const float explosionRadius = std::max(
                 0.0f, tuningConfig_->GetValues()
                           .coin.placedExplosionRadius);
+            const float fuseRate =
+                coin.isDetonationPending
+                    ? std::clamp(coin.detonationDelaySeconds / 0.6f, 0.0f,
+                                 1.0f)
+                    : 1.0f;
+            const float ringRadius = explosionRadius * fuseRate;
             AddAnnulus(overlayBuffer, coin.position, groundBasis,
-                       explosionRadius - 0.06f, explosionRadius, 0.0f,
+                       std::max(0.0f, ringRadius - 0.06f), ringRadius, 0.0f,
                        kCoinSegments,
-                       ScaleColor(goldGlow, 0.30f * blink),
+                       ScaleColor(coin.isDetonationPending
+                                      ? MakeColor(255, 140, 60)
+                                      : goldGlow,
+                                  0.30f * blink),
                        ScaleColor(paleGlow, 0.18f * blink));
             AddAnnulus(overlayBuffer, coin.position, groundBasis,
                        0.42f + 0.10f * pulse, 0.50f + 0.10f * pulse, 0.0f,

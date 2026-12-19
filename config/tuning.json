@@ -4198,7 +4198,9 @@
     "weakMarkThrowSpeed": 26.0,
     "weakMarkDurationSeconds": 6.0,
     "weakMarkCriticalScale": 2.0,
-    "bulletReflectRadius": 0.9
+    "bulletReflectRadius": 0.9,
+    "chainDetonationDelaySeconds": 0.12,
+    "explosionEffectScale": 1.0
   },
   "audio": {
     "bgm": {
@@ -4370,6 +4372,34 @@
       },
       "coinReloadSuccess": {
         "path": "assets/Audio/audio_effects_coinReloadSuccess.mp3",
+        "volume": 1.0
+      },
+      "coinShatter": {
+        "path": "",
+        "volume": 1.0
+      },
+      "coinShardImpact": {
+        "path": "",
+        "volume": 1.0
+      },
+      "coinPlace": {
+        "path": "",
+        "volume": 1.0
+      },
+      "coinExplosion": {
+        "path": "",
+        "volume": 1.0
+      },
+      "coinChainExplosion": {
+        "path": "",
+        "volume": 1.0
+      },
+      "weakMark": {
+        "path": "",
+        "volume": 1.0
+      },
+      "bulletReflect": {
+        "path": "",
         "volume": 1.0
       }
     },

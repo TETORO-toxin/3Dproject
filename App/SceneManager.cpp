@@ -1939,9 +1939,10 @@ void SceneManager::DrawTutorialGuide() const
                 "L1長押しで置きコイン、撃つと起爆",
                 "構えてL1で弱点マーク",
                 "敵の弾はコインで跳ね返せる",
+                "置きコインの輪が重なると誘爆する",
             };
             const int hintIndex =
-                static_cast<int>(tutorialStepSeconds_ / 7.0f) % 3;
+                static_cast<int>(tutorialStepSeconds_ / 7.0f) % 4;
             line = kCoinHints[hintIndex];
         }
     }
