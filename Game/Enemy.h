@@ -266,6 +266,14 @@ public:
     /// @brief 経路探索に使うNavMeshを借用する。
     void SetNavMesh(const NavMesh* navMesh) { navMesh_ = navMesh; }
 
+    /// @brief チュートリアル用の止まった的として扱うかを設定する。
+    /// @details 移動も攻撃もせず、その場で待機モーションだけを再生する。
+    ///          盾持ちが正面を向けるよう、向きだけはプレイヤーへ合わせる。
+    void SetStationaryTarget(bool isStationary)
+    {
+        isStationaryTarget_ = isStationary;
+    }
+
 private:
     /// @brief アニメーション1本分の読み込み結果。
     struct AnimationClip {
@@ -390,6 +398,7 @@ private:
     float hitPoints_ = 100.0f;
     float maxHitPoints_ = 100.0f;
     bool isDead_ = false;
+    bool isStationaryTarget_ = false; ///< チュートリアルの止まった的か。
     float attackCooldownTimer_ = 1.2f;
     float attackWindupTimer_ = 0.0f;
     float attackWindupDuration_ = 0.0f; ///< 今回の予備動作の全長。
