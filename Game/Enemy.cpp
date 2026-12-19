@@ -226,43 +226,6 @@ Enemy::Enemy(AssetManager& assetManager, const VECTOR& position, EnemyType type,
     if (modelHandle_ != -1) {
         PlayAnimation(EnemyAnimation::Idle, true);
     }
-    // モデル実寸と最終的な身長を種類ごとに1回だけ残す。見えない
-    // 報告のときに、Scale・実寸・自動フィットのどれが原因か追える。
-    {
-        static bool loggedModelSize[8] = {};
-        const size_t typeIndex = static_cast<size_t>(type_);
-        if (typeIndex < 8 && !loggedModelSize[typeIndex]) {
-            loggedModelSize[typeIndex] = true;
-            EnsureModelBounds();
-            const float effectiveScale = EffectiveModelScale();
-            const float visualHeight = ModelBounds::VisualHeight(
-                modelBounds_, effectiveScale,
-                ModelPitchOffsetDegrees() * DX_PI_F / 180.0f,
-                ModelRollOffsetDegrees() * DX_PI_F / 180.0f);
-            const bool isAnomalous =
-                !std::isfinite(effectiveScale) ||
-                effectiveScale <= 0.0f ||
-                !std::isfinite(visualHeight) || visualHeight < 0.2f ||
-                visualHeight > 8.0f;
-            DebugLog::Write(
-                "Enemy: モデル実寸 type=%d path=%s boundsValid=%s "
-                "boundsY=%.3f..%.3f boundsSize=%.3f,%.3f,%.3f "
-                "scale=%.6f effectiveScale=%.6f "
-                "visualHeight=%.3f capsuleAutoFit=%s%s\n",
-                static_cast<int>(type_),
-                typeTuning.modelPath.empty()
-                    ? tuningConfig_->GetValues().enemy.modelPath.c_str()
-                    : typeTuning.modelPath.c_str(),
-                modelBounds_.isValid ? "YES" : "NO",
-                modelBounds_.minimum.y, modelBounds_.maximum.y,
-                modelBounds_.maximum.x - modelBounds_.minimum.x,
-                modelBounds_.maximum.y - modelBounds_.minimum.y,
-                modelBounds_.maximum.z - modelBounds_.minimum.z,
-                typeTuning.scale, effectiveScale, visualHeight,
-                typeTuning.capsuleAutoFit ? "YES" : "NO",
-                isAnomalous ? " 異常:実効倍率か身長が範囲外" : "");
-        }
-    }
 }
 
 Enemy::~Enemy()
@@ -1386,6 +1349,47 @@ void Enemy::Draw(bool isMonochrome) const
                          ? stats.modelScale
                          : 1.0f;
     }
+    // 最終描画倍率と位置、見えない場合の理由を種類ごとに1回だけ
+    // 残す。次に見えない報告があったとき、この行だけで倍率・位置・
+    // ハンドルのどれが原因か分かるようにする。
+    {
+        static bool loggedDrawState[8] = {};
+        const size_t typeIndex = static_cast<size_t>(type_);
+        if (typeIndex < 8 && !loggedDrawState[typeIndex]) {
+            loggedDrawState[typeIndex] = true;
+            EnsureModelBounds();
+            const float visualHeight = ModelBounds::VisualHeight(
+                modelBounds_, modelScale,
+                ModelPitchOffsetDegrees() * DX_PI_F / 180.0f,
+                ModelRollOffsetDegrees() * DX_PI_F / 180.0f);
+            const char* reason =
+                (directAnimationModelHandle_ == -1 &&
+                 modelHandle_ == -1)
+                    ? "モデルハンドル無し（代替表示）"
+                    : !modelBounds_.isValid
+                          ? "実寸測定不可（倍率は設定値のまま）"
+                          : visualHeight < 0.2f
+                                ? "小さすぎて見えない可能性"
+                                : visualHeight > 8.0f
+                                      ? "大きすぎて画面を覆う可能性"
+                                      : "描画倍率は正常範囲";
+            DebugLog::Write(
+                "Enemy: 描画状態 type=%d configuredScale=%.6f "
+                "animationCorrection=%.4f finalScale=%.6f "
+                "visualHeight=%.3f boundsValid=%s "
+                "boundsSize=%.3f,%.3f,%.3f "
+                "drawPosition=%.2f,%.2f,%.2f "
+                "modelHandle=%d directHandle=%d reason=%s\n",
+                static_cast<int>(type_), stats.modelScale,
+                AnimationScaleCorrection(), modelScale, visualHeight,
+                modelBounds_.isValid ? "YES" : "NO",
+                modelBounds_.maximum.x - modelBounds_.minimum.x,
+                modelBounds_.maximum.y - modelBounds_.minimum.y,
+                modelBounds_.maximum.z - modelBounds_.minimum.z,
+                drawPosition.x, drawPosition.y, drawPosition.z,
+                modelHandle_, directAnimationModelHandle_, reason);
+        }
+    }
     const float modelYaw =
         yaw_ + ModelYawOffsetDegrees() * DX_PI_F / 180.0f;
     // 横倒し補正。ヨーより先にモデル空間で回すため、敵が向きを
@@ -1772,65 +1776,6 @@ void Enemy::EnsureModelBounds() const
     }
 }
 
-float Enemy::EffectiveModelScale() const
-{
-    const EnemyStats stats = GetStats(type_, *tuningConfig_);
-    const EnemyTypeTuning& tuning = TypeTuningFor(*tuningConfig_, type_);
-    const float configuredScale = stats.modelScale;
-    // 設定Scale自体が異常な場合は自動フィットで上書きせず、そのまま
-    // 返す。描画側でも最終確認し、異常値では従来表示へ倒す。
-    if (!tuning.capsuleAutoFit || !std::isfinite(configuredScale) ||
-        configuredScale <= 0.0f) {
-        return configuredScale;
-    }
-    EnsureModelBounds();
-    if (!modelBounds_.isValid) {
-        return configuredScale;
-    }
-    const float pitchRadians =
-        ModelPitchOffsetDegrees() * DX_PI_F / 180.0f;
-    const float rollRadians =
-        ModelRollOffsetDegrees() * DX_PI_F / 180.0f;
-    if (!std::isfinite(pitchRadians) || !std::isfinite(rollRadians)) {
-        return configuredScale;
-    }
-    // 倍率1での実寸（モデル単位の身長）から求める。設定Scaleを
-    // 掛けた身長で割る形だと、倍率のクランプで最終身長が可視範囲を
-    // 外れ、巨大化／極小化して見えなくなる経路が残る。
-    const float rawHeight = ModelBounds::VisualHeight(
-        modelBounds_, 1.0f, pitchRadians, rollRadians);
-    if (!std::isfinite(rawHeight) || rawHeight <= 0.0f) {
-        return configuredScale;
-    }
-    const float visualHeight = rawHeight * configuredScale;
-    if (!std::isfinite(visualHeight)) {
-        return configuredScale;
-    }
-    // 妥当な範囲では意図した大きさを尊重し、自動フィットしない。
-    if (visualHeight >= 0.35f && visualHeight <= 6.0f) {
-        return configuredScale;
-    }
-    const float targetHeight =
-        std::isfinite(tuning.capsuleHeight)
-            ? std::clamp(tuning.capsuleHeight, 1.2f, 3.2f)
-            : 1.85f;
-    const float effectiveScale = targetHeight / rawHeight;
-    const float factor = effectiveScale / configuredScale;
-    // 測定が壊れていると倍率が桁違いになる。その場合は自動フィット
-    // せず設定Scaleへ戻し、少なくとも従来表示を保つ。
-    if (!std::isfinite(effectiveScale) || effectiveScale <= 0.0f ||
-        !std::isfinite(factor) || factor < 0.000001f ||
-        factor > 1000000.0f) {
-        return configuredScale;
-    }
-    const float fittedHeight = rawHeight * effectiveScale;
-    if (!std::isfinite(fittedHeight) || fittedHeight < 0.35f ||
-        fittedHeight > 6.0f) {
-        return configuredScale;
-    }
-    return effectiveScale;
-}
-
 EnemyDetail::Stats Enemy::CurrentStats() const
 {
     EnemyStats stats = GetStats(type_, *tuningConfig_);
@@ -1842,12 +1787,9 @@ EnemyDetail::Stats Enemy::CurrentStats() const
     if (!modelBounds_.isValid) {
         return stats;
     }
-    // 描画・カプセル・頭上表示で同じ倍率を使うよう、実寸から
-    // 合わせた倍率を数値側へも反映する。
-    const float effectiveScale = EffectiveModelScale();
-    if (std::isfinite(effectiveScale) && effectiveScale > 0.0f) {
-        stats.modelScale = effectiveScale;
-    }
+    // 描画倍率は設定Scaleそのまま使う。実寸からの自動フィットで
+    // 倍率を上書きすると、測定のずれがそのまま不可視化につながる
+    // ため、カプセルと頭上表示だけ実寸へ合わせる。
     const ModelBounds::FittedCapsule fitted = ModelBounds::Fit(
         modelBounds_, stats.modelScale, tuning.offset.y,
         stats.capsuleRadius, stats.capsuleHeight,
