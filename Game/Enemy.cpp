@@ -226,6 +226,33 @@ Enemy::Enemy(AssetManager& assetManager, const VECTOR& position, EnemyType type,
     if (modelHandle_ != -1) {
         PlayAnimation(EnemyAnimation::Idle, true);
     }
+    // モデル実寸と最終的な身長を種類ごとに1回だけ残す。見えない
+    // 報告のときに、Scale・実寸・自動フィットのどれが原因か追える。
+    {
+        static bool loggedModelSize[8] = {};
+        const size_t typeIndex = static_cast<size_t>(type_);
+        if (typeIndex < 8 && !loggedModelSize[typeIndex]) {
+            loggedModelSize[typeIndex] = true;
+            EnsureModelBounds();
+            const float effectiveScale = EffectiveModelScale();
+            const float visualHeight = ModelBounds::VisualHeight(
+                modelBounds_, effectiveScale,
+                ModelPitchOffsetDegrees() * DX_PI_F / 180.0f,
+                ModelRollOffsetDegrees() * DX_PI_F / 180.0f);
+            DebugLog::Write(
+                "Enemy: モデル実寸 type=%d path=%s boundsValid=%s "
+                "boundsY=%.3f..%.3f scale=%.6f effectiveScale=%.6f "
+                "visualHeight=%.3f capsuleAutoFit=%s\n",
+                static_cast<int>(type_),
+                typeTuning.modelPath.empty()
+                    ? tuningConfig_->GetValues().enemy.modelPath.c_str()
+                    : typeTuning.modelPath.c_str(),
+                modelBounds_.isValid ? "YES" : "NO",
+                modelBounds_.minimum.y, modelBounds_.maximum.y,
+                typeTuning.scale, effectiveScale, visualHeight,
+                typeTuning.capsuleAutoFit ? "YES" : "NO");
+        }
+    }
 }
 
 Enemy::~Enemy()
@@ -1729,6 +1756,33 @@ void Enemy::EnsureModelBounds() const
     }
 }
 
+float Enemy::EffectiveModelScale() const
+{
+    const EnemyStats stats = GetStats(type_, *tuningConfig_);
+    const EnemyTypeTuning& tuning = TypeTuningFor(*tuningConfig_, type_);
+    if (!tuning.capsuleAutoFit || stats.modelScale <= 0.0f) {
+        return stats.modelScale;
+    }
+    EnsureModelBounds();
+    const float visualHeight = ModelBounds::VisualHeight(
+        modelBounds_, stats.modelScale,
+        ModelPitchOffsetDegrees() * DX_PI_F / 180.0f,
+        ModelRollOffsetDegrees() * DX_PI_F / 180.0f);
+    // 設定Scaleとモデル実寸の組み合わせで身長が極端になると、
+    // 小さすぎて見えない／大きすぎて画面を覆い見えない、のどちらか
+    // になる。妥当な範囲では意図した大きさを尊重し、範囲外の
+    // ときだけカプセル高さ相当（大型でも見える上限まで）へ合わせる。
+    if (visualHeight <= 0.0f ||
+        (visualHeight >= 0.35f && visualHeight <= 6.0f)) {
+        return stats.modelScale;
+    }
+    const float targetHeight =
+        std::clamp(tuning.capsuleHeight, 1.2f, 3.2f);
+    const float factor =
+        std::clamp(targetHeight / visualHeight, 0.001f, 1000.0f);
+    return stats.modelScale * factor;
+}
+
 EnemyDetail::Stats Enemy::CurrentStats() const
 {
     EnemyStats stats = GetStats(type_, *tuningConfig_);
@@ -1740,6 +1794,9 @@ EnemyDetail::Stats Enemy::CurrentStats() const
     if (!modelBounds_.isValid) {
         return stats;
     }
+    // 描画・カプセル・頭上表示で同じ倍率を使うよう、実寸から
+    // 合わせた倍率を数値側へも反映する。
+    stats.modelScale = EffectiveModelScale();
     const ModelBounds::FittedCapsule fitted = ModelBounds::Fit(
         modelBounds_, stats.modelScale, tuning.offset.y,
         stats.capsuleRadius, stats.capsuleHeight,

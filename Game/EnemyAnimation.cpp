@@ -592,13 +592,14 @@ void Enemy::UpdateAnimation(float deltaTime)
     }
     // 腰の移動を正規化し、足が地面から離れないよう補正する。
     {
-        const EnemyTypeTuning& correctionTypeTuning = TypeTuning();
         const float modelYaw =
             yaw_ + ModelYawOffsetDegrees() * DX_PI_F / 180.0f;
         const bool hasAnimation =
             attachedAnimationIndex_ != -1 && modelHandle_ != -1;
+        // 描画と同じ実効倍率を使う。自動フィットで倍率が変わった
+        // モデルでも、腰補正だけ設定Scaleのままだと位置がずれる。
         const float correctionScale =
-            correctionTypeTuning.scale * AnimationScaleCorrection();
+            EffectiveModelScale() * AnimationScaleCorrection();
         const VECTOR targetCorrection =
             hasAnimation
                 ? CalculateRootMotionCorrection(
@@ -664,7 +665,7 @@ void Enemy::UpdateAnimation(float deltaTime)
                             drawPosition,
                             yaw_ + ModelYawOffsetDegrees() * DX_PI_F /
                                        180.0f,
-                            typeTuning.scale *
+                            EffectiveModelScale() *
                                 AnimationScaleCorrection(),
                             VSize(VSub(targetPosition_, position_)),
                             ModelPitchOffsetDegrees() * DX_PI_F / 180.0f,
