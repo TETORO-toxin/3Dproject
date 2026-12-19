@@ -75,6 +75,14 @@ public:
           EnemyType type, const TuningConfig& tuningConfig);
     ~Enemy();
 
+    /// @brief 全種類のモデル・アニメーションを事前に読み込み、検証を済ませる。
+    /// @details 出現のたびにボーン照合・姿勢検証・テクスチャ読み込みを
+    ///          繰り返すと、ウェーブ開始やチュートリアルのステップ切替で
+    ///          ゲームが固まる。ロード中に種類ごとに1体だけ仮生成して
+    ///          キャッシュを温め、出現時は複製と状態初期化だけにする。
+    static void PreloadAllTypes(AssetManager& assetManager,
+                                const TuningConfig& tuningConfig);
+
     Enemy(const Enemy&) = delete;
     Enemy& operator=(const Enemy&) = delete;
 
@@ -325,6 +333,7 @@ private:
     const TuningConfig* tuningConfig_ = nullptr; ///< 借用。所有者はSceneManager。
     EnemyType type_ = EnemyType::Melee;
     int modelHandle_ = -1; ///< 複製ハンドル。本オブジェクトが所有する。
+    int baseModelHandle_ = -1; ///< 複製元（AssetManager所有）。検証キャッシュのキー。
     mutable ModelBounds::Bounds modelBounds_; ///< 実寸計測の結果。
     mutable int boundsModelHandle_ = -2; ///< 計測済みモデル。
     SpringBoneSystem springBones_; ///< 髪やスカート等の揺れもの。

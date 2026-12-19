@@ -403,9 +403,6 @@ void SceneManager::SpawnWave(int wave, bool playStartSound)
             tuningConfig_);
         enemy->SetNavMesh(&navMesh_);
         enemies_.push_back(std::move(enemy));
-        DebugLog::Write("Battle: 敵を生成 %d/%d\n",
-                        static_cast<int>(enemies_.size()),
-                        static_cast<int>(composition.size()));
     }
 }
 
@@ -413,6 +410,13 @@ void SceneManager::ResetBattle()
 {
     DebugLog::Write("Battle: ResetBattle開始 mode=%s\n",
                     gameMode_ == GameMode::Rush ? "RUSH" : "NORMAL");
+    // 敵の出現時に読み込みと検証で固まらないよう、ロード中の
+    // ここで全種類分を一度だけ済ませる。2回目以降はキャッシュが
+    // 効くため繰り返さない。
+    if (!isEnemyPreloaded_) {
+        Enemy::PreloadAllTypes(assetManager_, tuningConfig_);
+        isEnemyPreloaded_ = true;
+    }
     player_->ResetForBattle();
     DebugLog::Write("Battle: プレイヤーをリセット\n");
     timescaleManager_.SetTimescaleImmediately(1.0f);

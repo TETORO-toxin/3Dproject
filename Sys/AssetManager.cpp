@@ -17,6 +17,11 @@ AssetManager::~AssetManager()
             MV1DeleteModel(entry.second);
         }
     }
+    for (const auto& entry : graphCache_) {
+        if (entry.second != -1) {
+            DeleteGraph(entry.second);
+        }
+    }
 }
 
 int AssetManager::LoadModel(const std::string& path)
@@ -108,4 +113,20 @@ int AssetManager::CreateModelInstance(int cachedModelHandle) const
         DebugLog::Write("AssetManager: モデルの複製に失敗 base=%d\n", cachedModelHandle);
     }
     return instance;
+}
+
+int AssetManager::LoadGraphCached(const std::string& path)
+{
+    const auto cached = graphCache_.find(path);
+    if (cached != graphCache_.end()) {
+        return cached->second;
+    }
+    const int handle = LoadGraph(path.c_str());
+    if (handle == -1) {
+        // 失敗もキャッシュし、出現のたびに読み直さない。
+        DebugLog::Write("AssetManager: 画像の読み込みに失敗 path=%s\n",
+                        path.c_str());
+    }
+    graphCache_.emplace(path, handle);
+    return handle;
 }
