@@ -190,13 +190,17 @@ public:
     /// @param modelYawRadians モデルのヨー角。
     /// @param modelScale モデルの倍率。
     /// @param distanceToCamera カメラまでの距離。遠いと更新を間引く。
+    /// @param modelPitchRadians 横倒し補正のピッチ（ヨーより先に回す）。
+    /// @param modelRollRadians 横倒し補正のロール（ヨーより先に回す）。
     void Update(int modelHandle,
                 const SpringBonesTuning& tuning,
                 float deltaTime,
                 const VECTOR& modelPosition,
                 float modelYawRadians,
                 float modelScale,
-                float distanceToCamera);
+                float distanceToCamera,
+                float modelPitchRadians = 0.0f,
+                float modelRollRadians = 0.0f);
 
     /// @brief 次回更新で初期位置へ戻す（再開・ワープ時）。
     void RequestReset() { resetRequested_ = true; }

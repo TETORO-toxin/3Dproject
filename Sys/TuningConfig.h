@@ -117,7 +117,8 @@ struct EnemyAnimationTuning {
 
 /// @brief 敵の役割ごとの見た目・数値設定。
 /// @details modelPath が空欄なら敵共通モデルを使う。種類別モデルを
-///          入れた場合は yawOffsetDegrees と animations も種類別に効く。
+///          入れた場合は yaw / pitch / rollOffsetDegrees と
+///          animations も種類別に効く。
 struct EnemyTypeTuning {
     float scale = 0.024f;
     TuningVector3 offset;
@@ -133,6 +134,17 @@ struct EnemyTypeTuning {
     /// @brief 後入れテクスチャの相対パス。順にテクスチャ枠へ差し替える。
     std::vector<std::string> texturePaths;
     float yawOffsetDegrees = 0.0f; ///< 種類別モデルの正面ずれ補正（度）。
+    /// @brief 種類別モデルの前後倒れ補正（度、-180〜180）。
+    /// @details 横倒しモデルを起こすためのX軸回転。頭が奥（+Z）へ
+    ///          倒れている場合は-90、頭が手前（-Z）なら+90が目安。
+    ///          ヨーより先にモデル空間で回すため、敵が向きを変えても
+    ///          倒れ方が変わらない。種類別モデルが空欄の敵には
+    ///          敵共通の値が効く。
+    float pitchOffsetDegrees = 0.0f;
+    /// @brief 種類別モデルの左右倒れ補正（度、-180〜180）。
+    /// @details 横倒しモデルを起こすためのZ軸回転。頭が右（+X）へ
+    ///          倒れている場合は+90、頭が左（-X）なら-90が目安。
+    float rollOffsetDegrees = 0.0f;
     float modelBrightness = 0.8f; ///< モデルの明るさ倍率。1で素材そのまま。
     /// @brief 死亡モーション中の接地補正（メートル）。
     /// @details 立ち姿勢に合わせてモデルを上へずらすと、倒れた姿勢では
@@ -185,6 +197,11 @@ struct EnemyTuning {
     std::string modelPath = "assets/models/NX.mv1";
     std::string modelSourcePath; ///< 元の .fbx パス。ゲームは読まない。
     float yawOffsetDegrees = 0.0f; ///< 共通モデルの正面ずれ補正（度）。
+    /// @brief 共通モデルの前後倒れ補正（度、-180〜180）。
+    /// @details 種類別モデルが空欄の敵に効く。意味は種類別と同じ。
+    float pitchOffsetDegrees = 0.0f;
+    /// @brief 共通モデルの左右倒れ補正（度、-180〜180）。
+    float rollOffsetDegrees = 0.0f;
     AnimationTuning idle{"assets/models/NX_idle.mv1", 0.0f};
     AnimationTuning move{"assets/models/NX_move2.mv1", 0.0f};
     AnimationTuning attack{"assets/models/NX_attack.mv1", 0.0f};

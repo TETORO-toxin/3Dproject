@@ -30,6 +30,63 @@ struct FittedCapsule {
     float centerOffsetZ = 0.0f; ///< モデル中心の前後ずれ（スケール済み）。
 };
 
+/// @brief モデル空間の点を倒れ補正（ピッチ→ロール）で回す。
+/// @details DxLibの行列（行ベクトル）の回転方向に合わせる。
+///          頭が奥（+Z）へ倒れたモデルはピッチ-90度で起き上がり、
+///          頭が右（+X）へ倒れたモデルはロール+90度で起き上がる。
+inline VECTOR RotateCorrectionPoint(const VECTOR& point,
+                                    float pitchRadians,
+                                    float rollRadians)
+{
+    const float pitchCosine = std::cos(pitchRadians);
+    const float pitchSine = std::sin(pitchRadians);
+    VECTOR rotated = VGet(
+        point.x,
+        point.y * pitchCosine - point.z * pitchSine,
+        point.y * pitchSine + point.z * pitchCosine);
+    const float rollCosine = std::cos(rollRadians);
+    const float rollSine = std::sin(rollRadians);
+    rotated = VGet(rotated.x * rollCosine - rotated.y * rollSine,
+                   rotated.x * rollSine + rotated.y * rollCosine,
+                   rotated.z);
+    return rotated;
+}
+
+/// @brief 倒れ補正の後にヨーを掛けた点を求める。
+inline VECTOR RotateModelPoint(const VECTOR& point, float pitchRadians,
+                               float yawRadians, float rollRadians)
+{
+    const VECTOR corrected =
+        RotateCorrectionPoint(point, pitchRadians, rollRadians);
+    const float yawCosine = std::cos(yawRadians);
+    const float yawSine = std::sin(yawRadians);
+    return VGet(corrected.x * yawCosine + corrected.z * yawSine,
+                corrected.y,
+                -corrected.x * yawSine + corrected.z * yawCosine);
+}
+
+/// @brief モデル描画用の行列を作る。
+/// @details 拡縮→ピッチ→ロール→ヨー→平行移動の順に掛ける。
+///          倒れ補正をヨーより先にモデル空間で回すため、敵が
+///          向きを変えても横倒しの直り方が変わらない。オイラー角の
+///          一括指定ではこの順序を保証できないため行列で作る。
+inline MATRIX ComposeModelMatrix(const VECTOR& position, float scale,
+                                 float pitchRadians, float yawRadians,
+                                 float rollRadians)
+{
+    MATRIX matrix = MGetIdent();
+    matrix.m[0][0] = scale;
+    matrix.m[1][1] = scale;
+    matrix.m[2][2] = scale;
+    matrix = MMult(matrix, MGetRotX(pitchRadians));
+    matrix = MMult(matrix, MGetRotZ(rollRadians));
+    matrix = MMult(matrix, MGetRotY(yawRadians));
+    matrix.m[3][0] = position.x;
+    matrix.m[3][1] = position.y;
+    matrix.m[3][2] = position.z;
+    return matrix;
+}
+
 /// @brief 全メッシュの範囲を測る。メッシュが無ければ無効を返す。
 inline Bounds Measure(int modelHandle)
 {
@@ -55,7 +112,10 @@ inline Bounds Measure(int modelHandle)
     }
     const VECTOR size = VSub(maximum, minimum);
     // 極端に小さい／大きい範囲は、単位違いや壊れたメッシュとして弾く。
-    if (size.y <= 0.001f || size.y > 100000.0f) {
+    // 横倒しモデルでは高さ方向がY以外になるため、最大辺で判定する。
+    const float largestExtent =
+        std::max({std::abs(size.x), std::abs(size.y), std::abs(size.z)});
+    if (largestExtent <= 0.001f || largestExtent > 100000.0f) {
         return bounds;
     }
     bounds.isValid = true;
@@ -69,8 +129,12 @@ inline Bounds Measure(int modelHandle)
 /// @param scale 表示スケール。 @param offsetY 表示位置の上下オフセット。
 /// @param fallbackRadius 測れない場合の半径。
 /// @param fallbackHeight 測れない場合の全高。
+/// @param pitchRadians 倒れ補正のピッチ。回転後の実寸で測る。
+/// @param rollRadians 倒れ補正のロール。回転後の実寸で測る。
 inline FittedCapsule Fit(const Bounds& bounds, float scale, float offsetY,
-                         float fallbackRadius, float fallbackHeight)
+                         float fallbackRadius, float fallbackHeight,
+                         float pitchRadians = 0.0f,
+                         float rollRadians = 0.0f)
 {
     FittedCapsule fitted;
     fitted.radius = fallbackRadius;
@@ -79,12 +143,35 @@ inline FittedCapsule Fit(const Bounds& bounds, float scale, float offsetY,
     if (!bounds.isValid || scale <= 0.0f) {
         return fitted;
     }
-    const VECTOR size = VSub(bounds.maximum, bounds.minimum);
+    // 横倒しを起こした後の見た目へカプセルと頭上表示を合わせるため、
+    // 範囲の8隅を倒れ補正で回してから軸並行の範囲を取り直す。
+    Bounds rotatedBounds = bounds;
+    if (pitchRadians != 0.0f || rollRadians != 0.0f) {
+        VECTOR rotatedMinimum = VGet(1.0e9f, 1.0e9f, 1.0e9f);
+        VECTOR rotatedMaximum = VGet(-1.0e9f, -1.0e9f, -1.0e9f);
+        for (int corner = 0; corner < 8; ++corner) {
+            const VECTOR point = VGet(
+                (corner & 1) != 0 ? bounds.maximum.x : bounds.minimum.x,
+                (corner & 2) != 0 ? bounds.maximum.y : bounds.minimum.y,
+                (corner & 4) != 0 ? bounds.maximum.z : bounds.minimum.z);
+            const VECTOR rotated = RotateCorrectionPoint(
+                point, pitchRadians, rollRadians);
+            rotatedMinimum.x = std::min(rotatedMinimum.x, rotated.x);
+            rotatedMinimum.y = std::min(rotatedMinimum.y, rotated.y);
+            rotatedMinimum.z = std::min(rotatedMinimum.z, rotated.z);
+            rotatedMaximum.x = std::max(rotatedMaximum.x, rotated.x);
+            rotatedMaximum.y = std::max(rotatedMaximum.y, rotated.y);
+            rotatedMaximum.z = std::max(rotatedMaximum.z, rotated.z);
+        }
+        rotatedBounds.minimum = rotatedMinimum;
+        rotatedBounds.maximum = rotatedMaximum;
+    }
+    const VECTOR size = VSub(rotatedBounds.maximum, rotatedBounds.minimum);
     const float visualHeight = size.y * scale;
     const float width = std::abs(size.x) * scale;
     const float depth = std::abs(size.z) * scale;
-    float topOffset = bounds.maximum.y * scale + offsetY;
-    const float bottomOffset = bounds.minimum.y * scale + offsetY;
+    float topOffset = rotatedBounds.maximum.y * scale + offsetY;
+    const float bottomOffset = rotatedBounds.minimum.y * scale + offsetY;
     // 原点が体の中心にあるモデルは、足元が範囲の下端にあるものとして
     // 頭頂を全高で数える。原点が足元にある通常のモデルはそのまま使う。
     if (bottomOffset < -visualHeight * 0.25f) {
@@ -105,9 +192,9 @@ inline FittedCapsule Fit(const Bounds& bounds, float scale, float offsetY,
     fitted.radius = std::clamp(fitted.radius, 0.02f, 1.4f);
     fitted.radius = std::min(fitted.radius, fitted.height * 0.5f);
     fitted.centerOffsetX =
-        (bounds.minimum.x + bounds.maximum.x) * 0.5f * scale;
+        (rotatedBounds.minimum.x + rotatedBounds.maximum.x) * 0.5f * scale;
     fitted.centerOffsetZ =
-        (bounds.minimum.z + bounds.maximum.z) * 0.5f * scale;
+        (rotatedBounds.minimum.z + rotatedBounds.maximum.z) * 0.5f * scale;
     // 中心ずれが大きすぎる場合は原点ずれとして無視し、頭上表示が
     // モデルから離れすぎないようにする。
     const float centerLimit = std::max(0.6f, fitted.radius * 1.5f);

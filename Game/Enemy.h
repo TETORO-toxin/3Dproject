@@ -268,6 +268,10 @@ private:
     /// @brief 実際に使うモデルの正面ずれ補正（度）。
     /// @details 種類別モデルがあれば種類別、無ければ敵共通の値。
     float ModelYawOffsetDegrees() const;
+    /// @brief 実際に使うモデルの前後倒れ補正（度）。
+    float ModelPitchOffsetDegrees() const;
+    /// @brief 実際に使うモデルの左右倒れ補正（度）。
+    float ModelRollOffsetDegrees() const;
     void PlayAnimation(EnemyAnimation animation, bool isLooping,
                        float blendSeconds = 0.0f,
                        float playbackSpeedScale = 1.0f,

@@ -474,6 +474,12 @@ EnemyTypeTuning ReadEnemyType(const JsonValue* parent, const char* key,
     result.yawOffsetDegrees = ReadNumber(
         child, "yawOffsetDegrees", fallback.yawOffsetDegrees,
         -360.0f, 360.0f);
+    result.pitchOffsetDegrees = ReadNumber(
+        child, "pitchOffsetDegrees", fallback.pitchOffsetDegrees,
+        -180.0f, 180.0f);
+    result.rollOffsetDegrees = ReadNumber(
+        child, "rollOffsetDegrees", fallback.rollOffsetDegrees,
+        -180.0f, 180.0f);
     result.modelBrightness = ReadNumber(
         child, "modelBrightness", fallback.modelBrightness, 0.05f, 2.0f);
     result.deathGroundOffset = ReadNumber(
@@ -821,6 +827,12 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.enemy.yawOffsetDegrees = ReadNumber(
         enemy, "yawOffsetDegrees", values.enemy.yawOffsetDegrees,
         -360.0f, 360.0f);
+    values.enemy.pitchOffsetDegrees = ReadNumber(
+        enemy, "pitchOffsetDegrees", values.enemy.pitchOffsetDegrees,
+        -180.0f, 180.0f);
+    values.enemy.rollOffsetDegrees = ReadNumber(
+        enemy, "rollOffsetDegrees", values.enemy.rollOffsetDegrees,
+        -180.0f, 180.0f);
     const JsonValue* enemyAnimations = FindChild(enemy, "animations");
     values.enemy.idle =
         ReadAnimation(enemyAnimations, "idle", values.enemy.idle, 0.0f);

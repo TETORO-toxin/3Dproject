@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "ModelBounds.h"
+
 namespace {
 
 /// @brief 主要ボーンの候補名。Mixamo、VRM、一般的な英語名、MMD名を含む。
@@ -132,7 +134,9 @@ AnimationBoneMatch EvaluateAnimationBoneMatch(int baseModelHandle,
 VECTOR CalculateRootMotionRawDeviation(int baseModelHandle,
                                        const AnimationBoneMatch& match,
                                        float modelScale,
-                                       float modelYawRadians)
+                                       float modelYawRadians,
+                                       float modelPitchRadians,
+                                       float modelRollRadians)
 {
     if (baseModelHandle == -1 || match.baseHipsFrameIndex == -1 ||
         modelScale <= 0.0f) {
@@ -145,6 +149,9 @@ VECTOR CalculateRootMotionRawDeviation(int baseModelHandle,
                            deviation.y * match.hipsHeightRatio,
                            deviation.z);
     rawLocal = VScale(rawLocal, modelScale);
+    // 横倒し補正でモデル空間の軸が入れ替わるため、ヨーの前に回す。
+    rawLocal = ModelBounds::RotateCorrectionPoint(
+        rawLocal, modelPitchRadians, modelRollRadians);
     const float cosine = std::cos(modelYawRadians);
     const float sine = std::sin(modelYawRadians);
     return VGet(ClampCorrection(rawLocal.x * cosine +
@@ -158,7 +165,9 @@ VECTOR CalculateRootMotionCorrection(int baseModelHandle,
                                      const AnimationBoneMatch& match,
                                      float modelScale,
                                      float modelYawRadians,
-                                     bool isVerticalRootMotion)
+                                     bool isVerticalRootMotion,
+                                     float modelPitchRadians,
+                                     float modelRollRadians)
 {
     if (baseModelHandle == -1 || match.baseHipsFrameIndex == -1 ||
         modelScale <= 0.0f) {
@@ -177,6 +186,9 @@ VECTOR CalculateRootMotionCorrection(int baseModelHandle,
             : deviation.y * match.hipsHeightRatio - deviation.y,
         -deviation.z);
     correctionLocal = VScale(correctionLocal, modelScale);
+    // 横倒し補正でモデル空間の軸が入れ替わるため、ヨーの前に回す。
+    correctionLocal = ModelBounds::RotateCorrectionPoint(
+        correctionLocal, modelPitchRadians, modelRollRadians);
     // モデルのヨー回転に合わせてワールド座標へ回す。
     const float cosine = std::cos(modelYawRadians);
     const float sine = std::sin(modelYawRadians);

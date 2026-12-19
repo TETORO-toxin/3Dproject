@@ -144,6 +144,22 @@ float Enemy::ModelYawOffsetDegrees() const
                : typeTuning.yawOffsetDegrees;
 }
 
+float Enemy::ModelPitchOffsetDegrees() const
+{
+    const EnemyTypeTuning& typeTuning = TypeTuning();
+    return typeTuning.modelPath.empty()
+               ? tuningConfig_->GetValues().enemy.pitchOffsetDegrees
+               : typeTuning.pitchOffsetDegrees;
+}
+
+float Enemy::ModelRollOffsetDegrees() const
+{
+    const EnemyTypeTuning& typeTuning = TypeTuning();
+    return typeTuning.modelPath.empty()
+               ? tuningConfig_->GetValues().enemy.rollOffsetDegrees
+               : typeTuning.rollOffsetDegrees;
+}
+
 Enemy::Enemy(AssetManager& assetManager, const VECTOR& position, EnemyType type,
              const TuningConfig& tuningConfig)
     : tuningConfig_(&tuningConfig), type_(type), position_(position),
@@ -1289,13 +1305,30 @@ void Enemy::Draw(bool isMonochrome) const
     const float modelScale = stats.modelScale;
     const float modelYaw =
         yaw_ + ModelYawOffsetDegrees() * DX_PI_F / 180.0f;
+    // 横倒し補正。ヨーより先にモデル空間で回すため、敵が向きを
+    // 変えても起き上がり方が変わらない。設定は毎フレーム読むので
+    // エディタで変えると実行中の敵へそのまま反映される。
+    const float modelPitch =
+        ModelPitchOffsetDegrees() * DX_PI_F / 180.0f;
+    const float modelRoll =
+        ModelRollOffsetDegrees() * DX_PI_F / 180.0f;
     const float rimStrength = std::clamp(
         tuningConfig_->GetValues().lights.modelRimLightStrength, 0.0f,
         1.5f);
     const float modelBrightness = std::clamp(
         typeTuning.modelBrightness, 0.05f, 2.0f);
-    const auto drawWithRim = [this, rimStrength, modelScale,
-                              modelBrightness, isMonochrome](int handle) {
+    const auto drawWithRim = [this, rimStrength, modelScale, modelYaw,
+                              modelPitch, modelRoll, modelBrightness,
+                              isMonochrome,
+                              &drawPosition](int handle,
+                                             float extraPitchRadians) {
+        const auto setModelMatrix = [&](float scale) {
+            MV1SetMatrix(handle, ModelBounds::ComposeModelMatrix(
+                                     drawPosition, scale,
+                                     modelPitch + extraPitchRadians,
+                                     modelYaw, modelRoll));
+        };
+        setModelMatrix(modelScale);
         SceneLighting::ApplyModelShadowFloor(
             handle, tuningConfig_->GetValues(), modelBrightness);
         // WIPEOUT中は白黒映画のように、明暗を残したモノクロで描く。
@@ -1305,26 +1338,19 @@ void Enemy::Draw(bool isMonochrome) const
         (void)monochrome; // 破棄時に元の色へ戻すための保持。
         SetUseBackCulling(FALSE);
         if (rimStrength > 0.01f) {
-            const float rimScale = modelScale * 1.018f;
-            MV1SetScale(handle, VGet(rimScale, rimScale, rimScale));
+            setModelMatrix(modelScale * 1.018f);
             SetDrawBlendMode(DX_BLENDMODE_ADD,
                              static_cast<int>(rimStrength *
                                               modelBrightness * 36.0f));
             MV1DrawModel(handle);
-            MV1SetScale(handle,
-                        VGet(modelScale, modelScale, modelScale));
+            setModelMatrix(modelScale);
             SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
         }
         MV1DrawModel(handle);
         SetUseBackCulling(TRUE);
     };
     if (directAnimationModelHandle_ != -1) {
-        MV1SetScale(directAnimationModelHandle_,
-                    VGet(modelScale, modelScale, modelScale));
-        MV1SetPosition(directAnimationModelHandle_, drawPosition);
-        MV1SetRotationXYZ(directAnimationModelHandle_,
-                          VGet(0.0f, modelYaw, 0.0f));
-        drawWithRim(directAnimationModelHandle_);
+        drawWithRim(directAnimationModelHandle_, 0.0f);
         DrawAttackTrail(directAnimationModelHandle_, isMonochrome);
         return;
     }
@@ -1341,11 +1367,8 @@ void Enemy::Draw(bool isMonochrome) const
             pitch = isMoving ? 0.10f : 0.02f *
                 std::sin(animationTime_ * 2.0f);
         }
-        MV1SetScale(modelHandle_, VGet(modelScale, modelScale, modelScale));
-        MV1SetPosition(modelHandle_, drawPosition);
-        MV1SetRotationXYZ(modelHandle_, VGet(pitch, modelYaw, 0.0f));
         // 薄い板ポリゴンの両面表示のため裏面カリングを切る。
-        drawWithRim(modelHandle_);
+        drawWithRim(modelHandle_, pitch);
         DrawAttackTrail(modelHandle_, isMonochrome);
         return;
     }
@@ -1673,7 +1696,9 @@ EnemyDetail::Stats Enemy::CurrentStats() const
     }
     const ModelBounds::FittedCapsule fitted = ModelBounds::Fit(
         modelBounds_, stats.modelScale, tuning.offset.y,
-        stats.capsuleRadius, stats.capsuleHeight);
+        stats.capsuleRadius, stats.capsuleHeight,
+        ModelPitchOffsetDegrees() * DX_PI_F / 180.0f,
+        ModelRollOffsetDegrees() * DX_PI_F / 180.0f);
     const float radiusDelta = fitted.radius - stats.capsuleRadius;
     stats.capsuleRadius = fitted.radius;
     stats.capsuleHeight = fitted.height;
@@ -1695,7 +1720,9 @@ float Enemy::GetModelTopOffset() const
     }
     const EnemyTypeTuning& tuning = TypeTuningFor(*tuningConfig_, type_);
     return ModelBounds::Fit(modelBounds_, stats.modelScale, tuning.offset.y,
-                            stats.capsuleRadius, stats.capsuleHeight)
+                            stats.capsuleRadius, stats.capsuleHeight,
+                            ModelPitchOffsetDegrees() * DX_PI_F / 180.0f,
+                            ModelRollOffsetDegrees() * DX_PI_F / 180.0f)
         .topOffset;
 }
 
@@ -1706,7 +1733,9 @@ VECTOR Enemy::GetOverheadPosition() const
     EnsureModelBounds();
     const ModelBounds::FittedCapsule fitted = ModelBounds::Fit(
         modelBounds_, stats.modelScale, tuning.offset.y,
-        stats.capsuleRadius, stats.capsuleHeight);
+        stats.capsuleRadius, stats.capsuleHeight,
+        ModelPitchOffsetDegrees() * DX_PI_F / 180.0f,
+        ModelRollOffsetDegrees() * DX_PI_F / 180.0f);
     const VECTOR forward = VGet(std::sin(yaw_), 0.0f, std::cos(yaw_));
     const VECTOR right = VGet(forward.z, 0.0f, -forward.x);
     VECTOR position = position_;
