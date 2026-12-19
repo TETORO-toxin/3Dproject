@@ -1460,8 +1460,10 @@ void SceneManager::ReturnToTitleFromOptions()
 // ---------------------------------------------------------------------------
 // チュートリアル
 // 遊び方が分からない人でも迷わないよう、急に始めず、敵は止まった的
-// にして、1操作ずつ成功体験を積ませる。順番は自由に動く→構えて
-// 撃つ→コインを投げる→撃ち抜く→頂点で撃つ→止まった的を全部倒す。
+// にして、1操作ずつ成功体験を積ませる。メインは銃撃で、コインは
+// 切り札として後から渡す。順番は自由に動く→銃で倒す→コインを
+// 投げて撃ち抜く→頂点で撃つ→止まった的を全部倒す。置きコイン・
+// 弱点マーク・弾反射は最後の実戦で1行案内だけに留める。
 // 表示は下部の細い帯に1行とキー表示だけとし、段階表示は出さない。
 // オプションの開き方は本編と同じで、クリア時はWIPEOUT演出を出す。
 // スコアとハイスコアには影響しない（EnterResult側で保存を止める）。
@@ -1470,7 +1472,7 @@ void SceneManager::ReturnToTitleFromOptions()
 namespace {
 
 /// @brief チュートリアルのステップ数。
-constexpr int kTutorialStepCount = 6;
+constexpr int kTutorialStepCount = 5;
 /// @brief 最後のステップ（止まった的を全部倒す）の番号。
 constexpr int kTutorialFinalStep = kTutorialStepCount - 1;
 
@@ -1542,13 +1544,12 @@ void SceneManager::StartTutorialStep(int step)
     case 0: // 自由に動く。敵は出さず、まず操作に慣れてもらう。
         enemies_.clear();
         break;
-    case 1: // 構えて撃つ。的を1体だけ置く。
+    case 1: // 銃で倒す。的を1体だけ置く。
         enemies_.clear();
         SpawnTutorialEnemy(0);
         break;
-    case 2: // コイン投げ。生き残っていればそのまま使う。
-    case 3: // 跳弾。
-    case 4: // ジャスト。
+    case 2: // コインを投げて撃ち抜く。
+    case 3: // 頂点でジャスト。
         if (enemies_.empty()) {
             SpawnTutorialEnemy(0);
         }
@@ -1579,6 +1580,7 @@ void SceneManager::AdvanceTutorialStep()
 
 void SceneManager::UpdateTutorial(const InputState& input, float rawDeltaTime)
 {
+    (void)input; // 進行は達成した出来事で数え、入力そのものでは進めない。
     if (rawDeltaTime <= 0.0f || player_ == nullptr ||
         currentScene_ != Scene::Battle) {
         // オプション表示中（rawDeltaTime=0）は進めない。
@@ -1656,37 +1658,17 @@ void SceneManager::UpdateTutorial(const InputState& input, float rawDeltaTime)
             AdvanceTutorialStep();
         }
         break;
-    case 1: // 構えて撃つ。2発撃てたら次へ。
-        if (input.isAimHeld && input.isShootPressed) {
-            ++tutorialCount_;
-        }
-        if (tutorialCount_ >= 2) {
+    case 1: // 銃で倒す。メイン攻撃で1体倒し切ったら次へ。
+        if (enemies_.empty()) {
             AdvanceTutorialStep();
-        } else if (enemies_.empty()) {
-            tutorialProgress_ += rawDeltaTime;
-            if (tutorialProgress_ >= 1.0f) {
-                tutorialProgress_ = 0.0f;
-                SpawnTutorialEnemy(0);
-            }
         }
         break;
-    case 2: // コイン投げ。空中へ出たら次へ。
-        if (player_->HasCoinInAir()) {
-            AdvanceTutorialStep();
-        } else if (enemies_.empty()) {
-            tutorialProgress_ += rawDeltaTime;
-            if (tutorialProgress_ >= 1.0f) {
-                tutorialProgress_ = 0.0f;
-                SpawnTutorialEnemy(0);
-            }
-        }
-        break;
-    case 3: // 跳弾。
+    case 2: // コインを投げて撃ち抜く。跳弾が当たれば次へ。
         tutorialCount_ = ricochetHitCount;
         if (ricochetHitCount >= 1) {
             AdvanceTutorialStep();
         } else if (enemies_.empty()) {
-            // 通常射撃で倒してしまったら、的を出し直す。
+            // 銃で倒してしまったら、的を出し直す。
             tutorialProgress_ += rawDeltaTime;
             if (tutorialProgress_ >= 1.0f) {
                 tutorialProgress_ = 0.0f;
@@ -1694,7 +1676,7 @@ void SceneManager::UpdateTutorial(const InputState& input, float rawDeltaTime)
             }
         }
         break;
-    case 4: // ジャスト。難しければ跳弾2回でも進める。
+    case 3: // ジャスト。難しければ跳弾2回でも進める。
         tutorialCount_ = ricochetHitCount;
         if (isJustShot || tutorialCount_ >= 2) {
             AdvanceTutorialStep();
@@ -1728,20 +1710,18 @@ void SceneManager::DrawTutorialGuide() const
         {"自由に動いてみよう",
          {{"左スティック", "WASD", "WASD", "移動"},
           {"右スティック", "マウス", "マウス", "カメラ"}}, 2},
-        {"構えて撃とう",
+        {"銃で倒そう",
          {{"L2", "右クリック", "右クリック", "構える"},
           {"R2", "クリック", "クリック", "撃つ"}}, 2},
-        {"コインを投げよう",
-         {{"L1", "F", "F", "連打で投げる"}}, 1},
-        {"コインを撃ち抜こう",
-         {{"L2", "右クリック", "右クリック", "構えてスロー"},
+        {"コインを投げて撃ち抜こう",
+         {{"L1", "F", "F", "連打で投げる"},
           {"R2", "クリック", "クリック", "コインを撃つ"}}, 2},
         {"頂点で撃とう",
          {{"L1", "F", "F", "コイン投げ"},
           {"R2", "クリック", "クリック", "頂点で撃つ"}}, 2},
         {"全部倒そう",
-         {{"L1", "F", "F", "コイン投げ"},
-          {"R2", "クリック", "クリック", "撃つ"}}, 2},
+         {{"R2", "クリック", "クリック", "撃つ"},
+          {"L1", "F", "F", "コインは切り札"}}, 2},
     };
     if (isOptionsOpen_ || currentScene_ != Scene::Battle) {
         // オプション表示中とWIPEOUT中は案内を出さない。
@@ -1813,12 +1793,22 @@ void SceneManager::DrawTutorialGuide() const
         }
     }
 
-    // 実戦で盾が残っている間だけ、1行を差し替えて知らせる。
+    // 実戦ではコインの使い方を1行だけ順に知らせる。足止めはしない。
     const char* line = guide.line;
-    if (tutorialStep_ == kTutorialFinalStep &&
-        guideTarget != nullptr &&
-        guideTarget->GetType() == EnemyType::Shield) {
-        line = "盾はコインで崩そう";
+    if (tutorialStep_ == kTutorialFinalStep) {
+        if (guideTarget != nullptr &&
+            guideTarget->GetType() == EnemyType::Shield) {
+            line = "盾はコインで崩そう";
+        } else {
+            static const char* kCoinHints[] = {
+                "地面のコインは撃つと起爆",
+                "コインを当てると弱点になる",
+                "敵の弾はコインで跳ね返せる",
+            };
+            const int hintIndex =
+                static_cast<int>(tutorialStepSeconds_ / 7.0f) % 3;
+            line = kCoinHints[hintIndex];
+        }
     }
 
     // 画面下部の細い帯に、1行とキー表示だけを出す。段階表示は出さない。

@@ -133,8 +133,9 @@ void Draw(const Enemy& enemy, bool isLockedOn)
         0.5f + 0.5f * std::sin(static_cast<float>(GetNowCount()) * 0.012f);
     const bool isWeak = enemy.IsWeak() || enemy.IsDown();
     const unsigned int edgeColor = isWeak ? UiDraw::ColorMagenta()
-                                 : isLockedOn ? UiDraw::ColorGold()
-                                              : UiDraw::ColorCyanDim();
+                                 : enemy.IsWeakMarked() || isLockedOn
+                                     ? UiDraw::ColorGold()
+                                     : UiDraw::ColorCyanDim();
     const int edgeAlpha = isWeak ? 170 + static_cast<int>(85.0f * pulse) : 190;
 
     UiDraw::DrawSlantedPanel(panelX, panelY, panelWidth, panelHeight,
@@ -174,8 +175,16 @@ void Draw(const Enemy& enemy, bool isLockedOn)
         UiDraw::DrawText(barX, labelY, label, UiDraw::ColorMuted(),
                          UiDraw::FontRole::Caption, scale, 220);
     }
-    // 役割ラベルと重なる幅では、右側のWEAK表記を省いてゲージ色で示す。
-    if (!isWeak && (TypeLabel(enemy.GetType()) == nullptr || isHeavy)) {
+    // 弱点マーク中は右側へ金色で示し、銃で撃つ相手だと分かるようにする。
+    if (!isWeak && enemy.IsWeakMarked()) {
+        UiDraw::DrawTextFormat(panelX + panelWidth - padding, labelY,
+                               UiDraw::ColorGold(), UiDraw::FontRole::Caption,
+                               scale,
+                               190 + static_cast<int>(65.0f * pulse),
+                               UiDraw::TextAlign::Right, "弱点 %.0f",
+                               enemy.GetWeakMarkTimer());
+    } else if (!isWeak &&
+               (TypeLabel(enemy.GetType()) == nullptr || isHeavy)) {
         UiDraw::DrawText(panelX + panelWidth - padding, labelY, "WEAK",
                          UiDraw::ColorCyanDim(), UiDraw::FontRole::Caption,
                          scale, 200, UiDraw::TextAlign::Right);
