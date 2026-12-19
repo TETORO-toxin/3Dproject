@@ -1124,6 +1124,12 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.coin.bulletReflectRadius = ReadNumber(
         coin, "bulletReflectRadius", values.coin.bulletReflectRadius,
         0.0f, 3.0f);
+    values.coin.chainDetonationDelaySeconds = ReadNumber(
+        coin, "chainDetonationDelaySeconds",
+        values.coin.chainDetonationDelaySeconds, 0.0f, 1.0f);
+    values.coin.explosionEffectScale = ReadNumber(
+        coin, "explosionEffectScale", values.coin.explosionEffectScale,
+        0.0f, 3.0f);
 
     const JsonValue* audio = FindChild(&root, "audio");
     const JsonValue* bgm = FindChild(audio, "bgm");
@@ -1207,6 +1213,20 @@ TuningValues ValuesFromJson(const JsonValue& root)
         ReadAudioFile(audioEffects, "justShot", values.audio.justShot);
     values.audio.coinReloadSuccess = ReadAudioFile(
         audioEffects, "coinReloadSuccess", values.audio.coinReloadSuccess);
+    values.audio.coinShatter =
+        ReadAudioFile(audioEffects, "coinShatter", values.audio.coinShatter);
+    values.audio.coinShardImpact = ReadAudioFile(
+        audioEffects, "coinShardImpact", values.audio.coinShardImpact);
+    values.audio.coinPlace =
+        ReadAudioFile(audioEffects, "coinPlace", values.audio.coinPlace);
+    values.audio.coinExplosion = ReadAudioFile(
+        audioEffects, "coinExplosion", values.audio.coinExplosion);
+    values.audio.coinChainExplosion = ReadAudioFile(
+        audioEffects, "coinChainExplosion", values.audio.coinChainExplosion);
+    values.audio.weakMark =
+        ReadAudioFile(audioEffects, "weakMark", values.audio.weakMark);
+    values.audio.bulletReflect = ReadAudioFile(
+        audioEffects, "bulletReflect", values.audio.bulletReflect);
     values.audio.slowLowPassStrength = ReadNumber(
         audio, "slowLowPassStrength", values.audio.slowLowPassStrength,
         0.0f, 2.0f);

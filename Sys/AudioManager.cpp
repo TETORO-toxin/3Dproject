@@ -481,6 +481,101 @@ SynthesizedEffect SynthesizeEffect(SoundEffect effect)
         result.minimumIntervalSeconds = 0.03f;
         break;
     }
+    case SoundEffect::CoinShatter: {
+        // 金属が割れる音。高音の金属成分と短いノイズで砕ける感を出す。
+        result.pcm = MakeBuffer(0.34f);
+        AddMetallic(result.pcm, 0.0f, 0.30f, 4186.0f, 0.30f, 0.0f);
+        AddMetallic(result.pcm, 0.03f, 0.24f, 3136.0f, 0.22f, 0.12f);
+        AddNoise(result.pcm, 0.0f, 0.10f, 0.34f, 0.85f, 0.85f, 0.0f,
+                 noiseState, 3.2f);
+        result.targetPeak = 0.56f;
+        result.baseVolume = 0.80f;
+        result.voiceCount = 3;
+        result.minimumIntervalSeconds = 0.05f;
+        break;
+    }
+    case SoundEffect::CoinShardImpact: {
+        // 破片が地面へ降り注ぐ着弾音。低めの衝撃に金属の粒を混ぜる。
+        result.pcm = MakeBuffer(0.40f);
+        AddNoise(result.pcm, 0.0f, 0.26f, 0.52f, 0.40f, 0.30f, 0.0f,
+                 noiseState, 2.4f);
+        AddTone(result.pcm, 0.0f, 0.22f, 240.0f, 70.0f, 0.40f,
+                Waveform::Triangle, 0.0f, 0.002f, 2.6f);
+        AddMetallic(result.pcm, 0.02f, 0.30f, 2637.0f, 0.14f, -0.1f);
+        result.targetPeak = 0.56f;
+        result.baseVolume = 0.78f;
+        result.voiceCount = 3;
+        result.minimumIntervalSeconds = 0.05f;
+        break;
+    }
+    case SoundEffect::CoinPlace: {
+        // 置きコインを置く音。低めの金属のこつん、という音。
+        result.pcm = MakeBuffer(0.30f);
+        AddMetallic(result.pcm, 0.0f, 0.26f, 1568.0f, 0.26f, 0.0f);
+        AddTone(result.pcm, 0.0f, 0.14f, 520.0f, 260.0f, 0.22f,
+                Waveform::Triangle, 0.0f, 0.002f, 2.6f);
+        result.targetPeak = 0.48f;
+        result.baseVolume = 0.74f;
+        result.voiceCount = 3;
+        result.minimumIntervalSeconds = 0.06f;
+        break;
+    }
+    case SoundEffect::CoinExplosion: {
+        // 置きコイン起爆音。重低音の爆発に金属の余韻を残す。
+        result.pcm = MakeBuffer(0.85f);
+        AddNoise(result.pcm, 0.0f, 0.62f, 0.85f, 0.30f, 0.12f, 0.0f,
+                 noiseState, 1.9f);
+        AddTone(result.pcm, 0.0f, 0.58f, 180.0f, 38.0f, 0.62f,
+                Waveform::Triangle, 0.0f, 0.002f, 2.0f);
+        AddKick(result.pcm, 0.0f, 0.70f, noiseState);
+        AddMetallic(result.pcm, 0.02f, 0.44f, 2093.0f, 0.16f, 0.08f);
+        result.targetPeak = 0.68f;
+        result.baseVolume = 0.90f;
+        result.voiceCount = 3;
+        result.minimumIntervalSeconds = 0.07f;
+        break;
+    }
+    case SoundEffect::CoinChainExplosion: {
+        // 誘爆音。起爆音より金属成分を強め、連鎖が分かるようにする。
+        result.pcm = MakeBuffer(0.70f);
+        AddNoise(result.pcm, 0.0f, 0.48f, 0.72f, 0.34f, 0.16f, 0.0f,
+                 noiseState, 2.1f);
+        AddTone(result.pcm, 0.0f, 0.46f, 220.0f, 46.0f, 0.54f,
+                Waveform::Triangle, 0.0f, 0.002f, 2.1f);
+        AddMetallic(result.pcm, 0.0f, 0.50f, 3520.0f, 0.28f, 0.0f);
+        AddMetallic(result.pcm, 0.05f, 0.38f, 2637.0f, 0.20f, -0.12f);
+        result.targetPeak = 0.66f;
+        result.baseVolume = 0.88f;
+        result.voiceCount = 3;
+        result.minimumIntervalSeconds = 0.06f;
+        break;
+    }
+    case SoundEffect::WeakMark: {
+        // 弱点マーク付与音。上へ跳ねる金属音で付いたことが分かる。
+        result.pcm = MakeBuffer(0.36f);
+        AddTone(result.pcm, 0.0f, 0.26f, 1175.0f, 2349.0f, 0.24f,
+                Waveform::SoftSquare, 0.0f, 0.003f, 1.9f);
+        AddMetallic(result.pcm, 0.04f, 0.28f, 3520.0f, 0.20f, 0.1f);
+        result.targetPeak = 0.52f;
+        result.baseVolume = 0.80f;
+        result.voiceCount = 2;
+        result.minimumIntervalSeconds = 0.06f;
+        break;
+    }
+    case SoundEffect::BulletReflect: {
+        // 敵弾を跳ね返す音。鋭い金属の跳ね返り。
+        result.pcm = MakeBuffer(0.32f);
+        AddMetallic(result.pcm, 0.0f, 0.28f, 3951.0f, 0.30f, 0.0f);
+        AddTone(result.pcm, 0.0f, 0.20f, 1976.0f, 3951.0f, 0.18f,
+                Waveform::SoftSquare, 0.1f, 0.003f, 2.0f);
+        AddNoise(result.pcm, 0.0f, 0.06f, 0.24f, 0.8f, 0.8f, 0.0f,
+                 noiseState, 3.0f);
+        result.targetPeak = 0.54f;
+        result.baseVolume = 0.82f;
+        result.voiceCount = 3;
+        result.minimumIntervalSeconds = 0.05f;
+        break;
+    }
     case SoundEffect::EnemyHit: {
         result.pcm = MakeBuffer(0.14f);
         AddNoise(result.pcm, 0.0f, 0.09f, 0.55f, 0.42f, 0.25f, 0.0f, noiseState,
@@ -877,6 +972,13 @@ const AudioFileTuning& AudioTuningFor(const AudioTuning& audio,
     case SoundEffect::BattleStart: return audio.battleStart;
     case SoundEffect::JustShot: return audio.justShot;
     case SoundEffect::CoinReloadSuccess: return audio.coinReloadSuccess;
+    case SoundEffect::CoinShatter: return audio.coinShatter;
+    case SoundEffect::CoinShardImpact: return audio.coinShardImpact;
+    case SoundEffect::CoinPlace: return audio.coinPlace;
+    case SoundEffect::CoinExplosion: return audio.coinExplosion;
+    case SoundEffect::CoinChainExplosion: return audio.coinChainExplosion;
+    case SoundEffect::WeakMark: return audio.weakMark;
+    case SoundEffect::BulletReflect: return audio.bulletReflect;
     case SoundEffect::Shoot:
     case SoundEffect::Count:
     default: return audio.shoot;
@@ -928,6 +1030,13 @@ const char* SoundEffectName(SoundEffect effect)
     case SoundEffect::BattleStart: return "BattleStart";
     case SoundEffect::JustShot: return "JustShot";
     case SoundEffect::CoinReloadSuccess: return "CoinReloadSuccess";
+    case SoundEffect::CoinShatter: return "CoinShatter";
+    case SoundEffect::CoinShardImpact: return "CoinShardImpact";
+    case SoundEffect::CoinPlace: return "CoinPlace";
+    case SoundEffect::CoinExplosion: return "CoinExplosion";
+    case SoundEffect::CoinChainExplosion: return "CoinChainExplosion";
+    case SoundEffect::WeakMark: return "WeakMark";
+    case SoundEffect::BulletReflect: return "BulletReflect";
     case SoundEffect::Count: return "Count";
     }
     return "Unknown";

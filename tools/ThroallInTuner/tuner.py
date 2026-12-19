@@ -111,6 +111,13 @@ AUDIO_EFFECT_KEYS = [
     ("battleStart", "戦闘開始"),
     ("justShot", "ジャスト発射音"),
     ("coinReloadSuccess", "コインリロード成功"),
+    ("coinShatter", "コインが砕ける"),
+    ("coinShardImpact", "破片の着弾"),
+    ("coinPlace", "置きコインを置く"),
+    ("coinExplosion", "置きコイン起爆"),
+    ("coinChainExplosion", "置きコイン誘爆"),
+    ("weakMark", "弱点マーク付与"),
+    ("bulletReflect", "敵弾を跳ね返す"),
 ]
 
 EFFECT_KEYS = [
@@ -496,6 +503,8 @@ def default_config():
             "weakMarkDurationSeconds": 6.0,
             "weakMarkCriticalScale": 2.0,
             "bulletReflectRadius": 0.9,
+            "chainDetonationDelaySeconds": 0.12,
+            "explosionEffectScale": 1.0,
         },
         "audio": {
             "bgm": {"title": _audio(), "battle": _audio()},
@@ -3469,6 +3478,12 @@ class TunerApp:
                          ("coin", "placedExplosionRadius"), 0, 12, 0.1)
         self._number_row(body, "起爆の威力",
                          ("coin", "placedExplosionDamage"), 0, 500, 1)
+        self._note(body, "誘爆: 破片が当たった置きコインと、起爆範囲の"
+                         "輪が重なる置きコインは、少し時間差で誘爆します。")
+        self._number_row(body, "誘爆の間隔（秒）",
+                         ("coin", "chainDetonationDelaySeconds"), 0, 1, 0.01)
+        self._number_row(body, "爆発エフェクトの派手さ",
+                         ("coin", "explosionEffectScale"), 0, 3, 0.1)
         self._note(body, "弱点マーク: 構え（L2／右クリック）ながら"
                          "コイン投げ（L1／F）で照準方向へ真っ直ぐ投げ、"
                          "直接当てた敵への銃撃がクリティカルになります。"

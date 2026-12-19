@@ -38,6 +38,13 @@ enum class SoundEffect {
     CoinOmen3, ///< ジャスト予兆音（3音目）。
     CoinOmen4, ///< ジャスト予兆音（4音目）。
     CoinOmen5, ///< ジャスト予兆音（5音目）。
+    CoinShatter,        ///< コインが砕ける音。
+    CoinShardImpact,    ///< 破片が降り注ぐ着弾音。
+    CoinPlace,          ///< 置きコインを置く音。
+    CoinExplosion,      ///< 置きコイン起爆音。
+    CoinChainExplosion, ///< 誘爆音。
+    WeakMark,           ///< 弱点マーク付与音。
+    BulletReflect,      ///< 敵弾を跳ね返す音。
     TitleIntroShoot,   ///< 起動アニメーションの銃声。
     TitleIntroReflect, ///< 起動アニメーションのコイン反射。
     TitleLogoLand,     ///< ロゴ着地。

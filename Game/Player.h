@@ -399,6 +399,11 @@ private:
         /// @details 空中コイン（跳弾用）と違い、スローや連鎖の対象にしない。
         bool isWeakMarkThrow = false;
         float placedTimer = 0.0f; ///< 置きコインの残り秒数。
+        /// @brief 誘爆が予約されているか。予約中は導火線のように明滅する。
+        bool isDetonationPending = false;
+        float detonationDelaySeconds = 0.0f; ///< 誘爆までの残り秒数。
+        int detonationSource = 0; ///< 誘爆のきっかけ（DetonationSource）。
+        int detonationChainDepth = 0; ///< 誘爆の連鎖段数。音程と演出に使う。
         int throwOrder = 0; ///< まとめて投げたときの順番（連鎖の順序）。
         VECTOR position = VGet(0.0f, 0.0f, 0.0f);
         VECTOR velocity = VGet(0.0f, 0.0f, 0.0f);
@@ -512,9 +517,27 @@ private:
     /// @brief 砕けたコインの破片を真下へ扇状に降らせ、範囲内の敵へ当てる。
     void ReleaseCoinShards(const VECTOR& coinPosition, bool isJust,
                            const std::vector<std::unique_ptr<Enemy>>& enemies);
+    /// @brief 置きコイン起爆のきっかけ。演出とSEの出し分けに使う。
+    enum class DetonationSource {
+        Shot,      ///< 銃撃で直接起爆した。
+        Shard,     ///< 跳弾コインの破片が当たって誘爆した。
+        Explosion, ///< 隣の置きコインの爆発で誘爆した。
+    };
     /// @brief 置きコインを起爆し、範囲内の敵へダメージを与える。
+    /// @details 起爆範囲の円が重なる他の置きコインは、少し時間差で
+    ///          誘爆するよう予約する。予約済み・起爆済みは対象にしない
+    ///          ため、誘爆が無限に連鎖することはない。
     void DetonatePlacedCoin(const VECTOR& coinPosition,
-                            const std::vector<std::unique_ptr<Enemy>>& enemies);
+                            const std::vector<std::unique_ptr<Enemy>>& enemies,
+                            DetonationSource source = DetonationSource::Shot,
+                            int chainDepth = 0);
+    /// @brief 置きコイン1枚の誘爆を予約する。既に予約済みなら何もしない。
+    void SchedulePlacedCoinDetonation(Coin& coin, DetonationSource source,
+                                      float delaySeconds, int chainDepth);
+    /// @brief 中心から届く範囲の置きコインを、近い順に時間差で誘爆させる。
+    /// @param reachRadius 中心から置きコイン中心までの誘爆距離（m）。
+    void TriggerPlacedCoinChain(const VECTOR& center, float reachRadius,
+                                DetonationSource source, int chainDepth);
     void AddStylePoints(float points);
     void SpawnParticles(const VECTOR& position, unsigned int color, int count,
                         float speed, float size,
