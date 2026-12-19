@@ -52,6 +52,12 @@ AnimationBoneMatch EvaluateAnimationBoneMatch(int baseModelHandle,
 /// @param currentCorrection 遷移先アニメーションの補正。
 /// @param easedBlendRate 姿勢ブレンドと同じ滑らかさの遷移率
 ///                       （0で遷移元、1で遷移先）。
+/// @brief アニメーション単位補正を安全な値へ整える。
+/// @details 0・負数・NaN・無限大は「補正なし」の1として扱う。
+///          異常値を下限へ丸めると描画倍率が極小化してモデルが
+///          見えなくなるため、異常時は従来表示（補正なし）へ倒す。
+float SanitizeAnimationScaleCorrection(float correction);
+
 float BlendAnimationScaleCorrection(float previousCorrection,
                                     float currentCorrection,
                                     float easedBlendRate);

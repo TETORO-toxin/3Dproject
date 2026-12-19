@@ -206,7 +206,7 @@ float Enemy::AnimationScaleCorrection() const
         animationClips_[static_cast<size_t>(currentAnimation_)]
             .boneMatch.animationScaleCorrection;
     if (previousAttachedAnimationIndex_ == -1) {
-        return currentCorrection;
+        return SanitizeAnimationScaleCorrection(currentCorrection);
     }
     const float previousCorrection =
         animationClips_[static_cast<size_t>(previousAnimation_)]
