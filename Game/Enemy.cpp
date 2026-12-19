@@ -1156,16 +1156,19 @@ void Enemy::Draw(bool isMonochrome) const
                 }
                 SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
             }
-            // 体の周りの警告色の輪郭。地面が見えない位置関係でも、
+            // 体の周りの警告色の光。地面が見えない位置関係でも、
             // どの敵が攻撃しようとしているか判別できるようにする。
+            // ワイヤーフレーム球は当たり判定の可視化と見分けが
+            // つかないため、塗りつぶしの発光として描く。モデルを
+            // 覆い隠さないよう、線描画のときより薄くする。
             SetDrawBlendMode(
                 DX_BLENDMODE_ADD,
-                std::clamp(static_cast<int>((36.0f + 118.0f * urgency) *
+                std::clamp(static_cast<int>((20.0f + 64.0f * urgency) *
                                             strengthRate),
                            0, 255));
             DrawSphere3D(GetChestPosition(),
                          stats.capsuleRadius * (1.12f + 0.10f * urgency),
-                         16, warningColor, fillColor, FALSE);
+                         16, warningColor, fillColor, TRUE);
             SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
         }
     }

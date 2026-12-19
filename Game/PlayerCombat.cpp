@@ -287,6 +287,16 @@ float Player::GetCoinRechargeRate() const
     return std::clamp(1.0f - coinAutoRecoveryTimer_ / interval, 0.0f, 1.0f);
 }
 
+float Player::GetPendingCoinThrowTimeRate() const
+{
+    if (pendingCoinThrowCount_ <= 0) {
+        return 0.0f;
+    }
+    const float window = std::max(
+        0.05f, tuningConfig_->GetValues().coin.throwInputWindowSeconds);
+    return std::clamp(pendingCoinThrowTimer_ / window, 0.0f, 1.0f);
+}
+
 float Player::GetCoinZoomRate() const
 {
     // プレイヤーから最も遠い空中コインまでの距離と高さで広がりを測る。

@@ -282,6 +282,8 @@ public:
     void TopUpCoinsTo(int count);
     /// @brief 連打受付中で、まとめて投げる予定の枚数（0なら受付なし）。
     int GetPendingCoinThrowCount() const { return pendingCoinThrowCount_; }
+    /// @brief 連打受付の残り時間の割合（1.0で受付直後、0.0で投げる瞬間）。
+    float GetPendingCoinThrowTimeRate() const;
     /// @brief コイン専用アクティブリロードのバーが動いているか。
     bool IsCoinReloadActive() const { return isCoinReloadActive_; }
     /// @brief アクティブリロードのバー位置（0.0〜1.0）。
