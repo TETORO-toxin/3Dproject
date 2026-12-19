@@ -1459,9 +1459,10 @@ void SceneManager::ReturnToTitleFromOptions()
 
 // ---------------------------------------------------------------------------
 // チュートリアル
-// 読み物を減らし、最初の30秒で跳弾の気持ちよさを体験できるよう、
-// コイン投げ→跳弾→ジャスト→小さな実戦の4ステップだけにする。
-// 移動やリロードなどは足止めせず、必要な場面で小さく案内する。
+// 遊び方が分からない人でも迷わないよう、急に始めず、敵は止まった的
+// にして、1操作ずつ成功体験を積ませる。順番は自由に動く→構えて
+// 撃つ→コインを投げる→撃ち抜く→頂点で撃つ→止まった的を全部倒す。
+// 表示は下部の細い帯に1行とキー表示だけとし、段階表示は出さない。
 // オプションの開き方は本編と同じで、クリア時はWIPEOUT演出を出す。
 // スコアとハイスコアには影響しない（EnterResult側で保存を止める）。
 // ---------------------------------------------------------------------------
@@ -1469,8 +1470,8 @@ void SceneManager::ReturnToTitleFromOptions()
 namespace {
 
 /// @brief チュートリアルのステップ数。
-constexpr int kTutorialStepCount = 4;
-/// @brief 最後のステップ（小さな実戦）の番号。
+constexpr int kTutorialStepCount = 6;
+/// @brief 最後のステップ（止まった的を全部倒す）の番号。
 constexpr int kTutorialFinalStep = kTutorialStepCount - 1;
 
 } // namespace
@@ -1504,6 +1505,8 @@ void SceneManager::SpawnTutorialEnemy(int enemyTypeIndex, float lateralOffset)
     auto enemy = std::make_unique<Enemy>(assetManager_, spawnPosition, type,
                                          tuningConfig_);
     enemy->SetNavMesh(&navMesh_);
+    // チュートリアルの敵は動かさず、止まった的として置く。
+    enemy->SetStationaryTarget(true);
     if (type == EnemyType::Boss) {
         // チュートリアルのボスは倒し切れるよう、最初から削っておく。
         enemy->ApplyHit(enemy->GetMaxHitPoints() * 0.62f, 0.0f);
@@ -1536,17 +1539,21 @@ void SceneManager::StartTutorialStep(int step)
     }
     // EnemyTypeの並び: 0近接 1射撃 2大型 3盾 4ボス。
     switch (tutorialStep_) {
-    case 0: // コイン投げ。跳弾の的を最初から見せておく。
+    case 0: // 自由に動く。敵は出さず、まず操作に慣れてもらう。
+        enemies_.clear();
+        break;
+    case 1: // 構えて撃つ。的を1体だけ置く。
         enemies_.clear();
         SpawnTutorialEnemy(0);
         break;
-    case 1: // 跳弾。生き残っていればそのまま使う。
-    case 2: // ジャスト。
+    case 2: // コイン投げ。生き残っていればそのまま使う。
+    case 3: // 跳弾。
+    case 4: // ジャスト。
         if (enemies_.empty()) {
             SpawnTutorialEnemy(0);
         }
         break;
-    default: // 小さな実戦。近接・射撃・盾を並べて締める。
+    default: // 最後は止まった的を3体並べて、全部倒して締める。
         enemies_.clear();
         SpawnTutorialEnemy(0, -5.0f);
         SpawnTutorialEnemy(1, 0.0f);
@@ -1567,21 +1574,17 @@ void SceneManager::AdvanceTutorialStep()
         BeginWipeout(true);
         return;
     }
-    tutorialMessageTimer_ = 1.6f;
     StartTutorialStep(tutorialStep_ + 1);
 }
 
 void SceneManager::UpdateTutorial(const InputState& input, float rawDeltaTime)
 {
-    (void)input;
     if (rawDeltaTime <= 0.0f || player_ == nullptr ||
         currentScene_ != Scene::Battle) {
         // オプション表示中（rawDeltaTime=0）は進めない。
         return;
     }
     tutorialStepSeconds_ += rawDeltaTime;
-    tutorialMessageTimer_ =
-        std::max(0.0f, tutorialMessageTimer_ - rawDeltaTime);
 
     if (player_->IsDead()) {
         // チュートリアルではゲームオーバーにせず、そのステップからやり直す。
@@ -1595,6 +1598,37 @@ void SceneManager::UpdateTutorial(const InputState& input, float rawDeltaTime)
         player_->RestoreHitPoints();
     }
 
+    // 最初の自由時間では、移動距離とカメラ回転量を測る。
+    const VECTOR playerPosition = player_->GetPosition();
+    float frameMoveDistance = 0.0f;
+    if (tutorialHasPlayerPosition_) {
+        const float moveX = playerPosition.x - tutorialPrevPlayerPosition_.x;
+        const float moveZ = playerPosition.z - tutorialPrevPlayerPosition_.z;
+        frameMoveDistance = std::sqrt(moveX * moveX + moveZ * moveZ);
+        if (frameMoveDistance > 2.0f) {
+            frameMoveDistance = 0.0f; // 遷移直後の跳びは数えない。
+        }
+    }
+    tutorialPrevPlayerPosition_ = playerPosition;
+    tutorialHasPlayerPosition_ = true;
+    float frameCameraTurn = 0.0f;
+    if (camera_ != nullptr) {
+        const VECTOR forward = camera_->GetForwardXZ();
+        const float yaw = std::atan2(forward.x, forward.z);
+        if (tutorialHasCameraYaw_) {
+            float difference = yaw - tutorialPrevCameraYaw_;
+            while (difference > DX_PI_F) {
+                difference -= DX_PI_F * 2.0f;
+            }
+            while (difference < -DX_PI_F) {
+                difference += DX_PI_F * 2.0f;
+            }
+            frameCameraTurn = std::abs(difference);
+        }
+        tutorialPrevCameraYaw_ = yaw;
+        tutorialHasCameraYaw_ = true;
+    }
+
     // 跳弾命中とジャスト射撃は、発生した側の累計回数との差で判定する。
     // 判定は戦闘更新の後に走るため、その時点では撃たれたコインは
     // 消えており、入力と空中コインの有無から推測すると命中を取りこぼす。
@@ -1604,21 +1638,50 @@ void SceneManager::UpdateTutorial(const InputState& input, float rawDeltaTime)
     const bool isJustShot =
         player_->GetJustShotCount() > tutorialPrevJustShotCount_;
 
-    // コインが尽きて練習できなくならないよう、核のステップでは補充する。
-    if (tutorialStep_ <= 2 &&
+    // コインが尽きて練習できなくならないよう、コインを使う場面では補充する。
+    if (tutorialStep_ >= 2 &&
         player_->GetAvailableCoinCount() <= 0 && !player_->HasCoinInAir()) {
         player_->TopUpCoinsTo(3);
     }
 
     switch (tutorialStep_) {
-    case 0: // コイン投げ。空中へ出たら次へ（構えの案内へつなげる）。
-        tutorialCount_ =
-            std::max(tutorialCount_, player_->GetPendingCoinThrowCount());
-        if (player_->HasCoinInAir()) {
+    case 0: // 自由に動く。少し歩くかカメラを回したら次へ。
+        // 急に始めないよう、最初の数秒は案内も出さず自由にさせる。
+        // 動かないまま詰まらないよう、時間でも次へ進める。
+        tutorialProgress_ += frameMoveDistance;
+        tutorialCount_ += frameCameraTurn > 0.01f ? 1 : 0;
+        if ((tutorialStepSeconds_ >= 3.0f &&
+             (tutorialProgress_ >= 4.0f || tutorialCount_ >= 45)) ||
+            tutorialStepSeconds_ >= 12.0f) {
             AdvanceTutorialStep();
         }
         break;
-    case 1: // 跳弾。
+    case 1: // 構えて撃つ。2発撃てたら次へ。
+        if (input.isAimHeld && input.isShootPressed) {
+            ++tutorialCount_;
+        }
+        if (tutorialCount_ >= 2) {
+            AdvanceTutorialStep();
+        } else if (enemies_.empty()) {
+            tutorialProgress_ += rawDeltaTime;
+            if (tutorialProgress_ >= 1.0f) {
+                tutorialProgress_ = 0.0f;
+                SpawnTutorialEnemy(0);
+            }
+        }
+        break;
+    case 2: // コイン投げ。空中へ出たら次へ。
+        if (player_->HasCoinInAir()) {
+            AdvanceTutorialStep();
+        } else if (enemies_.empty()) {
+            tutorialProgress_ += rawDeltaTime;
+            if (tutorialProgress_ >= 1.0f) {
+                tutorialProgress_ = 0.0f;
+                SpawnTutorialEnemy(0);
+            }
+        }
+        break;
+    case 3: // 跳弾。
         tutorialCount_ = ricochetHitCount;
         if (ricochetHitCount >= 1) {
             AdvanceTutorialStep();
@@ -1631,7 +1694,7 @@ void SceneManager::UpdateTutorial(const InputState& input, float rawDeltaTime)
             }
         }
         break;
-    case 2: // ジャスト。難しければ跳弾2回でも進める。
+    case 4: // ジャスト。難しければ跳弾2回でも進める。
         tutorialCount_ = ricochetHitCount;
         if (isJustShot || tutorialCount_ >= 2) {
             AdvanceTutorialStep();
@@ -1643,7 +1706,7 @@ void SceneManager::UpdateTutorial(const InputState& input, float rawDeltaTime)
             }
         }
         break;
-    default: // 小さな実戦は全員倒せばクリア。
+    default: // 止まった的を全部倒せばクリア。
         if (enemies_.empty()) {
             AdvanceTutorialStep();
         }
@@ -1662,6 +1725,12 @@ void SceneManager::DrawTutorialGuide() const
     // パネルは廃止し、敵の頭上の矢印で視覚的に誘導する。
     // 操作はPS5コントローラー準拠の日本語を主表記にする。
     static const TutorialGuide kGuides[kTutorialStepCount] = {
+        {"自由に動いてみよう",
+         {{"左スティック", "WASD", "WASD", "移動"},
+          {"右スティック", "マウス", "マウス", "カメラ"}}, 2},
+        {"構えて撃とう",
+         {{"L2", "右クリック", "右クリック", "構える"},
+          {"R2", "クリック", "クリック", "撃つ"}}, 2},
         {"コインを投げよう",
          {{"L1", "F", "F", "連打で投げる"}}, 1},
         {"コインを撃ち抜こう",
@@ -1676,6 +1745,10 @@ void SceneManager::DrawTutorialGuide() const
     };
     if (isOptionsOpen_ || currentScene_ != Scene::Battle) {
         // オプション表示中とWIPEOUT中は案内を出さない。
+        return;
+    }
+    if (tutorialStep_ == 0 && tutorialStepSeconds_ < 2.5f) {
+        // 始まってすぐ案内を出さず、まず自由に動ける時間にする。
         return;
     }
     const TutorialGuide& guide =
@@ -1748,13 +1821,13 @@ void SceneManager::DrawTutorialGuide() const
         line = "盾はコインで崩そう";
     }
 
-    // 画面下部の細い帯に、1行とキー表示と進行ドットだけを出す。
+    // 画面下部の細い帯に、1行とキー表示だけを出す。段階表示は出さない。
     const int panelWidth = std::min(
         static_cast<int>(layout.Scale(560.0f) * guideScale *
                          (1.0f - 0.12f * shrinkEase)),
         layout.screenWidth - layout.Scale(48.0f));
     const int panelHeight =
-        static_cast<int>(layout.Scale(92.0f) * guideScale);
+        static_cast<int>(layout.Scale(80.0f) * guideScale);
     const int panelX = centerX - panelWidth / 2;
     const int panelY =
         layout.screenHeight - layout.Scale(150.0f) - panelHeight;
@@ -1768,36 +1841,9 @@ void SceneManager::DrawTutorialGuide() const
                      line, UiDraw::ColorText(), UiDraw::FontRole::Heading,
                      scale, alpha, UiDraw::TextAlign::Center);
     DrawKeyHints(centerX,
-                 panelY + panelHeight - layout.Scale(40.0f),
+                 panelY + panelHeight - layout.Scale(36.0f),
                  lastInputDevice_, guide.hints, guide.hintCount,
                  layout, &tuningConfig_);
-    // 進行ドット。済んだステップは金、現在は水色、先は薄く出す。
-    const int dotY = panelY + panelHeight - layout.Scale(12.0f);
-    const int dotRadius = std::max(2, layout.Scale(4.0f));
-    const int dotGap = layout.Scale(20.0f);
-    const int dotStartX =
-        centerX - (kTutorialStepCount - 1) * dotGap / 2;
-    SetDrawBlendMode(DX_BLENDMODE_ALPHA, alpha);
-    for (int i = 0; i < kTutorialStepCount; ++i) {
-        const unsigned int color = i < tutorialStep_
-                                       ? UiDraw::ColorGold()
-                                       : (i == tutorialStep_
-                                              ? UiDraw::ColorCyan()
-                                              : UiDraw::ColorMuted());
-        DrawCircle(dotStartX + i * dotGap, dotY, dotRadius, color,
-                   i <= tutorialStep_);
-    }
-    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
-    if (tutorialMessageTimer_ > 0.0f) {
-        const int messageAlpha = std::clamp(
-            static_cast<int>(255.0f *
-                             std::min(1.0f, tutorialMessageTimer_ / 0.5f)),
-            0, 255);
-        UiDraw::DrawText(centerX, panelY - layout.Scale(44.0f),
-                         "STEP CLEAR!", UiDraw::ColorCyan(),
-                         UiDraw::FontRole::Display, layout.scale,
-                         messageAlpha, UiDraw::TextAlign::Center);
-    }
 }
 
 
