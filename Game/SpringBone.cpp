@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "../Sys/TuningConfig.h"
+#include "ModelBounds.h"
 
 namespace {
 
@@ -281,7 +282,9 @@ void SpringBoneSystem::Update(int modelHandle,
                               const VECTOR& modelPosition,
                               float modelYawRadians,
                               float modelScale,
-                              float distanceToCamera)
+                              float distanceToCamera,
+                              float modelPitchRadians,
+                              float modelRollRadians)
 {
     if (modelHandle == -1 || !tuning.enabled || tuning.chains.empty()) {
         if (!chains_.empty()) {
@@ -297,9 +300,11 @@ void SpringBoneSystem::Update(int modelHandle,
         return;
     }
     // 描画と同じモデル変換を先に反映し、フレームのワールド座標を取る。
-    MV1SetPosition(modelHandle, modelPosition);
-    MV1SetScale(modelHandle, VGet(modelScale, modelScale, modelScale));
-    MV1SetRotationXYZ(modelHandle, VGet(0.0f, modelYawRadians, 0.0f));
+    // 横倒し補正も描画と同じ順序で掛けないと、揺れものだけずれる。
+    MV1SetMatrix(modelHandle, ModelBounds::ComposeModelMatrix(
+                                  modelPosition, modelScale,
+                                  modelPitchRadians, modelYawRadians,
+                                  modelRollRadians));
     for (Chain& chain : chains_) {
         for (Joint& joint : chain.joints) {
             MV1ResetFrameUserLocalMatrix(modelHandle, joint.frameIndex);

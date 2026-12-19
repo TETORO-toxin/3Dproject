@@ -13,6 +13,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../Game/ModelBounds.h"
 #include "DxLib.h"
 
 namespace {
@@ -88,7 +89,8 @@ bool ParseModelPreviewRequest(const char* commandLine,
         if (arguments[i] != "--render-model-preview") {
             continue;
         }
-        // model output yaw pitch animation time [modelYawOffset]
+        // model output yaw pitch animation time
+        // [modelYawOffset] [modelPitchOffset] [modelRollOffset]
         if (i + 6 >= arguments.size()) {
             return false;
         }
@@ -102,6 +104,14 @@ bool ParseModelPreviewRequest(const char* commandLine,
         if (i + 7 < arguments.size()) {
             request.modelYawOffsetDegrees =
                 std::strtof(arguments[i + 7].c_str(), nullptr);
+        }
+        if (i + 8 < arguments.size()) {
+            request.modelPitchOffsetDegrees =
+                std::strtof(arguments[i + 8].c_str(), nullptr);
+        }
+        if (i + 9 < arguments.size()) {
+            request.modelRollOffsetDegrees =
+                std::strtof(arguments[i + 9].c_str(), nullptr);
         }
         return !request.modelPath.empty() && !request.outputPath.empty();
     }
@@ -163,12 +173,35 @@ int RenderModelPreview(const ModelPreviewRequest& request)
         maximum.y = std::max(maximum.y, meshMaximum.y);
         maximum.z = std::max(maximum.z, meshMaximum.z);
     }
-    const VECTOR size = VSub(maximum, minimum);
+    // 横倒し補正を掛けた後の範囲で収まりと中心を決める。補正前の
+    // 高さで測ると、起こしたモデルが画面からはみ出したり浮いたりする。
+    const float modelPitch = ToRadians(request.modelPitchOffsetDegrees);
+    const float modelYaw =
+        ToRadians(request.yawDegrees + request.modelYawOffsetDegrees);
+    const float modelRoll = ToRadians(request.modelRollOffsetDegrees);
+    VECTOR rotatedMinimum = VGet(1.0e9f, 1.0e9f, 1.0e9f);
+    VECTOR rotatedMaximum = VGet(-1.0e9f, -1.0e9f, -1.0e9f);
+    for (int corner = 0; corner < 8; ++corner) {
+        const VECTOR point = VGet(
+            (corner & 1) != 0 ? maximum.x : minimum.x,
+            (corner & 2) != 0 ? maximum.y : minimum.y,
+            (corner & 4) != 0 ? maximum.z : minimum.z);
+        const VECTOR rotated = ModelBounds::RotateModelPoint(
+            point, modelPitch, modelYaw, modelRoll);
+        rotatedMinimum.x = std::min(rotatedMinimum.x, rotated.x);
+        rotatedMinimum.y = std::min(rotatedMinimum.y, rotated.y);
+        rotatedMinimum.z = std::min(rotatedMinimum.z, rotated.z);
+        rotatedMaximum.x = std::max(rotatedMaximum.x, rotated.x);
+        rotatedMaximum.y = std::max(rotatedMaximum.y, rotated.y);
+        rotatedMaximum.z = std::max(rotatedMaximum.z, rotated.z);
+    }
+    const VECTOR size = VSub(rotatedMaximum, rotatedMinimum);
     const float modelHeight = std::max(size.y, 0.001f);
     const float modelWidth = std::max(std::max(size.x, size.z), 0.001f);
     // 高さ1.8m相当へ正規化し、横幅が大きいモデルはさらに縮める。
     const float scale = std::min(1.8f / modelHeight, 2.4f / modelWidth);
-    const VECTOR center = VScale(VAdd(minimum, maximum), 0.5f);
+    const VECTOR center =
+        VScale(VAdd(rotatedMinimum, rotatedMaximum), 0.5f);
 
     const int screenHandle = MakeScreen(kPreviewSize, kPreviewSize, TRUE);
     if (screenHandle == -1) {
@@ -196,17 +229,13 @@ int RenderModelPreview(const ModelPreviewRequest& request)
         0.0f, 0.95f + std::tan(pitch) * cameraDistance, -cameraDistance);
     SetCameraPositionAndTarget_UpVecY(cameraPosition, VGet(0.0f, 0.9f, 0.0f));
 
-    MV1SetScale(modelHandle, VGet(scale, scale, scale));
-    MV1SetRotationXYZ(
-        modelHandle,
-        VGet(0.0f,
-             ToRadians(request.yawDegrees + request.modelYawOffsetDegrees),
-             0.0f));
-    // 中心が原点付近、足元が地面に来るよう置く。回転で中心がずれる分は
-    // 画面中央付近に収まる範囲として許容する。
-    MV1SetPosition(modelHandle,
-                   VGet(-center.x * scale, -minimum.y * scale,
-                        -center.z * scale));
+    // 中心が原点付近、足元が地面に来るよう置く。倒れ補正は
+    // ゲーム描画と同じ順序（ピッチ→ロール→ヨー）で掛ける。
+    MV1SetMatrix(modelHandle, ModelBounds::ComposeModelMatrix(
+                                  VGet(-center.x * scale,
+                                       -rotatedMinimum.y * scale,
+                                       -center.z * scale),
+                                  scale, modelPitch, modelYaw, modelRoll));
     // 薄い板ポリゴンの両面表示のため裏面カリングを切る。
     SetUseBackCulling(FALSE);
     MV1DrawModel(modelHandle);

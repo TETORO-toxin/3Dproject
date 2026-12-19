@@ -43,7 +43,9 @@ VECTOR CalculateRootMotionCorrection(int baseModelHandle,
                                      const AnimationBoneMatch& match,
                                      float modelScale,
                                      float modelYawRadians,
-                                     bool isVerticalRootMotion = false);
+                                     bool isVerticalRootMotion = false,
+                                     float modelPitchRadians = 0.0f,
+                                     float modelRollRadians = 0.0f);
 
 /// @brief 腰の静止位置からのずれをワールド座標で求める。
 /// @details 水平成分はモデルヨーで回し、上下成分は腰高さ比で
@@ -52,7 +54,9 @@ VECTOR CalculateRootMotionCorrection(int baseModelHandle,
 VECTOR CalculateRootMotionRawDeviation(int baseModelHandle,
                                        const AnimationBoneMatch& match,
                                        float modelScale,
-                                       float modelYawRadians);
+                                       float modelYawRadians,
+                                       float modelPitchRadians = 0.0f,
+                                       float modelRollRadians = 0.0f);
 
 /// @brief ルートモーションの移動量をフレーム差分として取り出す。
 /// @details ループの巻き戻しでは開始位置へ戻る跳びを差し引き、

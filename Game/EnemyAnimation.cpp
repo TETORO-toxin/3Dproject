@@ -530,7 +530,9 @@ void Enemy::UpdateAnimation(float deltaTime)
                 ? CalculateRootMotionCorrection(
                       modelHandle_, clip.boneMatch,
                       correctionTypeTuning.scale, modelYaw,
-                      isRootMotionVertical_)
+                      isRootMotionVertical_,
+                      ModelPitchOffsetDegrees() * DX_PI_F / 180.0f,
+                      ModelRollOffsetDegrees() * DX_PI_F / 180.0f)
                 : VGet(0.0f, 0.0f, 0.0f);
         rootMotionCorrection_ = SmoothRootMotionCorrection(
             rootMotionCorrection_, targetCorrection, deltaTime);
@@ -540,7 +542,9 @@ void Enemy::UpdateAnimation(float deltaTime)
             hasAnimation
                 ? CalculateRootMotionRawDeviation(
                       modelHandle_, clip.boneMatch,
-                      correctionTypeTuning.scale, modelYaw)
+                      correctionTypeTuning.scale, modelYaw,
+                      ModelPitchOffsetDegrees() * DX_PI_F / 180.0f,
+                      ModelRollOffsetDegrees() * DX_PI_F / 180.0f)
                 : VGet(0.0f, 0.0f, 0.0f);
         const VECTOR rootDelta = rootMotionTracker_.Update(
             rawDeviation, animationTime_, isAnimationLooping_, blendRate_,
@@ -587,6 +591,8 @@ void Enemy::UpdateAnimation(float deltaTime)
                             yaw_ + ModelYawOffsetDegrees() * DX_PI_F /
                                        180.0f,
                             typeTuning.scale,
-                            VSize(VSub(targetPosition_, position_)));
+                            VSize(VSub(targetPosition_, position_)),
+                            ModelPitchOffsetDegrees() * DX_PI_F / 180.0f,
+                            ModelRollOffsetDegrees() * DX_PI_F / 180.0f);
     }
 }

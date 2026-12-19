@@ -303,7 +303,8 @@ def _enemy_type(scale, hit_points, move_speed, attack_damage,
         "capsuleHeight": capsule_height,
         "capsuleAutoFit": True,
         "modelPath": "", "modelSourcePath": "", "texturePaths": [],
-        "yawOffsetDegrees": 0.0, "modelBrightness": 0.8,
+        "yawOffsetDegrees": 0.0, "pitchOffsetDegrees": 0.0,
+        "rollOffsetDegrees": 0.0, "modelBrightness": 0.8,
         "deathGroundOffset": 0.0,
         "attackHitTimingRate": attack_hit_timing_rate,
         "attackTrailEnabled": True, "attackTrailHasWeapon": False,
@@ -367,6 +368,8 @@ def default_config():
             "modelPath": "assets/models/NX.mv1",
             "modelSourcePath": "",
             "yawOffsetDegrees": 0.0,
+            "pitchOffsetDegrees": 0.0,
+            "rollOffsetDegrees": 0.0,
             "meleeAttackTokenLimit": 2,
             "shooterAttackTokenLimit": 2,
             "playerSeparationGap": 0.35,
@@ -2627,6 +2630,56 @@ class TunerApp:
                      "ok")
         self.refresh_inspector()
 
+    def _enemy_model_rotation_rows(self, parent, base, is_type):
+        """敵モデルの向き補正（ヨー／ピッチ／ロール）と起こすボタン。"""
+        self._note(parent, "モデルの向き補正（度）")
+        self._number_row(parent, "Yaw Offset（正面）",
+                         (*base, "yawOffsetDegrees"), -360.0, 360.0, 1.0)
+        self._number_row(parent, "Pitch Offset（前後倒れ）",
+                         (*base, "pitchOffsetDegrees"), -180.0, 180.0, 1.0)
+        self._number_row(parent, "Roll Offset（左右倒れ）",
+                         (*base, "rollOffsetDegrees"), -180.0, 180.0, 1.0)
+        if is_type:
+            self._note(parent, "横倒しモデルは下のボタンで90°回して"
+                               "起き上がる組み合わせを選んでください。"
+                               "種類別モデルが空欄の敵には敵共通の"
+                               "回転が効きます。回転の基準はモデルの"
+                               "原点で、浮く／めり込む場合はPosition "
+                               "OffsetのYで合わせてください。実行中の"
+                               "ゲームへ反映されます。")
+        else:
+            self._note(parent, "横倒しモデルは下のボタンで90°回して"
+                               "起き上がる組み合わせを選んでください。"
+                               "種類別モデルが入っている敵には、その"
+                               "種類の回転が効きます。回転の基準は"
+                               "モデルの原点で、浮く／めり込む場合は"
+                               "各種類のPosition OffsetのYで合わせて"
+                               "ください。実行中のゲームへ反映されます。")
+        preset_row = ttk.Frame(parent, style="Panel.TFrame")
+        preset_row.pack(fill=tk.X, pady=1)
+        presets = (
+            ("Pitch -90°", -90.0, 0.0),
+            ("Pitch +90°", 90.0, 0.0),
+            ("Roll +90°", 0.0, 90.0),
+            ("Roll -90°", 0.0, -90.0),
+            ("倒れ補正を0に戻す", 0.0, 0.0),
+        )
+        for label, pitch, roll in presets:
+            ttk.Button(
+                preset_row, text=label,
+                command=lambda pitch=pitch, roll=roll:
+                    self._apply_enemy_rotation_preset(base, pitch, roll)
+            ).pack(side=tk.LEFT, padx=1)
+
+    def _apply_enemy_rotation_preset(self, base, pitch, roll):
+        self.set_value((*base, "pitchOffsetDegrees"), pitch)
+        self.set_value((*base, "rollOffsetDegrees"), roll)
+        self.save_config(create_backup=False)
+        self.log(f"敵モデルの倒れ補正を Pitch {pitch:.0f}° / "
+                 f"Roll {roll:.0f}° にして保存しました。"
+                 "実行中のゲームへ反映されます。", "ok")
+        self.refresh_inspector()
+
     def _inspector_enemy_common(self, parent):
         """敵共通のインスペクター。各種類は左の子項目で編集する。"""
         self._model_preview_section(parent, "enemy")
@@ -2645,8 +2698,7 @@ class TunerApp:
                         ("すべてのファイル", "*.*")],
                        source_path=("enemy", "modelSourcePath"),
                        allow_fbx=True, allow_vrm=True, auto_save=True)
-        self._number_row(model, "Yaw Offset（度）",
-                         ("enemy", "yawOffsetDegrees"), -360.0, 360.0, 1.0)
+        self._enemy_model_rotation_rows(model, ("enemy",), is_type=False)
         for key, label in self.ENEMY_ANIMATION_LABELS:
             self._animation_rows(
                 parent, f"敵共通 {label}", ("enemy", "animations", key),
@@ -2694,9 +2746,7 @@ class TunerApp:
             source_path=(*base, "modelSourcePath"),
             allow_fbx=True, allow_vrm=True, auto_save=True,
             attach_label=f"{label}モデル")
-        self._number_row(body, "Yaw Offset（度）",
-                         (*base, "yawOffsetDegrees"),
-                         -360.0, 360.0, 1.0)
+        self._enemy_model_rotation_rows(body, base, is_type=True)
         self._number_row(body, "モデルの明るさ",
                          (*base, "modelBrightness"), 0.05, 2.0, 0.05)
         self._note(body, "1.0で素材そのまま。明るく浮いて見える"
@@ -4934,6 +4984,7 @@ class TunerApp:
                 "path": config["modelPath"],
                 "sourcePath": config.get("modelSourcePath", ""),
                 "yawOffset": config.get("yawOffsetDegrees", 0.0),
+                "pitchOffset": 0.0, "rollOffset": 0.0,
                 "animations": config.get("animations", {}),
             }
         if kind == "enemy" or kind.startswith("enemy:"):
@@ -4953,12 +5004,18 @@ class TunerApp:
                             "modelSourcePath", ""),
                         "yawOffset": type_config.get(
                             "yawOffsetDegrees", 0.0),
+                        "pitchOffset": type_config.get(
+                            "pitchOffsetDegrees", 0.0),
+                        "rollOffset": type_config.get(
+                            "rollOffsetDegrees", 0.0),
                         "animations": animations,
                     }
             return {
                 "path": config["modelPath"],
                 "sourcePath": config.get("modelSourcePath", ""),
                 "yawOffset": config.get("yawOffsetDegrees", 0.0),
+                "pitchOffset": config.get("pitchOffsetDegrees", 0.0),
+                "rollOffset": config.get("rollOffsetDegrees", 0.0),
                 "animations": config.get("animations", {}),
             }
         config = self.config["gun"]
@@ -4966,6 +5023,7 @@ class TunerApp:
             "path": config["modelPath"],
             "sourcePath": config.get("modelSourcePath", ""),
             "yawOffset": config.get("rotationDegrees", {}).get("y", 0.0),
+            "pitchOffset": 0.0, "rollOffset": 0.0,
             "animations": {},
         }
 
@@ -5026,6 +5084,8 @@ class TunerApp:
             stamp(animation_file) if animation_file else "",
             f"{yaw_degrees:.0f}", f"{pitch_degrees:.0f}",
             f"{animation_time:.2f}", f"{info['yawOffset']:.1f}",
+            f"{info.get('pitchOffset', 0.0):.1f}",
+            f"{info.get('rollOffset', 0.0):.1f}",
         ])
         digest = hashlib.sha256(key_source.encode("utf-8")).hexdigest()[:24]
         safe_kind = kind.replace(":", "_")
@@ -5113,6 +5173,8 @@ class TunerApp:
             "animation_time": animation_time,
             "yaw_degrees": yaw_degrees, "pitch_degrees": pitch_degrees,
             "yaw_offset": info["yawOffset"],
+            "pitch_offset": info.get("pitchOffset", 0.0),
+            "roll_offset": info.get("rollOffset", 0.0),
             "label": ("実モデルメッシュ" if job_type == "mesh"
                       else "実モデルプレビュー画像"),
         }
@@ -5176,7 +5238,9 @@ class TunerApp:
                 f"{job['pitch_degrees']:.1f}",
                 job["animation_argument"],
                 f"{job['animation_time']:.3f}",
-                f"{job['yaw_offset']:.1f}"]
+                f"{job['yaw_offset']:.1f}",
+                f"{job.get('pitch_offset', 0.0):.1f}",
+                f"{job.get('roll_offset', 0.0):.1f}"]
 
     @staticmethod
     def _format_command(command):
@@ -5728,17 +5792,46 @@ class TunerApp:
                 lod = candidate
             else:
                 break
-        yaw = math.radians(self._model_preview_info(kind)["yawOffset"])
+        preview_info = self._model_preview_info(kind)
+        yaw = math.radians(preview_info["yawOffset"])
         cos_yaw, sin_yaw = math.cos(yaw), math.sin(yaw)
+        # 横倒し補正はゲーム描画と同じ順序（ピッチ→ロール→ヨー）で
+        # 掛ける。頂点はY方向の高さ1で正規化されているため、起こした
+        # 後の高さで割り直し、足元が地面へ来るよう下端を引く。
+        pitch = math.radians(preview_info.get("pitchOffset", 0.0))
+        roll = math.radians(preview_info.get("rollOffset", 0.0))
+        cos_pitch, sin_pitch = math.cos(pitch), math.sin(pitch)
+        cos_roll, sin_roll = math.cos(roll), math.sin(roll)
+
+        def rotate_correction(x, y, z):
+            rotated_y = y * cos_pitch - z * sin_pitch
+            rotated_z = y * sin_pitch + z * cos_pitch
+            return (x * cos_roll - rotated_y * sin_roll,
+                    x * sin_roll + rotated_y * cos_roll,
+                    rotated_z)
+
+        model_scale = body_height
+        ground_offset = 0.0
+        if pitch or roll:
+            rotated_ys = [rotate_correction(x, y, z)[1]
+                          for x, y, z in lod["vertices"]]
+            ground_offset = min(rotated_ys)
+            rotated_height = max(rotated_ys) - ground_offset
+            if rotated_height > 0.0001:
+                model_scale = body_height / rotated_height
+
+        def transform_point(x, y, z):
+            rotated_x, rotated_y, rotated_z = rotate_correction(x, y, z)
+            local_x = rotated_x * model_scale
+            local_z = rotated_z * model_scale
+            return (base[0] + local_x * cos_yaw + local_z * sin_yaw,
+                    base[1] + (rotated_y - ground_offset) * model_scale,
+                    base[2] - local_x * sin_yaw + local_z * cos_yaw)
+
         projected_points = []
         for x, y, z in lod["vertices"]:
-            local_x = x * body_height
-            local_z = z * body_height
-            point = (base[0] + local_x * cos_yaw + local_z * sin_yaw,
-                     base[1] + y * body_height,
-                     base[2] - local_x * sin_yaw + local_z * cos_yaw)
-            projected_points.append(
-                self._project_3d(point, basis, width, height))
+            projected_points.append(self._project_3d(
+                transform_point(x, y, z), basis, width, height))
         forward = basis[3]
         dragging = self.scene_drag_mode is not None or \
             self.drag_target is not None
@@ -5753,7 +5846,7 @@ class TunerApp:
         drawn = 0
         for triangle in lod["triangles"]:
             # 裏面カリング（法線は前処理で向きをそろえてある）。
-            nx, ny, nz = triangle[4]
+            nx, ny, nz = rotate_correction(*triangle[4])
             world_normal = (nx * cos_yaw + nz * sin_yaw, ny,
                             -nx * sin_yaw + nz * cos_yaw)
             if sum(world_normal[i] * forward[i] for i in range(3)) > 0.02:
@@ -5790,11 +5883,7 @@ class TunerApp:
             highlighted = chain_index == selected_chain
             previous = None
             for x, y, z in chain[:32]:
-                local_x = x * body_height
-                local_z = z * body_height
-                point = (base[0] + local_x * cos_yaw + local_z * sin_yaw,
-                         base[1] + y * body_height,
-                         base[2] - local_x * sin_yaw + local_z * cos_yaw)
+                point = transform_point(x, y, z)
                 projected = self._project_3d(point, basis, width, height)
                 if previous is not None and projected is not None:
                     depth = (previous[2] + projected[2]) / 2 - \
@@ -9124,6 +9213,10 @@ print('FBX_EMBED_OK ' + str(os.path.getsize(destination)), flush=True)
                            record_history=False)
             self.set_value((*base, "yawOffsetDegrees"), 180.0,
                            record_history=False)
+            self.set_value((*base, "pitchOffsetDegrees"), 0.0,
+                           record_history=False)
+            self.set_value((*base, "rollOffsetDegrees"), 0.0,
+                           record_history=False)
         else:
             for key, ratio in (("melee", 1.0), ("shooter", 1.05),
                                ("heavy", 1.65), ("shield", 1.0),
@@ -9137,6 +9230,10 @@ print('FBX_EMBED_OK ' + str(os.path.getsize(destination)), flush=True)
                 self.set_value((*base, "offset"), offset,
                                record_history=False)
             self.set_value(("enemy", "yawOffsetDegrees"), 180.0,
+                           record_history=False)
+            self.set_value(("enemy", "pitchOffsetDegrees"), 0.0,
+                           record_history=False)
+            self.set_value(("enemy", "rollOffsetDegrees"), 0.0,
                            record_history=False)
 
     def _vrm_blender_script(self):

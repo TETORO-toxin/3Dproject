@@ -14,6 +14,8 @@ struct ModelPreviewRequest {
     std::string animationPath;
     float animationTimeSeconds = 0.0f;
     float modelYawOffsetDegrees = 0.0f;
+    float modelPitchOffsetDegrees = 0.0f; ///< 横倒し補正（前後）。
+    float modelRollOffsetDegrees = 0.0f;  ///< 横倒し補正（左右）。
 };
 
 /// @brief コマンドラインからモデルプレビュー生成の引数を読み取る。
