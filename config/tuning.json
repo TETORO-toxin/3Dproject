@@ -3737,10 +3737,10 @@
         }
       },
       "shooter": {
-        "scale": 0.002,
+        "scale": 0.0002,
         "offset": {
-          "x": 0.3,
-          "y": 0.0,
+          "x": 0.0,
+          "y": 2.0,
           "z": 0.0
         },
         "hitPoints": 85.0,
@@ -3754,10 +3754,10 @@
         "modelSourcePath": "assets/models/imported/Warzombie F Pedroso/Warzombie F Pedroso.fbx",
         "texturePaths": [],
         "yawOffsetDegrees": 0.0,
-        "pitchOffsetDegrees": -90.0,
+        "pitchOffsetDegrees": 0.0,
         "rollOffsetDegrees": 1.0,
         "modelBrightness": 0.8,
-        "deathGroundOffset": 0.0,
+        "deathGroundOffset": -1.5,
         "attackHitTimingRate": 0.4,
         "attackTrailEnabled": true,
         "attackTrailHasWeapon": false,
