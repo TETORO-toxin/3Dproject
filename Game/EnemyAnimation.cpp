@@ -11,7 +11,9 @@
 #include "../Sys/TuningConfig.h"
 #include "Arena.h"
 
+#include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -251,7 +253,22 @@ void Enemy::LoadAnimations(AssetManager& assetManager)
                 : assetManager.LoadFirstAvailableModel(candidates);
         clip.playbackSpeed = source.playbackSpeed;
         clip.path = animationTuning.path;
-        if (clip.modelHandle != -1 && modelHandle_ != -1) {
+        // ボーン照合と姿勢検証は本体モデル×アニメーションの組で
+        // 結果が決まる。出現のたびに全フレーム走査と一時アタッチを
+        // 繰り返すと固まるため、組ごとに1回だけ計算して共有する。
+        // キーはAssetManagerが所有し続けるハンドルだけを使う。
+        static std::unordered_map<std::int64_t, AnimationBoneMatch>
+            boneMatchCache;
+        const std::int64_t boneMatchKey =
+            (static_cast<std::int64_t>(baseModelHandle_) << 32) |
+            static_cast<std::uint32_t>(clip.modelHandle);
+        const auto cachedMatch = boneMatchCache.find(boneMatchKey);
+        const bool isBoneMatchCached =
+            clip.modelHandle != -1 && baseModelHandle_ != -1 &&
+            cachedMatch != boneMatchCache.end();
+        if (isBoneMatchCached) {
+            clip.boneMatch = cachedMatch->second;
+        } else if (clip.modelHandle != -1 && modelHandle_ != -1) {
             clip.boneMatch =
                 EvaluateAnimationBoneMatch(modelHandle_, clip.modelHandle);
             // 装着した瞬間にモデルが飛んで見えなくなるクリップは
@@ -354,7 +371,26 @@ void Enemy::LoadAnimations(AssetManager& assetManager)
                 }
             }
         }
-        if (!animationTuning.path.empty()) {
+        if (!isBoneMatchCached && clip.modelHandle != -1 &&
+            baseModelHandle_ != -1 && modelHandle_ != -1) {
+            boneMatchCache.emplace(boneMatchKey, clip.boneMatch);
+        }
+        // 読み込み結果のログは初回（キャッシュ未登録時）だけ残す。
+        // 出現のたびに全スロット分を書き出すと、それ自体が固まりに
+        // なるためである。失敗も種類×スロットごとに1回だけにする。
+        static bool loggedLoadFailure[8][static_cast<size_t>(
+            EnemyAnimation::Count)] = {};
+        const size_t typeIndex = static_cast<size_t>(type_);
+        const size_t slotIndex = static_cast<size_t>(source.animation);
+        const bool shouldLogFailure =
+            clip.modelHandle == -1 && typeIndex < 8 &&
+            !loggedLoadFailure[typeIndex][slotIndex];
+        if (shouldLogFailure) {
+            loggedLoadFailure[typeIndex][slotIndex] = true;
+        }
+        if (!animationTuning.path.empty() &&
+            ((!isBoneMatchCached && clip.modelHandle != -1) ||
+             shouldLogFailure)) {
             DebugLog::Write(
                 "Enemy: アニメーション読み込み%s path=%s\n",
                 clip.modelHandle != -1 ? "成功" : "失敗",

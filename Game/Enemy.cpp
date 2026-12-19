@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
+#include <unordered_map>
 
 #include "../Sys/AssetManager.h"
 #include "../Sys/DebugLog.h"
@@ -189,6 +190,7 @@ Enemy::Enemy(AssetManager& assetManager, const VECTOR& position, EnemyType type,
     modelCandidates.push_back("assets/models/mirai.mv1");
     const int baseModel =
         assetManager.LoadFirstAvailableModel(modelCandidates);
+    baseModelHandle_ = baseModel;
     modelHandle_ = assetManager.CreateModelInstance(baseModel);
     if (modelHandle_ != -1) {
         const float modelScale = stats.modelScale;
@@ -201,11 +203,11 @@ Enemy::Enemy(AssetManager& assetManager, const VECTOR& position, EnemyType type,
                 const std::string resolved =
                     tuningConfig_->ResolveAssetPath(
                         typeTuning.texturePaths[i]);
-                const int graphHandle = LoadGraph(resolved.c_str());
+                // 出現のたびに読み直さず、パスでキャッシュした画像を使う。
+                const int graphHandle =
+                    assetManager.LoadGraphCached(resolved);
                 if (graphHandle == -1) {
-                    DebugLog::Write(
-                        "Enemy: テクスチャの読み込みに失敗 path=%s\n",
-                        resolved.c_str());
+                    // 失敗の記録はAssetManager側で初回だけ残る。
                     continue;
                 }
                 if (static_cast<int>(i) < textureCount) {
@@ -213,11 +215,15 @@ Enemy::Enemy(AssetManager& assetManager, const VECTOR& position, EnemyType type,
                         modelHandle_, static_cast<int>(i),
                         graphHandle, TRUE);
                 } else {
-                    DebugLog::Write(
-                        "Enemy: モデルにテクスチャ枠がありません "
-                        "slot=%d textures=%d path=%s\n",
-                        static_cast<int>(i), textureCount,
-                        resolved.c_str());
+                    static bool loggedMissingTextureSlot = false;
+                    if (!loggedMissingTextureSlot) {
+                        loggedMissingTextureSlot = true;
+                        DebugLog::Write(
+                            "Enemy: モデルにテクスチャ枠がありません "
+                            "slot=%d textures=%d path=%s\n",
+                            static_cast<int>(i), textureCount,
+                            resolved.c_str());
+                    }
                 }
             }
         }
@@ -1812,11 +1818,52 @@ void Enemy::EnsureModelBounds() const
         return;
     }
     boundsModelHandle_ = handle;
+    // 実寸は複製元モデルで決まるため、種類（複製元）ごとに1回だけ
+    // 測って共有する。出現のたびに全メッシュを測り直さない。
+    // キーはAssetManagerが所有し続けるハンドルだけを使う。
+    const int cacheKey = directAnimationModelHandle_ != -1
+                             ? directAnimationModelHandle_
+                             : baseModelHandle_;
+    static std::unordered_map<int, ModelBounds::Bounds> boundsCache;
+    const auto cached = boundsCache.find(cacheKey);
+    if (cacheKey != -1 && cached != boundsCache.end()) {
+        modelBounds_ = cached->second;
+        return;
+    }
     modelBounds_ = ModelBounds::Measure(handle);
     if (!modelBounds_.isValid && handle != modelHandle_) {
         // アニメーション専用モデルにメッシュが無い場合は本体で測る。
         modelBounds_ = ModelBounds::Measure(modelHandle_);
     }
+    if (cacheKey != -1) {
+        boundsCache.emplace(cacheKey, modelBounds_);
+    }
+}
+
+void Enemy::PreloadAllTypes(AssetManager& assetManager,
+                            const TuningConfig& tuningConfig)
+{
+    // 種類ごとに1体だけ仮生成し、モデル・アニメーション・テクスチャの
+    // 読み込みとボーン照合・姿勢検証・実寸測定を済ませる。結果は
+    // 各キャッシュへ残るため、実際の出現時は複製と初期化だけになる。
+    // 仮生成した個体はこの場で破棄し、戦闘へは出さない。
+    const EnemyType types[] = {EnemyType::Melee, EnemyType::Shooter,
+                               EnemyType::Heavy, EnemyType::Shield,
+                               EnemyType::Boss};
+    for (const EnemyType type : types) {
+        Enemy preload(assetManager, VGet(0.0f, -100.0f, 0.0f), type,
+                      tuningConfig);
+        preload.EnsureModelBounds();
+        // 全スロットを一度付けて、アタッチ側の初回処理も済ませる。
+        const EnemyAnimation animations[] = {
+            EnemyAnimation::Idle, EnemyAnimation::Move,
+            EnemyAnimation::Attack, EnemyAnimation::Hit,
+            EnemyAnimation::Down, EnemyAnimation::Death};
+        for (const EnemyAnimation animation : animations) {
+            preload.PlayAnimation(animation, true, 0.0f, 1.0f, true);
+        }
+    }
+    DebugLog::Write("Enemy: 全種類の事前読み込み完了\n");
 }
 
 EnemyDetail::Stats Enemy::CurrentStats() const

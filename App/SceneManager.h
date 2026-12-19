@@ -202,6 +202,7 @@ private:
     int loadingDoneCount_ = 0;
     int loadingStepIndex_ = 0; ///< 段階準備の次に進める位置。
     bool isBattlePrepared_ = false; ///< ロード中に戦闘状態を用意済みか。
+    bool isEnemyPreloaded_ = false; ///< 敵全種類の事前読み込み済みか。
 
     /// @brief ロード段階1件分。実体は起動時に読み込み済みのため、ハンドルは持たない。
     struct AsyncLoadItem {

@@ -43,6 +43,15 @@ public:
     /// @note 返されたハンドルは呼び出し側が MV1DeleteModel で解放する。
     int CreateModelInstance(int cachedModelHandle) const;
 
+    /// @brief パスから画像を読み込む。同じパスはキャッシュを返す。
+    /// @details 敵の後入れテクスチャのように出現のたびに同じ画像を
+    ///          読み直すと、ディスクI/OとGPU転送で出現時に固まるため、
+    ///          モデルと同じくパスでキャッシュする。失敗も記録する。
+    /// @param path 画像ファイルのパス。
+    /// @return キャッシュ所有の画像ハンドル。失敗時は-1。解放しないこと。
+    int LoadGraphCached(const std::string& path);
+
 private:
     std::unordered_map<std::string, int> modelCache_;
+    std::unordered_map<std::string, int> graphCache_;
 };
