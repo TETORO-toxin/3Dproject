@@ -267,7 +267,9 @@ void Enemy::LoadAnimations(AssetManager& assetManager)
                     "spreadRatio=%.4f hipsOffsetRate=%.4f "
                     "frameScaleRatio=%.4f rawSpreadStart=%.4f "
                     "rawSpreadMiddle=%.4f rawFrameStart=%.4f "
-                    "rawFrameMiddle=%.4f\n",
+                    "rawFrameMiddle=%.4f animNum=%d totalTime=%.3f "
+                    "poseChange=%.4f nameCheck=%s poseStatic=%s "
+                    "baseHipsFrame=%s animHipsFrame=%s\n",
                     EnemyTypeLogName(type_),
                     EnemyAnimationLogName(source.animation),
                     animationTuning.path.c_str(),
@@ -286,7 +288,14 @@ void Enemy::LoadAnimations(AssetManager& assetManager)
                     clip.boneMatch.rawSpreadRatioAtStart,
                     clip.boneMatch.rawSpreadRatioAtMiddle,
                     clip.boneMatch.rawFrameScaleRatioAtStart,
-                    clip.boneMatch.rawFrameScaleRatioAtMiddle);
+                    clip.boneMatch.rawFrameScaleRatioAtMiddle,
+                    clip.boneMatch.animationCount,
+                    clip.boneMatch.animationTotalTime,
+                    clip.boneMatch.poseChangeRate,
+                    clip.boneMatch.attachWithNameCheck ? "YES" : "NO",
+                    clip.boneMatch.isPoseStatic ? "YES" : "NO",
+                    clip.boneMatch.baseHipsFrameName.c_str(),
+                    clip.boneMatch.animationHipsFrameName.c_str());
                 if (clip.boneMatch.isPoseChecked &&
                     !clip.boneMatch.isPoseValid) {
                     DebugLog::Write(
@@ -305,6 +314,20 @@ void Enemy::LoadAnimations(AssetManager& assetManager)
                         clip.boneMatch.restHipsModelPosition.z,
                         clip.boneMatch.attachedBoneSpread,
                         clip.boneMatch.restBoneSpread);
+                } else if (clip.boneMatch.isPoseStatic) {
+                    // アタッチしても姿勢が変化しない。無効化はせず、
+                    // クリップ自体が静止しているかフレーム名が合って
+                    // いないかを、総時間と変化量で追えるようにする。
+                    DebugLog::Write(
+                        "Enemy: アニメーションを付けても姿勢が変化"
+                        "しません type=%s slot=%s path=%s totalTime=%.3f "
+                        "poseChange=%.4f nameCheck=%s\n",
+                        EnemyTypeLogName(type_),
+                        EnemyAnimationLogName(source.animation),
+                        animationTuning.path.c_str(),
+                        clip.boneMatch.animationTotalTime,
+                        clip.boneMatch.poseChangeRate,
+                        clip.boneMatch.attachWithNameCheck ? "YES" : "NO");
                 } else if (!clip.boneMatch.isUsable) {
                     DebugLog::Write(
                         "Enemy: ボーン名が合っていないため動きません "
@@ -417,31 +440,39 @@ void Enemy::PlayAnimation(EnemyAnimation animation, bool isLooping,
         return;
     }
 
-    attachedAnimationIndex_ =
-        MV1AttachAnim(modelHandle_, 0, clip.modelHandle, TRUE);
+    // 名前照合で骨が駆動されないクリップは、読み込み時の検証で
+    // フレーム番号順アタッチへ切り替えてある。その方式で付ける。
+    attachedAnimationIndex_ = MV1AttachAnim(
+        modelHandle_, 0, clip.modelHandle,
+        clip.boneMatch.attachWithNameCheck ? TRUE : FALSE);
+    if (attachedAnimationIndex_ != -1) {
+        attachedAnimationTotalTime_ = MV1GetAttachAnimTotalTime(
+            modelHandle_, attachedAnimationIndex_);
+        MV1SetAttachAnimTime(modelHandle_, attachedAnimationIndex_, 0.0f);
+        MV1SetAttachAnimBlendRate(modelHandle_, attachedAnimationIndex_,
+                                  blendRate_);
+    }
     if (shouldLogAttach) {
         DebugLog::Write(
             "Enemy: アニメーションアタッチ%s type=%s slot=%s path=%s "
             "usable=%s poseChecked=%s poseValid=%s "
-            "scaleCorrection=%.4f attachedIndex=%d\n",
+            "scaleCorrection=%.4f attachedIndex=%d nameCheck=%s "
+            "totalTime=%.3f poseChange=%.4f\n",
             attachedAnimationIndex_ != -1 ? "成功" : "失敗",
             EnemyTypeLogName(type_), EnemyAnimationLogName(animation),
             clip.path.c_str(), clip.boneMatch.isUsable ? "YES" : "NO",
             clip.boneMatch.isPoseChecked ? "YES" : "NO",
             clip.boneMatch.isPoseValid ? "YES" : "NO",
             clip.boneMatch.animationScaleCorrection,
-            attachedAnimationIndex_);
+            attachedAnimationIndex_,
+            clip.boneMatch.attachWithNameCheck ? "YES" : "NO",
+            attachedAnimationTotalTime_, clip.boneMatch.poseChangeRate);
     }
     if (attachedAnimationIndex_ == -1) {
         // 骨名が合わない場合は別モデルへ差し替えず、本体モデルの
         // 静止ポーズ＋上下動で表示する（VRM取込時など）。
         return;
     }
-    attachedAnimationTotalTime_ =
-        MV1GetAttachAnimTotalTime(modelHandle_, attachedAnimationIndex_);
-    MV1SetAttachAnimTime(modelHandle_, attachedAnimationIndex_, 0.0f);
-    MV1SetAttachAnimBlendRate(modelHandle_, attachedAnimationIndex_,
-                              blendRate_);
 }
 
 void Enemy::UpdateAnimator(float deltaTime,

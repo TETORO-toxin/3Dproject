@@ -1400,7 +1400,9 @@ void Enemy::Draw(bool isMonochrome) const
                 "poseFallback=%s attachedHips=%.3f,%.3f,%.3f "
                 "restHips=%.3f,%.3f,%.3f spreadRatio=%.4f "
                 "hipsOffsetRate=%.4f frameScaleRatio=%.4f "
-                "boneExpansion=%.4f reason=%s\n",
+                "boneExpansion=%.4f animSlot=%d animTime=%.3f "
+                "animTotal=%.3f blendRate=%.3f nameCheck=%s "
+                "poseChange=%.4f poseStatic=%s reason=%s\n",
                 static_cast<int>(type_), stats.modelScale,
                 AnimationScaleCorrection(), modelScale, visualHeight,
                 modelBounds_.isValid ? "YES" : "NO",
@@ -1423,7 +1425,12 @@ void Enemy::Draw(bool isMonochrome) const
                 currentMatch.restHipsModelPosition.z,
                 currentMatch.boneSpreadRatio,
                 currentMatch.hipsOffsetRate,
-                currentMatch.frameScaleRatio, boneExpansion, reason);
+                currentMatch.frameScaleRatio, boneExpansion,
+                static_cast<int>(currentAnimation_), animationTime_,
+                attachedAnimationTotalTime_, blendRate_,
+                currentMatch.attachWithNameCheck ? "YES" : "NO",
+                currentMatch.poseChangeRate,
+                currentMatch.isPoseStatic ? "YES" : "NO", reason);
         }
     }
     const float modelYaw =

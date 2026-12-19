@@ -297,6 +297,10 @@ struct PoseMeasurement {
     VECTOR hipsPosition = VGet(0.0f, 0.0f, 0.0f);
     float boneSpread = 0.0f;
     float frameScale = 0.0f;
+    // 主要関節ごとのモデル空間位置（kJointCandidatesと同順）。
+    // 装着前後で骨が実際に動いたかを測るために残す。
+    std::vector<VECTOR> jointPositions;
+    std::vector<char> jointFound;
 };
 
 /// @brief 主要関節のモデル空間位置から腰位置・広がり・骨スケールを測る。
@@ -307,7 +311,14 @@ PoseMeasurement MeasurePose(int modelHandle)
     VECTOR maximum = VGet(0.0f, 0.0f, 0.0f);
     std::vector<float> frameScales;
     int jointCount = 0;
+    const int candidateCount =
+        static_cast<int>(sizeof(kJointCandidates) /
+                         sizeof(kJointCandidates[0]));
+    result.jointPositions.assign(candidateCount, VGet(0.0f, 0.0f, 0.0f));
+    result.jointFound.assign(candidateCount, 0);
+    int candidateIndex = 0;
     for (const JointCandidates& candidates : kJointCandidates) {
+        const int currentCandidateIndex = candidateIndex++;
         int frameIndex = -1;
         for (const char* name : candidates.names) {
             if (name == nullptr) {
@@ -333,6 +344,8 @@ PoseMeasurement MeasurePose(int modelHandle)
             result.boneSpread = -1.0f;
             return result;
         }
+        result.jointPositions[currentCandidateIndex] = position;
+        result.jointFound[currentCandidateIndex] = 1;
         if (jointCount == 0) {
             minimum = position;
             maximum = position;
@@ -469,6 +482,19 @@ AnimationBoneMatch EvaluateAnimationBoneMatch(int baseModelHandle,
         FindHipsFrame(baseModelHandle, match.baseHipsRestPosition);
     const int animationHipsFrameIndex =
         FindHipsFrame(animationModelHandle, animationHipsRestPosition);
+    // 実際のフレーム名を残す。名前の部分一致検索では合って見えても、
+    // 接頭辞違いで名前照合アタッチが骨を駆動しないことがあるため、
+    // ログで本体とアニメーションの表記を比べられるようにする。
+    if (match.baseHipsFrameIndex != -1) {
+        const char* name =
+            MV1GetFrameName(baseModelHandle, match.baseHipsFrameIndex);
+        match.baseHipsFrameName = name != nullptr ? name : "";
+    }
+    if (animationHipsFrameIndex != -1) {
+        const char* name =
+            MV1GetFrameName(animationModelHandle, animationHipsFrameIndex);
+        match.animationHipsFrameName = name != nullptr ? name : "";
+    }
     if (match.baseHipsFrameIndex != -1 && animationHipsFrameIndex != -1 &&
         std::abs(animationHipsRestPosition.y) > 0.01f &&
         std::abs(match.baseHipsRestPosition.y) > 0.01f) {
@@ -529,6 +555,8 @@ bool ValidateAnimationPose(int baseModelHandle,
         !match.isUsable) {
         return match.isUsable;
     }
+    match.attachWithNameCheck = nameCheck;
+    match.animationCount = MV1GetAnimNum(animationModelHandle);
     PoseMeasurement rest = MeasurePose(baseModelHandle);
     const bool isJointMeasured =
         rest.isMeasured && rest.boneSpread > 0.0f;
@@ -544,11 +572,75 @@ bool ValidateAnimationPose(int baseModelHandle,
     match.restHipsModelPosition = rest.hipsPosition;
     match.restBoneSpread = rest.boneSpread;
 
-    const int attachedIndex =
-        MV1AttachAnim(baseModelHandle, 0, animationModelHandle,
-                      nameCheck ? TRUE : FALSE);
-    if (attachedIndex == -1) {
-        if (isJointMeasured) {
+    struct CheckMeasurement {
+        PoseMeasurement attached;
+        float rawSpreadRatio = 1.0f;
+        float rawFrameScaleRatio = 1.0f;
+        float poseChangeRate = 0.0f;
+    };
+    // 指定したアタッチ方式で一時アタッチし、開始・中間・終了付近の
+    // 姿勢を測る。アタッチ成功でも骨が駆動されない場合（フレーム名
+    // の接頭辞違い等）は、どの時刻でも静止ポーズと同一になる。
+    const auto measureChecks = [&](bool useNameCheck, float& totalTimeOut,
+                                   bool& attachFailedOut) {
+        std::vector<CheckMeasurement> result;
+        totalTimeOut = 0.0f;
+        attachFailedOut = false;
+        const int attachedIndex =
+            MV1AttachAnim(baseModelHandle, 0, animationModelHandle,
+                          useNameCheck ? TRUE : FALSE);
+        if (attachedIndex == -1) {
+            attachFailedOut = true;
+            return result;
+        }
+        totalTimeOut =
+            MV1GetAttachAnimTotalTime(baseModelHandle, attachedIndex);
+        const float checkTimes[] = {0.0f, totalTimeOut * 0.5f,
+                                    totalTimeOut * 0.95f};
+        for (const float checkTime : checkTimes) {
+            MV1SetAttachAnimTime(baseModelHandle, attachedIndex, checkTime);
+            MV1SetAttachAnimBlendRate(baseModelHandle, attachedIndex, 1.0f);
+            const PoseMeasurement attached =
+                isJointMeasured ? MeasurePose(baseModelHandle)
+                                : MeasurePoseAllFrames(baseModelHandle);
+            if (!attached.isMeasured) {
+                continue;
+            }
+            CheckMeasurement check;
+            check.attached = attached;
+            check.rawSpreadRatio = attached.boneSpread / rest.boneSpread;
+            check.rawFrameScaleRatio =
+                rest.frameScale > 0.0f && attached.frameScale > 0.0f
+                    ? attached.frameScale / rest.frameScale
+                    : 1.0f;
+            if (isJointMeasured &&
+                attached.jointPositions.size() ==
+                    rest.jointPositions.size()) {
+                float maxChange = 0.0f;
+                for (size_t i = 0; i < rest.jointPositions.size(); ++i) {
+                    if (!rest.jointFound[i] || !attached.jointFound[i]) {
+                        continue;
+                    }
+                    maxChange = std::max(
+                        maxChange,
+                        VSize(VSub(attached.jointPositions[i],
+                                   rest.jointPositions[i])));
+                }
+                check.poseChangeRate = maxChange / rest.boneSpread;
+            }
+            result.push_back(check);
+        }
+        MV1DetachAnim(baseModelHandle, attachedIndex);
+        return result;
+    };
+
+    float totalTime = 0.0f;
+    bool attachFailed = false;
+    std::vector<CheckMeasurement> checks =
+        measureChecks(nameCheck, totalTime, attachFailed);
+    match.animationTotalTime = totalTime;
+    if (checks.empty()) {
+        if (attachFailed && isJointMeasured) {
             match.isPoseChecked = true;
             match.isUsable = false;
             match.isPoseValid = false;
@@ -556,53 +648,33 @@ bool ValidateAnimationPose(int baseModelHandle,
         }
         return true;
     }
-    const float totalTime =
-        MV1GetAttachAnimTotalTime(baseModelHandle, attachedIndex);
-    // 開始時刻と中間時刻の両方を見る。開始だけ正常で途中で
-    // 飛ぶクリップや、その逆を取りこぼさないため。
-    const float checkTimes[] = {0.0f, totalTime * 0.5f};
-    struct CheckMeasurement {
-        PoseMeasurement attached;
-        float rawSpreadRatio = 1.0f;
-        float rawFrameScaleRatio = 1.0f;
-    };
-    std::vector<CheckMeasurement> checks;
-    for (const float checkTime : checkTimes) {
-        MV1SetAttachAnimTime(baseModelHandle, attachedIndex, checkTime);
-        MV1SetAttachAnimBlendRate(baseModelHandle, attachedIndex, 1.0f);
-        const PoseMeasurement attached =
-            isJointMeasured ? MeasurePose(baseModelHandle)
-                            : MeasurePoseAllFrames(baseModelHandle);
-        if (!attached.isMeasured) {
-            continue;
+
+    // 測定結果を照合結果へ反映する。拡大倍率は検証時刻の大きい方を
+    // 使う（開始時刻が静止ポーズと同一のクリップで身長を過小に
+    // 見積もらないため）。
+    const auto applyChecks = [&match](
+                                 const std::vector<CheckMeasurement>& cs) {
+        match.attachedBoneExpansion = cs.front().rawSpreadRatio;
+        match.poseChangeRate = 0.0f;
+        for (const CheckMeasurement& check : cs) {
+            match.attachedBoneExpansion =
+                std::max(match.attachedBoneExpansion, check.rawSpreadRatio);
+            match.poseChangeRate =
+                std::max(match.poseChangeRate, check.poseChangeRate);
         }
-        CheckMeasurement check;
-        check.attached = attached;
-        check.rawSpreadRatio = attached.boneSpread / rest.boneSpread;
-        check.rawFrameScaleRatio =
-            rest.frameScale > 0.0f && attached.frameScale > 0.0f
-                ? attached.frameScale / rest.frameScale
-                : 1.0f;
-        checks.push_back(check);
-    }
-    MV1DetachAnim(baseModelHandle, attachedIndex);
-    if (checks.empty()) {
-        return true;
-    }
-    // 装着で骨が実際に拡大した倍率。見た目の身長はメッシュ範囲に
-    // 最終描画倍率とこの拡大分を掛けたものになる。
-    // 開始時刻が静止ポーズと同一のクリップでは開始側の比が1になり、
-    // 見た目の身長を過小に見積もるため、大きい方を拡大倍率とする。
-    match.attachedBoneExpansion = checks.front().rawSpreadRatio;
-    for (const CheckMeasurement& check : checks) {
-        match.attachedBoneExpansion =
-            std::max(match.attachedBoneExpansion, check.rawSpreadRatio);
-    }
-    match.isExpansionMeasured =
-        std::isfinite(match.attachedBoneExpansion) &&
-        match.attachedBoneExpansion > 0.0f;
-    match.attachedHipsModelPosition = checks.front().attached.hipsPosition;
-    match.attachedBoneSpread = checks.front().attached.boneSpread;
+        match.isExpansionMeasured =
+            std::isfinite(match.attachedBoneExpansion) &&
+            match.attachedBoneExpansion > 0.0f;
+        match.attachedHipsModelPosition = cs.front().attached.hipsPosition;
+        match.attachedBoneSpread = cs.front().attached.boneSpread;
+        match.rawSpreadRatioAtStart = cs.front().rawSpreadRatio;
+        match.rawFrameScaleRatioAtStart = cs.front().rawFrameScaleRatio;
+        const CheckMeasurement& middle =
+            cs[std::min<size_t>(1, cs.size() - 1)];
+        match.rawSpreadRatioAtMiddle = middle.rawSpreadRatio;
+        match.rawFrameScaleRatioAtMiddle = middle.rawFrameScaleRatio;
+    };
+    applyChecks(checks);
     if (!isJointMeasured) {
         // 姿勢判定はせず、拡大倍率の実測だけ残して従来どおり使う。
         return true;
@@ -635,10 +707,6 @@ bool ValidateAnimationPose(int baseModelHandle,
                frameScaleRatio >= 0.2f && frameScaleRatio <= 5.0f &&
                std::isfinite(hipsOffsetRate) && hipsOffsetRate <= 1.5f;
     };
-    match.rawSpreadRatioAtStart = checks.front().rawSpreadRatio;
-    match.rawFrameScaleRatioAtStart = checks.front().rawFrameScaleRatio;
-    match.rawSpreadRatioAtMiddle = checks.back().rawSpreadRatio;
-    match.rawFrameScaleRatioAtMiddle = checks.back().rawFrameScaleRatio;
     // 開始時刻の姿勢が静止ポーズとほぼ同一（バインドポーズから
     // 始まるクリップ）で、中間時刻だけ骨が拡大するクリップがある。
     // その場合、開始側は補正なしで正常・中間側は補正ありで正常と
@@ -655,31 +723,84 @@ bool ValidateAnimationPose(int baseModelHandle,
                check.rawFrameScaleRatio <= 1.25f &&
                std::isfinite(hipsOffsetRate) && hipsOffsetRate <= 0.05f;
     };
-    const bool hasIdentityCheck =
-        checks.size() > 1 &&
-        (isIdentityCheck(checks.front()) || isIdentityCheck(checks.back()));
-    const bool hasNonIdentityCheck =
-        !isIdentityCheck(checks.front()) || !isIdentityCheck(checks.back());
-    const auto isDecisiveValidWith = [&](float correction) {
-        for (const CheckMeasurement& check : checks) {
-            if (hasIdentityCheck && hasNonIdentityCheck &&
-                isIdentityCheck(check)) {
-                continue;
+    const auto evaluateChecks =
+        [&](const std::vector<CheckMeasurement>& cs,
+            float& chosenCorrectionOut) {
+            bool hasIdentityCheck = false;
+            bool hasNonIdentityCheck = false;
+            for (const CheckMeasurement& check : cs) {
+                if (isIdentityCheck(check)) {
+                    hasIdentityCheck = true;
+                } else {
+                    hasNonIdentityCheck = true;
+                }
             }
-            if (!isValidWith(check, correction)) {
-                return false;
+            const auto isDecisiveValidWith = [&](float correction) {
+                for (const CheckMeasurement& check : cs) {
+                    if (hasIdentityCheck && hasNonIdentityCheck &&
+                        isIdentityCheck(check)) {
+                        continue;
+                    }
+                    if (!isValidWith(check, correction)) {
+                        return false;
+                    }
+                }
+                return true;
+            };
+            chosenCorrectionOut = skeletonCorrection;
+            if (isDecisiveValidWith(skeletonCorrection)) {
+                return true;
+            }
+            if (isDecisiveValidWith(1.0f)) {
+                // 装着しても拡大していないクリップ。単位補正は不要で
+                // あり、掛けると極小化して見えなくなるため外す。
+                chosenCorrectionOut = 1.0f;
+                return true;
+            }
+            return false;
+        };
+
+    float chosenCorrection = skeletonCorrection;
+    bool isValid = evaluateChecks(checks, chosenCorrection);
+
+    // 名前照合アタッチでどの時刻も姿勢が変化しない場合は、フレーム
+    // 名が本体と合っておらず骨が駆動されていない可能性が高い
+    // （接頭辞違い等。名前の部分一致検索では合って見える）。
+    // フレーム番号順アタッチで姿勢が付き、正常範囲に収まる場合だけ
+    // そちらへ切り替える。近接・射撃のように名前照合で動いている
+    // クリップはこの経路に入らないため、大きさも動きも変わらない。
+    constexpr float kStaticPoseChangeRate = 0.002f;
+    if (nameCheck && match.poseChangeRate <= kStaticPoseChangeRate) {
+        float retryTotalTime = 0.0f;
+        bool retryAttachFailed = false;
+        std::vector<CheckMeasurement> retryChecks =
+            measureChecks(false, retryTotalTime, retryAttachFailed);
+        if (!retryChecks.empty()) {
+            float retryPoseChangeRate = 0.0f;
+            for (const CheckMeasurement& check : retryChecks) {
+                retryPoseChangeRate =
+                    std::max(retryPoseChangeRate, check.poseChangeRate);
+            }
+            float retryCorrection = skeletonCorrection;
+            const bool isRetryValid =
+                evaluateChecks(retryChecks, retryCorrection);
+            if (retryPoseChangeRate > 0.01f && isRetryValid) {
+                checks = retryChecks;
+                chosenCorrection = retryCorrection;
+                isValid = true;
+                match.attachWithNameCheck = false;
+                if (retryTotalTime > 0.0f) {
+                    match.animationTotalTime = retryTotalTime;
+                }
+                applyChecks(checks);
             }
         }
-        return true;
-    };
-    float chosenCorrection = skeletonCorrection;
-    bool isValid = isDecisiveValidWith(skeletonCorrection);
-    if (!isValid && isDecisiveValidWith(1.0f)) {
-        // 装着しても拡大していないクリップ。単位補正は不要であり、
-        // 掛けると極小化して見えなくなるため外す。
-        chosenCorrection = 1.0f;
-        isValid = true;
     }
+    // それでも姿勢が変化しないクリップは、無効化して静止ポーズへ
+    // 倒すのではなく、その事実を記録して従来どおり使う。クリップ
+    // 自体が静止している場合は、取り込み直しが必要になる。
+    match.isPoseStatic = match.poseChangeRate <= kStaticPoseChangeRate;
+
     match.animationScaleCorrection = chosenCorrection;
     const CheckMeasurement& front = checks.front();
     match.boneSpreadRatio = front.rawSpreadRatio * chosenCorrection;
