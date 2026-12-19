@@ -33,6 +33,23 @@ struct AnimationBoneMatch {
     float skeletonSizeRatio = 1.0f;     ///< 本体／アニメーションの大きさ比。
     VECTOR animationHipsRestPosition =
         VGet(0.0f, 0.0f, 0.0f); ///< アニメーション側の腰の静止位置。
+    /// @brief 装着後の姿勢検証（ValidateAnimationPose）で測れたか。
+    /// @details ボーン名が合っていても、ルートフレームの単位や
+    ///          位置の取り違いで装着した瞬間にモデルが遠方・地下・
+    ///          極小へ飛んで見えなくなることがある。読み込み時に
+    ///          一時アタッチして実測し、異常なら isUsable を落として
+    ///          静止ポーズ（Tポーズ）表示へ倒す。
+    bool isPoseChecked = false;
+    bool isPoseValid = true; ///< 装着後の姿勢が正常範囲か。
+    VECTOR restHipsModelPosition =
+        VGet(0.0f, 0.0f, 0.0f); ///< 静止ポーズの腰位置（モデル空間）。
+    VECTOR attachedHipsModelPosition =
+        VGet(0.0f, 0.0f, 0.0f); ///< 装着後の腰位置（モデル空間）。
+    float restBoneSpread = 0.0f;     ///< 静止ポーズの骨の広がり。
+    float attachedBoneSpread = 0.0f; ///< 装着後の骨の広がり。
+    float boneSpreadRatio = 1.0f;    ///< 装着後／静止の広がり比。
+    float hipsOffsetRate = 0.0f;     ///< 腰のずれ／静止の広がり。
+    float frameScaleRatio = 1.0f;    ///< 装着後／静止の骨行列スケール比。
 };
 
 /// @brief ボーン名を照合し、腰の高さ比を求める。
@@ -40,6 +57,22 @@ struct AnimationBoneMatch {
 /// @param animationModelHandle アニメーションモデルのハンドル。
 AnimationBoneMatch EvaluateAnimationBoneMatch(int baseModelHandle,
                                               int animationModelHandle);
+
+/// @brief アニメーションを一時アタッチし、装着後の姿勢を検証する。
+/// @details 装着前（静止ポーズ）と装着後（開始時刻と中間時刻）で
+///          腰位置・骨の広がり・骨行列のスケールを比べ、遠方・
+///          地下・極小・巨大・NaNへ飛ぶ場合は match.isUsable を
+///          false にして静止ポーズ表示へ倒す。見えなくなるより
+///          Tポーズで見える方がよいため。測定できないモデル
+///          （主要関節が少ない等）は従来どおり使う。
+/// @param baseModelHandle 本体モデルのハンドル（検証後に外す）。
+/// @param animationModelHandle アニメーションモデルのハンドル。
+/// @param nameCheck アタッチ時の名前照合（再生時と同じ値）。
+/// @param match 照合結果。検証結果を書き込む。
+/// @return 姿勢が正常範囲なら true。
+bool ValidateAnimationPose(int baseModelHandle,
+                           int animationModelHandle, bool nameCheck,
+                           AnimationBoneMatch& match);
 
 /// @brief ブレンド中の描画スケール補正を求める。
 /// @details 骨の平行移動はブレンド率で線形に混ざるため、混ざった
