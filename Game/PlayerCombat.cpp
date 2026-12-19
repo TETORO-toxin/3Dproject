@@ -49,6 +49,41 @@ float RaySphereDistance(const VECTOR& origin, const VECTOR& direction,
     return projection - std::sqrt(radiusSquared - distanceSquared);
 }
 
+/// @brief 2つの線分の最短距離を求める。
+/// @details 速いコインが1フレームで敵カプセルを通り過ぎても、
+///          移動区間とカプセル軸の距離で命中を拾うために使う。
+float SegmentSegmentDistance(const VECTOR& a0, const VECTOR& a1,
+                             const VECTOR& b0, const VECTOR& b1)
+{
+    const VECTOR u = VSub(a1, a0);
+    const VECTOR v = VSub(b1, b0);
+    const VECTOR w = VSub(a0, b0);
+    const float a = VDot(u, u);
+    const float b = VDot(u, v);
+    const float c = VDot(v, v);
+    const float d = VDot(u, w);
+    const float e = VDot(v, w);
+    const float denominator = a * c - b * b;
+    float sRate = 0.0f;
+    float tRate = 0.0f;
+    if (denominator > 0.000001f) {
+        sRate = std::clamp((b * e - c * d) / denominator, 0.0f, 1.0f);
+        tRate = std::clamp((a * e - b * d) / denominator, 0.0f, 1.0f);
+    }
+    // 端点へ寄った場合は、相手側の最近点を取り直す。
+    sRate = a > 0.000001f
+                ? std::clamp(VDot(VSub(VAdd(b0, VScale(v, tRate)), a0), u) / a,
+                             0.0f, 1.0f)
+                : 0.0f;
+    tRate = c > 0.000001f
+                ? std::clamp(VDot(VSub(VAdd(a0, VScale(u, sRate)), b0), v) / c,
+                             0.0f, 1.0f)
+                : 0.0f;
+    const VECTOR closestA = VAdd(a0, VScale(u, sRate));
+    const VECTOR closestB = VAdd(b0, VScale(v, tRate));
+    return VSize(VSub(closestA, closestB));
+}
+
 /// @brief 反射先の敵を選ぶ。
 /// @details ガイド表示と命中判定で同じ選択を使い、見えていた相手へ
 ///          当たることを保証する。ロックオン対象は範囲内なら最優先する。
@@ -1296,25 +1331,22 @@ void Player::PlaceCoin()
     RequestUpperAction(AnimatorState::CoinThrow);
 }
 
-void Player::ThrowWeakMarkCoin()
+void Player::ThrowWeakMarkCoin(
+    const std::vector<std::unique_ptr<Enemy>>& enemies)
 {
     const CoinTuning& coinTuning = tuningConfig_->GetValues().coin;
     if (availableCoinCount_ <= 0 || coinThrowCooldownTimer_ > 0.0f ||
         camera_ == nullptr) {
         return;
     }
-    Coin* slot = AcquireCoinSlot();
-    if (slot == nullptr) {
-        return;
-    }
     const VECTOR forward = GetCameraForwardXZ();
     const VECTOR right = VGet(forward.z, 0.0f, -forward.x);
-    VECTOR direction = camera_->GetAimDirection();
-    const float directionLength = VSize(direction);
-    if (directionLength <= 0.001f) {
+    VECTOR aimDirection = camera_->GetAimDirection();
+    const float aimDirectionLength = VSize(aimDirection);
+    if (aimDirectionLength <= 0.001f) {
         return;
     }
-    direction = VScale(direction, 1.0f / directionLength);
+    aimDirection = VScale(aimDirection, 1.0f / aimDirectionLength);
     VECTOR basePosition;
     VECTOR handPosition;
     VECTOR handRight;
@@ -1327,6 +1359,41 @@ void Player::ThrowWeakMarkCoin()
     } else {
         basePosition = VAdd(position_, VGet(0.0f, 1.45f, 0.0f));
         basePosition = VAdd(basePosition, VScale(forward, 0.6f));
+    }
+    // レティクル中心のレイが当たる点へ、手元から向けて投げる。
+    // カメラ方向と平行に投げると肩越しの視差分だけずれ、特に
+    // 近距離で狙った敵の横を通り過ぎてしまう。
+    const VECTOR aimOrigin = camera_->GetPosition();
+    const float obstacleDistance = Arena::RaycastDistance(
+        aimOrigin, aimDirection, GameParameters::kShootRange);
+    float targetDistance = GameParameters::kShootRange;
+    if (obstacleDistance >= 0.0f) {
+        targetDistance = obstacleDistance;
+    }
+    for (const std::unique_ptr<Enemy>& enemy : enemies) {
+        if (!enemy || enemy->IsDead()) {
+            continue;
+        }
+        const float enemyDistance =
+            enemy->RaycastCapsule(aimOrigin, aimDirection);
+        if (enemyDistance >= 0.0f && enemyDistance < targetDistance &&
+            (obstacleDistance < 0.0f ||
+             enemyDistance <= obstacleDistance + 0.2f)) {
+            targetDistance = enemyDistance;
+        }
+    }
+    const VECTOR targetPosition =
+        VAdd(aimOrigin, VScale(aimDirection, targetDistance));
+    VECTOR direction = VSub(targetPosition, basePosition);
+    const float directionLength = VSize(direction);
+    if (directionLength <= 0.001f) {
+        direction = aimDirection;
+    } else {
+        direction = VScale(direction, 1.0f / directionLength);
+    }
+    Coin* slot = AcquireCoinSlot();
+    if (slot == nullptr) {
+        return;
     }
     --availableCoinCount_;
     coinThrowActionTimer_ = 0.45f;
@@ -2106,7 +2173,7 @@ void Player::UpdateCombat(float rawDeltaTime,
             pendingCoinThrowCount_ = 0;
             pendingCoinThrowTimer_ = 0.0f;
             CancelReload();
-            ThrowWeakMarkCoin();
+            ThrowWeakMarkCoin(enemies);
         } else {
             // 連打した枚数を数え、受付が終わったらまとめて投げる。
             // 受付は押すたびに延び、ストック上限で頭打ちになる。
@@ -2195,6 +2262,7 @@ void Player::UpdateCombat(float rawDeltaTime,
             coin.velocity.y -=
                 std::max(0.5f, coinPhysics.gravity) * coinDeltaTime;
         }
+        const VECTOR previousCoinPosition = coin.position;
         coin.position = VAdd(coin.position, VScale(coin.velocity, coinDeltaTime));
         // 回転と年齢はコインの時間倍率に合わせ、軌道と見た目をずらさない。
         coin.ageSeconds += coinDeltaTime;
@@ -2340,8 +2408,10 @@ void Player::UpdateCombat(float rawDeltaTime,
             continue;
         }
         // 飛行中コインが敵に直接当たると弱点マークが付く。
-        // 投げた直後の手元判定を避けるため、少し経ってから見る。
-        if (coin.ageSeconds > 0.08f) {
+        // 空中コインは投げた直後の手元判定を避けるため少し経ってから
+        // 見る。弱点狙いはレティクル方向へ真っ直ぐ飛ぶため、近距離の
+        // 敵にも当たるよう最初から移動区間で判定する。
+        if (coin.isWeakMarkThrow || coin.ageSeconds > 0.08f) {
             for (const std::unique_ptr<Enemy>& enemy : enemies) {
                 if (!enemy || enemy->IsDead()) {
                     continue;
@@ -2360,7 +2430,13 @@ void Player::UpdateCombat(float rawDeltaTime,
                         : 0.0f;
                 const VECTOR closestPoint =
                     VAdd(capsuleBottom, VScale(capsuleAxis, axisRate));
-                if (VSize(VSub(coin.position, closestPoint)) >
+                const float hitDistance =
+                    coin.isWeakMarkThrow
+                        ? SegmentSegmentDistance(previousCoinPosition,
+                                                 coin.position, capsuleBottom,
+                                                 enemy->GetCapsuleTop())
+                        : VSize(VSub(coin.position, closestPoint));
+                if (hitDistance >
                     enemy->GetCapsuleRadius() +
                         std::max(0.05f, coinPhysics.radius)) {
                     continue;
