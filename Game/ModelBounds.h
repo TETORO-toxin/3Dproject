@@ -110,7 +110,16 @@ inline Bounds Measure(int modelHandle)
         maximum.y = std::max(maximum.y, meshMaximum.y);
         maximum.z = std::max(maximum.z, meshMaximum.z);
     }
+    if (!std::isfinite(minimum.x) || !std::isfinite(minimum.y) ||
+        !std::isfinite(minimum.z) || !std::isfinite(maximum.x) ||
+        !std::isfinite(maximum.y) || !std::isfinite(maximum.z)) {
+        return bounds;
+    }
     const VECTOR size = VSub(maximum, minimum);
+    if (!std::isfinite(size.x) || !std::isfinite(size.y) ||
+        !std::isfinite(size.z)) {
+        return bounds;
+    }
     // 極端に小さい／大きい範囲は、単位違いや壊れたメッシュとして弾く。
     // 横倒しモデルでは高さ方向がY以外になるため、最大辺で判定する。
     const float largestExtent =
@@ -135,7 +144,8 @@ inline float VisualHeight(const Bounds& bounds, float scale,
                           float pitchRadians = 0.0f,
                           float rollRadians = 0.0f)
 {
-    if (!bounds.isValid || scale <= 0.0f) {
+    if (!bounds.isValid || !std::isfinite(scale) || scale <= 0.0f ||
+        !std::isfinite(pitchRadians) || !std::isfinite(rollRadians)) {
         return 0.0f;
     }
     float minimumY = 1.0e18f;
@@ -150,7 +160,8 @@ inline float VisualHeight(const Bounds& bounds, float scale,
         minimumY = std::min(minimumY, rotated.y);
         maximumY = std::max(maximumY, rotated.y);
     }
-    return (maximumY - minimumY) * scale;
+    const float height = (maximumY - minimumY) * scale;
+    return std::isfinite(height) && height > 0.0f ? height : 0.0f;
 }
 
 /// @brief 範囲と表示スケールからカプセル寸法を決める。

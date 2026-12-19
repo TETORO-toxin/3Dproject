@@ -648,7 +648,7 @@ float Player::AnimationScaleCorrection() const
                             lowerAnimation_.currentAnimation)]
             .boneMatch.animationScaleCorrection;
     if (lowerAnimation_.previousAttachIndex == -1) {
-        return currentCorrection;
+        return SanitizeAnimationScaleCorrection(currentCorrection);
     }
     const float previousCorrection =
         animationClips_[static_cast<size_t>(

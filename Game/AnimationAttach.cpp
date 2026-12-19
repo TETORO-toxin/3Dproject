@@ -384,21 +384,37 @@ AnimationBoneMatch EvaluateAnimationBoneMatch(int baseModelHandle,
     return match;
 }
 
+float SanitizeAnimationScaleCorrection(float correction)
+{
+    if (!std::isfinite(correction) || correction <= 0.0f) {
+        return 1.0f;
+    }
+    return std::clamp(correction, 0.001f, 1000.0f);
+}
+
 float BlendAnimationScaleCorrection(float previousCorrection,
                                     float currentCorrection,
                                     float easedBlendRate)
 {
-    // 補正は測定側で0.001〜1000に収めてあるが、異常値が混ざっても
-    // 描画倍率が跳ねないよう同じ安全範囲で受ける。
-    const float previous = std::clamp(previousCorrection, 0.001f, 1000.0f);
-    const float current = std::clamp(currentCorrection, 0.001f, 1000.0f);
-    const float rate = std::clamp(easedBlendRate, 0.0f, 1.0f);
+    // 異常値は下限へ丸めず補正なしとして扱う。下限0.001へ丸めると
+    // 逆数が1000になり、遷移中だけモデルが極小化して見えなくなる。
+    const float previous =
+        SanitizeAnimationScaleCorrection(previousCorrection);
+    const float current =
+        SanitizeAnimationScaleCorrection(currentCorrection);
+    const float rate = std::isfinite(easedBlendRate)
+                           ? std::clamp(easedBlendRate, 0.0f, 1.0f)
+                           : 1.0f;
     // 骨の平行移動は線形に混ざるため、スケルトンの大きさは
     // 「本体に対する比」＝補正の逆数を線形に混ぜたものになる。
     // その逆数を描画倍率へ掛ければ、遷移中も大きさが一定になる。
     const float blendedSkeletonRate =
         (1.0f - rate) / previous + rate / current;
-    return blendedSkeletonRate > 0.0f ? 1.0f / blendedSkeletonRate : 1.0f;
+    if (!std::isfinite(blendedSkeletonRate) ||
+        blendedSkeletonRate <= 0.0f) {
+        return current;
+    }
+    return SanitizeAnimationScaleCorrection(1.0f / blendedSkeletonRate);
 }
 
 namespace {
