@@ -269,6 +269,7 @@ void Enemy::LoadAnimations(AssetManager& assetManager)
                     "rawSpreadMiddle=%.4f rawFrameStart=%.4f "
                     "rawFrameMiddle=%.4f animNum=%d totalTime=%.3f "
                     "poseChange=%.4f nameCheck=%s poseStatic=%s "
+                    "armAngle=%.2f armDrive=%s armMappings=%d "
                     "baseHipsFrame=%s animHipsFrame=%s\n",
                     EnemyTypeLogName(type_),
                     EnemyAnimationLogName(source.animation),
@@ -294,8 +295,24 @@ void Enemy::LoadAnimations(AssetManager& assetManager)
                     clip.boneMatch.poseChangeRate,
                     clip.boneMatch.attachWithNameCheck ? "YES" : "NO",
                     clip.boneMatch.isPoseStatic ? "YES" : "NO",
+                    clip.boneMatch.armAngleChangeDegrees,
+                    clip.boneMatch.needsArmDrive ? "YES" : "NO",
+                    static_cast<int>(
+                        clip.boneMatch.armFrameMappings.size()),
                     clip.boneMatch.baseHipsFrameName.c_str(),
                     clip.boneMatch.animationHipsFrameName.c_str());
+                if (!clip.boneMatch.unmatchedBaseArmFrames.empty() ||
+                    !clip.boneMatch.unmatchedAnimationArmFrames.empty()) {
+                    DebugLog::Write(
+                        "Enemy: 腕フレーム対応なし type=%s slot=%s "
+                        "path=%s base=[%s] animation=[%s]\n",
+                        EnemyTypeLogName(type_),
+                        EnemyAnimationLogName(source.animation),
+                        animationTuning.path.c_str(),
+                        clip.boneMatch.unmatchedBaseArmFrames.c_str(),
+                        clip.boneMatch
+                            .unmatchedAnimationArmFrames.c_str());
+                }
                 if (clip.boneMatch.isPoseChecked &&
                     !clip.boneMatch.isPoseValid) {
                     DebugLog::Write(
@@ -372,6 +389,14 @@ void Enemy::PlayAnimation(EnemyAnimation animation, bool isLooping,
         return;
     }
     hasAttemptedCurrentAnimation_ = true;
+    // 腕の直接駆動はクリップごとに付け替える。前のクリップ分を
+    // 残すと、次のクリップでも腕が固定されてしまう。
+    if (modelHandle_ != -1) {
+        ResetArmFrameDrive(
+            modelHandle_,
+            animationClips_[static_cast<size_t>(currentAnimation_)]
+                .boneMatch);
+    }
     // クリップ切り替えではルート移動の基準を取り直す。
     rootMotionTracker_.Reset();
 
@@ -685,6 +710,15 @@ void Enemy::UpdateAnimation(float deltaTime)
             MV1DetachAnim(modelHandle_, previousAttachedAnimationIndex_);
             previousAttachedAnimationIndex_ = -1;
         }
+    }
+    // 体は動くのに腕だけTポーズのままのクリップでは、対応表で
+    // 腕フレームを直接駆動する（大型Idle等）。
+    if (clip.boneMatch.needsArmDrive &&
+        attachedAnimationIndex_ != -1 && modelHandle_ != -1) {
+        const float easedBlend =
+            blendRate_ * blendRate_ * (3.0f - 2.0f * blendRate_);
+        ApplyArmFrameDrive(modelHandle_, clip.modelHandle,
+                           clip.boneMatch, animationTime_, easedBlend);
     }
     // 腰の移動を正規化し、足が地面から離れないよう補正する。
     {
