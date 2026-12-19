@@ -3664,7 +3664,7 @@
     },
     "types": {
       "melee": {
-        "scale": 0.0002,
+        "scale": 0.02,
         "offset": {
           "x": 0.0,
           "y": 2.0,
@@ -3688,7 +3688,7 @@
         "attackHitTimingRate": 0.45,
         "attackTrailEnabled": true,
         "attackTrailHasWeapon": false,
-        "attackTrailHand": "left",
+        "attackTrailHand": "auto",
         "attackTrailReachMeters": 0.35,
         "attackTrailWidthScale": 1.5,
         "attackTrailLifetimeSeconds": 0.4,
@@ -3743,7 +3743,7 @@
         }
       },
       "shooter": {
-        "scale": 0.0002,
+        "scale": 0.02,
         "offset": {
           "x": 0.0,
           "y": 2.0,
@@ -3822,7 +3822,7 @@
         }
       },
       "heavy": {
-        "scale": 0.00025,
+        "scale": 0.03,
         "offset": {
           "x": 0.0,
           "y": 0.0,
