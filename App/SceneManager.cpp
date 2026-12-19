@@ -3771,59 +3771,66 @@ void SceneManager::DrawBattleHud() const
         UiDraw::EndElement();
     }
 
-    // コイン連打中の選択枚数：画面下中央に大きく出す。左上の
-    // ストック表示とは離し、構え・スロー中は狙いの邪魔になるため
-    // 出さない（WIPEOUT中はこのHUD自体が呼ばれない）。
+    // コイン連打中の選択枚数：視界を塞がないよう画面下端に細い帯で
+    // 小さく出す。構え・スロー中は狙いの邪魔になるため出さない
+    // （WIPEOUT中はこのHUD自体が呼ばれない）。
     {
         const int pendingCount = player_->GetPendingCoinThrowCount();
         if (pendingCount > 0 && ui.showCoinThrowCount &&
             !player_->IsAiming() &&
             !player_->IsCoinSlowMotionActive()) {
             const float countScale =
-                std::clamp(ui.coinThrowCountScale, 0.5f, 2.0f);
+                std::clamp(ui.coinThrowCountScale, 0.5f, 1.5f);
             const auto scaled = [&](float value) {
                 return layout.Scale(value * countScale);
             };
-            const int panelWidth = scaled(430.0f);
-            const int panelHeight = scaled(124.0f);
+            const int panelWidth = scaled(252.0f);
+            const int panelHeight = scaled(40.0f);
             const int panelX = centerX - panelWidth / 2;
-            const int panelY =
-                layout.screenHeight - scaled(310.0f);
+            // 開始直後の操作説明（下端中央）と重なる間だけ少し上げる。
+            const int hintOffset =
+                (!IsTutorialMode() &&
+                 battleTimeSeconds_ < kControlHintSeconds)
+                    ? layout.Scale(64.0f)
+                    : 0;
+            const int panelY = layout.screenHeight - scaled(58.0f) -
+                               hintOffset;
+            // 背景は薄く透かし、プレイ画面を隠さない。
             UiDraw::DrawSlantedPanel(
-                panelX, panelY, panelWidth, panelHeight, scaled(14.0f),
-                UiDraw::ColorPanel(), 178, UiDraw::ColorGold(), 230);
-            UiDraw::DrawText(panelX + scaled(22.0f),
-                             panelY + scaled(10.0f), "THROW",
+                panelX, panelY, panelWidth, panelHeight, scaled(8.0f),
+                UiDraw::ColorPanel(), 82, UiDraw::ColorGold(), 120);
+            UiDraw::DrawText(panelX + scaled(14.0f),
+                             panelY + scaled(11.0f), "THROW",
                              UiDraw::ColorGold(),
                              UiDraw::FontRole::Caption,
                              scale * countScale);
             UiDraw::DrawTextFormat(
-                panelX + panelWidth - scaled(22.0f),
-                panelY + scaled(2.0f), UiDraw::ColorGold(),
-                UiDraw::FontRole::Display, scale * countScale, 255,
+                panelX + panelWidth - scaled(14.0f),
+                panelY + scaled(8.0f), UiDraw::ColorGold(),
+                UiDraw::FontRole::Body, scale * countScale, 255,
                 UiDraw::TextAlign::Right, "x%d", pendingCount);
             // 5枚分の枠を出し、選択済みを金色に点灯する。最後に
-            // 増えた1枚は受付直後ほど大きくして、増えた瞬間が
+            // 増えた1枚は受付直後ほど少し大きくして、増えた瞬間が
             // 目に留まるようにする。
             const float timeRate =
                 player_->GetPendingCoinThrowTimeRate();
             for (int i = 0; i < 5; ++i) {
-                const int coinCenterX = centerX + scaled(
-                    (static_cast<float>(i) - 2.0f) * 68.0f);
-                const int coinCenterY = panelY + scaled(72.0f);
+                const int coinCenterX = panelX + scaled(
+                    86.0f + static_cast<float>(i) * 26.0f);
+                const int coinCenterY = panelY + scaled(18.0f);
                 const bool isSelected = i < pendingCount;
                 const bool isNewest = i == pendingCount - 1;
                 const int coinRadius = scaled(
-                    26.0f + (isNewest ? 7.0f * timeRate : 0.0f));
+                    9.0f + (isNewest ? 2.5f * timeRate : 0.0f));
                 UiDraw::DrawCoinIcon(coinCenterX, coinCenterY,
                                      coinRadius, isSelected, false,
-                                     0.0f, isSelected ? 255 : 150);
+                                     0.0f, isSelected ? 255 : 110);
             }
-            // 受付終了までの残り時間。減り切ると投げる合図になる。
-            UiDraw::DrawGauge(panelX + scaled(22.0f),
-                              panelY + panelHeight - scaled(16.0f),
-                              panelWidth - scaled(44.0f), scaled(7.0f),
-                              timeRate, UiDraw::ColorGold(), 240, 3);
+            // 受付終了までの残り時間。細いバーで減り切ると投げる合図。
+            UiDraw::DrawGauge(panelX + scaled(14.0f),
+                              panelY + panelHeight - scaled(7.0f),
+                              panelWidth - scaled(28.0f), scaled(3.0f),
+                              timeRate, UiDraw::ColorGold(), 200, 2);
         }
     }
 
