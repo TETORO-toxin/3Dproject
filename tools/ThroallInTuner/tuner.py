@@ -478,9 +478,21 @@ def default_config():
             "timescale": 0.55,
             "aimSlowTimescaleScale": 0.55,
             "justVerticalSpeedThreshold": 1.2,
-            "autoRecoverySeconds": 1.8,
+            "autoRecoverySeconds": 2.6,
             "autoZoomFieldOfViewDegrees": 10.0,
             "autoZoomDistance": 1.2,
+            "shardCount": 7,
+            "shardJustCount": 12,
+            "shardDamage": 16.0,
+            "shardJustDamageScale": 1.8,
+            "shardRadius": 2.6,
+            "shardDelaySeconds": 0.09,
+            "placedLifetimeSeconds": 12.0,
+            "placedExplosionRadius": 3.2,
+            "placedExplosionDamage": 45.0,
+            "weakMarkDurationSeconds": 6.0,
+            "weakMarkCriticalScale": 2.0,
+            "bulletReflectRadius": 0.9,
         },
         "audio": {
             "bgm": {"title": _audio(), "battle": _audio()},
@@ -3426,6 +3438,38 @@ class TunerApp:
                          ("coin", "autoZoomFieldOfViewDegrees"), 0, 30, 0.5)
         self._number_row(body, "自動ズームアウト距離上限（m）",
                          ("coin", "autoZoomDistance"), 0, 5, 0.1)
+        self._note(body, "連鎖後の破片: 空中コインを撃つと連鎖の順に"
+                         "1枚ずつ砕け、破片が真下へ扇状に降り注ぎます。"
+                         "ジャストで破片の数と威力が増えます。")
+        self._number_row(body, "破片の数（1枚分）",
+                         ("coin", "shardCount"), 0, 24, 1)
+        self._number_row(body, "破片の数（ジャスト時）",
+                         ("coin", "shardJustCount"), 0, 32, 1)
+        self._number_row(body, "破片の威力（1枚分）",
+                         ("coin", "shardDamage"), 0, 500, 1)
+        self._number_row(body, "破片のジャスト威力倍率",
+                         ("coin", "shardJustDamageScale"), 0, 10, 0.1)
+        self._number_row(body, "破片が届く半径（m）",
+                         ("coin", "shardRadius"), 0, 10, 0.1)
+        self._number_row(body, "砕ける間隔（秒）",
+                         ("coin", "shardDelaySeconds"), 0, 1, 0.01)
+        self._note(body, "置きコイン: 地面に落ちたコインはその場に残り、"
+                         "撃つと範囲起爆します。")
+        self._number_row(body, "置きコインが残る秒数",
+                         ("coin", "placedLifetimeSeconds"), 0, 60, 0.5)
+        self._number_row(body, "起爆の半径（m）",
+                         ("coin", "placedExplosionRadius"), 0, 12, 0.1)
+        self._number_row(body, "起爆の威力",
+                         ("coin", "placedExplosionDamage"), 0, 500, 1)
+        self._note(body, "弱点マーク: コインを直接当てた敵への銃撃が"
+                         "クリティカルになります。飛行中コインに敵弾が"
+                         "当たると跳ね返します。")
+        self._number_row(body, "弱点マークの持続秒数",
+                         ("coin", "weakMarkDurationSeconds"), 0, 30, 0.5)
+        self._number_row(body, "弱点マーク中の銃撃倍率",
+                         ("coin", "weakMarkCriticalScale"), 1, 10, 0.1)
+        self._number_row(body, "敵弾を跳ね返す距離（m）",
+                         ("coin", "bulletReflectRadius"), 0, 3, 0.05)
         self._note(body, "コインは連打した枚数をまとめて投げ、"
                          "空中にあるときに構えるとスローになります。"
                          "ストックは自動回復し、G／RBの"

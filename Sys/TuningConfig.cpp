@@ -1079,6 +1079,42 @@ TuningValues ValuesFromJson(const JsonValue& root)
         coin, "activeReloadFailRecovery",
         static_cast<float>(values.coin.activeReloadFailRecovery), 0.0f,
         5.0f));
+    values.coin.shardCount = static_cast<int>(ReadNumber(
+        coin, "shardCount", static_cast<float>(values.coin.shardCount),
+        0.0f, 24.0f));
+    values.coin.shardJustCount = static_cast<int>(ReadNumber(
+        coin, "shardJustCount",
+        static_cast<float>(values.coin.shardJustCount), 0.0f, 32.0f));
+    values.coin.shardDamage =
+        ReadNumber(coin, "shardDamage", values.coin.shardDamage, 0.0f,
+                   500.0f);
+    values.coin.shardJustDamageScale = ReadNumber(
+        coin, "shardJustDamageScale", values.coin.shardJustDamageScale,
+        0.0f, 10.0f);
+    values.coin.shardRadius =
+        ReadNumber(coin, "shardRadius", values.coin.shardRadius, 0.0f,
+                   10.0f);
+    values.coin.shardDelaySeconds = ReadNumber(
+        coin, "shardDelaySeconds", values.coin.shardDelaySeconds, 0.0f,
+        1.0f);
+    values.coin.placedLifetimeSeconds = ReadNumber(
+        coin, "placedLifetimeSeconds", values.coin.placedLifetimeSeconds,
+        0.0f, 60.0f);
+    values.coin.placedExplosionRadius = ReadNumber(
+        coin, "placedExplosionRadius", values.coin.placedExplosionRadius,
+        0.0f, 12.0f);
+    values.coin.placedExplosionDamage = ReadNumber(
+        coin, "placedExplosionDamage", values.coin.placedExplosionDamage,
+        0.0f, 500.0f);
+    values.coin.weakMarkDurationSeconds = ReadNumber(
+        coin, "weakMarkDurationSeconds",
+        values.coin.weakMarkDurationSeconds, 0.0f, 30.0f);
+    values.coin.weakMarkCriticalScale = ReadNumber(
+        coin, "weakMarkCriticalScale", values.coin.weakMarkCriticalScale,
+        1.0f, 10.0f);
+    values.coin.bulletReflectRadius = ReadNumber(
+        coin, "bulletReflectRadius", values.coin.bulletReflectRadius,
+        0.0f, 3.0f);
 
     const JsonValue* audio = FindChild(&root, "audio");
     const JsonValue* bgm = FindChild(audio, "bgm");

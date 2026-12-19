@@ -357,7 +357,7 @@ void Enemy::Update(float deltaTime,
 {
     // 吹き飛びは状態によらず滑らせ、短く減衰させる。死亡直後の
     // 滑りも含め、命中した手応えが体の動きで返るようにする。
-    if (VSize(knockbackVelocity_) > 0.01f) {
+    if (!isStationaryTarget_ && VSize(knockbackVelocity_) > 0.01f) {
         const float previousY = position_.y;
         position_.x += knockbackVelocity_.x * deltaTime;
         position_.z += knockbackVelocity_.z * deltaTime;
@@ -391,6 +391,7 @@ void Enemy::Update(float deltaTime,
         return;
     }
     attackCooldownTimer_ = std::max(0.0f, attackCooldownTimer_ - deltaTime);
+    weakMarkTimer_ = std::max(0.0f, weakMarkTimer_ - deltaTime);
     hitFlashTimer_ = std::max(0.0f, hitFlashTimer_ - deltaTime);
     hitReactionTimer_ =
         std::max(0.0f, hitReactionTimer_ - deltaTime);
@@ -468,6 +469,21 @@ void Enemy::Update(float deltaTime,
         const float targetYaw = std::atan2(toPlayer.x, toPlayer.z) + DX_PI_F;
         yaw_ = ApproachAngle(yaw_, targetYaw, kTurnSpeed * deltaTime);
     };
+
+    if (isStationaryTarget_) {
+        // チュートリアルの的。移動も攻撃もせず、待機モーションだけを
+        // 再生する。盾持ちが正面で受け止められるよう向きだけ合わせる。
+        attackWindupTimer_ = 0.0f;
+        attackAnimationTimer_ = 0.0f;
+        isAttackHitPending_ = false;
+        isShotPending_ = false;
+        facePlayer();
+        AnimatorParameters parameters;
+        parameters.isGrounded = !isAirborne_;
+        UpdateAnimator(deltaTime, parameters);
+        UpdateAnimation(deltaTime);
+        return;
+    }
 
     const EnemyStats stats = CurrentStats();
     // 攻撃は予備動作（警告表示）を挟み、その終了時に判定を1回だけ

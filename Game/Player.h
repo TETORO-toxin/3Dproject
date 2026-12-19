@@ -393,6 +393,9 @@ private:
         };
 
         bool isAlive = false;
+        /// @brief 地面に落ちて置きコインになっているか。撃つと起爆する。
+        bool isPlaced = false;
+        float placedTimer = 0.0f; ///< 置きコインの残り秒数。
         int throwOrder = 0; ///< まとめて投げたときの順番（連鎖の順序）。
         VECTOR position = VGet(0.0f, 0.0f, 0.0f);
         VECTOR velocity = VGet(0.0f, 0.0f, 0.0f);
@@ -488,7 +491,21 @@ private:
     void Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
                Enemy* preferredTarget);
     void ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
-                      float weakGain, bool isReflect, bool isJust);
+                      float weakGain, bool isReflect, bool isJust,
+                      bool isCoinArea = false);
+    /// @brief 連鎖後に砕けるコイン1枚分の予約。
+    struct CoinShatter {
+        bool isPending = false;
+        VECTOR position = VGet(0.0f, 0.0f, 0.0f);
+        float delaySeconds = 0.0f;
+        bool isJust = false;
+    };
+    /// @brief 砕けたコインの破片を真下へ扇状に降らせ、範囲内の敵へ当てる。
+    void ReleaseCoinShards(const VECTOR& coinPosition, bool isJust,
+                           const std::vector<std::unique_ptr<Enemy>>& enemies);
+    /// @brief 置きコインを起爆し、範囲内の敵へダメージを与える。
+    void DetonatePlacedCoin(const VECTOR& coinPosition,
+                            const std::vector<std::unique_ptr<Enemy>>& enemies);
     void AddStylePoints(float points);
     void SpawnParticles(const VECTOR& position, unsigned int color, int count,
                         float speed, float size,
@@ -593,6 +610,7 @@ private:
     float rootMotionScale_ = 1.0f;
 
     std::array<Coin, 5> coins_{};
+    std::array<CoinShatter, 5> coinShatters_{}; ///< 連鎖後の破片の予約。
     int availableCoinCount_ = 5;
     float coinThrowCooldownTimer_ = 0.0f;
     int pendingCoinThrowCount_ = 0;   ///< 連打受付中の予定枚数。

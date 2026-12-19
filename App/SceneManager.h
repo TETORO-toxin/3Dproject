@@ -254,12 +254,12 @@ private:
     int previousPendingCoinThrowCount_ = 0;
     float previousHitPoints_ = -1.0f; ///< 被弾検知用。負は未初期化。
     // チュートリアルの進行状態。ステップごとに使い回す。
-    int tutorialStep_ = 0;              ///< 現在のステップ（0〜3）。
+    int tutorialStep_ = 0;              ///< 現在のステップ（0〜5）。
     float tutorialStepSeconds_ = 0.0f;  ///< 現在のステップの経過秒。
     float tutorialProgress_ = 0.0f;     ///< 距離・角度・時間などの進み具合。
     int tutorialCount_ = 0;             ///< 回数の進み具合。
     bool tutorialFlagA_ = false;        ///< ステップ内の達成フラグ。
-    float tutorialMessageTimer_ = 0.0f; ///< STEP CLEAR表示の残り秒。
+    float tutorialMessageTimer_ = 0.0f; ///< 旧表示用の残り秒（未使用）。
     int tutorialPrevRicochetHitCount_ = 0; ///< 跳弾命中回数のステップ開始値。
     int tutorialPrevJustShotCount_ = 0;    ///< ジャスト射撃回数のステップ開始値。
     float tutorialPrevCameraYaw_ = 0.0f; ///< カメラ向きの前フレーム値。

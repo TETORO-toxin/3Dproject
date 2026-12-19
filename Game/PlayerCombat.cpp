@@ -126,7 +126,7 @@ float RandomUnit(unsigned int& seed)
 bool Player::HasCoinInAir() const
 {
     for (const Coin& coin : coins_) {
-        if (coin.isAlive) {
+        if (coin.isAlive && !coin.isPlaced) {
             return true;
         }
     }
@@ -137,7 +137,7 @@ bool Player::IsJustWindow() const
 {
     bool hasCoin = false;
     for (const Coin& coin : coins_) {
-        if (!coin.isAlive) {
+        if (!coin.isAlive || coin.isPlaced) {
             continue;
         }
         hasCoin = true;
@@ -169,7 +169,7 @@ VECTOR Player::GetCoinPosition() const
 {
     // 直近に投げたコインほど配列の後ろへ入るため、後ろから探す。
     for (size_t i = coins_.size(); i > 0; --i) {
-        if (coins_[i - 1].isAlive) {
+        if (coins_[i - 1].isAlive && !coins_[i - 1].isPlaced) {
             return coins_[i - 1].position;
         }
     }
@@ -303,7 +303,7 @@ float Player::GetCoinZoomRate() const
     // 近いうちは0、離れるほど1へ近づき、構えカメラが画角と距離を広げる。
     float spread = 0.0f;
     for (const Coin& coin : coins_) {
-        if (!coin.isAlive) {
+        if (!coin.isAlive || coin.isPlaced) {
             continue;
         }
         const float distance = VSize(VSub(coin.position, position_));
@@ -353,6 +353,8 @@ void Player::ClearCoins()
 {
     for (Coin& coin : coins_) {
         coin.isAlive = false;
+        coin.isPlaced = false;
+        coin.placedTimer = 0.0f;
         coin.reflectCandidate = nullptr;
         coin.trailPointCount = 0;
         coin.nextTrailPointIndex = 0;
@@ -363,6 +365,9 @@ void Player::ClearCoins()
     coinReloadResultTimer_ = 0.0f;
     omenSoundCount_ = 0;
     omenSoundPlayedCount_ = 0;
+    for (CoinShatter& shatter : coinShatters_) {
+        shatter.isPending = false;
+    }
 }
 
 void Player::AddStylePoints(float points)
@@ -544,7 +549,8 @@ void Player::SpawnDirectedParticles(const VECTOR& position,
 }
 
 void Player::ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
-                          float weakGain, bool isReflect, bool isJust)
+                          float weakGain, bool isReflect, bool isJust,
+                          bool isCoinArea)
 {
     damage *= tuningConfig_->GetValues().gameplay.playerDamageScale;
     if (enemy.IsDown()) {
@@ -584,7 +590,8 @@ void Player::ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
             tuningConfig_->GetValues().gameplay.knockbackScale, 0.0f,
             3.0f);
         const float knockbackSpeed =
-            (becameDown ? 4.5f
+            (isCoinArea ? 2.6f
+             : becameDown ? 4.5f
              : wasKilled ? (isJust ? 5.5f : isReflect ? 4.5f : 3.0f)
              : becameWeak ? 3.5f
              : isJust ? 3.0f
@@ -594,7 +601,7 @@ void Player::ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
         enemy.ApplyKnockback(VSub(hitPosition, position_),
                              knockbackSpeed);
     }
-    if (isReflect) {
+    if (isReflect && !isCoinArea) {
         // 跳弾が敵へ届いた時点で数える。コインはこの前に消えているため、
         // 空中コインの有無から後追いで判定すると取りこぼす。
         ++ricochetHitCount_;
@@ -636,8 +643,8 @@ void Player::ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
     maxComboCount_ = std::max(maxComboCount_, comboCount_);
     comboTimer_ = kComboWindowSeconds;
 
-    float stylePoints = isReflect ? 60.0f : 10.0f;
-    if (isJust) {
+    float stylePoints = isCoinArea ? 25.0f : isReflect ? 60.0f : 10.0f;
+    if (isJust && !isCoinArea) {
         stylePoints += 120.0f;
         ++justCount_;
         justFeedbackTimer_ = kJustFeedbackSeconds;
@@ -751,7 +758,8 @@ void Player::ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
     // 強い命中ほど短く時間を止め、手応えを作る。
     // 段階を分け、上限を置いて操作が止まったように感じさせない。
     const float hitStopSeconds =
-        becameDown ? 0.105f
+        isCoinArea ? 0.010f
+        : becameDown ? 0.105f
         : wasKilled && isJust ? 0.090f
         : wasKilled ? 0.075f
         : becameWeak ? 0.070f
@@ -793,6 +801,118 @@ void Player::ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
     }
 }
 
+void Player::ReleaseCoinShards(
+    const VECTOR& coinPosition, bool isJust,
+    const std::vector<std::unique_ptr<Enemy>>& enemies)
+{
+    const CoinTuning& coinTuning = tuningConfig_->GetValues().coin;
+    const int shardCount = std::clamp(
+        isJust ? coinTuning.shardJustCount : coinTuning.shardCount, 0, 32);
+    const float radius = std::max(0.0f, coinTuning.shardRadius);
+    if (shardCount <= 0 || radius <= 0.0f) {
+        return;
+    }
+    // 破片はコインの位置から真下へ、扇状に広がって降り注ぐ。
+    // 軌跡の線と粒の両方で、降る向きと届く範囲が読めるようにする。
+    const unsigned int shardColor =
+        isJust ? GetColor(255, 246, 195) : GetColor(255, 205, 95);
+    for (int i = 0; i < shardCount; ++i) {
+        const float angle = DX_PI_F * 2.0f * static_cast<float>(i) /
+                                static_cast<float>(shardCount) +
+                            coinPosition.x * 0.37f + coinPosition.z * 0.53f;
+        const float spread = radius * (0.35f + 0.55f * RandomUnit(
+                                                    spreadRandomSeed_));
+        const float groundX = coinPosition.x + std::cos(angle) * spread;
+        const float groundZ = coinPosition.z + std::sin(angle) * spread;
+        const VECTOR groundPoint = VGet(
+            groundX, Arena::GroundHeight(groundX, groundZ) + 0.05f,
+            groundZ);
+        AddTracer(coinPosition, groundPoint, shardColor, 0.20f, 0.030f);
+    }
+    SpawnDirectedParticles(coinPosition, shardColor, shardCount * 2, 13.0f,
+                           0.075f, ParticleKind::Shard,
+                           VGet(0.0f, -1.0f, 0.0f), 0.45f);
+    SpawnHitFlash(coinPosition, shardColor, isJust ? 0.95f : 0.70f, 0.13f,
+                  isJust ? 10 : 7);
+    const VECTOR groundCenter = VGet(
+        coinPosition.x,
+        Arena::GroundHeight(coinPosition.x, coinPosition.z) + 0.07f,
+        coinPosition.z);
+    SpawnShockwave(groundCenter, shardColor, radius, 0.34f, 0.0f, 0.09f,
+                   false);
+    if (audioManager_ != nullptr) {
+        audioManager_->Play(SoundEffect::CoinHit, 0.8f,
+                            isJust ? 1.15f : 1.0f);
+    }
+    // 判定は真下の範囲で近似し、見た目の扇と当たる感覚をそろえる。
+    float damage = std::max(0.0f, coinTuning.shardDamage);
+    if (isJust) {
+        damage *= std::max(0.0f, coinTuning.shardJustDamageScale);
+    }
+    for (const std::unique_ptr<Enemy>& enemy : enemies) {
+        if (!enemy || enemy->IsDead()) {
+            continue;
+        }
+        const VECTOR chest = enemy->GetChestPosition();
+        const float deltaX = chest.x - coinPosition.x;
+        const float deltaZ = chest.z - coinPosition.z;
+        const float horizontalDistance =
+            std::sqrt(deltaX * deltaX + deltaZ * deltaZ);
+        // コインより下にいる敵だけが、降り注ぐ破片を受ける。
+        if (horizontalDistance > radius + enemy->GetCapsuleRadius() ||
+            chest.y > coinPosition.y + 1.0f) {
+            continue;
+        }
+        ApplyShotHit(*enemy, chest, damage, 4.0f, false, isJust, true);
+    }
+}
+
+void Player::DetonatePlacedCoin(
+    const VECTOR& coinPosition,
+    const std::vector<std::unique_ptr<Enemy>>& enemies)
+{
+    const CoinTuning& coinTuning = tuningConfig_->GetValues().coin;
+    const float radius = std::max(0.0f, coinTuning.placedExplosionRadius);
+    const float damage = std::max(0.0f, coinTuning.placedExplosionDamage);
+    SpawnHitFlash(coinPosition, GetColor(255, 220, 130), 1.15f, 0.17f, 11);
+    SpawnDirectedParticles(coinPosition, GetColor(255, 226, 140), 30, 8.0f,
+                           0.075f, ParticleKind::Shard,
+                           VGet(0.0f, 1.0f, 0.0f), 0.95f);
+    SpawnVfxParticles(coinPosition, GetColor(255, 205, 95), 18, 4.5f,
+                      0.08f, ParticleKind::Spark);
+    SpawnShockwave(VGet(coinPosition.x, coinPosition.y + 0.05f,
+                        coinPosition.z),
+                   GetColor(255, 190, 80), radius, 0.44f, 0.0f, 0.13f,
+                   false);
+    SpawnShockwave(coinPosition, GetColor(255, 240, 190), radius * 0.65f,
+                   0.38f, 0.05f, 0.08f, true);
+    if (audioManager_ != nullptr) {
+        audioManager_->Play(SoundEffect::CoinHit, 1.0f, 0.85f);
+        audioManager_->Play(SoundEffect::Reflect, 0.9f, 0.8f);
+    }
+    if (camera_ != nullptr) {
+        camera_->AddShake(0.10f * std::clamp(tuningConfig_->GetValues()
+                                                 .gameplay.shakeScale,
+                                             0.0f, 3.0f),
+                          0.22f);
+    }
+    AddStylePoints(40.0f);
+    for (const std::unique_ptr<Enemy>& enemy : enemies) {
+        if (!enemy || enemy->IsDead()) {
+            continue;
+        }
+        const VECTOR chest = enemy->GetChestPosition();
+        const float deltaX = chest.x - coinPosition.x;
+        const float deltaZ = chest.z - coinPosition.z;
+        const float horizontalDistance =
+            std::sqrt(deltaX * deltaX + deltaZ * deltaZ);
+        if (horizontalDistance > radius + enemy->GetCapsuleRadius()) {
+            continue;
+        }
+        ApplyShotHit(*enemy, chest, damage, 8.0f, false, false, true);
+    }
+}
+
 void Player::ThrowCoins(int count)
 {
     const CoinTuning& coinTuning = tuningConfig_->GetValues().coin;
@@ -802,11 +922,29 @@ void Player::ThrowCoins(int count)
         return;
     }
     // 空きスロットを数え、実際に投げられる枚数へ丸める。
+    // 置きコインで枠が埋まっている場合は、古い置きコインから空けて
+    // 投げ直せるようにする（起爆の選択は新しい投げを優先する）。
     int freeSlotCount = 0;
     for (const Coin& coin : coins_) {
         if (!coin.isAlive) {
             ++freeSlotCount;
         }
+    }
+    while (freeSlotCount < count) {
+        Coin* oldestPlaced = nullptr;
+        for (Coin& coin : coins_) {
+            if (coin.isAlive && coin.isPlaced &&
+                (oldestPlaced == nullptr ||
+                 coin.ageSeconds > oldestPlaced->ageSeconds)) {
+                oldestPlaced = &coin;
+            }
+        }
+        if (oldestPlaced == nullptr) {
+            break;
+        }
+        oldestPlaced->isAlive = false;
+        oldestPlaced->isPlaced = false;
+        ++freeSlotCount;
     }
     count = std::min(count, freeSlotCount);
     if (count <= 0) {
@@ -852,6 +990,8 @@ void Player::ThrowCoins(int count)
             (RandomUnit(spreadRandomSeed_) * 2.0f - 1.0f) *
             std::max(0.0f, coinTuning.throwRandomSpreadSpeed);
         coin.isAlive = true;
+        coin.isPlaced = false;
+        coin.placedTimer = 0.0f;
         coin.throwOrder = nextCoinThrowOrder_++;
         coin.reflectCandidate = nullptr;
         coin.position = VAdd(basePosition,
@@ -1065,8 +1205,26 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
         }
     }
 
+    // 置きコインを撃つと、その場で範囲起爆する。空中コインの連鎖とは
+    // 別扱いにし、置いた場所で使う選択を残す。
+    if (hitCoin != nullptr && hitCoin->isPlaced &&
+        coinDistance <= enemyDistance + 2.0f) {
+        const VECTOR placedPosition = hitCoin->position;
+        hitCoin->isAlive = false;
+        hitCoin->isPlaced = false;
+        hitCoin->placedTimer = 0.0f;
+        AddTracer(muzzle, placedPosition, GetColor(255, 225, 130), 0.10f,
+                  0.05f);
+        DetonatePlacedCoin(placedPosition, enemies);
+        if (magazineAmmo_ <= 0) {
+            StartReload();
+        }
+        return;
+    }
+
     // コインが敵より少し奥にあっても、狙った反射を優先して気持ちよく当てる。
-    if (hitCoin != nullptr && coinDistance <= enemyDistance + 2.0f) {
+    if (hitCoin != nullptr && !hitCoin->isPlaced &&
+        coinDistance <= enemyDistance + 2.0f) {
         // 狙ったコインを起点に、残りの空中コインを投げた順へ連鎖させる。
         // 全コインの頂点がそろっているときだけジャストになる。
         const bool isJust = IsJustWindow();
@@ -1074,7 +1232,7 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
         int chainCount = 0;
         chainCoins[static_cast<size_t>(chainCount++)] = hitCoin;
         for (Coin& coin : coins_) {
-            if (&coin != hitCoin && coin.isAlive) {
+            if (&coin != hitCoin && coin.isAlive && !coin.isPlaced) {
                 chainCoins[static_cast<size_t>(chainCount++)] = &coin;
             }
         }
@@ -1108,8 +1266,22 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
         }
         const VECTOR firstCoinPosition = chainPositions[0];
         for (Coin& coin : coins_) {
-            coin.isAlive = false;
+            if (!coin.isPlaced) {
+                coin.isAlive = false;
+            }
             coin.reflectCandidate = nullptr;
+        }
+        // 連鎖のあと、コインは連鎖の順に1枚ずつ砕けて真下へ
+        // 破片を降らせる。枚数が多いほど巻き込む範囲が増える。
+        for (int i = 0; i < chainCount; ++i) {
+            CoinShatter& shatter = coinShatters_[static_cast<size_t>(i)];
+            shatter.isPending = true;
+            shatter.position = chainPositions[static_cast<size_t>(i)];
+            shatter.delaySeconds =
+                std::max(0.0f, tuningConfig_->GetValues()
+                                   .coin.shardDelaySeconds) *
+                static_cast<float>(i);
+            shatter.isJust = isJust;
         }
         omenSoundCount_ = 0;
         omenSoundPlayedCount_ = 0;
@@ -1331,9 +1503,10 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
 
     if (hitEnemy != nullptr) {
         AddTracer(muzzle, enemyHitPosition, GetColor(255, 225, 130), 0.08f);
-        if (hitEnemy->IsShieldBlocking(muzzle)) {
+        if (hitEnemy->IsShieldBlocking(muzzle) &&
+            !hitEnemy->IsWeakMarked()) {
             // 盾の正面への通常射撃は無効化され、自分へ跳ね返る。
-            // コイン連鎖跳弾か背後からの射撃で倒す必要がある。
+            // 背後からの射撃、弱点マーク、コイン連鎖跳弾で崩せる。
             const VECTOR playerChest =
                 VAdd(position_, VGet(0.0f, 1.2f, 0.0f));
             AddTracer(enemyHitPosition, playerChest, GetColor(255, 90, 70),
@@ -1358,7 +1531,20 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
                     0.22f);
             }
         } else {
-            ApplyShotHit(*hitEnemy, enemyHitPosition, gunTuning.damage,
+            // 弱点マーク中の敵への銃撃はクリティカルになる。
+            const bool isCritical = hitEnemy->IsWeakMarked();
+            const float damage =
+                gunTuning.damage *
+                (isCritical
+                     ? std::max(1.0f, tuningConfig_->GetValues()
+                                          .coin.weakMarkCriticalScale)
+                     : 1.0f);
+            if (isCritical) {
+                SpawnHitFlash(enemyHitPosition, GetColor(255, 220, 110),
+                              0.80f, 0.13f, 9);
+                AddStylePoints(20.0f);
+            }
+            ApplyShotHit(*hitEnemy, enemyHitPosition, damage,
                          GameParameters::kWeakGainPerShot, false, false);
         }
         if (magazineAmmo_ <= 0) {
@@ -1590,6 +1776,18 @@ void Player::UpdateCombat(float rawDeltaTime,
         return;
     }
 
+    // 連鎖後に予約された破片を、連鎖の順に時間差で降らせる。
+    for (CoinShatter& shatter : coinShatters_) {
+        if (!shatter.isPending) {
+            continue;
+        }
+        shatter.delaySeconds -= rawDeltaTime;
+        if (shatter.delaySeconds <= 0.0f) {
+            shatter.isPending = false;
+            ReleaseCoinShards(shatter.position, shatter.isJust, enemies);
+        }
+    }
+
     if (input.isReloadPressed) {
         StartReload();
     }
@@ -1634,6 +1832,18 @@ void Player::UpdateCombat(float rawDeltaTime,
         if (!coin.isAlive) {
             continue;
         }
+        if (coin.isPlaced) {
+            // 置きコインはその場で光り続け、時間切れで消える。
+            coin.ageSeconds += rawDeltaTime;
+            coin.placedTimer -= rawDeltaTime;
+            if (coin.placedTimer <= 0.0f) {
+                coin.isAlive = false;
+                coin.isPlaced = false;
+                SpawnHitFlash(coin.position, GetColor(255, 220, 130),
+                              0.40f, 0.10f, 6);
+            }
+            continue;
+        }
         coin.velocity.y -= std::max(0.5f, coinPhysics.gravity) * coinDeltaTime;
         coin.position = VAdd(coin.position, VScale(coin.velocity, coinDeltaTime));
         // 回転と年齢はコインの時間倍率に合わせ、軌道と見た目をずらさない。
@@ -1672,18 +1882,146 @@ void Player::UpdateCombat(float rawDeltaTime,
                               isJustCoin ? 3 : 1, isJustCoin ? 1.3f : 0.8f,
                               0.035f, ParticleKind::Spark);
         }
-        if (coin.position.y <= 0.0f) {
-            coin.position.y = 0.0f;
-            coin.isAlive = false;
+        const float groundHeight =
+            Arena::GroundHeight(coin.position.x, coin.position.z);
+        if (coin.position.y <= groundHeight + 0.05f &&
+            coin.velocity.y <= 0.0f) {
+            // 地面に落ちたコインは置きコインになり、撃つと起爆する。
+            coin.position.y = groundHeight + 0.06f;
+            coin.velocity = VGet(0.0f, 0.0f, 0.0f);
             coin.reflectCandidate = nullptr;
+            coin.trailPointCount = 0;
+            coin.nextTrailPointIndex = 0;
+            if (coinPhysics.placedLifetimeSeconds > 0.0f) {
+                coin.isPlaced = true;
+                coin.placedTimer = coinPhysics.placedLifetimeSeconds;
+            } else {
+                coin.isAlive = false;
+            }
             SpawnHitFlash(coin.position, GetColor(255, 220, 130), 0.45f,
                           0.10f, 6);
             SpawnVfxParticles(coin.position, GetColor(255, 210, 90), 8, 2.4f,
                               0.05f, ParticleKind::Spark);
-            SpawnShockwave(VGet(coin.position.x, 0.06f, coin.position.z),
+            SpawnShockwave(VGet(coin.position.x, groundHeight + 0.06f,
+                                coin.position.z),
                            GetColor(255, 205, 95), 0.85f, 0.28f, 0.0f, 0.06f,
                            false);
             continue;
+        }
+        // 飛行中コインが敵弾に当たると、その弾を跳ね返して反撃する。
+        bool isCoinConsumed = false;
+        for (const EnemyBulletSnapshot& bullet : enemyBulletSnapshot_) {
+            if (VSize(VSub(bullet.position, coin.position)) >
+                std::max(0.0f, coinPhysics.bulletReflectRadius)) {
+                continue;
+            }
+            bool isAlreadyReflected = false;
+            for (const ReflectedBullet& reflected : reflectedBullets_) {
+                if (reflected.sourceIndex == bullet.sourceIndex) {
+                    isAlreadyReflected = true;
+                    break;
+                }
+            }
+            if (isAlreadyReflected) {
+                continue;
+            }
+            Enemy* bulletTarget = nullptr;
+            float bestDistance = 1.0e9f;
+            for (const std::unique_ptr<Enemy>& enemy : enemies) {
+                if (!enemy || enemy->IsDead()) {
+                    continue;
+                }
+                const float distance = VSize(
+                    VSub(enemy->GetChestPosition(), bullet.position));
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    bulletTarget = enemy.get();
+                }
+            }
+            if (bulletTarget == nullptr) {
+                continue;
+            }
+            const VECTOR bulletTargetPosition =
+                bulletTarget->GetChestPosition();
+            VECTOR bulletDirection =
+                VSub(bulletTargetPosition, bullet.position);
+            const float bulletLength = VSize(bulletDirection);
+            if (bulletLength <= 0.001f) {
+                continue;
+            }
+            bulletDirection = VScale(bulletDirection, 1.0f / bulletLength);
+            ReflectedBullet reflected;
+            reflected.sourceIndex = bullet.sourceIndex;
+            reflected.position = bullet.position;
+            reflected.velocity = VScale(bulletDirection, 24.0f);
+            reflected.damage = std::max(bullet.damage * 2.0f, 30.0f);
+            reflectedBullets_.push_back(reflected);
+            AddTracer(coin.position, bullet.position,
+                      GetColor(140, 240, 255), 0.16f, 0.05f);
+            AddTracer(bullet.position, bulletTargetPosition,
+                      GetColor(140, 240, 255), 0.16f, 0.05f);
+            SpawnHitFlash(bullet.position, GetColor(140, 240, 255), 0.70f,
+                          0.12f, 8);
+            AddStylePoints(60.0f);
+            if (audioManager_ != nullptr) {
+                audioManager_->Play(SoundEffect::Reflect, 0.9f);
+            }
+            coin.isAlive = false;
+            coin.reflectCandidate = nullptr;
+            isCoinConsumed = true;
+            break;
+        }
+        if (isCoinConsumed) {
+            continue;
+        }
+        // 飛行中コインが敵に直接当たると弱点マークが付く。
+        // 投げた直後の手元判定を避けるため、少し経ってから見る。
+        if (coin.ageSeconds > 0.08f) {
+            for (const std::unique_ptr<Enemy>& enemy : enemies) {
+                if (!enemy || enemy->IsDead()) {
+                    continue;
+                }
+                const VECTOR capsuleBottom = enemy->GetCapsuleBottom();
+                const VECTOR capsuleAxis =
+                    VSub(enemy->GetCapsuleTop(), capsuleBottom);
+                const float axisLengthSquared = VDot(capsuleAxis, capsuleAxis);
+                const float axisRate =
+                    axisLengthSquared > 0.0f
+                        ? std::clamp(
+                              VDot(VSub(coin.position, capsuleBottom),
+                                   capsuleAxis) /
+                                  axisLengthSquared,
+                              0.0f, 1.0f)
+                        : 0.0f;
+                const VECTOR closestPoint =
+                    VAdd(capsuleBottom, VScale(capsuleAxis, axisRate));
+                if (VSize(VSub(coin.position, closestPoint)) >
+                    enemy->GetCapsuleRadius() +
+                        std::max(0.05f, coinPhysics.radius)) {
+                    continue;
+                }
+                enemy->ApplyWeakMark(
+                    std::max(0.0f, coinPhysics.weakMarkDurationSeconds));
+                SpawnHitFlash(coin.position, GetColor(255, 220, 110), 0.85f,
+                              0.14f, 9);
+                SpawnDirectedParticles(coin.position,
+                                       GetColor(255, 226, 140), 16, 6.0f,
+                                       0.055f, ParticleKind::Streak,
+                                       VGet(0.0f, 1.0f, 0.0f), 1.0f);
+                SpawnShockwave(coin.position, GetColor(255, 205, 95), 1.1f,
+                               0.30f, 0.0f, 0.08f, true);
+                AddStylePoints(40.0f);
+                if (audioManager_ != nullptr) {
+                    audioManager_->Play(SoundEffect::CoinHit, 0.9f, 1.1f);
+                }
+                coin.isAlive = false;
+                coin.reflectCandidate = nullptr;
+                isCoinConsumed = true;
+                break;
+            }
+            if (isCoinConsumed) {
+                continue;
+            }
         }
         coin.reflectCandidate = SelectReflectCandidate(
             coin.position, GetCameraForwardXZ(), enemies, preferredTarget,
