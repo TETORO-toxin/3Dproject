@@ -3846,7 +3846,7 @@
         "attackHitTimingRate": 0.5,
         "attackTrailEnabled": true,
         "attackTrailHasWeapon": false,
-        "attackTrailHand": "right",
+        "attackTrailHand": "left",
         "attackTrailReachMeters": 0.35,
         "attackTrailWidthScale": 1.0,
         "attackTrailLifetimeSeconds": 0.22,
@@ -3864,9 +3864,9 @@
         },
         "animations": {
           "idle": {
-            "path": "assets/models/imported/enemy_heavy_animations/Mutant_Flexing_Muscles_idle.mv1",
-            "durationSeconds": 4.667,
-            "sourcePath": "assets/models/imported/enemy_heavy_animations/Mutant_Flexing_Muscles_mixamo.fbx"
+            "path": "assets/models/imported/enemy_heavy_animations/Mutant_Breathing_Idle_idle.mv1",
+            "durationSeconds": 4.033,
+            "sourcePath": "assets/models/imported/enemy_heavy_animations/Mutant_Breathing_Idle_mixamo.fbx"
           },
           "move": {
             "path": "",
