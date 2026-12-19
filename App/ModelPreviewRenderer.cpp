@@ -146,12 +146,18 @@ int RenderModelPreview(const ModelPreviewRequest& request)
                 "animation load failed: " + request.animationPath);
         }
         if (animationModelHandle != -1) {
-            animationScaleCorrection =
-                EvaluateAnimationBoneMatch(modelHandle,
-                                           animationModelHandle)
-                    .animationScaleCorrection;
-            attachIndex =
-                MV1AttachAnim(modelHandle, 0, animationModelHandle, FALSE);
+            AnimationBoneMatch boneMatch = EvaluateAnimationBoneMatch(
+                modelHandle, animationModelHandle);
+            animationScaleCorrection = boneMatch.animationScaleCorrection;
+            // 装着でモデルが飛ぶクリップは付けず、静止ポーズで描く。
+            // ゲーム側と同じ判定で、プレビューだけ像が消えないようにする。
+            if (!ValidateAnimationPose(modelHandle, animationModelHandle,
+                                       false, boneMatch)) {
+                animationScaleCorrection = 1.0f;
+            } else {
+                attachIndex = MV1AttachAnim(modelHandle, 0,
+                                            animationModelHandle, FALSE);
+            }
             if (attachIndex != -1) {
                 const float totalTime =
                     MV1GetAttachAnimTotalTime(modelHandle, attachIndex);
@@ -203,7 +209,19 @@ int RenderModelPreview(const ModelPreviewRequest& request)
         rotatedMaximum.y = std::max(rotatedMaximum.y, rotated.y);
         rotatedMaximum.z = std::max(rotatedMaximum.z, rotated.z);
     }
-    const VECTOR size = VSub(rotatedMaximum, rotatedMinimum);
+    VECTOR size = VSub(rotatedMaximum, rotatedMinimum);
+    // メッシュ範囲が測れない／異常な場合は、原点中心・身長1.8相当の
+    // 仮範囲で描く。範囲の取り違いで倍率が極端になっても、下の
+    // 撮り直しで像が出る倍率まで寄せる。
+    const bool isBoundsValid =
+        meshCount > 0 && std::isfinite(size.x) && std::isfinite(size.y) &&
+        std::isfinite(size.z) && size.x > 0.0f && size.y > 0.0f &&
+        size.z > 0.0f;
+    if (!isBoundsValid) {
+        rotatedMinimum = VGet(-0.5f, 0.0f, -0.5f);
+        rotatedMaximum = VGet(0.5f, 1.8f, 0.5f);
+        size = VSub(rotatedMaximum, rotatedMinimum);
+    }
     const float modelHeight = std::max(size.y, 0.001f);
     const float modelWidth = std::max(std::max(size.x, size.z), 0.001f);
     // 高さ1.8m相当へ正規化し、横幅が大きいモデルはさらに縮める。
@@ -225,12 +243,11 @@ int RenderModelPreview(const ModelPreviewRequest& request)
     SetDrawScreen(screenHandle);
     // エディタ側で透過させるため、単色の緑背景で描く。
     SetBackgroundColor(0, 255, 0);
-    ClearDrawScreen();
     SetUseLighting(TRUE);
     SetLightDirection(VGet(-0.4f, -0.8f, 0.45f));
     SetGlobalAmbientLight(GetColorF(0.55f, 0.58f, 0.65f, 1.0f));
     SetupCamera_Perspective(ToRadians(42.0f));
-    SetCameraNearFar(0.05f, 100.0f);
+    SetCameraNearFar(0.01f, 1000.0f);
     const float pitch = ToRadians(
         std::clamp(request.pitchDegrees, -60.0f, 80.0f));
     const float cameraDistance = 4.4f;
@@ -238,17 +255,79 @@ int RenderModelPreview(const ModelPreviewRequest& request)
         0.0f, 0.95f + std::tan(pitch) * cameraDistance, -cameraDistance);
     SetCameraPositionAndTarget_UpVecY(cameraPosition, VGet(0.0f, 0.9f, 0.0f));
 
-    // 中心が原点付近、足元が地面に来るよう置く。倒れ補正は
-    // ゲーム描画と同じ順序（ピッチ→ロール→ヨー）で掛ける。
-    MV1SetMatrix(modelHandle, ModelBounds::ComposeModelMatrix(
-                                  VGet(-center.x * scale,
-                                       -rotatedMinimum.y * scale,
-                                       -center.z * scale),
-                                  scale, modelPitch, modelYaw, modelRoll));
-    // 薄い板ポリゴンの両面表示のため裏面カリングを切る。
-    SetUseBackCulling(FALSE);
-    MV1DrawModel(modelHandle);
-    SetUseBackCulling(TRUE);
+    // メッシュ範囲とフレーム階層の単位が食い違うモデルでは、正規化
+    // 倍率が桁違いになって像が点になる／画面を覆うことがある。
+    // 描いて背景以外の画素割合を測り、像が出る倍率と中心まで
+    // 撮り直す。初期表示で必ず像が出ることを優先する。
+    const auto drawWithScale = [&](float drawScale, bool useBoundsCenter) {
+        ClearDrawScreen();
+        const VECTOR position =
+            useBoundsCenter
+                ? VGet(-center.x * drawScale,
+                       -rotatedMinimum.y * drawScale,
+                       -center.z * drawScale)
+                : VGet(0.0f, 0.0f, 0.0f);
+        // 中心が原点付近、足元が地面に来るよう置く。倒れ補正は
+        // ゲーム描画と同じ順序（ピッチ→ロール→ヨー）で掛ける。
+        MV1SetMatrix(modelHandle,
+                     ModelBounds::ComposeModelMatrix(
+                         position, drawScale, modelPitch, modelYaw,
+                         modelRoll));
+        // 薄い板ポリゴンの両面表示のため裏面カリングを切る。
+        SetUseBackCulling(FALSE);
+        MV1DrawModel(modelHandle);
+        SetUseBackCulling(TRUE);
+    };
+    const auto measureCoverage = []() {
+        const int background = GetColor(0, 255, 0);
+        int covered = 0;
+        int sampled = 0;
+        for (int y = 4; y < kPreviewSize; y += 8) {
+            for (int x = 4; x < kPreviewSize; x += 8) {
+                ++sampled;
+                if (GetPixel(x, y) != background) {
+                    ++covered;
+                }
+            }
+        }
+        return sampled > 0
+                   ? static_cast<float>(covered) /
+                         static_cast<float>(sampled)
+                   : 0.0f;
+    };
+    constexpr float kScaleFactors[] = {1.0f,   10.0f,  100.0f, 1000.0f,
+                                       0.1f,   0.01f,  0.001f};
+    float bestScale = scale;
+    bool bestUseBoundsCenter = true;
+    float bestCoverage = -1.0f;
+    float bestScore = 1.0e9f;
+    for (const bool useBoundsCenter : {true, false}) {
+        for (const float factor : kScaleFactors) {
+            const float candidateScale = scale * factor;
+            if (!std::isfinite(candidateScale) || candidateScale <= 0.0f) {
+                continue;
+            }
+            drawWithScale(candidateScale, useBoundsCenter);
+            const float coverage = measureCoverage();
+            // 画面の1/4程度を占める像を最も良いものとする。
+            const float score = std::abs(coverage - 0.25f);
+            if (score < bestScore) {
+                bestScore = score;
+                bestScale = candidateScale;
+                bestUseBoundsCenter = useBoundsCenter;
+                bestCoverage = coverage;
+            }
+            if (coverage >= 0.02f && coverage <= 0.9f &&
+                useBoundsCenter && factor == 1.0f) {
+                break;
+            }
+        }
+        if (bestCoverage >= 0.02f && bestCoverage <= 0.9f &&
+            bestUseBoundsCenter) {
+            break;
+        }
+    }
+    drawWithScale(bestScale, bestUseBoundsCenter);
 
     std::error_code error;
     const std::filesystem::path outputPath(request.outputPath);
