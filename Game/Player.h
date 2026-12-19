@@ -494,8 +494,10 @@ private:
     void ThrowCoins(int count);
     /// @brief 長押しで足元前方へ置きコインを1枚置く。
     void PlaceCoin();
-    /// @brief 構えながら照準方向へ弱点狙いのコインを1枚投げる。
-    void ThrowWeakMarkCoin();
+    /// @brief 構えながらレティクルが指す点へ弱点狙いのコインを1枚投げる。
+    /// @param enemies レティクルのレイが当たる敵の判定に使う敵一覧。
+    void ThrowWeakMarkCoin(
+        const std::vector<std::unique_ptr<Enemy>>& enemies);
     /// @brief 空きコイン枠を1つ確保する。埋まっていれば古い置きコインを空ける。
     Coin* AcquireCoinSlot();
     /// @brief コイン専用アクティブリロードを開始／判定する。
