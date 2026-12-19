@@ -44,6 +44,8 @@ struct InputState {
     bool isShootPressed = false;
     /// @brief コイン投げ入力がこのフレームで押されたか。
     bool isCoinThrowPressed = false;
+    /// @brief コイン投げ入力が押されているか。長押しで置きコインになる。
+    bool isCoinThrowHeld = false;
     /// @brief リロード入力がこのフレームで押されたか。
     bool isReloadPressed = false;
     /// @brief コイン専用アクティブリロード入力がこのフレームで押されたか。

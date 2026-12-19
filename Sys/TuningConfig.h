@@ -353,11 +353,14 @@ struct CoinTuning {
     float shardJustDamageScale = 1.8f; ///< ジャスト時の破片ダメージ倍率。
     float shardRadius = 2.6f;         ///< 真下で破片が届く半径（m）。
     float shardDelaySeconds = 0.09f;  ///< 連鎖順に砕ける間隔（秒）。
-    // 置きコイン。地面に落ちたコインを撃つと範囲起爆する。
+    // 置きコイン。コイン投げ長押しで足元前方へ置き、撃つと範囲起爆する。
+    float placedHoldSeconds = 0.35f;    ///< 長押しで置きコインになる秒数。
+    float placedForwardDistance = 2.6f; ///< 置く位置の前方距離（m）。
     float placedLifetimeSeconds = 12.0f; ///< 置きコインが残る秒数。
     float placedExplosionRadius = 3.2f;  ///< 起爆の半径（m）。
     float placedExplosionDamage = 45.0f; ///< 起爆ダメージ。
-    // 弱点マーク。コインを直接当てた敵への銃撃がクリティカルになる。
+    // 弱点マーク。構えながら投げて直接当てた敵への銃撃がクリティカルになる。
+    float weakMarkThrowSpeed = 26.0f;     ///< 弱点狙い投げの初速（m/s）。
     float weakMarkDurationSeconds = 6.0f; ///< マークの持続秒数。
     float weakMarkCriticalScale = 2.0f;   ///< マーク中の銃撃ダメージ倍率。
     /// @brief 飛行中コインが敵弾を跳ね返す距離（m）。

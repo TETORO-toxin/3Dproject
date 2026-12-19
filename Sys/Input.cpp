@@ -421,6 +421,7 @@ InputState InputPoller::Poll(float shootTriggerThreshold)
     const bool isCoinThrowHeld = pad.coinThrow ||
                                  IsBoundKeyHeld(bindings_.keyCoinThrow) ||
                                  isMouseMiddleHeld;
+    state.isCoinThrowHeld = isCoinThrowHeld;
     state.isCoinThrowPressed =
         WasPressed(isCoinThrowHeld, wasCoinThrowHeld_, hasPreviousState_);
     const bool isReloadHeld = pad.reload || IsBoundKeyHeld(bindings_.keyReload);
