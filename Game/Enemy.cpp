@@ -1046,7 +1046,11 @@ void Enemy::Draw(bool isMonochrome) const
                 SetDrawBlendMode(DX_BLENDMODE_ALPHA,
                                  std::clamp(alpha, 0, 255));
                 SetUseBackCulling(FALSE);
+                // 半透明の予兆が深度を書くと、後から描くモデルの
+                // 足元などが深度テストで消えてしまう。
+                SetWriteZBuffer3D(FALSE);
                 DrawPolygon3D(vertices, kFanSegments, DX_NONE_GRAPH, FALSE);
+                SetWriteZBuffer3D(TRUE);
                 SetUseBackCulling(TRUE);
                 SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
             };
@@ -1088,7 +1092,9 @@ void Enemy::Draw(bool isMonochrome) const
                     SetDrawBlendMode(DX_BLENDMODE_ALPHA,
                                      std::clamp(alpha, 0, 255));
                     SetUseBackCulling(FALSE);
+                    SetWriteZBuffer3D(FALSE);
                     DrawPolygon3D(vertices, 2, DX_NONE_GRAPH, FALSE);
+                    SetWriteZBuffer3D(TRUE);
                     SetUseBackCulling(TRUE);
                     SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
                 };
@@ -1105,10 +1111,12 @@ void Enemy::Draw(bool isMonochrome) const
                                  static_cast<int>(
                                      (90.0f + 140.0f * urgency) *
                                      strengthRate));
+                SetWriteZBuffer3D(FALSE);
                 DrawSphere3D(shotOrigin, 0.13f + 0.09f * urgency, 10,
                              isMonochrome ? GetColor(235, 235, 235)
                                           : GetColor(255, 92, 36),
                              GetColor(255, 220, 180), TRUE);
+                SetWriteZBuffer3D(TRUE);
                 SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
             } else {
                 // 近接系の判定は向きによらず距離で当たるため、扇形では
@@ -1166,9 +1174,14 @@ void Enemy::Draw(bool isMonochrome) const
                 std::clamp(static_cast<int>((20.0f + 64.0f * urgency) *
                                             strengthRate),
                            0, 255));
+            // 塗りつぶしの球が深度を書くと、後から描くモデルが
+            // 球の範囲だけ消える（射撃敵の下半身が消えた原因）。
+            // 発光は深度を読んで隠れるだけにし、書かない。
+            SetWriteZBuffer3D(FALSE);
             DrawSphere3D(GetChestPosition(),
                          stats.capsuleRadius * (1.12f + 0.10f * urgency),
                          16, warningColor, fillColor, TRUE);
+            SetWriteZBuffer3D(TRUE);
             SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
         }
     }
@@ -1234,6 +1247,7 @@ void Enemy::Draw(bool isMonochrome) const
             const int alpha = static_cast<int>(
                 std::min(1.0f, vfxAmount) * (150.0f + 80.0f * pulse));
             SetDrawBlendMode(DX_BLENDMODE_ADD, alpha);
+            SetWriteZBuffer3D(FALSE);
             constexpr int kStateSegments = 36;
             const float groundRadius =
                 stats.capsuleRadius + 0.55f + 0.12f * pulse;
@@ -1290,6 +1304,7 @@ void Enemy::Draw(bool isMonochrome) const
                                      : GetColor(140, 245, 255));
                 }
             }
+            SetWriteZBuffer3D(TRUE);
             SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
         }
     }
@@ -1302,12 +1317,14 @@ void Enemy::Draw(bool isMonochrome) const
         SetDrawBlendMode(
             DX_BLENDMODE_ADD,
             static_cast<int>((isMonochrome ? 55.0f : 95.0f) * flashRate));
+        SetWriteZBuffer3D(FALSE);
         DrawSphere3D(center, stats.capsuleRadius * 0.82f, 12,
                      isMonochrome ? GetColor(235, 235, 235)
                                   : GetColor(255, 226, 170),
                      isMonochrome ? GetColor(190, 190, 190)
                                   : GetColor(255, 190, 110),
                      TRUE);
+        SetWriteZBuffer3D(TRUE);
         SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
     }
     const EnemyTypeTuning& typeTuning = TypeTuningFor(*tuningConfig_, type_);
@@ -1365,7 +1382,11 @@ void Enemy::Draw(bool isMonochrome) const
             SetDrawBlendMode(DX_BLENDMODE_ADD,
                              static_cast<int>(rimStrength *
                                               modelBrightness * 36.0f));
+            // 輪郭光は少し拡大して先に描くため、深度を書くと
+            // 本体の描画が深度テストで消えてしまう。
+            SetWriteZBuffer3D(FALSE);
             MV1DrawModel(handle);
+            SetWriteZBuffer3D(TRUE);
             setModelMatrix(modelScale);
             SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
         }
@@ -1636,6 +1657,7 @@ void Enemy::DrawAttackTrail(int modelHandle, bool isMonochrome) const
     const float opacity =
         std::clamp(typeTuning.attackTrailOpacity, 0.0f, 1.5f);
     SetUseBackCulling(FALSE);
+    SetWriteZBuffer3D(FALSE);
     for (size_t i = 1; i < attackTrailSamples_.size(); ++i) {
         const AttackTrailSample& previous = attackTrailSamples_[i - 1];
         const AttackTrailSample& current = attackTrailSamples_[i];
@@ -1672,6 +1694,7 @@ void Enemy::DrawAttackTrail(int modelHandle, bool isMonochrome) const
             std::clamp(static_cast<int>(alpha), 0, 255));
         DrawPolygon3D(vertices, 2, DX_NONE_GRAPH, FALSE);
     }
+    SetWriteZBuffer3D(TRUE);
     SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
     SetUseBackCulling(TRUE);
 }

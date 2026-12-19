@@ -208,10 +208,17 @@ void Player::LoadModelAndAnimations(AssetManager& assetManager)
         clip.boneMatch =
             EvaluateAnimationBoneMatch(baseModelHandle_, modelHandle);
         DebugLog::Write(
-            "Player: アニメーション読み込み成功 path=%s bones=%d/%d usable=%s\n",
+            "Player: アニメーション読み込み成功 path=%s bones=%d/%d "
+            "usable=%s scaleCorrection=%.4f skeletonRatio=%.4f "
+            "baseSize=%.4f animSize=%.4f segments=%d\n",
             source.path.c_str(), clip.boneMatch.matchedCount,
             clip.boneMatch.totalCount,
-            clip.boneMatch.isUsable ? "YES" : "NO");
+            clip.boneMatch.isUsable ? "YES" : "NO",
+            clip.boneMatch.animationScaleCorrection,
+            clip.boneMatch.skeletonSizeRatio,
+            clip.boneMatch.baseSkeletonSize,
+            clip.boneMatch.animationSkeletonSize,
+            clip.boneMatch.measuredSegmentCount);
         if (!clip.boneMatch.isUsable) {
             DebugLog::Write(
                 "Player: ボーン名が合っていないため動きません path=%s "

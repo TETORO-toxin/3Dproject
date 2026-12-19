@@ -3479,6 +3479,9 @@ void SceneManager::DrawEnemyProjectiles() const
         const float pulse =
             1.0f + 0.10f * std::sin(battleTimeSeconds_ * 18.0f +
                                     projectile.timer * 6.0f);
+        // 発光体が深度を書くと、後から描くモデルが弾の範囲だけ
+        // 消えてしまうため、深度は読むだけにする。
+        SetWriteZBuffer3D(FALSE);
         SetDrawBlendMode(DX_BLENDMODE_ADD, 120);
         DrawCapsule3D(
             VSub(projectile.position, VScale(direction, 1.15f)),
@@ -3501,6 +3504,7 @@ void SceneManager::DrawEnemyProjectiles() const
         DrawSphere3D(projectile.position,
                      kEnemyProjectileRadius * 0.52f * pulse, 10, coreColor,
                      coreColor, TRUE);
+        SetWriteZBuffer3D(TRUE);
         SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
     }
 }

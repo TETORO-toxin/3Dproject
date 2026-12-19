@@ -24,6 +24,15 @@ struct AnimationBoneMatch {
     ///          変わってしまう。その分を打ち消し、装着前と同じ大きさ
     ///          で描くための倍率。通常の体格差の範囲では1のまま。
     float animationScaleCorrection = 1.0f;
+    /// @brief 単位比の測定に使えた骨の区間数。
+    /// @details 0の場合は測定できず補正していない。debug_log.txtで
+    ///          種類・スロットごとに追えるよう、測定値も残す。
+    int measuredSegmentCount = 0;
+    float baseSkeletonSize = 0.0f;      ///< 本体側の骨区間の中央値。
+    float animationSkeletonSize = 0.0f; ///< アニメーション側の骨区間の中央値。
+    float skeletonSizeRatio = 1.0f;     ///< 本体／アニメーションの大きさ比。
+    VECTOR animationHipsRestPosition =
+        VGet(0.0f, 0.0f, 0.0f); ///< アニメーション側の腰の静止位置。
 };
 
 /// @brief ボーン名を照合し、腰の高さ比を求める。
