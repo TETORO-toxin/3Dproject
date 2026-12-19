@@ -207,10 +207,16 @@ void Player::LoadModelAndAnimations(AssetManager& assetManager)
         // 入れた場合は、Tポーズのまま浮いたり震えたりするため使わない。
         clip.boneMatch =
             EvaluateAnimationBoneMatch(baseModelHandle_, modelHandle);
+        // 装着した瞬間にモデルが飛んで見えなくなるクリップは
+        // ここで無効化し、静止ポーズ表示へ倒す。
+        ValidateAnimationPose(baseModelHandle_, modelHandle, false,
+                              clip.boneMatch);
         DebugLog::Write(
             "Player: アニメーション読み込み成功 path=%s bones=%d/%d "
             "usable=%s scaleCorrection=%.4f skeletonRatio=%.4f "
-            "baseSize=%.4f animSize=%.4f segments=%d\n",
+            "baseSize=%.4f animSize=%.4f segments=%d "
+            "poseChecked=%s poseValid=%s spreadRatio=%.4f "
+            "hipsOffsetRate=%.4f frameScaleRatio=%.4f\n",
             source.path.c_str(), clip.boneMatch.matchedCount,
             clip.boneMatch.totalCount,
             clip.boneMatch.isUsable ? "YES" : "NO",
@@ -218,8 +224,28 @@ void Player::LoadModelAndAnimations(AssetManager& assetManager)
             clip.boneMatch.skeletonSizeRatio,
             clip.boneMatch.baseSkeletonSize,
             clip.boneMatch.animationSkeletonSize,
-            clip.boneMatch.measuredSegmentCount);
-        if (!clip.boneMatch.isUsable) {
+            clip.boneMatch.measuredSegmentCount,
+            clip.boneMatch.isPoseChecked ? "YES" : "NO",
+            clip.boneMatch.isPoseValid ? "YES" : "NO",
+            clip.boneMatch.boneSpreadRatio,
+            clip.boneMatch.hipsOffsetRate,
+            clip.boneMatch.frameScaleRatio);
+        if (clip.boneMatch.isPoseChecked && !clip.boneMatch.isPoseValid) {
+            DebugLog::Write(
+                "Player: 装着後の姿勢が異常なため静止ポーズで表示します "
+                "path=%s attachedHips=%.3f,%.3f,%.3f "
+                "restHips=%.3f,%.3f,%.3f attachedSpread=%.4f "
+                "restSpread=%.4f\n",
+                source.path.c_str(),
+                clip.boneMatch.attachedHipsModelPosition.x,
+                clip.boneMatch.attachedHipsModelPosition.y,
+                clip.boneMatch.attachedHipsModelPosition.z,
+                clip.boneMatch.restHipsModelPosition.x,
+                clip.boneMatch.restHipsModelPosition.y,
+                clip.boneMatch.restHipsModelPosition.z,
+                clip.boneMatch.attachedBoneSpread,
+                clip.boneMatch.restBoneSpread);
+        } else if (!clip.boneMatch.isUsable) {
             DebugLog::Write(
                 "Player: ボーン名が合っていないため動きません path=%s "
                 "「Mixamoアニメーションを入れる」から取り込んでください\n",

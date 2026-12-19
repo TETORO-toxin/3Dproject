@@ -1373,13 +1373,20 @@ void Enemy::Draw(bool isMonochrome) const
                                 : visualHeight > 8.0f
                                       ? "大きすぎて画面を覆う可能性"
                                       : "描画倍率は正常範囲";
+            const AnimationBoneMatch& currentMatch =
+                animationClips_[static_cast<size_t>(currentAnimation_)]
+                    .boneMatch;
             DebugLog::Write(
                 "Enemy: 描画状態 type=%d configuredScale=%.6f "
                 "animationCorrection=%.4f finalScale=%.6f "
                 "visualHeight=%.3f boundsValid=%s "
                 "boundsSize=%.3f,%.3f,%.3f "
                 "drawPosition=%.2f,%.2f,%.2f "
-                "modelHandle=%d directHandle=%d reason=%s\n",
+                "modelHandle=%d directHandle=%d "
+                "attachedIndex=%d poseChecked=%s poseValid=%s "
+                "poseFallback=%s attachedHips=%.3f,%.3f,%.3f "
+                "restHips=%.3f,%.3f,%.3f spreadRatio=%.4f "
+                "hipsOffsetRate=%.4f frameScaleRatio=%.4f reason=%s\n",
                 static_cast<int>(type_), stats.modelScale,
                 AnimationScaleCorrection(), modelScale, visualHeight,
                 modelBounds_.isValid ? "YES" : "NO",
@@ -1387,7 +1394,22 @@ void Enemy::Draw(bool isMonochrome) const
                 modelBounds_.maximum.y - modelBounds_.minimum.y,
                 modelBounds_.maximum.z - modelBounds_.minimum.z,
                 drawPosition.x, drawPosition.y, drawPosition.z,
-                modelHandle_, directAnimationModelHandle_, reason);
+                modelHandle_, directAnimationModelHandle_,
+                attachedAnimationIndex_,
+                currentMatch.isPoseChecked ? "YES" : "NO",
+                currentMatch.isPoseValid ? "YES" : "NO",
+                currentMatch.isPoseChecked && !currentMatch.isPoseValid
+                    ? "YES（静止ポーズ）"
+                    : "NO",
+                currentMatch.attachedHipsModelPosition.x,
+                currentMatch.attachedHipsModelPosition.y,
+                currentMatch.attachedHipsModelPosition.z,
+                currentMatch.restHipsModelPosition.x,
+                currentMatch.restHipsModelPosition.y,
+                currentMatch.restHipsModelPosition.z,
+                currentMatch.boneSpreadRatio,
+                currentMatch.hipsOffsetRate,
+                currentMatch.frameScaleRatio, reason);
         }
     }
     const float modelYaw =

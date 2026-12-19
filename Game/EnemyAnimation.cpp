@@ -254,12 +254,18 @@ void Enemy::LoadAnimations(AssetManager& assetManager)
         if (clip.modelHandle != -1 && modelHandle_ != -1) {
             clip.boneMatch =
                 EvaluateAnimationBoneMatch(modelHandle_, clip.modelHandle);
+            // 装着した瞬間にモデルが飛んで見えなくなるクリップは
+            // ここで無効化し、静止ポーズ表示へ倒す。
+            ValidateAnimationPose(modelHandle_, clip.modelHandle, true,
+                                  clip.boneMatch);
             if (!animationTuning.path.empty()) {
                 DebugLog::Write(
                     "Enemy: ボーン照合 type=%s slot=%s path=%s "
                     "bones=%d/%d usable=%s scaleCorrection=%.4f "
                     "skeletonRatio=%.4f baseSize=%.4f animSize=%.4f "
-                    "segments=%d\n",
+                    "segments=%d poseChecked=%s poseValid=%s "
+                    "spreadRatio=%.4f hipsOffsetRate=%.4f "
+                    "frameScaleRatio=%.4f\n",
                     EnemyTypeLogName(type_),
                     EnemyAnimationLogName(source.animation),
                     animationTuning.path.c_str(),
@@ -269,8 +275,31 @@ void Enemy::LoadAnimations(AssetManager& assetManager)
                     clip.boneMatch.skeletonSizeRatio,
                     clip.boneMatch.baseSkeletonSize,
                     clip.boneMatch.animationSkeletonSize,
-                    clip.boneMatch.measuredSegmentCount);
-                if (!clip.boneMatch.isUsable) {
+                    clip.boneMatch.measuredSegmentCount,
+                    clip.boneMatch.isPoseChecked ? "YES" : "NO",
+                    clip.boneMatch.isPoseValid ? "YES" : "NO",
+                    clip.boneMatch.boneSpreadRatio,
+                    clip.boneMatch.hipsOffsetRate,
+                    clip.boneMatch.frameScaleRatio);
+                if (clip.boneMatch.isPoseChecked &&
+                    !clip.boneMatch.isPoseValid) {
+                    DebugLog::Write(
+                        "Enemy: 装着後の姿勢が異常なため静止ポーズで"
+                        "表示します type=%s slot=%s path=%s "
+                        "attachedHips=%.3f,%.3f,%.3f restHips=%.3f,%.3f,%.3f "
+                        "attachedSpread=%.4f restSpread=%.4f\n",
+                        EnemyTypeLogName(type_),
+                        EnemyAnimationLogName(source.animation),
+                        animationTuning.path.c_str(),
+                        clip.boneMatch.attachedHipsModelPosition.x,
+                        clip.boneMatch.attachedHipsModelPosition.y,
+                        clip.boneMatch.attachedHipsModelPosition.z,
+                        clip.boneMatch.restHipsModelPosition.x,
+                        clip.boneMatch.restHipsModelPosition.y,
+                        clip.boneMatch.restHipsModelPosition.z,
+                        clip.boneMatch.attachedBoneSpread,
+                        clip.boneMatch.restBoneSpread);
+                } else if (!clip.boneMatch.isUsable) {
                     DebugLog::Write(
                         "Enemy: ボーン名が合っていないため動きません "
                         "path=%s「Mixamoアニメーションを入れる」から"
