@@ -3762,12 +3762,12 @@
         "yawOffsetDegrees": 0.0,
         "pitchOffsetDegrees": 0.0,
         "rollOffsetDegrees": 1.0,
-        "modelBrightness": 0.8,
+        "modelBrightness": 0.9,
         "deathGroundOffset": -1.5,
         "attackHitTimingRate": 0.4,
         "attackTrailEnabled": true,
         "attackTrailHasWeapon": false,
-        "attackTrailHand": "auto",
+        "attackTrailHand": "left",
         "attackTrailReachMeters": 0.35,
         "attackTrailWidthScale": 1.0,
         "attackTrailLifetimeSeconds": 0.22,
@@ -3780,7 +3780,7 @@
         "shotOriginUseHand": false,
         "shotOriginOffset": {
           "x": 0.0,
-          "y": 0.0,
+          "y": 1.5,
           "z": 0.0
         },
         "animations": {
