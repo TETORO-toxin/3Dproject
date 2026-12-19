@@ -384,6 +384,23 @@ AnimationBoneMatch EvaluateAnimationBoneMatch(int baseModelHandle,
     return match;
 }
 
+float BlendAnimationScaleCorrection(float previousCorrection,
+                                    float currentCorrection,
+                                    float easedBlendRate)
+{
+    // 補正は測定側で0.001〜1000に収めてあるが、異常値が混ざっても
+    // 描画倍率が跳ねないよう同じ安全範囲で受ける。
+    const float previous = std::clamp(previousCorrection, 0.001f, 1000.0f);
+    const float current = std::clamp(currentCorrection, 0.001f, 1000.0f);
+    const float rate = std::clamp(easedBlendRate, 0.0f, 1.0f);
+    // 骨の平行移動は線形に混ざるため、スケルトンの大きさは
+    // 「本体に対する比」＝補正の逆数を線形に混ぜたものになる。
+    // その逆数を描画倍率へ掛ければ、遷移中も大きさが一定になる。
+    const float blendedSkeletonRate =
+        (1.0f - rate) / previous + rate / current;
+    return blendedSkeletonRate > 0.0f ? 1.0f / blendedSkeletonRate : 1.0f;
+}
+
 namespace {
 
 /// @brief 腰のずれを、単位違いを打ち消した形でも求める。

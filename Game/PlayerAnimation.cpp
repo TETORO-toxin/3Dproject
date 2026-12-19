@@ -654,11 +654,11 @@ float Player::AnimationScaleCorrection() const
         animationClips_[static_cast<size_t>(
                             lowerAnimation_.previousAnimation)]
             .boneMatch.animationScaleCorrection;
+    // 敵と同じく、補正の逆数を混ぜて遷移中の大きさを一定に保つ。
     const float rate = std::clamp(lowerAnimation_.blendRate, 0.0f, 1.0f);
     const float eased = rate * rate * (3.0f - 2.0f * rate);
-    return std::exp(std::log(std::max(previousCorrection, 0.0001f)) *
-                        (1.0f - eased) +
-                    std::log(std::max(currentCorrection, 0.0001f)) * eased);
+    return BlendAnimationScaleCorrection(previousCorrection,
+                                         currentCorrection, eased);
 }
 
 void Player::ReleaseAimForWipeout()
