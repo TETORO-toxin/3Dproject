@@ -370,6 +370,64 @@ PoseMeasurement MeasurePose(int modelHandle)
     return result;
 }
 
+/// @brief 全フレームの位置から広がりを測る（関節名が分からない場合）。
+/// @details 盾・ボスの共通モデルのように主要関節名が見つからない
+///          モデルでは、骨の広がり比を測れず、見た目の身長計算で
+///          骨の拡大分を落として「小さすぎ」と誤判定していた。
+///          全フレームのモデル空間位置の広がりで代用する。姿勢の
+///          有効・無効判定には使わず、拡大倍率の実測だけに使う。
+PoseMeasurement MeasurePoseAllFrames(int modelHandle)
+{
+    PoseMeasurement result;
+    const int frameCount = MV1GetFrameNum(modelHandle);
+    if (frameCount < 4) {
+        return result;
+    }
+    VECTOR minimum = VGet(0.0f, 0.0f, 0.0f);
+    VECTOR maximum = VGet(0.0f, 0.0f, 0.0f);
+    std::vector<float> frameScales;
+    int measuredCount = 0;
+    for (int i = 0; i < frameCount; ++i) {
+        const MATRIX matrix = FrameModelSpaceMatrix(modelHandle, i);
+        const VECTOR position =
+            VGet(matrix.m[3][0], matrix.m[3][1], matrix.m[3][2]);
+        if (!std::isfinite(position.x) || !std::isfinite(position.y) ||
+            !std::isfinite(position.z)) {
+            continue;
+        }
+        if (measuredCount == 0) {
+            minimum = position;
+            maximum = position;
+            result.hipsPosition = position;
+        } else {
+            minimum.x = std::min(minimum.x, position.x);
+            minimum.y = std::min(minimum.y, position.y);
+            minimum.z = std::min(minimum.z, position.z);
+            maximum.x = std::max(maximum.x, position.x);
+            maximum.y = std::max(maximum.y, position.y);
+            maximum.z = std::max(maximum.z, position.z);
+        }
+        const float scaleX = VSize(VGet(matrix.m[0][0], matrix.m[0][1],
+                                        matrix.m[0][2]));
+        const float scaleY = VSize(VGet(matrix.m[1][0], matrix.m[1][1],
+                                        matrix.m[1][2]));
+        const float scaleZ = VSize(VGet(matrix.m[2][0], matrix.m[2][1],
+                                        matrix.m[2][2]));
+        const float frameScale = (scaleX + scaleY + scaleZ) / 3.0f;
+        if (std::isfinite(frameScale) && frameScale > 0.0f) {
+            frameScales.push_back(frameScale);
+        }
+        ++measuredCount;
+    }
+    if (measuredCount < 4) {
+        return result;
+    }
+    result.isMeasured = true;
+    result.boneSpread = VSize(VSub(maximum, minimum));
+    result.frameScale = MedianOf(frameScales);
+    return result;
+}
+
 /// @brief 補正量の上限（m）。異常な値でモデルが飛ばないようにする。
 constexpr float kMaxCorrection = 2.5f;
 
@@ -471,12 +529,18 @@ bool ValidateAnimationPose(int baseModelHandle,
         !match.isUsable) {
         return match.isUsable;
     }
-    const PoseMeasurement rest = MeasurePose(baseModelHandle);
-    if (!rest.isMeasured || rest.boneSpread <= 0.0f) {
-        // 判定できないモデルは従来どおり使う。
-        return true;
+    PoseMeasurement rest = MeasurePose(baseModelHandle);
+    const bool isJointMeasured =
+        rest.isMeasured && rest.boneSpread > 0.0f;
+    if (!isJointMeasured) {
+        // 主要関節名が見つからないモデルは姿勢判定できないため
+        // 従来どおり使う。ただし骨の拡大倍率だけは全フレームで
+        // 実測し、見た目の身長計算へ渡す（盾・ボスの誤判定防止）。
+        rest = MeasurePoseAllFrames(baseModelHandle);
+        if (!rest.isMeasured || rest.boneSpread <= 0.0f) {
+            return true;
+        }
     }
-    match.isPoseChecked = true;
     match.restHipsModelPosition = rest.hipsPosition;
     match.restBoneSpread = rest.boneSpread;
 
@@ -484,62 +548,111 @@ bool ValidateAnimationPose(int baseModelHandle,
         MV1AttachAnim(baseModelHandle, 0, animationModelHandle,
                       nameCheck ? TRUE : FALSE);
     if (attachedIndex == -1) {
-        match.isUsable = false;
-        match.isPoseValid = false;
-        return false;
+        if (isJointMeasured) {
+            match.isPoseChecked = true;
+            match.isUsable = false;
+            match.isPoseValid = false;
+            return false;
+        }
+        return true;
     }
     const float totalTime =
         MV1GetAttachAnimTotalTime(baseModelHandle, attachedIndex);
     // 開始時刻と中間時刻の両方を見る。開始だけ正常で途中で
     // 飛ぶクリップや、その逆を取りこぼさないため。
     const float checkTimes[] = {0.0f, totalTime * 0.5f};
-    bool isValid = true;
+    struct CheckMeasurement {
+        PoseMeasurement attached;
+        float rawSpreadRatio = 1.0f;
+        float rawFrameScaleRatio = 1.0f;
+    };
+    std::vector<CheckMeasurement> checks;
     for (const float checkTime : checkTimes) {
         MV1SetAttachAnimTime(baseModelHandle, attachedIndex, checkTime);
         MV1SetAttachAnimBlendRate(baseModelHandle, attachedIndex, 1.0f);
-        const PoseMeasurement attached = MeasurePose(baseModelHandle);
+        const PoseMeasurement attached =
+            isJointMeasured ? MeasurePose(baseModelHandle)
+                            : MeasurePoseAllFrames(baseModelHandle);
         if (!attached.isMeasured) {
             continue;
         }
-        // 描画倍率にはアニメーション単位補正が掛かるため、見た目
-        // の比は補正込みで比べる。単位違いを補正で打ち消せている
-        // クリップ（補正101倍等）を誤って無効化しないため。
-        const float correction =
-            SanitizeAnimationScaleCorrection(
-                match.animationScaleCorrection);
-        const float spreadRatio =
-            attached.boneSpread / rest.boneSpread * correction;
-        const float hipsOffsetRate =
-            VSize(VSub(VScale(attached.hipsPosition, correction),
-                       rest.hipsPosition)) /
-            rest.boneSpread;
-        const float frameScaleRatio =
+        CheckMeasurement check;
+        check.attached = attached;
+        check.rawSpreadRatio = attached.boneSpread / rest.boneSpread;
+        check.rawFrameScaleRatio =
             rest.frameScale > 0.0f && attached.frameScale > 0.0f
-                ? attached.frameScale / rest.frameScale * correction
+                ? attached.frameScale / rest.frameScale
                 : 1.0f;
-        // 正常な姿勢変化（しゃがむ・倒れる・跳ぶ・突進）では
-        // 広がりは半分〜1.5倍程度、腰の移動も身長未満に収まる。
-        // それを大きく外れる場合は単位やルート位置の取り違いで
-        // モデルが飛んでいるため、このクリップを使わない。
-        const bool isCheckValid =
-            attached.boneSpread > 0.0f &&
-            std::isfinite(spreadRatio) && spreadRatio >= 0.2f &&
-            spreadRatio <= 5.0f && std::isfinite(hipsOffsetRate) &&
-            hipsOffsetRate <= 1.5f && std::isfinite(frameScaleRatio) &&
-            frameScaleRatio >= 0.2f && frameScaleRatio <= 5.0f;
-        if (!isCheckValid || checkTime == 0.0f) {
-            match.attachedHipsModelPosition = attached.hipsPosition;
-            match.attachedBoneSpread = attached.boneSpread;
-            match.boneSpreadRatio = spreadRatio;
-            match.hipsOffsetRate = hipsOffsetRate;
-            match.frameScaleRatio = frameScaleRatio;
-        }
-        if (!isCheckValid) {
-            isValid = false;
-            break;
-        }
+        checks.push_back(check);
     }
     MV1DetachAnim(baseModelHandle, attachedIndex);
+    if (checks.empty()) {
+        return true;
+    }
+    // 装着で骨が実際に拡大した倍率。見た目の身長はメッシュ範囲に
+    // 最終描画倍率とこの拡大分を掛けたものになる。
+    match.attachedBoneExpansion = checks.front().rawSpreadRatio;
+    match.isExpansionMeasured =
+        std::isfinite(match.attachedBoneExpansion) &&
+        match.attachedBoneExpansion > 0.0f;
+    match.attachedHipsModelPosition = checks.front().attached.hipsPosition;
+    match.attachedBoneSpread = checks.front().attached.boneSpread;
+    if (!isJointMeasured) {
+        // 姿勢判定はせず、拡大倍率の実測だけ残して従来どおり使う。
+        return true;
+    }
+    match.isPoseChecked = true;
+
+    // 補正の要否は骨区間の単位比ではなく、装着後の実測で決める。
+    // 近接・射撃は装着で骨が約80倍に拡大するため補正0.01が正しく
+    // ステージに合う大きさになる。一方、大型Idleは骨区間の単位比
+    // が0.01でも装着後の広がりが静止ポーズと同一（拡大なし）で、
+    // 補正を掛けると逆に極小化し、姿勢検証でも異常判定していた。
+    // 候補は「骨区間比からの補正」と「補正なし」の2つで、実測の
+    // 広がり・骨スケール・腰ずれが正常範囲に収まる方を採用する。
+    const float skeletonCorrection =
+        SanitizeAnimationScaleCorrection(match.animationScaleCorrection);
+    const auto isValidWith = [&rest](const CheckMeasurement& check,
+                                     float correction) {
+        const float spreadRatio = check.rawSpreadRatio * correction;
+        const float frameScaleRatio =
+            check.rawFrameScaleRatio * correction;
+        const float hipsOffsetRate =
+            VSize(VSub(VScale(check.attached.hipsPosition, correction),
+                       rest.hipsPosition)) /
+            rest.boneSpread;
+        // 正常な姿勢変化（しゃがむ・倒れる・跳ぶ・突進）では
+        // 広がりは半分〜1.5倍程度、腰の移動も身長未満に収まる。
+        return check.attached.boneSpread > 0.0f &&
+               std::isfinite(spreadRatio) && spreadRatio >= 0.2f &&
+               spreadRatio <= 5.0f && std::isfinite(frameScaleRatio) &&
+               frameScaleRatio >= 0.2f && frameScaleRatio <= 5.0f &&
+               std::isfinite(hipsOffsetRate) && hipsOffsetRate <= 1.5f;
+    };
+    const auto isAllValidWith = [&checks, &isValidWith](float correction) {
+        for (const CheckMeasurement& check : checks) {
+            if (!isValidWith(check, correction)) {
+                return false;
+            }
+        }
+        return true;
+    };
+    float chosenCorrection = skeletonCorrection;
+    bool isValid = isAllValidWith(skeletonCorrection);
+    if (!isValid && isAllValidWith(1.0f)) {
+        // 装着しても拡大していないクリップ。単位補正は不要であり、
+        // 掛けると極小化して見えなくなるため外す。
+        chosenCorrection = 1.0f;
+        isValid = true;
+    }
+    match.animationScaleCorrection = chosenCorrection;
+    const CheckMeasurement& front = checks.front();
+    match.boneSpreadRatio = front.rawSpreadRatio * chosenCorrection;
+    match.frameScaleRatio = front.rawFrameScaleRatio * chosenCorrection;
+    match.hipsOffsetRate =
+        VSize(VSub(VScale(front.attached.hipsPosition, chosenCorrection),
+                   rest.hipsPosition)) /
+        rest.boneSpread;
     match.isPoseValid = isValid;
     if (!isValid) {
         match.isUsable = false;

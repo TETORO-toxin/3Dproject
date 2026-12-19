@@ -47,9 +47,16 @@ struct AnimationBoneMatch {
         VGet(0.0f, 0.0f, 0.0f); ///< 装着後の腰位置（モデル空間）。
     float restBoneSpread = 0.0f;     ///< 静止ポーズの骨の広がり。
     float attachedBoneSpread = 0.0f; ///< 装着後の骨の広がり。
-    float boneSpreadRatio = 1.0f;    ///< 装着後／静止の広がり比。
+    float boneSpreadRatio = 1.0f;    ///< 補正込みの装着後／静止の広がり比。
     float hipsOffsetRate = 0.0f;     ///< 腰のずれ／静止の広がり。
-    float frameScaleRatio = 1.0f;    ///< 装着後／静止の骨行列スケール比。
+    float frameScaleRatio = 1.0f;    ///< 補正込みの骨行列スケール比。
+    /// @brief 装着で骨が実際に拡大した倍率（補正なしの広がり比）。
+    /// @details 骨区間の単位比が100倍でも、装着後の広がりが静止
+    ///          ポーズと同じクリップがある（大型Idle）。その場合は
+    ///          単位補正を掛けると逆に極小化するため、補正の要否は
+    ///          この実測値で決める。見た目の身長計算にも使う。
+    float attachedBoneExpansion = 1.0f;
+    bool isExpansionMeasured = false; ///< 拡大倍率を実測できたか。
 };
 
 /// @brief ボーン名を照合し、腰の高さ比を求める。

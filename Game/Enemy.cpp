@@ -1358,10 +1358,26 @@ void Enemy::Draw(bool isMonochrome) const
         if (typeIndex < 8 && !loggedDrawState[typeIndex]) {
             loggedDrawState[typeIndex] = true;
             EnsureModelBounds();
-            const float visualHeight = ModelBounds::VisualHeight(
-                modelBounds_, modelScale,
-                ModelPitchOffsetDegrees() * DX_PI_F / 180.0f,
-                ModelRollOffsetDegrees() * DX_PI_F / 180.0f);
+            const AnimationBoneMatch& currentMatch =
+                animationClips_[static_cast<size_t>(currentAnimation_)]
+                    .boneMatch;
+            // 見た目の身長は、メッシュ範囲×最終描画倍率だけでは
+            // 足りない。アニメーション骨による拡大分（近接・射撃は
+            // 約80倍）を含めないと、ステージに合う大きさで見えて
+            // いる敵を身長4cm級と誤判定してしまう。
+            const float boneExpansion =
+                currentMatch.isExpansionMeasured &&
+                        std::isfinite(
+                            currentMatch.attachedBoneExpansion) &&
+                        currentMatch.attachedBoneExpansion > 0.0f
+                    ? currentMatch.attachedBoneExpansion
+                    : 1.0f;
+            const float visualHeight =
+                ModelBounds::VisualHeight(
+                    modelBounds_, modelScale,
+                    ModelPitchOffsetDegrees() * DX_PI_F / 180.0f,
+                    ModelRollOffsetDegrees() * DX_PI_F / 180.0f) *
+                boneExpansion;
             const char* reason =
                 (directAnimationModelHandle_ == -1 &&
                  modelHandle_ == -1)
@@ -1373,9 +1389,6 @@ void Enemy::Draw(bool isMonochrome) const
                                 : visualHeight > 8.0f
                                       ? "大きすぎて画面を覆う可能性"
                                       : "描画倍率は正常範囲";
-            const AnimationBoneMatch& currentMatch =
-                animationClips_[static_cast<size_t>(currentAnimation_)]
-                    .boneMatch;
             DebugLog::Write(
                 "Enemy: 描画状態 type=%d configuredScale=%.6f "
                 "animationCorrection=%.4f finalScale=%.6f "
@@ -1386,7 +1399,8 @@ void Enemy::Draw(bool isMonochrome) const
                 "attachedIndex=%d poseChecked=%s poseValid=%s "
                 "poseFallback=%s attachedHips=%.3f,%.3f,%.3f "
                 "restHips=%.3f,%.3f,%.3f spreadRatio=%.4f "
-                "hipsOffsetRate=%.4f frameScaleRatio=%.4f reason=%s\n",
+                "hipsOffsetRate=%.4f frameScaleRatio=%.4f "
+                "boneExpansion=%.4f reason=%s\n",
                 static_cast<int>(type_), stats.modelScale,
                 AnimationScaleCorrection(), modelScale, visualHeight,
                 modelBounds_.isValid ? "YES" : "NO",
@@ -1409,7 +1423,7 @@ void Enemy::Draw(bool isMonochrome) const
                 currentMatch.restHipsModelPosition.z,
                 currentMatch.boneSpreadRatio,
                 currentMatch.hipsOffsetRate,
-                currentMatch.frameScaleRatio, reason);
+                currentMatch.frameScaleRatio, boneExpansion, reason);
         }
     }
     const float modelYaw =

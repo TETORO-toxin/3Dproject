@@ -148,13 +148,16 @@ int RenderModelPreview(const ModelPreviewRequest& request)
         if (animationModelHandle != -1) {
             AnimationBoneMatch boneMatch = EvaluateAnimationBoneMatch(
                 modelHandle, animationModelHandle);
-            animationScaleCorrection = boneMatch.animationScaleCorrection;
             // 装着でモデルが飛ぶクリップは付けず、静止ポーズで描く。
             // ゲーム側と同じ判定で、プレビューだけ像が消えないようにする。
+            // 補正は検証で実測に合わせて決まる（装着しても拡大しない
+            // クリップでは補正なしになる）ため、検証後に読み直す。
             if (!ValidateAnimationPose(modelHandle, animationModelHandle,
                                        false, boneMatch)) {
                 animationScaleCorrection = 1.0f;
             } else {
+                animationScaleCorrection =
+                    boneMatch.animationScaleCorrection;
                 attachIndex = MV1AttachAnim(modelHandle, 0,
                                             animationModelHandle, FALSE);
             }
