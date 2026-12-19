@@ -125,8 +125,8 @@ inline Bounds Measure(int modelHandle)
     const float largestExtent =
         std::max({std::abs(size.x), std::abs(size.y), std::abs(size.z)});
     // 単位が極端に大きいモデル（ビューアで通常モデルよりかなり
-    // 大きく表示されるもの）も、実寸から適正倍率を求められるよう
-    // 測定自体は広い範囲で受ける。判定側はFitの上限で止まる。
+    // 大きく表示されるもの）も測れるよう、測定自体は広い範囲で
+    // 受ける。判定側はFitの上限で止まる。描画倍率は変えない。
     if (largestExtent <= 0.001f || largestExtent > 10000000.0f) {
         return bounds;
     }

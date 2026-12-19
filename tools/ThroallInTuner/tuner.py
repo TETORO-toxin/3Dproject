@@ -978,6 +978,11 @@ class TunerApp:
         self.inspector_preview_time = 0.0
         self.inspector_preview_playing = False
         self.inspector_preview_label = None
+        self.inspector_preview_canvas = None
+        self.inspector_preview_zoom = 1.0
+        self.inspector_preview_offset = [0.0, 0.0]
+        self.inspector_preview_drag_last = None
+        self.inspector_preview_zoom_label = None
         self.inspector_preview_status = None
         self.inspector_preview_time_var = None
         self.preview_phase = 0.0
@@ -1324,8 +1329,8 @@ class TunerApp:
         scene_header.pack(fill=tk.X, padx=6, pady=4)
         self.scene_header_label = ttk.Label(
             scene_header,
-            text="Scene 3D（右/中ドラッグ: 回転 / Shift+ドラッグ: パン / "
-                 "ホイール: ズーム / F: フォーカス / Home: 全体）",
+            text="Scene 3D（ドラッグ: 回転 / 右・中ドラッグ: パン / "
+                 "ホイール: 前後 / F: フォーカス / Home: カメラを戻す）",
             style="Header.TLabel")
         self.scene_header_label.pack(side=tk.LEFT, fill=tk.X, expand=True)
         self.scene_view_button = ttk.Button(
@@ -1353,7 +1358,7 @@ class TunerApp:
             scene_header, text="実モデル",
             variable=self.scene_real_models_var,
             command=self._on_scene_quality_changed).pack(side=tk.RIGHT)
-        ttk.Button(scene_header, text="Home",
+        ttk.Button(scene_header, text="カメラを戻す",
                    command=self.reset_scene_view).pack(side=tk.RIGHT)
         ttk.Button(scene_header, text="F フォーカス",
                    command=self.focus_scene_selection).pack(side=tk.RIGHT, padx=2)
@@ -1433,7 +1438,12 @@ class TunerApp:
 
     def _on_mouse_wheel(self, event):
         # Inspector上にポインタがあるときだけスクロールする。
+        # 実モデルプレビュー上ではプレビュー側のズームを優先する。
         widget = self.root.winfo_containing(event.x_root, event.y_root)
+        if widget is not None and \
+                self.inspector_preview_canvas is not None and \
+                str(widget) == str(self.inspector_preview_canvas):
+            return
         if widget is not None and str(widget).startswith(
                 str(self.inspector_canvas)):
             self.inspector_canvas.yview_scroll(
@@ -6561,9 +6571,41 @@ class TunerApp:
     def _model_preview_section(self, parent, kind):
         body = self._section(parent, "実モデルプレビュー")
         self.inspector_preview_kind = kind
-        self.inspector_preview_label = ttk.Label(
-            body, text="（プレビュー画像）", anchor=tk.CENTER)
-        self.inspector_preview_label.pack(fill=tk.X, pady=2)
+        # モデルは動かさず、カメラだけを動かす操作にする。
+        # ドラッグで平行移動、ホイールで前後（かなり遠くまで引ける）。
+        self.inspector_preview_canvas = tk.Canvas(
+            body, height=240, bg="#17120f", highlightthickness=0,
+            takefocus=True)
+        self.inspector_preview_canvas.pack(fill=tk.X, pady=2)
+        self.inspector_preview_label = None
+        for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            self.inspector_preview_canvas.bind(
+                sequence, self._on_inspector_preview_wheel)
+        for button in (1, 2, 3):
+            self.inspector_preview_canvas.bind(
+                f"<Button-{button}>",
+                self._on_inspector_preview_drag_start)
+            self.inspector_preview_canvas.bind(
+                f"<B{button}-Motion>",
+                self._on_inspector_preview_drag)
+            self.inspector_preview_canvas.bind(
+                f"<ButtonRelease-{button}>",
+                self._on_inspector_preview_drag_end)
+        self.inspector_preview_canvas.bind(
+            "<Configure>",
+            lambda _event: self._update_inspector_model_preview())
+        camera_row = ttk.Frame(body, style="Panel.TFrame")
+        camera_row.pack(fill=tk.X, pady=2)
+        ttk.Label(
+            camera_row,
+            text="ドラッグ: カメラ移動 / ホイール: 前後").pack(
+                side=tk.LEFT)
+        self.inspector_preview_zoom_label = ttk.Label(
+            camera_row, text="")
+        self.inspector_preview_zoom_label.pack(side=tk.LEFT, padx=6)
+        ttk.Button(camera_row, text="カメラを戻す",
+                   command=self._reset_inspector_preview_camera).pack(
+                       side=tk.RIGHT)
         self.inspector_preview_status = ttk.Label(
             body, text=self._model_preview_status_text(kind),
             style="Muted.TLabel", wraplength=340)
@@ -6703,30 +6745,89 @@ class TunerApp:
         self._update_inspector_model_preview()
         self.draw_preview()
 
+    def _reset_inspector_preview_camera(self):
+        self.inspector_preview_zoom = 1.0
+        self.inspector_preview_offset = [0.0, 0.0]
+        self._update_inspector_model_preview()
+
+    def _on_inspector_preview_wheel(self, event):
+        # プレビュー領域内でのみ効く。かなり遠くまで引けるよう
+        # 倍率の下限を小さくし、近づく側も従来以上に寄れる。
+        delta = getattr(event, "delta", 0)
+        if getattr(event, "num", None) == 4:
+            delta = 120
+        elif getattr(event, "num", None) == 5:
+            delta = -120
+        if delta == 0:
+            return "break"
+        steps = max(1.0, abs(delta) / 120.0)
+        factor = (1.18 ** steps) if delta > 0 else (0.85 ** steps)
+        self.inspector_preview_zoom = max(
+            0.05, min(8.0, self.inspector_preview_zoom * factor))
+        self._update_inspector_model_preview()
+        return "break"
+
+    def _on_inspector_preview_drag_start(self, event):
+        if self.inspector_preview_canvas is not None:
+            self.inspector_preview_canvas.focus_set()
+        self.inspector_preview_drag_last = (event.x, event.y)
+
+    def _on_inspector_preview_drag(self, event):
+        if self.inspector_preview_drag_last is None:
+            return
+        dx = event.x - self.inspector_preview_drag_last[0]
+        dy = event.y - self.inspector_preview_drag_last[1]
+        self.inspector_preview_drag_last = (event.x, event.y)
+        self.inspector_preview_offset[0] += dx
+        self.inspector_preview_offset[1] += dy
+        self._update_inspector_model_preview()
+
+    def _on_inspector_preview_drag_end(self, _event):
+        self.inspector_preview_drag_last = None
+
     def _update_inspector_model_preview(self):
-        label = self.inspector_preview_label
+        canvas = self.inspector_preview_canvas
         kind = self.inspector_preview_kind
-        if label is None or kind is None:
+        if canvas is None or kind is None:
             return
         try:
-            if not label.winfo_exists():
+            if not canvas.winfo_exists():
                 return
         except tk.TclError:
             return
         if self.inspector_preview_status is not None:
-            self.inspector_preview_status.configure(
-                text=self._model_preview_status_text(kind))
+            try:
+                self.inspector_preview_status.configure(
+                    text=self._model_preview_status_text(kind))
+            except tk.TclError:
+                pass
+        if self.inspector_preview_zoom_label is not None:
+            try:
+                self.inspector_preview_zoom_label.configure(
+                    text=f"距離倍率 {1.0 / self.inspector_preview_zoom:.2f}x")
+            except tk.TclError:
+                pass
         quantized_time = round(self.inspector_preview_time * 10) / 10.0
         cache_path = self.ensure_model_preview(
             kind, 0, 20, self.inspector_preview_animation, quantized_time)
-        image = self._load_model_preview_image(cache_path, 220) \
+        target_height = 220 * self.inspector_preview_zoom
+        image = self._load_model_preview_image(cache_path, target_height) \
             if cache_path is not None else None
+        canvas.delete("all")
+        width = max(100, canvas.winfo_width())
+        height = max(100, canvas.winfo_height())
+        center_x = width / 2 + self.inspector_preview_offset[0]
+        center_y = height / 2 + self.inspector_preview_offset[1]
         if image is not None:
-            label.configure(image=image, text="")
-            label.image = image
+            canvas.create_image(center_x, center_y, image=image,
+                                anchor=tk.CENTER)
+            canvas.image = image
         else:
-            label.configure(image="", text="（仮形状で表示中）")
-            label.image = None
+            canvas.create_text(center_x, center_y,
+                               text="（仮形状で表示中）",
+                               fill=COLORS["muted"],
+                               font=("Yu Gothic UI", 10))
+            canvas.image = None
 
     # ------------------------------------------------------------------
     # Sceneプレビュー
@@ -7139,8 +7240,8 @@ class TunerApp:
         self.scene_view_mode = "2d" if self.scene_view_mode == "3d" else "3d"
         if self.scene_view_mode == "3d":
             self.scene_header_label.configure(
-                text="Scene 3D（右/中ドラッグ: 回転 / Shift+ドラッグ: パン / "
-                     "ホイール: ズーム / F: フォーカス / Home: 全体）")
+                text="Scene 3D（ドラッグ: 回転 / 右・中ドラッグ: パン / "
+                     "ホイール: 前後 / F: フォーカス / Home: カメラを戻す）")
             self.scene_view_button.configure(text="2D上面図")
         else:
             self.scene_header_label.configure(
@@ -7740,9 +7841,12 @@ class TunerApp:
             font=("Yu Gothic UI", 8))
         canvas.create_text(
             10, height - 12, anchor=tk.W, fill=COLORS["muted"],
-            text="クリック: 選択 / XYZ軸ドラッグ: 移動 / 右・中ドラッグ: 回転 / "
-                 "Shift+ドラッグ: パン / ホイール: ズーム / F: フォーカス / "
-                 "Home: 全体")
+            text="ドラッグ: 回転 / 右・中ドラッグ: パン / "
+                 "ホイール: 前後 / XYZ軸ドラッグ: 移動 / "
+                 "F: フォーカス / Home: カメラを戻す")
+        canvas.create_text(
+            10, 14, anchor=tk.W, fill=COLORS["muted"],
+            text=f"カメラ距離 {self.scene_orbit_distance:.1f}")
 
     def _draw_scene_gizmo(self, basis, width, height):
         self.scene_gizmo_axes = []
@@ -7863,9 +7967,18 @@ class TunerApp:
         if hits:
             hits.sort(key=lambda item: item[0])
             self._select_scene_pick(hits[0][1])
-        self.scene_drag_mode = None
+        # モデルは動かさず、ドラッグでカメラだけを回す。クリック
+        # 選択と競合しないよう、少し動いてから回転を始める。
+        self.scene_drag_mode = "maybe_orbit"
+        self.scene_drag_last = (event.x, event.y)
 
     def _on_scene_drag_3d(self, event):
+        if self.scene_drag_mode == "maybe_orbit":
+            dx = event.x - self.scene_drag_last[0]
+            dy = event.y - self.scene_drag_last[1]
+            if dx * dx + dy * dy < 16:
+                return
+            self.scene_drag_mode = "orbit"
         if self.scene_drag_mode in ("orbit", "pan"):
             self._apply_scene_orbit_drag(event, self.scene_drag_mode)
             return
@@ -7891,7 +8004,7 @@ class TunerApp:
         if mode == "orbit":
             self.scene_orbit_yaw += dx * 0.008
             self.scene_orbit_pitch = max(
-                0.05, min(1.45, self.scene_orbit_pitch + dy * 0.006))
+                -1.45, min(1.45, self.scene_orbit_pitch + dy * 0.006))
         else:
             _camera, right, up, _forward = self._scene_camera_basis()
             scale = self.scene_orbit_distance / max(
@@ -7906,7 +8019,8 @@ class TunerApp:
                 self.scene_view_mode != "3d":
             return
         self.scene_canvas.focus_set()
-        self.scene_drag_mode = "pan" if event.state & 0x0001 else "orbit"
+        # 右・中ドラッグは平行移動（パン）。回転は左ドラッグ。
+        self.scene_drag_mode = "pan"
         self.scene_drag_last = (event.x, event.y)
 
     def _on_scene_orbit_drag(self, event):
@@ -7929,9 +8043,16 @@ class TunerApp:
             delta = 120
         elif getattr(event, "num", None) == 5:
             delta = -120
-        factor = 0.9 if delta > 0 else 1.1
+        if delta == 0:
+            return
+        # 大きいモデルでも全体が収まるよう、かなり遠くまで引ける。
+        # Shift併用で速く前後する。近づく側も従来より寄れる。
+        steps = max(1.0, abs(delta) / 120.0)
+        if event.state & 0x0001:
+            steps *= 3.0
+        factor = (0.85 ** steps) if delta > 0 else (1.18 ** steps)
         self.scene_orbit_distance = max(
-            4.0, min(140.0, self.scene_orbit_distance * factor))
+            0.5, min(2000.0, self.scene_orbit_distance * factor))
         self.draw_preview()
 
     def _draw_side_preview(self):
@@ -8069,7 +8190,7 @@ class TunerApp:
             self.scene_gizmo_drag = None
             self.scene_drag_mode = None
             return
-        if self.scene_drag_mode in ("orbit", "pan"):
+        if self.scene_drag_mode in ("orbit", "pan", "maybe_orbit"):
             self.scene_drag_mode = None
             self.draw_preview(force=True)
             return

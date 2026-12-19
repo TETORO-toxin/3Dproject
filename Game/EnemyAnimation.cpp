@@ -596,10 +596,9 @@ void Enemy::UpdateAnimation(float deltaTime)
             yaw_ + ModelYawOffsetDegrees() * DX_PI_F / 180.0f;
         const bool hasAnimation =
             attachedAnimationIndex_ != -1 && modelHandle_ != -1;
-        // 描画と同じ実効倍率を使う。自動フィットで倍率が変わった
-        // モデルでも、腰補正だけ設定Scaleのままだと位置がずれる。
+        // 描画と同じ倍率（設定Scale×アニメーション単位補正）を使う。
         const float correctionScale =
-            EffectiveModelScale() * AnimationScaleCorrection();
+            CurrentStats().modelScale * AnimationScaleCorrection();
         const VECTOR targetCorrection =
             hasAnimation
                 ? CalculateRootMotionCorrection(
@@ -665,7 +664,7 @@ void Enemy::UpdateAnimation(float deltaTime)
                             drawPosition,
                             yaw_ + ModelYawOffsetDegrees() * DX_PI_F /
                                        180.0f,
-                            EffectiveModelScale() *
+                            CurrentStats().modelScale *
                                 AnimationScaleCorrection(),
                             VSize(VSub(targetPosition_, position_)),
                             ModelPitchOffsetDegrees() * DX_PI_F / 180.0f,
