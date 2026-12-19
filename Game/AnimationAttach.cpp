@@ -80,6 +80,57 @@ int FindHipsFrame(int modelHandle, VECTOR& restPosition)
     return -1;
 }
 
+/// @brief フレームのモデル空間行列を親をたどって合成する。
+/// @details MV1GetFrameLocalWorldMatrixはモデル自体の位置・拡大率を
+///          含む場合があるため、単位比の測定には使わない。親の
+///          ローカル行列だけを合成し、モデル空間の姿勢を取り出す。
+MATRIX FrameModelSpaceMatrix(int modelHandle, int frameIndex)
+{
+    MATRIX matrix = MV1GetFrameLocalMatrix(modelHandle, frameIndex);
+    int parentIndex = MV1GetFrameParent(modelHandle, frameIndex);
+    // 壊れた階層で無限にたどらないよう深さに上限を付ける。
+    for (int depth = 0; parentIndex != -1 && depth < 64; ++depth) {
+        matrix = MMult(matrix,
+                       MV1GetFrameLocalMatrix(modelHandle, parentIndex));
+        parentIndex = MV1GetFrameParent(modelHandle, parentIndex);
+    }
+    return matrix;
+}
+
+/// @brief 行列の基底ベクトルの平均長（スケール成分）を取り出す。
+float MatrixBasisScale(const MATRIX& matrix)
+{
+    const float lengthX = std::sqrt(matrix.m[0][0] * matrix.m[0][0] +
+                                    matrix.m[0][1] * matrix.m[0][1] +
+                                    matrix.m[0][2] * matrix.m[0][2]);
+    const float lengthY = std::sqrt(matrix.m[1][0] * matrix.m[1][0] +
+                                    matrix.m[1][1] * matrix.m[1][1] +
+                                    matrix.m[1][2] * matrix.m[1][2]);
+    const float lengthZ = std::sqrt(matrix.m[2][0] * matrix.m[2][0] +
+                                    matrix.m[2][1] * matrix.m[2][1] +
+                                    matrix.m[2][2] * matrix.m[2][2]);
+    return (lengthX + lengthY + lengthZ) / 3.0f;
+}
+
+/// @brief スケルトンの大きさの目安を求める。
+/// @details 原点から腰までの距離は、骨の長さの単位とルート
+///          フレームのスケールの両方を含む。横倒しモデルでも
+///          距離そのものは変わらない。腰が原点付近にあるモデル
+///          では基底スケールへ落とす。
+float SkeletonSizeEstimate(int modelHandle, int hipsFrameIndex)
+{
+    const MATRIX matrix =
+        FrameModelSpaceMatrix(modelHandle, hipsFrameIndex);
+    const VECTOR translation =
+        VGet(matrix.m[3][0], matrix.m[3][1], matrix.m[3][2]);
+    const float distance = VSize(translation);
+    if (std::isfinite(distance) && distance > 0.001f) {
+        return distance;
+    }
+    const float basisScale = MatrixBasisScale(matrix);
+    return std::isfinite(basisScale) ? basisScale : 0.0f;
+}
+
 /// @brief 補正量の上限（m）。異常な値でモデルが飛ばないようにする。
 constexpr float kMaxCorrection = 2.5f;
 
@@ -127,6 +178,26 @@ AnimationBoneMatch EvaluateAnimationBoneMatch(int baseModelHandle,
         match.hipsHeightRatio = std::clamp(
             match.baseHipsRestPosition.y / animationHipsRestPosition.y,
             0.001f, 1000.0f);
+    }
+    // アニメーション側スケルトンの単位が本体と大きく違う場合、
+    // アタッチしただけで骨の長さがその倍率で置き換わり、Scale
+    // 設定に関わらずモデルが巨大化（または極小化）する。装着前と
+    // 同じ大きさで描けるよう、単位比の逆数を補正として持つ。
+    // 体格差程度の比では既存の見た目を変えないため補正しない。
+    if (match.baseHipsFrameIndex != -1 &&
+        animationHipsFrameIndex != -1) {
+        const float baseSkeletonSize = SkeletonSizeEstimate(
+            baseModelHandle, match.baseHipsFrameIndex);
+        const float animationSkeletonSize = SkeletonSizeEstimate(
+            animationModelHandle, animationHipsFrameIndex);
+        if (baseSkeletonSize > 0.001f &&
+            animationSkeletonSize > 0.001f) {
+            const float ratio = baseSkeletonSize / animationSkeletonSize;
+            if (std::isfinite(ratio) && (ratio < 0.25f || ratio > 4.0f)) {
+                match.animationScaleCorrection =
+                    std::clamp(ratio, 0.0001f, 10000.0f);
+            }
+        }
     }
     return match;
 }

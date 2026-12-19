@@ -1302,7 +1302,11 @@ void Enemy::Draw(bool isMonochrome) const
     drawPosition.y += DeathGroundOffsetY();
     drawPosition = VAdd(drawPosition, VScale(forward, typeTuning.offset.z));
     drawPosition = VAdd(drawPosition, rootMotionCorrection_);
-    const float modelScale = stats.modelScale;
+    // アニメーション側スケルトンの単位違いで装着前後で大きさが
+    // 変わらないよう、描画倍率へ補正を掛ける。カプセルと頭上表示は
+    // 静止ポーズの実寸×Scaleで求めるため、補正後の見た目と合う。
+    const float modelScale =
+        stats.modelScale * AnimationScaleCorrection();
     const float modelYaw =
         yaw_ + ModelYawOffsetDegrees() * DX_PI_F / 180.0f;
     // 横倒し補正。ヨーより先にモデル空間で回すため、敵が向きを
