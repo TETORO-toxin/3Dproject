@@ -1056,8 +1056,12 @@ void Enemy::Draw(bool isMonochrome) const
                 const float length = 12.0f;
                 const float halfWidth = 0.30f + 0.18f * urgency;
                 const VECTOR side = VGet(facing.z, 0.0f, -facing.x);
-                const VECTOR origin =
-                    VAdd(position_, VGet(0.0f, 0.05f, 0.0f));
+                // 帯は実際の弾の発生位置の真下から引く。発生位置を
+                // エディタでずらしたら予兆も一緒に動く。
+                const VECTOR shotOrigin = GetShotOriginPosition();
+                const VECTOR origin = VGet(shotOrigin.x,
+                                           position_.y + 0.05f,
+                                           shotOrigin.z);
                 const auto drawStrip = [&](float stripLength, int alpha) {
                     const VECTOR end =
                         VAdd(origin, VScale(facing, stripLength));
@@ -1094,6 +1098,18 @@ void Enemy::Draw(bool isMonochrome) const
                 drawStrip(length * progress,
                           static_cast<int>((70.0f + 110.0f * urgency) *
                                            strengthRate));
+                // 発生位置そのものにも光を置く。弾がどこから出るかを
+                // 構えの段階で読み取れて、エディタで発生位置を
+                // 合わせるときの目印にもなる。
+                SetDrawBlendMode(DX_BLENDMODE_ADD,
+                                 static_cast<int>(
+                                     (90.0f + 140.0f * urgency) *
+                                     strengthRate));
+                DrawSphere3D(shotOrigin, 0.13f + 0.09f * urgency, 10,
+                             isMonochrome ? GetColor(235, 235, 235)
+                                          : GetColor(255, 92, 36),
+                             GetColor(255, 220, 180), TRUE);
+                SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
             } else {
                 // 近接系の判定は向きによらず距離で当たるため、扇形では
                 // なく判定半径の円で示す。正面だけ明るい扇を重ねて、
@@ -1883,6 +1899,97 @@ float Enemy::RaycastCapsule(const VECTOR& origin,
 VECTOR Enemy::GetChestPosition() const
 {
     return VAdd(position_, VGet(0.0f, GetModelTopOffset() * 0.55f, 0.0f));
+}
+
+VECTOR Enemy::GetShotOriginPosition() const
+{
+    const EnemyTypeTuning& typeTuning = TypeTuning();
+    VECTOR basePosition = GetChestPosition();
+    if (typeTuning.shotOriginUseHand) {
+        // 手ボーンの現在位置を基準にする。描画で決まった行列を使う
+        // ため、モーションやモデル差し替えにそのまま追従する。
+        const int modelHandle = directAnimationModelHandle_ != -1
+                                    ? directAnimationModelHandle_
+                                    : modelHandle_;
+        if (modelHandle != -1) {
+            if (shotFrameModelHandle_ != modelHandle) {
+                shotFrameModelHandle_ = modelHandle;
+                shotRightHandFrameIndex_ = -2;
+                shotLeftHandFrameIndex_ = -2;
+            }
+            const auto searchFrame =
+                [modelHandle](
+                    std::initializer_list<const char*> candidates) {
+                    for (const char* candidate : candidates) {
+                        const int frameIndex =
+                            MV1SearchFrame(modelHandle, candidate);
+                        if (frameIndex >= 0) {
+                            return frameIndex;
+                        }
+                    }
+                    return -1;
+                };
+            if (shotRightHandFrameIndex_ == -2) {
+                shotRightHandFrameIndex_ = searchFrame(
+                    {"mixamorig:RightHand", "RightHand", "J_Bip_R_Hand",
+                     "右手首", "Hand_R", "R_Hand", "Right_Hand",
+                     "right_hand", "hand_r", "Bip01 R Hand"});
+            }
+            if (shotLeftHandFrameIndex_ == -2) {
+                shotLeftHandFrameIndex_ = searchFrame(
+                    {"mixamorig:LeftHand", "LeftHand", "J_Bip_L_Hand",
+                     "左手首", "Hand_L", "L_Hand", "Left_Hand",
+                     "left_hand", "hand_l", "Bip01 L Hand"});
+            }
+            const auto framePosition = [modelHandle](int frameIndex,
+                                                     VECTOR& position) {
+                if (frameIndex < 0) {
+                    return false;
+                }
+                const MATRIX matrix =
+                    MV1GetFrameLocalWorldMatrix(modelHandle, frameIndex);
+                position = VGet(matrix.m[3][0], matrix.m[3][1],
+                                matrix.m[3][2]);
+                return std::isfinite(position.x) &&
+                       std::isfinite(position.y) &&
+                       std::isfinite(position.z);
+            };
+            VECTOR rightHandPosition{};
+            VECTOR leftHandPosition{};
+            const bool hasRightHand =
+                framePosition(shotRightHandFrameIndex_, rightHandPosition);
+            const bool hasLeftHand =
+                framePosition(shotLeftHandFrameIndex_, leftHandPosition);
+            // 手の選択は攻撃の軌跡と共通。自動は右手優先で、選んだ
+            // 手が無ければ反対の手へ落とす。
+            const bool preferLeftHand =
+                typeTuning.attackTrailHand == "left";
+            const bool useLeftHand =
+                preferLeftHand ? hasLeftHand
+                               : !hasRightHand && hasLeftHand;
+            if (hasRightHand || hasLeftHand) {
+                const VECTOR handPosition =
+                    useLeftHand ? leftHandPosition : rightHandPosition;
+                // まだ一度も描画されていないと行列が原点のままの
+                // ことがある。敵の近くにあるときだけ手として使う。
+                const float offsetX = handPosition.x - position_.x;
+                const float offsetY = handPosition.y - position_.y;
+                const float offsetZ = handPosition.z - position_.z;
+                if (offsetX * offsetX + offsetZ * offsetZ < 9.0f &&
+                    offsetY > -1.0f && offsetY < 3.5f) {
+                    basePosition = handPosition;
+                }
+            }
+        }
+    }
+    // ずれは敵の向き基準。xは敵から見て右、zは正面方向。
+    const VECTOR facing = VGet(-std::sin(yaw_), 0.0f, -std::cos(yaw_));
+    const VECTOR right = VGet(-facing.z, 0.0f, facing.x);
+    VECTOR origin = basePosition;
+    origin = VAdd(origin, VScale(right, typeTuning.shotOriginOffset.x));
+    origin.y += typeTuning.shotOriginOffset.y;
+    origin = VAdd(origin, VScale(facing, typeTuning.shotOriginOffset.z));
+    return origin;
 }
 
 bool Enemy::ApplyHit(float damage, float weakGain)

@@ -185,6 +185,17 @@ struct EnemyTypeTuning {
     float attackTrailOpacity = 0.55f;
     /// @brief 軌跡の色。
     TuningColor attackTrailColor{255, 120, 60};
+    /// @brief 弾の発生位置を手ボーン基準にするか（射撃型）。
+    /// @details falseなら従来どおり胸の位置が基準。trueなら手ボーン
+    ///          （attackTrailHandの選択、自動は右手優先）の現在位置が
+    ///          基準になり、モデル差し替えやモーションに追従する。
+    ///          手ボーンが取れない場合は胸の位置へ戻る。
+    bool shotOriginUseHand = false;
+    /// @brief 弾の発生位置のずれ（メートル、射撃型）。
+    /// @details 基準位置（胸、または手ボーン）からのずれ。
+    ///          xは敵から見て右、yは上、zは敵の正面方向。
+    ///          既定は0で、従来の発生位置のまま。
+    TuningVector3 shotOriginOffset;
     EnemyAnimationTuning animations;
     SpringBonesTuning springBones; ///< チェーンが無ければ敵共通設定を使う。
 };

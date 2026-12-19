@@ -313,6 +313,7 @@ def _enemy_type(scale, hit_points, move_speed, attack_damage,
         "attackTrailLifetimeSeconds": 0.22,
         "attackTrailOpacity": 0.55,
         "attackTrailColor": _color(255, 120, 60),
+        "shotOriginUseHand": False, "shotOriginOffset": _vec(),
         "animations": {
             "idle": _animation("", 0.0), "move": _animation("", 0.0),
             "attack": _animation("", 0.0), "hit": _animation("", 0.0),
@@ -2792,6 +2793,24 @@ class TunerApp:
                          "します。振り下ろしや発射の見た目の瞬間に"
                          "合わせてください。実行中のゲームへ反映"
                          "されます。")
+        if key == "shooter":
+            shot = self._section(parent, "弾の発生位置")
+            self._checkbox_row(shot, "手ボーン基準にする",
+                               (*base, "shotOriginUseHand"))
+            self._vector_rows(shot, "発生位置のずれ（m）",
+                              (*base, "shotOriginOffset"),
+                              -3.0, 3.0, 0.01)
+            self._note(shot, "既定は胸の位置から弾が出ます。"
+                             "手ボーン基準にすると、選んだ手"
+                             "（攻撃の軌跡の手の選択、自動は右手優先）"
+                             "の現在位置から出るようになり、モデルや"
+                             "モーションに追従します。手が取れない"
+                             "モデルでは胸の位置へ戻ります。ずれは"
+                             "Xが敵から見て右、Yが上、Zが正面方向です。"
+                             "予備動作中は発生位置に光が出るので、"
+                             "それを見ながら合わせてください。"
+                             "予兆の帯も発生位置から引かれます。"
+                             "実行中のゲームへ反映されます。")
         trail = self._section(parent, "攻撃の軌跡")
         self._checkbox_row(trail, "近接攻撃の軌跡を出す",
                            (*base, "attackTrailEnabled"))

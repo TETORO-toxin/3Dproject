@@ -3191,7 +3191,8 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
                       player_->GetCapsuleRadius());
         if (enemy->ConsumeShotRequest()) {
             // 予備動作の後に、プレイヤーの胸元へ向けて見える弾を撃つ。
-            const VECTOR origin = enemy->GetChestPosition();
+            // 発生位置は種類別設定（既定は胸、手ボーン基準とずれも可）。
+            const VECTOR origin = enemy->GetShotOriginPosition();
             const VECTOR target = VAdd(
                 playerPosition,
                 VGet(0.0f, player_->GetModelTopOffset() * 0.65f, 0.0f));
@@ -3439,17 +3440,50 @@ void SceneManager::UpdateEnemyProjectiles(float deltaTime)
 
 void SceneManager::DrawEnemyProjectiles() const
 {
+    // 敵弾は赤〜オレンジの発光体として描く。プレイヤーの金コインや
+    // 青緑の差し色と混ざらず、遠くからでも「避けるもの」と分かる
+    // 形にする。反射後は青白く変えて、味方側の弾だと分かるように
+    // する。判定半径そのものは変えず、外側の光だけ少しはみ出す。
     for (const EnemyProjectile& projectile : enemyProjectiles_) {
-        const VECTOR tail = VSub(projectile.position,
-                                 VScale(projectile.velocity, 0.055f));
-        DrawLine3D(tail, projectile.position,
-                   projectile.isReflected ? GetColor(90, 220, 255)
-                                          : GetColor(255, 92, 42));
-        SetDrawBlendMode(DX_BLENDMODE_ADD, 190);
+        const bool isReflected = projectile.isReflected;
+        const unsigned int glowColor =
+            isReflected ? GetColor(70, 200, 255) : GetColor(255, 64, 28);
+        const unsigned int bodyColor =
+            isReflected ? GetColor(110, 225, 255) : GetColor(255, 110, 40);
+        const unsigned int coreColor =
+            isReflected ? GetColor(235, 250, 255)
+                        : GetColor(255, 238, 200);
+        const float speed = VSize(projectile.velocity);
+        const VECTOR direction =
+            speed > 0.001f ? VScale(projectile.velocity, 1.0f / speed)
+                           : VGet(0.0f, 0.0f, 1.0f);
+        // 尾は進行方向の後ろへ伸ばし、先へ行くほど細く薄くする。
+        // 速度が変わっても長さが一定になるよう方向だけで決める。
+        const float pulse =
+            1.0f + 0.10f * std::sin(battleTimeSeconds_ * 18.0f +
+                                    projectile.timer * 6.0f);
+        SetDrawBlendMode(DX_BLENDMODE_ADD, 120);
+        DrawCapsule3D(
+            VSub(projectile.position, VScale(direction, 1.15f)),
+            projectile.position, 0.10f, 8, glowColor, glowColor, TRUE);
+        SetDrawBlendMode(DX_BLENDMODE_ADD, 170);
+        DrawCapsule3D(
+            VSub(projectile.position, VScale(direction, 0.70f)),
+            projectile.position, 0.16f, 8, bodyColor, bodyColor, TRUE);
+        // 外側の光。判定半径より少しだけ大きく、近づく弾の圧を出す。
+        SetDrawBlendMode(DX_BLENDMODE_ADD, 80);
+        DrawSphere3D(projectile.position,
+                     kEnemyProjectileRadius * 1.35f * pulse, 12, glowColor,
+                     glowColor, TRUE);
+        // 本体は判定半径どおり。見た目と当たりがずれない基準にする。
+        SetDrawBlendMode(DX_BLENDMODE_ADD, 210);
         DrawSphere3D(projectile.position, kEnemyProjectileRadius, 12,
-                     projectile.isReflected ? GetColor(90, 220, 255)
-                                            : GetColor(255, 126, 54),
-                     GetColor(255, 226, 190), TRUE);
+                     bodyColor, coreColor, TRUE);
+        // 芯は白熱した中心。暗い背景でも位置が一目で分かる。
+        SetDrawBlendMode(DX_BLENDMODE_ADD, 255);
+        DrawSphere3D(projectile.position,
+                     kEnemyProjectileRadius * 0.52f * pulse, 10, coreColor,
+                     coreColor, TRUE);
         SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
     }
 }
