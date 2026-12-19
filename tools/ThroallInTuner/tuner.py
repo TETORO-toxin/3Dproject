@@ -4230,12 +4230,12 @@ class TunerApp:
                          ("ui", "tutorialGuideScale"), 0.5, 2, 0.05)
         coin_count = self._section(parent, "コイン投げ枚数表示")
         self._note(coin_count, "コインを連打している間、選択中の枚数を"
-                               "画面下中央に大きく表示します。変更は自動"
-                               "保存され、実行中のゲームへ反映されます。")
+                               "画面下端の細い帯に小さく表示します。変更は"
+                               "自動保存され、実行中のゲームへ反映されます。")
         self._checkbox_row(coin_count, "連打中の枚数を表示する",
                            ("ui", "showCoinThrowCount"))
         self._number_row(coin_count, "枚数表示の大きさ倍率",
-                         ("ui", "coinThrowCountScale"), 0.5, 2, 0.05)
+                         ("ui", "coinThrowCountScale"), 0.5, 1.5, 0.05)
         button_row = ttk.Frame(body, style="Panel.TFrame")
         button_row.pack(fill=tk.X, pady=2)
         ttk.Button(button_row, text="UIプリセット保存",

@@ -1372,7 +1372,7 @@ TuningValues ValuesFromJson(const JsonValue& root)
         ui, "showCoinThrowCount", values.ui.showCoinThrowCount);
     values.ui.coinThrowCountScale = ReadNumber(
         ui, "coinThrowCountScale", values.ui.coinThrowCountScale, 0.5f,
-        2.0f);
+        1.5f);
     if (const JsonValue* keyIcons = FindChild(ui, "keyIcons");
         keyIcons != nullptr &&
         keyIcons->type == JsonValue::Type::Object) {
