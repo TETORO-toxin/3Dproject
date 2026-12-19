@@ -265,7 +265,9 @@ void Enemy::LoadAnimations(AssetManager& assetManager)
                     "skeletonRatio=%.4f baseSize=%.4f animSize=%.4f "
                     "segments=%d poseChecked=%s poseValid=%s "
                     "spreadRatio=%.4f hipsOffsetRate=%.4f "
-                    "frameScaleRatio=%.4f\n",
+                    "frameScaleRatio=%.4f rawSpreadStart=%.4f "
+                    "rawSpreadMiddle=%.4f rawFrameStart=%.4f "
+                    "rawFrameMiddle=%.4f\n",
                     EnemyTypeLogName(type_),
                     EnemyAnimationLogName(source.animation),
                     animationTuning.path.c_str(),
@@ -280,7 +282,11 @@ void Enemy::LoadAnimations(AssetManager& assetManager)
                     clip.boneMatch.isPoseValid ? "YES" : "NO",
                     clip.boneMatch.boneSpreadRatio,
                     clip.boneMatch.hipsOffsetRate,
-                    clip.boneMatch.frameScaleRatio);
+                    clip.boneMatch.frameScaleRatio,
+                    clip.boneMatch.rawSpreadRatioAtStart,
+                    clip.boneMatch.rawSpreadRatioAtMiddle,
+                    clip.boneMatch.rawFrameScaleRatioAtStart,
+                    clip.boneMatch.rawFrameScaleRatioAtMiddle);
                 if (clip.boneMatch.isPoseChecked &&
                     !clip.boneMatch.isPoseValid) {
                     DebugLog::Write(
@@ -377,24 +383,54 @@ void Enemy::PlayAnimation(EnemyAnimation animation, bool isLooping,
     }
 
     const AnimationClip& clip = animationClips_[static_cast<size_t>(animation)];
+    // 敵は複数いるため、アタッチ可否と理由は種類×スロットごとに
+    // 1回だけ記録する。付けなかった場合も理由が1行で分かるように
+    // する（usableで弾いたのか、アタッチ自体が失敗したのか）。
+    static bool loggedAttachResult[8][static_cast<size_t>(
+        EnemyAnimation::Count)] = {};
+    const size_t typeIndex = static_cast<size_t>(type_);
+    const size_t animationIndex = static_cast<size_t>(animation);
+    const bool shouldLogAttach = typeIndex < 8 &&
+                                 !loggedAttachResult[typeIndex][animationIndex];
+    if (shouldLogAttach) {
+        loggedAttachResult[typeIndex][animationIndex] = true;
+    }
     if (clip.modelHandle == -1 || modelHandle_ == -1 ||
         !clip.boneMatch.isUsable) {
+        if (shouldLogAttach) {
+            DebugLog::Write(
+                "Enemy: アニメーションアタッチ不可 type=%s slot=%s "
+                "path=%s usable=%s poseChecked=%s poseValid=%s "
+                "scaleCorrection=%.4f attachedIndex=-1 reason=%s\n",
+                EnemyTypeLogName(type_), EnemyAnimationLogName(animation),
+                clip.path.c_str(),
+                clip.boneMatch.isUsable ? "YES" : "NO",
+                clip.boneMatch.isPoseChecked ? "YES" : "NO",
+                clip.boneMatch.isPoseValid ? "YES" : "NO",
+                clip.boneMatch.animationScaleCorrection,
+                clip.modelHandle == -1
+                    ? "アニメーションモデル無し"
+                    : modelHandle_ == -1 ? "本体モデル無し"
+                                         : "ボーン照合・姿勢検証で無効");
+        }
         // ボーン名が合わない場合はアタッチせず静止ポーズで表示する。
         return;
     }
 
     attachedAnimationIndex_ =
         MV1AttachAnim(modelHandle_, 0, clip.modelHandle, TRUE);
-    // 敵は複数いるため、アタッチ成否は種別ごとに1回だけ記録する。
-    static bool loggedAttachResult[static_cast<size_t>(
-        EnemyAnimation::Count)] = {};
-    const size_t animationIndex = static_cast<size_t>(animation);
-    if (!loggedAttachResult[animationIndex]) {
-        loggedAttachResult[animationIndex] = true;
+    if (shouldLogAttach) {
         DebugLog::Write(
-            "Enemy: アニメーションアタッチ%s path=%s\n",
+            "Enemy: アニメーションアタッチ%s type=%s slot=%s path=%s "
+            "usable=%s poseChecked=%s poseValid=%s "
+            "scaleCorrection=%.4f attachedIndex=%d\n",
             attachedAnimationIndex_ != -1 ? "成功" : "失敗",
-            clip.path.c_str());
+            EnemyTypeLogName(type_), EnemyAnimationLogName(animation),
+            clip.path.c_str(), clip.boneMatch.isUsable ? "YES" : "NO",
+            clip.boneMatch.isPoseChecked ? "YES" : "NO",
+            clip.boneMatch.isPoseValid ? "YES" : "NO",
+            clip.boneMatch.animationScaleCorrection,
+            attachedAnimationIndex_);
     }
     if (attachedAnimationIndex_ == -1) {
         // 骨名が合わない場合は別モデルへ差し替えず、本体モデルの

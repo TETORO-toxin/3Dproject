@@ -591,7 +591,13 @@ bool ValidateAnimationPose(int baseModelHandle,
     }
     // 装着で骨が実際に拡大した倍率。見た目の身長はメッシュ範囲に
     // 最終描画倍率とこの拡大分を掛けたものになる。
+    // 開始時刻が静止ポーズと同一のクリップでは開始側の比が1になり、
+    // 見た目の身長を過小に見積もるため、大きい方を拡大倍率とする。
     match.attachedBoneExpansion = checks.front().rawSpreadRatio;
+    for (const CheckMeasurement& check : checks) {
+        match.attachedBoneExpansion =
+            std::max(match.attachedBoneExpansion, check.rawSpreadRatio);
+    }
     match.isExpansionMeasured =
         std::isfinite(match.attachedBoneExpansion) &&
         match.attachedBoneExpansion > 0.0f;
@@ -629,8 +635,37 @@ bool ValidateAnimationPose(int baseModelHandle,
                frameScaleRatio >= 0.2f && frameScaleRatio <= 5.0f &&
                std::isfinite(hipsOffsetRate) && hipsOffsetRate <= 1.5f;
     };
-    const auto isAllValidWith = [&checks, &isValidWith](float correction) {
+    match.rawSpreadRatioAtStart = checks.front().rawSpreadRatio;
+    match.rawFrameScaleRatioAtStart = checks.front().rawFrameScaleRatio;
+    match.rawSpreadRatioAtMiddle = checks.back().rawSpreadRatio;
+    match.rawFrameScaleRatioAtMiddle = checks.back().rawFrameScaleRatio;
+    // 開始時刻の姿勢が静止ポーズとほぼ同一（バインドポーズから
+    // 始まるクリップ）で、中間時刻だけ骨が拡大するクリップがある。
+    // その場合、開始側は補正なしで正常・中間側は補正ありで正常と
+    // なり、両時刻に同じ補正を要求するとどちらでも異常判定して
+    // アタッチ自体を止めてしまう。静止ポーズと同一の時刻は補正
+    // 要否の判定から外し、実際に姿勢が付いた時刻で決める。
+    const auto isIdentityCheck = [&rest](const CheckMeasurement& check) {
+        const float hipsOffsetRate =
+            VSize(VSub(check.attached.hipsPosition, rest.hipsPosition)) /
+            rest.boneSpread;
+        return check.rawSpreadRatio >= 0.8f &&
+               check.rawSpreadRatio <= 1.25f &&
+               check.rawFrameScaleRatio >= 0.8f &&
+               check.rawFrameScaleRatio <= 1.25f &&
+               std::isfinite(hipsOffsetRate) && hipsOffsetRate <= 0.05f;
+    };
+    const bool hasIdentityCheck =
+        checks.size() > 1 &&
+        (isIdentityCheck(checks.front()) || isIdentityCheck(checks.back()));
+    const bool hasNonIdentityCheck =
+        !isIdentityCheck(checks.front()) || !isIdentityCheck(checks.back());
+    const auto isDecisiveValidWith = [&](float correction) {
         for (const CheckMeasurement& check : checks) {
+            if (hasIdentityCheck && hasNonIdentityCheck &&
+                isIdentityCheck(check)) {
+                continue;
+            }
             if (!isValidWith(check, correction)) {
                 return false;
             }
@@ -638,8 +673,8 @@ bool ValidateAnimationPose(int baseModelHandle,
         return true;
     };
     float chosenCorrection = skeletonCorrection;
-    bool isValid = isAllValidWith(skeletonCorrection);
-    if (!isValid && isAllValidWith(1.0f)) {
+    bool isValid = isDecisiveValidWith(skeletonCorrection);
+    if (!isValid && isDecisiveValidWith(1.0f)) {
         // 装着しても拡大していないクリップ。単位補正は不要であり、
         // 掛けると極小化して見えなくなるため外す。
         chosenCorrection = 1.0f;

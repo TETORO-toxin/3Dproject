@@ -57,6 +57,14 @@ struct AnimationBoneMatch {
     ///          この実測値で決める。見た目の身長計算にも使う。
     float attachedBoneExpansion = 1.0f;
     bool isExpansionMeasured = false; ///< 拡大倍率を実測できたか。
+    /// @brief 検証した各時刻の補正なし広がり比（開始・中間）。
+    /// @details 開始時刻だけ静止ポーズと同一で中間時刻に拡大する
+    ///          クリップでは、開始側の値だけで補正要否を決めると
+    ///          誤判定する。debug_log.txtで両時刻を追えるよう残す。
+    float rawSpreadRatioAtStart = 1.0f;
+    float rawSpreadRatioAtMiddle = 1.0f;
+    float rawFrameScaleRatioAtStart = 1.0f;
+    float rawFrameScaleRatioAtMiddle = 1.0f;
 };
 
 /// @brief ボーン名を照合し、腰の高さ比を求める。
