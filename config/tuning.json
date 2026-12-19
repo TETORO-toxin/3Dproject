@@ -3737,9 +3737,9 @@
         }
       },
       "shooter": {
-        "scale": 0.025,
+        "scale": 0.002,
         "offset": {
-          "x": 0.0,
+          "x": 0.3,
           "y": 0.0,
           "z": 0.0
         },
@@ -3754,14 +3754,14 @@
         "modelSourcePath": "assets/models/imported/Warzombie F Pedroso/Warzombie F Pedroso.fbx",
         "texturePaths": [],
         "yawOffsetDegrees": 0.0,
-        "pitchOffsetDegrees": 0.0,
-        "rollOffsetDegrees": 0.0,
+        "pitchOffsetDegrees": -90.0,
+        "rollOffsetDegrees": 1.0,
         "modelBrightness": 0.8,
         "deathGroundOffset": 0.0,
         "attackHitTimingRate": 0.4,
         "attackTrailEnabled": true,
         "attackTrailHasWeapon": false,
-        "attackTrailHand": "right",
+        "attackTrailHand": "auto",
         "attackTrailReachMeters": 0.35,
         "attackTrailWidthScale": 1.0,
         "attackTrailLifetimeSeconds": 0.22,
@@ -3773,34 +3773,34 @@
         },
         "animations": {
           "idle": {
-            "path": "",
-            "durationSeconds": 0.0,
-            "sourcePath": ""
+            "path": "assets/models/imported/enemy_shooter_animations/Zombie_Idle_idle.mv1",
+            "durationSeconds": 4.0,
+            "sourcePath": "assets/models/imported/enemy_shooter_animations/Zombie_Idle_mixamo.fbx"
           },
           "move": {
-            "path": "",
-            "durationSeconds": 0.0,
-            "sourcePath": ""
+            "path": "assets/models/imported/enemy_shooter_animations/Rifle_Run_move.mv1",
+            "durationSeconds": 0.733,
+            "sourcePath": "assets/models/imported/enemy_shooter_animations/Rifle_Run_mixamo.fbx"
           },
           "attack": {
-            "path": "",
-            "durationSeconds": 0.0,
-            "sourcePath": ""
+            "path": "assets/models/imported/enemy_shooter_animations/Firing_Rifle_attack.mv1",
+            "durationSeconds": 1.167,
+            "sourcePath": "assets/models/imported/enemy_shooter_animations/Firing_Rifle_mixamo.fbx"
           },
           "hit": {
-            "path": "",
-            "durationSeconds": 0.0,
-            "sourcePath": ""
+            "path": "assets/models/imported/enemy_shooter_animations/Hit_Reaction_hit.mv1",
+            "durationSeconds": 2.3,
+            "sourcePath": "assets/models/imported/enemy_shooter_animations/Hit_Reaction_mixamo.fbx"
           },
           "down": {
-            "path": "",
-            "durationSeconds": 0.0,
-            "sourcePath": ""
+            "path": "assets/models/imported/enemy_shooter_animations/Knocked_Down_down.mv1",
+            "durationSeconds": 1.8,
+            "sourcePath": "assets/models/imported/enemy_shooter_animations/Knocked_Down_mixamo.fbx"
           },
           "death": {
-            "path": "",
-            "durationSeconds": 0.0,
-            "sourcePath": ""
+            "path": "assets/models/imported/enemy_shooter_animations/Zombie_Dying_death.mv1",
+            "durationSeconds": 3.333,
+            "sourcePath": "assets/models/imported/enemy_shooter_animations/Zombie_Dying_mixamo.fbx"
           }
         },
         "springBones": {
