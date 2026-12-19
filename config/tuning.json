@@ -4190,9 +4190,12 @@
     "shardJustDamageScale": 1.8,
     "shardRadius": 2.6,
     "shardDelaySeconds": 0.09,
+    "placedHoldSeconds": 0.35,
+    "placedForwardDistance": 2.6,
     "placedLifetimeSeconds": 12.0,
     "placedExplosionRadius": 3.2,
     "placedExplosionDamage": 45.0,
+    "weakMarkThrowSpeed": 26.0,
     "weakMarkDurationSeconds": 6.0,
     "weakMarkCriticalScale": 2.0,
     "bulletReflectRadius": 0.9

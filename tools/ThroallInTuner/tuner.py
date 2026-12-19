@@ -487,9 +487,12 @@ def default_config():
             "shardJustDamageScale": 1.8,
             "shardRadius": 2.6,
             "shardDelaySeconds": 0.09,
+            "placedHoldSeconds": 0.35,
+            "placedForwardDistance": 2.6,
             "placedLifetimeSeconds": 12.0,
             "placedExplosionRadius": 3.2,
             "placedExplosionDamage": 45.0,
+            "weakMarkThrowSpeed": 26.0,
             "weakMarkDurationSeconds": 6.0,
             "weakMarkCriticalScale": 2.0,
             "bulletReflectRadius": 0.9,
@@ -3453,17 +3456,25 @@ class TunerApp:
                          ("coin", "shardRadius"), 0, 10, 0.1)
         self._number_row(body, "砕ける間隔（秒）",
                          ("coin", "shardDelaySeconds"), 0, 1, 0.01)
-        self._note(body, "置きコイン: 地面に落ちたコインはその場に残り、"
-                         "撃つと範囲起爆します。")
+        self._note(body, "置きコイン: コイン投げ（L1／F）長押しで足元前方へ"
+                         "置き、撃つと範囲起爆します。空中コインが地面に"
+                         "落ちた場合も置きコインになります。")
+        self._number_row(body, "長押しで置くまでの秒数",
+                         ("coin", "placedHoldSeconds"), 0.1, 2, 0.05)
+        self._number_row(body, "置く位置の前方距離（m）",
+                         ("coin", "placedForwardDistance"), 0.5, 8, 0.1)
         self._number_row(body, "置きコインが残る秒数",
                          ("coin", "placedLifetimeSeconds"), 0, 60, 0.5)
         self._number_row(body, "起爆の半径（m）",
                          ("coin", "placedExplosionRadius"), 0, 12, 0.1)
         self._number_row(body, "起爆の威力",
                          ("coin", "placedExplosionDamage"), 0, 500, 1)
-        self._note(body, "弱点マーク: コインを直接当てた敵への銃撃が"
-                         "クリティカルになります。飛行中コインに敵弾が"
-                         "当たると跳ね返します。")
+        self._note(body, "弱点マーク: 構え（L2／右クリック）ながら"
+                         "コイン投げ（L1／F）で照準方向へ真っ直ぐ投げ、"
+                         "直接当てた敵への銃撃がクリティカルになります。"
+                         "飛行中コインに敵弾が当たると跳ね返します。")
+        self._number_row(body, "弱点狙い投げの初速（m/s）",
+                         ("coin", "weakMarkThrowSpeed"), 5, 60, 1)
         self._number_row(body, "弱点マークの持続秒数",
                          ("coin", "weakMarkDurationSeconds"), 0, 30, 0.5)
         self._number_row(body, "弱点マーク中の銃撃倍率",

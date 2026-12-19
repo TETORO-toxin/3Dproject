@@ -318,6 +318,118 @@ void SceneManager::Initialize(bool isTuningPreview, bool isAnimationPreview)
     }
 }
 
+
+namespace {
+
+/// @brief 出現位置を歩行可能な場所へ寄せる。
+/// @details 希望位置が建築物・遮蔽物の中なら、周囲の候補から
+///          塞がれておらず、基準高さに近く、希望位置に近い場所を選ぶ。
+///          中央基壇の反応炉やフィンの中へ湧く事故を防ぐ。
+VECTOR FindWalkableSpawnPosition(
+    const VECTOR& desired, float margin, float referenceGroundHeight,
+    const std::vector<VECTOR>* avoidPositions = nullptr,
+    const VECTOR* viewOrigin = nullptr,
+    const VECTOR* viewForward = nullptr)
+{
+    const float limit = Arena::kHalfSize - 2.0f;
+    const auto evaluate = [&](float x, float z, float& score) {
+        x = std::clamp(x, -limit, limit);
+        z = std::clamp(z, -limit, limit);
+        if (Arena::IsPositionBlocked(x, z, margin)) {
+            return false;
+        }
+        if (viewOrigin != nullptr && viewForward != nullptr) {
+            // 建築物の裏側へ回り込まないよう、視点の前方に残す。
+            const float ahead = (x - viewOrigin->x) * viewForward->x +
+                                (z - viewOrigin->z) * viewForward->z;
+            if (ahead < 5.0f) {
+                return false;
+            }
+            // 建築物の裏側に隠れないよう、視点から見える場所だけにする。
+            const VECTOR eye =
+                VGet(viewOrigin->x, viewOrigin->y + 1.6f, viewOrigin->z);
+            const VECTOR target =
+                VGet(x, Arena::GroundHeight(x, z) + 1.2f, z);
+            const VECTOR toTarget = VSub(target, eye);
+            const float targetDistance = VSize(toTarget);
+            if (targetDistance > 0.001f) {
+                const float obstacleDistance = Arena::RaycastDistance(
+                    eye, VScale(toTarget, 1.0f / targetDistance),
+                    targetDistance);
+                if (obstacleDistance >= 0.0f &&
+                    obstacleDistance < targetDistance - 0.5f) {
+                    return false;
+                }
+            }
+        }
+        if (avoidPositions != nullptr) {
+            for (const VECTOR& avoid : *avoidPositions) {
+                const float avoidX = x - avoid.x;
+                const float avoidZ = z - avoid.z;
+                if (avoidX * avoidX + avoidZ * avoidZ < 3.0f * 3.0f) {
+                    return false;
+                }
+            }
+        }
+        const float groundHeight = Arena::GroundHeight(x, z);
+        const float deltaX = x - desired.x;
+        const float deltaZ = z - desired.z;
+        // 希望位置からの距離を主、足場の高さの差を従として比べる。
+        score = std::sqrt(deltaX * deltaX + deltaZ * deltaZ) +
+                std::abs(groundHeight - referenceGroundHeight) * 2.0f;
+        return true;
+    };
+    float bestScore = 1.0e9f;
+    VECTOR best = desired;
+    bool isFound = false;
+    const float radii[] = {0.0f, 1.5f, 3.0f, 4.5f, 6.0f, 8.0f, 11.0f};
+    for (float radius : radii) {
+        const int angleCount = radius <= 0.0f ? 1 : 16;
+        for (int i = 0; i < angleCount; ++i) {
+            const float angle =
+                static_cast<float>(i) / static_cast<float>(angleCount) *
+                DX_PI_F * 2.0f;
+            const float x = desired.x + std::cos(angle) * radius;
+            const float z = desired.z + std::sin(angle) * radius;
+            float score = 0.0f;
+            if (!evaluate(x, z, score)) {
+                continue;
+            }
+            if (score < bestScore) {
+                bestScore = score;
+                best = VGet(std::clamp(x, -limit, limit), 0.0f,
+                            std::clamp(z, -limit, limit));
+                isFound = true;
+            }
+        }
+        if (isFound && radius >= 3.0f) {
+            break;
+        }
+    }
+    if (!isFound) {
+        // 候補が全滅したら南搬入口の開けた場所へ倒す。
+        best = VGet(0.0f, 0.0f, -20.0f);
+    }
+    best.y = Arena::GroundHeight(best.x, best.z);
+    return best;
+}
+
+/// @brief 敵の大きさに応じた出現位置の余白。
+float SpawnMarginForType(EnemyType type)
+{
+    switch (type) {
+    case EnemyType::Heavy:
+    case EnemyType::Boss:
+        return 1.5f;
+    case EnemyType::Shield:
+        return 1.0f;
+    default:
+        return 0.8f;
+    }
+}
+
+} // namespace
+
 void SceneManager::SpawnWave(int wave, bool playStartSound)
 {
     lockOnTarget_ = nullptr;
@@ -398,9 +510,24 @@ void SceneManager::SpawnWave(int wave, bool playStartSound)
 
     enemies_.reserve(composition.size());
     for (size_t i = 0; i < composition.size(); ++i) {
-        auto enemy = std::make_unique<Enemy>(
-            assetManager_, spawnPoints[order[i % order.size()]], composition[i],
-            tuningConfig_);
+        // 同じ出現地点へ重なって湧かないよう、周回ごとに少しずらし、
+        // 建築物の中なら歩行可能な場所へ寄せる。
+        const size_t lap = i / order.size();
+        VECTOR desired = spawnPoints[order[i % order.size()]];
+        if (lap > 0) {
+            const float angle = static_cast<float>(lap) * 2.4f;
+            desired.x += std::cos(angle) * 1.8f * static_cast<float>(lap);
+            desired.z += std::sin(angle) * 1.8f * static_cast<float>(lap);
+        }
+        std::vector<VECTOR> spawnedPositions;
+        for (const std::unique_ptr<Enemy>& spawned : enemies_) {
+            spawnedPositions.push_back(spawned->GetPosition());
+        }
+        const VECTOR spawnPosition = FindWalkableSpawnPosition(
+            desired, SpawnMarginForType(composition[i]), desired.y,
+            &spawnedPositions);
+        auto enemy = std::make_unique<Enemy>(assetManager_, spawnPosition,
+                                             composition[i], tuningConfig_);
         enemy->SetNavMesh(&navMesh_);
         enemies_.push_back(std::move(enemy));
     }
@@ -1495,7 +1622,7 @@ void SceneManager::SpawnTutorialEnemy(int enemyTypeIndex, float lateralOffset)
     const float limit = Arena::kHalfSize - 3.0f;
     // 実戦で複数体を並べられるよう、正面方向と直交する横ずれを受ける。
     const VECTOR side = VGet(forward.z, 0.0f, -forward.x);
-    VECTOR spawnPosition = VGet(
+    const VECTOR desiredPosition = VGet(
         std::clamp(playerPosition.x + forward.x * 14.0f +
                        side.x * lateralOffset,
                    -limit, limit),
@@ -1503,7 +1630,15 @@ void SceneManager::SpawnTutorialEnemy(int enemyTypeIndex, float lateralOffset)
         std::clamp(playerPosition.z + forward.z * 14.0f +
                        side.z * lateralOffset,
                    -limit, limit));
-    spawnPosition.y = Arena::GroundHeight(spawnPosition.x, spawnPosition.z);
+    // 正面14m先は中央基壇・反応炉に重なることがあるため、
+    // 建築物の中へ湧かないよう歩行可能な場所へ寄せる。
+    std::vector<VECTOR> existingPositions;
+    for (const std::unique_ptr<Enemy>& existing : enemies_) {
+        existingPositions.push_back(existing->GetPosition());
+    }
+    const VECTOR spawnPosition = FindWalkableSpawnPosition(
+        desiredPosition, SpawnMarginForType(type), playerPosition.y,
+        &existingPositions, &playerPosition, &forward);
     auto enemy = std::make_unique<Enemy>(assetManager_, spawnPosition, type,
                                          tuningConfig_);
     enemy->SetNavMesh(&navMesh_);
@@ -1801,8 +1936,8 @@ void SceneManager::DrawTutorialGuide() const
             line = "盾はコインで崩そう";
         } else {
             static const char* kCoinHints[] = {
-                "地面のコインは撃つと起爆",
-                "コインを当てると弱点になる",
+                "L1長押しで置きコイン、撃つと起爆",
+                "構えてL1で弱点マーク",
                 "敵の弾はコインで跳ね返せる",
             };
             const int hintIndex =
@@ -4076,7 +4211,7 @@ void SceneManager::DrawBattleHud() const
                      (kControlHintSeconds - battleTimeSeconds_) / 1.5f),
             0.0f, 1.0f);
         const int alpha = static_cast<int>(225.0f * fadeRate);
-        const int panelWidth = layout.Scale(680.0f);
+        const int panelWidth = layout.Scale(780.0f);
         const int panelHeight = layout.Scale(56.0f);
         const int panelX = centerX - panelWidth / 2;
         const int panelY = layout.screenHeight - margin - panelHeight;
@@ -4085,11 +4220,11 @@ void SceneManager::DrawBattleHud() const
                                  layout.Scale(12.0f), UiDraw::ColorPanel(),
                                  alpha * 2 / 3, UiDraw::ColorCyanDim(), alpha);
         UiDraw::DrawText(centerX, panelY + layout.Scale(8.0f),
-                         "L1連打でコイン投げ ＞ L2長押しでスロー ＞ 頂点でR2射撃：ジャスト連鎖",
+                         "L1連打：空中コイン ＞ L2長押しでスロー ＞ 頂点でR2射撃：ジャスト連鎖",
                          UiDraw::ColorGold(), UiDraw::FontRole::Caption, scale,
                          alpha, UiDraw::TextAlign::Center);
         UiDraw::DrawText(centerX, panelY + layout.Scale(30.0f),
-                         "R1：コインリロード（ゾーンで止める）　盾持ちはコインのみ　ボスは溜め中にジャスト",
+                         "L1長押し：置きコイン（撃つと起爆）　構えてL1：弱点マーク　R1：コインリロード",
                          UiDraw::ColorMuted(), UiDraw::FontRole::Caption, scale,
                          alpha, UiDraw::TextAlign::Center);
         }

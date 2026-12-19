@@ -1097,6 +1097,12 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.coin.shardDelaySeconds = ReadNumber(
         coin, "shardDelaySeconds", values.coin.shardDelaySeconds, 0.0f,
         1.0f);
+    values.coin.placedHoldSeconds = ReadNumber(
+        coin, "placedHoldSeconds", values.coin.placedHoldSeconds, 0.1f,
+        2.0f);
+    values.coin.placedForwardDistance = ReadNumber(
+        coin, "placedForwardDistance", values.coin.placedForwardDistance,
+        0.5f, 8.0f);
     values.coin.placedLifetimeSeconds = ReadNumber(
         coin, "placedLifetimeSeconds", values.coin.placedLifetimeSeconds,
         0.0f, 60.0f);
@@ -1106,6 +1112,9 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.coin.placedExplosionDamage = ReadNumber(
         coin, "placedExplosionDamage", values.coin.placedExplosionDamage,
         0.0f, 500.0f);
+    values.coin.weakMarkThrowSpeed = ReadNumber(
+        coin, "weakMarkThrowSpeed", values.coin.weakMarkThrowSpeed, 5.0f,
+        60.0f);
     values.coin.weakMarkDurationSeconds = ReadNumber(
         coin, "weakMarkDurationSeconds",
         values.coin.weakMarkDurationSeconds, 0.0f, 30.0f);

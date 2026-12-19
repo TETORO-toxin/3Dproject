@@ -395,6 +395,9 @@ private:
         bool isAlive = false;
         /// @brief 地面に落ちて置きコインになっているか。撃つと起爆する。
         bool isPlaced = false;
+        /// @brief 構えながら投げた弱点狙いのコインか。
+        /// @details 空中コイン（跳弾用）と違い、スローや連鎖の対象にしない。
+        bool isWeakMarkThrow = false;
         float placedTimer = 0.0f; ///< 置きコインの残り秒数。
         int throwOrder = 0; ///< まとめて投げたときの順番（連鎖の順序）。
         VECTOR position = VGet(0.0f, 0.0f, 0.0f);
@@ -484,6 +487,12 @@ private:
     void ClearCoins();
     /// @brief 連打で数えた枚数をまとめて投げる。
     void ThrowCoins(int count);
+    /// @brief 長押しで足元前方へ置きコインを1枚置く。
+    void PlaceCoin();
+    /// @brief 構えながら照準方向へ弱点狙いのコインを1枚投げる。
+    void ThrowWeakMarkCoin();
+    /// @brief 空きコイン枠を1つ確保する。埋まっていれば古い置きコインを空ける。
+    Coin* AcquireCoinSlot();
     /// @brief コイン専用アクティブリロードを開始／判定する。
     void ToggleCoinReload();
     /// @brief アクティブリロードを終了し、成否に応じてストックを回復する。
@@ -616,6 +625,7 @@ private:
     int pendingCoinThrowCount_ = 0;   ///< 連打受付中の予定枚数。
     int nextCoinThrowOrder_ = 0;      ///< 連鎖順序を決める通し番号。
     float pendingCoinThrowTimer_ = 0.0f; ///< 受付終了までの残り秒。
+    float coinThrowHoldSeconds_ = 0.0f;  ///< コイン投げを押し続けている秒数。
     bool isCoinReloadActive_ = false;
     float coinReloadBarPosition_ = 0.0f; ///< 往復バーの位置（0.0〜1.0）。
     float coinReloadBarDirection_ = 1.0f;
