@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 #include "ModelBounds.h"
 
@@ -97,26 +98,186 @@ MATRIX FrameModelSpaceMatrix(int modelHandle, int frameIndex)
     return matrix;
 }
 
-/// @brief 行列の基底ベクトルの平均長（スケール成分）を取り出す。
-float MatrixBasisScale(const MATRIX& matrix)
+/// @brief 骨区間の測定に使う関節の候補名。
+/// @details 本体とアニメーションの両方に同じ名前がある関節だけを
+///          使う。腰が原点付近にあるモデルでも、骨の長さそのもの
+///          から大きさを測れるため、腰までの距離だけで測るより
+///          異常値になりにくい。
+struct JointCandidates {
+    const char* names[5];
+};
+
+constexpr JointCandidates kJointCandidates[] = {
+    {{"mixamorig:Hips", "Hips", "J_Bip_C_Hips", "Pelvis", "腰"}},
+    {{"mixamorig:Spine", "Spine", "J_Bip_C_Spine", "上半身", nullptr}},
+    {{"mixamorig:Spine1", "Spine1", "Chest", "J_Bip_C_Chest", "上半身2"}},
+    {{"mixamorig:Neck", "Neck", "J_Bip_C_Neck", "首", nullptr}},
+    {{"mixamorig:Head", "Head", "J_Bip_C_Head", "頭", nullptr}},
+    {{"mixamorig:LeftShoulder", "LeftShoulder", "J_Bip_L_Shoulder",
+      "左肩", nullptr}},
+    {{"mixamorig:LeftArm", "LeftArm", "LeftUpperArm", "J_Bip_L_UpperArm",
+      "左腕"}},
+    {{"mixamorig:LeftForeArm", "LeftForeArm", "LeftLowerArm",
+      "J_Bip_L_LowerArm", "左ひじ"}},
+    {{"mixamorig:LeftHand", "LeftHand", "J_Bip_L_Hand", "左手首", nullptr}},
+    {{"mixamorig:RightShoulder", "RightShoulder", "J_Bip_R_Shoulder",
+      "右肩", nullptr}},
+    {{"mixamorig:RightArm", "RightArm", "RightUpperArm",
+      "J_Bip_R_UpperArm", "右腕"}},
+    {{"mixamorig:RightForeArm", "RightForeArm", "RightLowerArm",
+      "J_Bip_R_LowerArm", "右ひじ"}},
+    {{"mixamorig:RightHand", "RightHand", "J_Bip_R_Hand", "右手首",
+      nullptr}},
+    {{"mixamorig:LeftUpLeg", "LeftUpLeg", "LeftUpperLeg", "LeftThigh",
+      "J_Bip_L_UpperLeg"}},
+    {{"mixamorig:LeftLeg", "LeftLeg", "LeftLowerLeg", "LeftShin",
+      "J_Bip_L_LowerLeg"}},
+    {{"mixamorig:LeftFoot", "LeftFoot", "J_Bip_L_Foot", "左足首", nullptr}},
+    {{"mixamorig:RightUpLeg", "RightUpLeg", "RightUpperLeg", "RightThigh",
+      "J_Bip_R_UpperLeg"}},
+    {{"mixamorig:RightLeg", "RightLeg", "RightLowerLeg", "RightShin",
+      "J_Bip_R_LowerLeg"}},
+    {{"mixamorig:RightFoot", "RightFoot", "J_Bip_R_Foot", "右足首",
+      nullptr}},
+};
+
+/// @brief 骨区間（関節の組）。添字は kJointCandidates に対応する。
+constexpr int kJointPairs[][2] = {
+    {0, 1},  {1, 2},  {2, 3},  {3, 4},   // 腰から頭
+    {2, 5},  {5, 6},  {6, 7},  {7, 8},   // 左腕
+    {2, 9},  {9, 10}, {10, 11}, {11, 12}, // 右腕
+    {0, 13}, {13, 14}, {14, 15},         // 左脚
+    {0, 16}, {16, 17}, {17, 18},         // 右脚
+};
+
+/// @brief 両モデルに同名で存在する関節のモデル空間位置を求める。
+bool FindJointPositions(int baseModelHandle, int animationModelHandle,
+                        const JointCandidates& candidates,
+                        VECTOR& basePosition, VECTOR& animationPosition)
 {
-    const float lengthX = std::sqrt(matrix.m[0][0] * matrix.m[0][0] +
-                                    matrix.m[0][1] * matrix.m[0][1] +
-                                    matrix.m[0][2] * matrix.m[0][2]);
-    const float lengthY = std::sqrt(matrix.m[1][0] * matrix.m[1][0] +
-                                    matrix.m[1][1] * matrix.m[1][1] +
-                                    matrix.m[1][2] * matrix.m[1][2]);
-    const float lengthZ = std::sqrt(matrix.m[2][0] * matrix.m[2][0] +
-                                    matrix.m[2][1] * matrix.m[2][1] +
-                                    matrix.m[2][2] * matrix.m[2][2]);
-    return (lengthX + lengthY + lengthZ) / 3.0f;
+    for (const char* name : candidates.names) {
+        if (name == nullptr) {
+            continue;
+        }
+        const int baseFrame = MV1SearchFrame(baseModelHandle, name);
+        const int animationFrame =
+            MV1SearchFrame(animationModelHandle, name);
+        if (baseFrame == -1 || animationFrame == -1) {
+            continue;
+        }
+        const MATRIX baseMatrix =
+            FrameModelSpaceMatrix(baseModelHandle, baseFrame);
+        const MATRIX animationMatrix =
+            FrameModelSpaceMatrix(animationModelHandle, animationFrame);
+        basePosition =
+            VGet(baseMatrix.m[3][0], baseMatrix.m[3][1], baseMatrix.m[3][2]);
+        animationPosition = VGet(animationMatrix.m[3][0],
+                                 animationMatrix.m[3][1],
+                                 animationMatrix.m[3][2]);
+        return std::isfinite(basePosition.x) &&
+               std::isfinite(basePosition.y) &&
+               std::isfinite(basePosition.z) &&
+               std::isfinite(animationPosition.x) &&
+               std::isfinite(animationPosition.y) &&
+               std::isfinite(animationPosition.z);
+    }
+    return false;
 }
 
-/// @brief スケルトンの大きさの目安を求める。
-/// @details 原点から腰までの距離は、骨の長さの単位とルート
-///          フレームのスケールの両方を含む。横倒しモデルでも
-///          距離そのものは変わらない。腰が原点付近にあるモデル
-///          では基底スケールへ落とす。
+float MedianOf(std::vector<float> values)
+{
+    if (values.empty()) {
+        return 0.0f;
+    }
+    std::sort(values.begin(), values.end());
+    const size_t middle = values.size() / 2;
+    if (values.size() % 2 == 1) {
+        return values[middle];
+    }
+    return (values[middle - 1] + values[middle]) * 0.5f;
+}
+
+/// @brief 骨区間の長さからスケルトンの大きさ比を測る。
+/// @details 区間ごとの比の中央値を使うため、1つの骨だけ単位や
+///          位置が異常でも全体へ波及しない。中央値から2倍以上
+///          離れた区間は測定から外し、残りが半数未満なら測定
+///          できなかったものとして補正しない（極小化・巨大化で
+///          見えなくなるより、従来表示のままにする）。
+/// @return 測定できた区間数。0なら測定できていない。
+int MeasureSkeletonSizeRatio(int baseModelHandle,
+                             int animationModelHandle,
+                             float& baseSkeletonSize,
+                             float& animationSkeletonSize, float& ratio)
+{
+    constexpr int kJointCount =
+        static_cast<int>(sizeof(kJointCandidates) /
+                         sizeof(kJointCandidates[0]));
+    VECTOR basePositions[kJointCount]{};
+    VECTOR animationPositions[kJointCount]{};
+    bool jointFound[kJointCount]{};
+    for (int i = 0; i < kJointCount; ++i) {
+        jointFound[i] = FindJointPositions(baseModelHandle,
+                                           animationModelHandle,
+                                           kJointCandidates[i],
+                                           basePositions[i],
+                                           animationPositions[i]);
+    }
+    std::vector<float> baseLengths;
+    std::vector<float> animationLengths;
+    std::vector<float> ratios;
+    for (const auto& pair : kJointPairs) {
+        if (!jointFound[pair[0]] || !jointFound[pair[1]]) {
+            continue;
+        }
+        const float baseLength =
+            VSize(VSub(basePositions[pair[0]], basePositions[pair[1]]));
+        const float animationLength = VSize(
+            VSub(animationPositions[pair[0]], animationPositions[pair[1]]));
+        // 長さがほぼ0の区間（関節が重なっている等）は比が暴れる
+        // ため使わない。
+        if (!std::isfinite(baseLength) ||
+            !std::isfinite(animationLength) || baseLength < 0.001f ||
+            animationLength < 0.001f) {
+            continue;
+        }
+        const float segmentRatio = baseLength / animationLength;
+        if (!std::isfinite(segmentRatio) || segmentRatio < 0.0001f ||
+            segmentRatio > 10000.0f) {
+            continue;
+        }
+        baseLengths.push_back(baseLength);
+        animationLengths.push_back(animationLength);
+        ratios.push_back(segmentRatio);
+    }
+    if (ratios.size() < 2) {
+        return 0;
+    }
+    const float medianRatio = MedianOf(ratios);
+    std::vector<float> consistentBase;
+    std::vector<float> consistentAnimation;
+    std::vector<float> consistentRatios;
+    for (size_t i = 0; i < ratios.size(); ++i) {
+        if (ratios[i] >= medianRatio * 0.5f &&
+            ratios[i] <= medianRatio * 2.0f) {
+            consistentBase.push_back(baseLengths[i]);
+            consistentAnimation.push_back(animationLengths[i]);
+            consistentRatios.push_back(ratios[i]);
+        }
+    }
+    if (consistentRatios.size() < 2 ||
+        consistentRatios.size() * 2 < ratios.size()) {
+        return 0;
+    }
+    baseSkeletonSize = MedianOf(consistentBase);
+    animationSkeletonSize = MedianOf(consistentAnimation);
+    ratio = MedianOf(consistentRatios);
+    return static_cast<int>(consistentRatios.size());
+}
+
+/// @brief 原点から腰までの距離で大きさの目安を求める（予備測定）。
+/// @details 骨区間が測れないモデル向け。腰が原点付近にある場合は
+///          距離が異常に小さくなり補正が暴れるため、十分な距離が
+///          ある場合だけ使う。
 float SkeletonSizeEstimate(int modelHandle, int hipsFrameIndex)
 {
     const MATRIX matrix =
@@ -124,11 +285,10 @@ float SkeletonSizeEstimate(int modelHandle, int hipsFrameIndex)
     const VECTOR translation =
         VGet(matrix.m[3][0], matrix.m[3][1], matrix.m[3][2]);
     const float distance = VSize(translation);
-    if (std::isfinite(distance) && distance > 0.001f) {
+    if (std::isfinite(distance) && distance > 0.05f) {
         return distance;
     }
-    const float basisScale = MatrixBasisScale(matrix);
-    return std::isfinite(basisScale) ? basisScale : 0.0f;
+    return 0.0f;
 }
 
 /// @brief 補正量の上限（m）。異常な値でモデルが飛ばないようにする。
@@ -173,8 +333,8 @@ AnimationBoneMatch EvaluateAnimationBoneMatch(int baseModelHandle,
     const int animationHipsFrameIndex =
         FindHipsFrame(animationModelHandle, animationHipsRestPosition);
     if (match.baseHipsFrameIndex != -1 && animationHipsFrameIndex != -1 &&
-        std::abs(animationHipsRestPosition.y) > 0.001f &&
-        std::abs(match.baseHipsRestPosition.y) > 0.001f) {
+        std::abs(animationHipsRestPosition.y) > 0.01f &&
+        std::abs(match.baseHipsRestPosition.y) > 0.01f) {
         match.hipsHeightRatio = std::clamp(
             match.baseHipsRestPosition.y / animationHipsRestPosition.y,
             0.001f, 1000.0f);
@@ -184,23 +344,111 @@ AnimationBoneMatch EvaluateAnimationBoneMatch(int baseModelHandle,
     // 設定に関わらずモデルが巨大化（または極小化）する。装着前と
     // 同じ大きさで描けるよう、単位比の逆数を補正として持つ。
     // 体格差程度の比では既存の見た目を変えないため補正しない。
-    if (match.baseHipsFrameIndex != -1 &&
-        animationHipsFrameIndex != -1) {
-        const float baseSkeletonSize = SkeletonSizeEstimate(
-            baseModelHandle, match.baseHipsFrameIndex);
-        const float animationSkeletonSize = SkeletonSizeEstimate(
-            animationModelHandle, animationHipsFrameIndex);
-        if (baseSkeletonSize > 0.001f &&
-            animationSkeletonSize > 0.001f) {
-            const float ratio = baseSkeletonSize / animationSkeletonSize;
-            if (std::isfinite(ratio) && (ratio < 0.25f || ratio > 4.0f)) {
+    match.animationHipsRestPosition = animationHipsRestPosition;
+    {
+        // 骨区間の長さの中央値で測る。腰までの距離だけで測ると、
+        // 腰が原点付近にあるモデル（待機モーション等）で比が
+        // 異常になり、補正で極小化して見えなくなることがあった。
+        float ratio = 1.0f;
+        match.measuredSegmentCount = MeasureSkeletonSizeRatio(
+            baseModelHandle, animationModelHandle, match.baseSkeletonSize,
+            match.animationSkeletonSize, ratio);
+        if (match.measuredSegmentCount == 0 &&
+            match.baseHipsFrameIndex != -1 &&
+            animationHipsFrameIndex != -1) {
+            // 骨区間が測れない場合は腰までの距離で予備測定する。
+            // どちらかが原点付近なら測定できなかったものとし、
+            // 補正しない（従来表示を保つ）。
+            match.baseSkeletonSize = SkeletonSizeEstimate(
+                baseModelHandle, match.baseHipsFrameIndex);
+            match.animationSkeletonSize = SkeletonSizeEstimate(
+                animationModelHandle, animationHipsFrameIndex);
+            if (match.baseSkeletonSize > 0.0f &&
+                match.animationSkeletonSize > 0.0f) {
+                ratio = match.baseSkeletonSize /
+                        match.animationSkeletonSize;
+                match.measuredSegmentCount = 1;
+            }
+        }
+        if (match.measuredSegmentCount > 0 && std::isfinite(ratio)) {
+            match.skeletonSizeRatio = ratio;
+            if (ratio < 0.25f || ratio > 4.0f) {
+                // cmとmの100倍違いまでは打ち消せる範囲に収め、
+                // それを超える異常値では極小・巨大にならないよう
+                // 安全範囲で止める。
                 match.animationScaleCorrection =
-                    std::clamp(ratio, 0.0001f, 10000.0f);
+                    std::clamp(ratio, 0.001f, 1000.0f);
             }
         }
     }
     return match;
 }
+
+namespace {
+
+/// @brief 腰のずれを、単位違いを打ち消した形でも求める。
+/// @details modelScaleは描画倍率（設定Scale×単位補正）。腰の
+///          ローカル位置がアニメーション側の単位（cm等）のまま
+///          返るモデルでは、そのまま本体の静止位置と比べると
+///          ずれが巨大になり、補正でモデルが地下へ沈んで見え
+///          なくなる。逆に親フレームのスケールで吸収されている
+///          モデルでは、単位補正を掛けるとずれが巨大になる。
+///          どちらの取り方かはモデル次第のため、両方求めて
+///          補正量の小さい方を採用する。
+/// @param deviation 本体静止位置からのずれ（未変換）。
+/// @param normalizedDeviation 単位補正を掛けて本体単位へ直したずれ。
+/// @param hipsHeightRatio 未変換側の腰高さ比。
+/// @param normalizedHipsHeightRatio 変換側の腰高さ比。
+/// @param modelScale 描画倍率（設定Scale×単位補正）。
+/// @param correction 単位補正倍率。
+/// @param makeLocal ずれと腰高さ比から補正量（倍率適用前）を作る。
+template <typename MakeLocal>
+VECTOR ChooseSmallerCorrection(const VECTOR& deviation,
+                               const VECTOR& normalizedDeviation,
+                               float hipsHeightRatio,
+                               float normalizedHipsHeightRatio,
+                               float modelScale, float correction,
+                               MakeLocal makeLocal)
+{
+    VECTOR result = VScale(makeLocal(deviation, hipsHeightRatio),
+                           modelScale);
+    if (correction > 0.0f && std::abs(correction - 1.0f) > 0.001f) {
+        // 本体単位へ直したずれには、設定Scaleだけを掛ける。
+        const VECTOR normalized = VScale(
+            makeLocal(normalizedDeviation, normalizedHipsHeightRatio),
+            modelScale / correction);
+        if (std::isfinite(normalized.x) && std::isfinite(normalized.y) &&
+            std::isfinite(normalized.z) &&
+            VSize(normalized) < VSize(result)) {
+            result = normalized;
+        }
+    }
+    return result;
+}
+
+/// @brief 現在の腰位置から、未変換と単位変換済みのずれを求める。
+void HipsDeviations(const VECTOR& currentPosition,
+                    const AnimationBoneMatch& match, VECTOR& deviation,
+                    VECTOR& normalizedDeviation,
+                    float& normalizedHipsHeightRatio)
+{
+    deviation = VSub(currentPosition, match.baseHipsRestPosition);
+    const float correction = match.animationScaleCorrection;
+    normalizedDeviation =
+        VSub(VScale(currentPosition, correction),
+             match.baseHipsRestPosition);
+    const float normalizedAnimationHipsY =
+        match.animationHipsRestPosition.y * correction;
+    normalizedHipsHeightRatio =
+        std::abs(normalizedAnimationHipsY) > 0.01f &&
+                std::abs(match.baseHipsRestPosition.y) > 0.01f
+            ? std::clamp(match.baseHipsRestPosition.y /
+                             normalizedAnimationHipsY,
+                         0.001f, 1000.0f)
+            : 1.0f;
+}
+
+} // namespace
 
 VECTOR CalculateRootMotionRawDeviation(int baseModelHandle,
                                        const AnimationBoneMatch& match,
@@ -215,11 +463,18 @@ VECTOR CalculateRootMotionRawDeviation(int baseModelHandle,
     }
     const VECTOR currentPosition =
         FrameLocalPosition(baseModelHandle, match.baseHipsFrameIndex);
-    const VECTOR deviation = VSub(currentPosition, match.baseHipsRestPosition);
-    VECTOR rawLocal = VGet(deviation.x,
-                           deviation.y * match.hipsHeightRatio,
-                           deviation.z);
-    rawLocal = VScale(rawLocal, modelScale);
+    VECTOR deviation;
+    VECTOR normalizedDeviation;
+    float normalizedHipsHeightRatio = 1.0f;
+    HipsDeviations(currentPosition, match, deviation, normalizedDeviation,
+                   normalizedHipsHeightRatio);
+    VECTOR rawLocal = ChooseSmallerCorrection(
+        deviation, normalizedDeviation, match.hipsHeightRatio,
+        normalizedHipsHeightRatio, modelScale,
+        match.animationScaleCorrection,
+        [](const VECTOR& value, float hipsHeightRatio) {
+            return VGet(value.x, value.y * hipsHeightRatio, value.z);
+        });
     // 横倒し補正でモデル空間の軸が入れ替わるため、ヨーの前に回す。
     rawLocal = ModelBounds::RotateCorrectionPoint(
         rawLocal, modelPitchRadians, modelRollRadians);
@@ -246,26 +501,41 @@ VECTOR CalculateRootMotionCorrection(int baseModelHandle,
     }
     const VECTOR currentPosition =
         FrameLocalPosition(baseModelHandle, match.baseHipsFrameIndex);
-    const VECTOR deviation = VSub(currentPosition, match.baseHipsRestPosition);
+    VECTOR deviation;
+    VECTOR normalizedDeviation;
+    float normalizedHipsHeightRatio = 1.0f;
+    HipsDeviations(currentPosition, match, deviation, normalizedDeviation,
+                   normalizedHipsHeightRatio);
     // 上下動は腰高さ比で正規化した分だけ残し、残りを打ち消す。
     // 垂直ルートモーション有効時は位置側で動かすため全て打ち消す。
     // 水平移動は描画から全て差し引く（位置側で加算する分と相殺）。
-    VECTOR correctionLocal = VGet(
-        -deviation.x,
-        isVerticalRootMotion
-            ? -deviation.y
-            : deviation.y * match.hipsHeightRatio - deviation.y,
-        -deviation.z);
-    correctionLocal = VScale(correctionLocal, modelScale);
+    VECTOR correctionLocal = ChooseSmallerCorrection(
+        deviation, normalizedDeviation, match.hipsHeightRatio,
+        normalizedHipsHeightRatio, modelScale,
+        match.animationScaleCorrection,
+        [isVerticalRootMotion](const VECTOR& value,
+                               float hipsHeightRatio) {
+            return VGet(-value.x,
+                        isVerticalRootMotion
+                            ? -value.y
+                            : value.y * hipsHeightRatio - value.y,
+                        -value.z);
+        });
     // 横倒し補正でモデル空間の軸が入れ替わるため、ヨーの前に回す。
     correctionLocal = ModelBounds::RotateCorrectionPoint(
         correctionLocal, modelPitchRadians, modelRollRadians);
     // モデルのヨー回転に合わせてワールド座標へ回す。
     const float cosine = std::cos(modelYawRadians);
     const float sine = std::sin(modelYawRadians);
+    // 上下の補正は接地合わせの範囲に留める。単位違いの取り違えで
+    // 大きな値になっても、モデルが地下へ沈んで見えなくならない。
+    const float correctionY =
+        std::isfinite(correctionLocal.y)
+            ? std::clamp(correctionLocal.y, -0.6f, 0.6f)
+            : 0.0f;
     return VGet(ClampCorrection(correctionLocal.x * cosine +
                                 correctionLocal.z * sine),
-                ClampCorrection(correctionLocal.y),
+                correctionY,
                 ClampCorrection(-correctionLocal.x * sine +
                                 correctionLocal.z * cosine));
 }

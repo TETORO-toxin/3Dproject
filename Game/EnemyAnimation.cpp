@@ -109,6 +109,45 @@ EnemyAnimation ToEnemyAnimation(AnimatorState state)
     }
 }
 
+/// @brief ログ用の敵種類名。
+const char* EnemyTypeLogName(EnemyType type)
+{
+    switch (type) {
+    case EnemyType::Shooter:
+        return "shooter";
+    case EnemyType::Heavy:
+        return "heavy";
+    case EnemyType::Shield:
+        return "shield";
+    case EnemyType::Boss:
+        return "boss";
+    case EnemyType::Melee:
+    default:
+        return "melee";
+    }
+}
+
+/// @brief ログ用のアニメーションスロット名。
+const char* EnemyAnimationLogName(EnemyAnimation animation)
+{
+    switch (animation) {
+    case EnemyAnimation::Move:
+        return "move";
+    case EnemyAnimation::Attack:
+        return "attack";
+    case EnemyAnimation::Hit:
+        return "hit";
+    case EnemyAnimation::Down:
+        return "down";
+    case EnemyAnimation::Death:
+        return "death";
+    case EnemyAnimation::Idle:
+    case EnemyAnimation::Count:
+    default:
+        return "idle";
+    }
+}
+
 } // namespace
 
 float Enemy::ClipDurationSeconds(EnemyAnimation animation) const
@@ -217,12 +256,20 @@ void Enemy::LoadAnimations(AssetManager& assetManager)
                 EvaluateAnimationBoneMatch(modelHandle_, clip.modelHandle);
             if (!animationTuning.path.empty()) {
                 DebugLog::Write(
-                    "Enemy: ボーン照合 path=%s bones=%d/%d usable=%s "
-                    "scaleCorrection=%.4f\n",
+                    "Enemy: ボーン照合 type=%s slot=%s path=%s "
+                    "bones=%d/%d usable=%s scaleCorrection=%.4f "
+                    "skeletonRatio=%.4f baseSize=%.4f animSize=%.4f "
+                    "segments=%d\n",
+                    EnemyTypeLogName(type_),
+                    EnemyAnimationLogName(source.animation),
                     animationTuning.path.c_str(),
                     clip.boneMatch.matchedCount, clip.boneMatch.totalCount,
                     clip.boneMatch.isUsable ? "YES" : "NO",
-                    clip.boneMatch.animationScaleCorrection);
+                    clip.boneMatch.animationScaleCorrection,
+                    clip.boneMatch.skeletonSizeRatio,
+                    clip.boneMatch.baseSkeletonSize,
+                    clip.boneMatch.animationSkeletonSize,
+                    clip.boneMatch.measuredSegmentCount);
                 if (!clip.boneMatch.isUsable) {
                     DebugLog::Write(
                         "Enemy: ボーン名が合っていないため動きません "
