@@ -4,7 +4,10 @@
 #include "AnimationAttach.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <map>
+#include <string>
 #include <vector>
 
 #include "ModelBounds.h"
@@ -441,6 +444,151 @@ PoseMeasurement MeasurePoseAllFrames(int modelHandle)
     return result;
 }
 
+
+/// @brief フレーム名を対応付け用に正規化する。
+/// @details 接頭辞（mixamorig: 等のコロンより前）、区切り文字、
+///          大文字小文字を取り除き、腕・脚まわりの言い換え
+///          （UpperArm→Arm、ForeArm→LowerArm 等）をそろえる。
+///          本体とアニメーションで表記が違っても同じ骨を結べる
+///          ようにするためのもので、左右は区別したままにする。
+std::string NormalizeFrameName(const char* name)
+{
+    if (name == nullptr) {
+        return "";
+    }
+    std::string text = name;
+    const size_t colon = text.rfind(':');
+    if (colon != std::string::npos) {
+        text = text.substr(colon + 1);
+    }
+    std::string normalized;
+    for (const unsigned char ch : text) {
+        if (std::isalnum(ch)) {
+            normalized.push_back(
+                static_cast<char>(std::tolower(ch)));
+        }
+    }
+    const auto replaceAll = [&normalized](const char* from,
+                                          const char* to) {
+        const std::string fromText = from;
+        size_t position = 0;
+        while ((position = normalized.find(fromText, position)) !=
+               std::string::npos) {
+            normalized.replace(position, fromText.size(), to);
+            position += std::string(to).size();
+        }
+    };
+    replaceAll("upperarm", "arm");
+    replaceAll("forearm", "lowerarm");
+    replaceAll("upleg", "upperleg");
+    replaceAll("shin", "lowerleg");
+    // 接頭辞として残る rig 名を取り除く。
+    for (const char* prefix : {"mixamorig", "armature", "bip01", "bip"}) {
+        const std::string prefixText = prefix;
+        if (normalized.rfind(prefixText, 0) == 0 &&
+            normalized.size() > prefixText.size()) {
+            normalized = normalized.substr(prefixText.size());
+            break;
+        }
+    }
+    return normalized;
+}
+
+/// @brief 正規化名が腕まわり（肩・腕・肘・手・指）かどうか。
+bool IsArmFrameName(const std::string& normalized)
+{
+    return normalized.find("shoulder") != std::string::npos ||
+           normalized.find("arm") != std::string::npos ||
+           normalized.find("elbow") != std::string::npos ||
+           normalized.find("wrist") != std::string::npos ||
+           normalized.find("hand") != std::string::npos ||
+           normalized.find("finger") != std::string::npos ||
+           normalized.find("thumb") != std::string::npos;
+}
+
+/// @brief 腕フレームの対応表と、対応が付かなかった名前一覧を作る。
+void BuildArmFrameMappings(int baseModelHandle,
+                           int animationModelHandle,
+                           AnimationBoneMatch& match)
+{
+    std::map<std::string, int> animationFrames;
+    std::map<std::string, std::string> animationNames;
+    const int animationFrameCount = MV1GetFrameNum(animationModelHandle);
+    for (int i = 0; i < animationFrameCount; ++i) {
+        const char* name = MV1GetFrameName(animationModelHandle, i);
+        const std::string normalized = NormalizeFrameName(name);
+        if (!IsArmFrameName(normalized)) {
+            continue;
+        }
+        // 同じ正規化名が複数ある場合は曖昧なため対応付けない。
+        if (animationFrames.count(normalized) != 0) {
+            animationFrames[normalized] = -1;
+            continue;
+        }
+        animationFrames[normalized] = i;
+        animationNames[normalized] = name != nullptr ? name : "";
+    }
+    std::map<std::string, bool> usedAnimation;
+    const auto appendUnmatched = [](std::string& list,
+                                    const std::string& name) {
+        if (list.size() > 240) {
+            return;
+        }
+        if (!list.empty()) {
+            list += ",";
+        }
+        list += name;
+    };
+    const int baseFrameCount = MV1GetFrameNum(baseModelHandle);
+    for (int i = 0; i < baseFrameCount; ++i) {
+        const char* name = MV1GetFrameName(baseModelHandle, i);
+        const std::string normalized = NormalizeFrameName(name);
+        if (!IsArmFrameName(normalized)) {
+            continue;
+        }
+        const auto found = animationFrames.find(normalized);
+        if (found == animationFrames.end() || found->second == -1 ||
+            usedAnimation[normalized]) {
+            appendUnmatched(match.unmatchedBaseArmFrames,
+                            name != nullptr ? name : "");
+            continue;
+        }
+        usedAnimation[normalized] = true;
+        ArmFrameMapping mapping;
+        mapping.baseFrameIndex = i;
+        mapping.animationFrameIndex = found->second;
+        mapping.baseRestLocalMatrix =
+            MV1GetFrameLocalMatrix(baseModelHandle, i);
+        match.armFrameMappings.push_back(mapping);
+    }
+    for (const auto& entry : animationFrames) {
+        if (!usedAnimation[entry.first]) {
+            appendUnmatched(match.unmatchedAnimationArmFrames,
+                            animationNames[entry.first]);
+        }
+    }
+}
+
+/// @brief 2つの骨の向きの角度差（度）。長さが無い場合は0。
+float SegmentAngleDegrees(const VECTOR& restFrom, const VECTOR& restTo,
+                          const VECTOR& attachedFrom,
+                          const VECTOR& attachedTo)
+{
+    const VECTOR restDirection = VSub(restTo, restFrom);
+    const VECTOR attachedDirection = VSub(attachedTo, attachedFrom);
+    const float restLength = VSize(restDirection);
+    const float attachedLength = VSize(attachedDirection);
+    if (restLength < 0.0001f || attachedLength < 0.0001f ||
+        !std::isfinite(restLength) || !std::isfinite(attachedLength)) {
+        return 0.0f;
+    }
+    const float cosine = std::clamp(
+        VDot(restDirection, attachedDirection) /
+            (restLength * attachedLength),
+        -1.0f, 1.0f);
+    return std::acos(cosine) * 180.0f / DX_PI_F;
+}
+
 /// @brief 補正量の上限（m）。異常な値でモデルが飛ばないようにする。
 constexpr float kMaxCorrection = 2.5f;
 
@@ -533,6 +681,8 @@ AnimationBoneMatch EvaluateAnimationBoneMatch(int baseModelHandle,
                 match.measuredSegmentCount = 1;
             }
         }
+        BuildArmFrameMappings(baseModelHandle, animationModelHandle,
+                              match);
         if (match.measuredSegmentCount > 0 && std::isfinite(ratio)) {
             match.skeletonSizeRatio = ratio;
             if (ratio < 0.25f || ratio > 4.0f) {
@@ -577,6 +727,7 @@ bool ValidateAnimationPose(int baseModelHandle,
         float rawSpreadRatio = 1.0f;
         float rawFrameScaleRatio = 1.0f;
         float poseChangeRate = 0.0f;
+        float armAngleChangeDegrees = 0.0f;
     };
     // 指定したアタッチ方式で一時アタッチし、開始・中間・終了付近の
     // 姿勢を測る。アタッチ成功でも骨が駆動されない場合（フレーム名
@@ -627,6 +778,26 @@ bool ValidateAnimationPose(int baseModelHandle,
                                    rest.jointPositions[i])));
                 }
                 check.poseChangeRate = maxChange / rest.boneSpread;
+                // 上腕（肩側→肘）と前腕（肘→手首）の向きの変化。
+                // 体が動いても腕がTポーズのままなら、ここだけ
+                // ほぼ0になる。添字は kJointCandidates に対応する。
+                constexpr int kArmSegments[][2] = {
+                    {6, 7}, {7, 8}, {10, 11}, {11, 12}};
+                for (const auto& segment : kArmSegments) {
+                    if (!rest.jointFound[segment[0]] ||
+                        !rest.jointFound[segment[1]] ||
+                        !attached.jointFound[segment[0]] ||
+                        !attached.jointFound[segment[1]]) {
+                        continue;
+                    }
+                    check.armAngleChangeDegrees = std::max(
+                        check.armAngleChangeDegrees,
+                        SegmentAngleDegrees(
+                            rest.jointPositions[segment[0]],
+                            rest.jointPositions[segment[1]],
+                            attached.jointPositions[segment[0]],
+                            attached.jointPositions[segment[1]]));
+                }
             }
             result.push_back(check);
         }
@@ -656,7 +827,11 @@ bool ValidateAnimationPose(int baseModelHandle,
                                  const std::vector<CheckMeasurement>& cs) {
         match.attachedBoneExpansion = cs.front().rawSpreadRatio;
         match.poseChangeRate = 0.0f;
+        match.armAngleChangeDegrees = 0.0f;
         for (const CheckMeasurement& check : cs) {
+            match.armAngleChangeDegrees = std::max(
+                match.armAngleChangeDegrees,
+                check.armAngleChangeDegrees);
             match.attachedBoneExpansion =
                 std::max(match.attachedBoneExpansion, check.rawSpreadRatio);
             match.poseChangeRate =
@@ -770,21 +945,35 @@ bool ValidateAnimationPose(int baseModelHandle,
     // そちらへ切り替える。近接・射撃のように名前照合で動いている
     // クリップはこの経路に入らないため、大きさも動きも変わらない。
     constexpr float kStaticPoseChangeRate = 0.002f;
-    if (nameCheck && match.poseChangeRate <= kStaticPoseChangeRate) {
+    constexpr float kStaticArmAngleDegrees = 2.0f;
+    const bool isArmStatic =
+        match.armAngleChangeDegrees <= kStaticArmAngleDegrees;
+    if (nameCheck &&
+        (match.poseChangeRate <= kStaticPoseChangeRate || isArmStatic)) {
         float retryTotalTime = 0.0f;
         bool retryAttachFailed = false;
         std::vector<CheckMeasurement> retryChecks =
             measureChecks(false, retryTotalTime, retryAttachFailed);
         if (!retryChecks.empty()) {
             float retryPoseChangeRate = 0.0f;
+            float retryArmAngleDegrees = 0.0f;
             for (const CheckMeasurement& check : retryChecks) {
                 retryPoseChangeRate =
                     std::max(retryPoseChangeRate, check.poseChangeRate);
+                retryArmAngleDegrees = std::max(
+                    retryArmAngleDegrees, check.armAngleChangeDegrees);
             }
             float retryCorrection = skeletonCorrection;
             const bool isRetryValid =
                 evaluateChecks(retryChecks, retryCorrection);
-            if (retryPoseChangeRate > 0.01f && isRetryValid) {
+            // 番号順で腕まで動く場合、または名前照合では全く
+            // 動かず番号順で体が動く場合に切り替える。体だけ
+            // 動いて腕が止まる場合は、後段の腕直接駆動で補う。
+            const bool isRetryBetter =
+                retryArmAngleDegrees > kStaticArmAngleDegrees ||
+                match.poseChangeRate <= kStaticPoseChangeRate;
+            if (retryPoseChangeRate > 0.01f && isRetryValid &&
+                isRetryBetter) {
                 checks = retryChecks;
                 chosenCorrection = retryCorrection;
                 isValid = true;
@@ -800,6 +989,13 @@ bool ValidateAnimationPose(int baseModelHandle,
     // 倒すのではなく、その事実を記録して従来どおり使う。クリップ
     // 自体が静止している場合は、取り込み直しが必要になる。
     match.isPoseStatic = match.poseChangeRate <= kStaticPoseChangeRate;
+    // 体は動くのに腕だけTポーズのままのクリップは、対応表で
+    // 腕フレームを直接駆動する。対応が付いた腕フレームが
+    // 両腕分（上腕・前腕で4つ以上）ある場合だけ有効にする。
+    match.needsArmDrive =
+        isValid && !match.isPoseStatic &&
+        match.armAngleChangeDegrees <= kStaticArmAngleDegrees &&
+        match.armFrameMappings.size() >= 4;
 
     match.animationScaleCorrection = chosenCorrection;
     const CheckMeasurement& front = checks.front();
@@ -814,6 +1010,81 @@ bool ValidateAnimationPose(int baseModelHandle,
         match.isUsable = false;
     }
     return isValid;
+}
+
+
+void ApplyArmFrameDrive(int baseModelHandle, int animationModelHandle,
+                        const AnimationBoneMatch& match,
+                        float animationTime, float blendRate)
+{
+    if (baseModelHandle == -1 || animationModelHandle == -1 ||
+        match.armFrameMappings.empty()) {
+        return;
+    }
+    // アニメーション側モデルに自身のモーションを付けて、その
+    // 時刻の腕行列を読む。共有ハンドルだが、読んだ直後に外す
+    // ため他の敵の再生には残らない。
+    const int attachedIndex = MV1AttachAnim(
+        animationModelHandle, 0, animationModelHandle, FALSE);
+    if (attachedIndex == -1) {
+        return;
+    }
+    MV1SetAttachAnimTime(animationModelHandle, attachedIndex,
+                         animationTime);
+    MV1SetAttachAnimBlendRate(animationModelHandle, attachedIndex, 1.0f);
+    const float rate = std::isfinite(blendRate)
+                           ? std::clamp(blendRate, 0.0f, 1.0f)
+                           : 1.0f;
+    for (const ArmFrameMapping& mapping : match.armFrameMappings) {
+        const MATRIX animationLocal = MV1GetFrameLocalMatrix(
+            animationModelHandle, mapping.animationFrameIndex);
+        const MATRIX currentLocal = MV1GetFrameLocalMatrix(
+            baseModelHandle, mapping.baseFrameIndex);
+        MATRIX target = mapping.baseRestLocalMatrix;
+        // 回転はアニメーション側、平行移動と基底の長さは本体側を
+        // 保つ。単位違い（cmとm等）で腕の付け根が飛ばない。
+        for (int row = 0; row < 3; ++row) {
+            const VECTOR animationAxis = VGet(animationLocal.m[row][0],
+                                              animationLocal.m[row][1],
+                                              animationLocal.m[row][2]);
+            const float animationLength = VSize(animationAxis);
+            const VECTOR restAxis =
+                VGet(mapping.baseRestLocalMatrix.m[row][0],
+                     mapping.baseRestLocalMatrix.m[row][1],
+                     mapping.baseRestLocalMatrix.m[row][2]);
+            const float restLength = VSize(restAxis);
+            if (animationLength < 0.0001f || restLength < 0.0001f ||
+                !std::isfinite(animationLength) ||
+                !std::isfinite(restLength)) {
+                continue;
+            }
+            const VECTOR targetAxis =
+                VScale(animationAxis, restLength / animationLength);
+            const VECTOR currentAxis = VGet(currentLocal.m[row][0],
+                                            currentLocal.m[row][1],
+                                            currentLocal.m[row][2]);
+            const VECTOR blendedAxis = VAdd(
+                VScale(currentAxis, 1.0f - rate), VScale(targetAxis, rate));
+            target.m[row][0] = blendedAxis.x;
+            target.m[row][1] = blendedAxis.y;
+            target.m[row][2] = blendedAxis.z;
+        }
+        MV1SetFrameUserLocalMatrix(baseModelHandle,
+                                   mapping.baseFrameIndex, target);
+    }
+    MV1DetachAnim(animationModelHandle, attachedIndex);
+}
+
+void ResetArmFrameDrive(int baseModelHandle,
+                        const AnimationBoneMatch& match)
+{
+    if (baseModelHandle == -1) {
+        return;
+    }
+    for (const ArmFrameMapping& mapping : match.armFrameMappings) {
+        MV1ResetFrameUserLocalMatrix(baseModelHandle,
+                                     mapping.baseFrameIndex);
+    }
 }
 
 float SanitizeAnimationScaleCorrection(float correction)

@@ -4,8 +4,19 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "DxLib.h"
+
+/// @brief 腕フレームの対応付け（正規化した名前で結んだ組）。
+/// @details 名前照合アタッチでも番号順アタッチでも腕だけ駆動
+///          されないクリップでは、この対応表でアニメーション側の
+///          腕フレーム行列を本体側へ直接写して腕を動かす。
+struct ArmFrameMapping {
+    int baseFrameIndex = -1;      ///< 本体側の腕フレーム番号。
+    int animationFrameIndex = -1; ///< アニメーション側の腕フレーム番号。
+    MATRIX baseRestLocalMatrix{}; ///< 本体側の静止ローカル行列。
+};
 
 /// @brief 本体モデルとアニメーションモデルのボーン名照合結果。
 struct AnimationBoneMatch {
@@ -82,6 +93,17 @@ struct AnimationBoneMatch {
     bool isPoseStatic = false; ///< 検証時刻で姿勢が変化しないか。
     std::string baseHipsFrameName;      ///< 本体側の腰フレーム名。
     std::string animationHipsFrameName; ///< アニメーション側の腰フレーム名。
+    /// @brief 上腕・前腕の向きの最大変化量（度）。
+    /// @details 体が動いても腕がTポーズのままのクリップを検出する。
+    ///          位置の変化量では胸の動きに引っ張られて見落とすため、
+    ///          骨の向きの角度で測る。
+    float armAngleChangeDegrees = 0.0f;
+    /// @brief 腕フレームを対応表で直接駆動する必要があるか。
+    bool needsArmDrive = false;
+    std::vector<ArmFrameMapping> armFrameMappings; ///< 腕の対応表。
+    /// @brief 対応が付かなかった腕まわりフレーム名（ログ用）。
+    std::string unmatchedBaseArmFrames;
+    std::string unmatchedAnimationArmFrames;
 };
 
 /// @brief ボーン名を照合し、腰の高さ比を求める。
@@ -105,6 +127,20 @@ AnimationBoneMatch EvaluateAnimationBoneMatch(int baseModelHandle,
 bool ValidateAnimationPose(int baseModelHandle,
                            int animationModelHandle, bool nameCheck,
                            AnimationBoneMatch& match);
+
+/// @brief 対応表で腕フレームを直接駆動する。
+/// @details アニメーション側モデルに自身のモーションを付けて
+///          再生時刻の腕行列を読み、本体側の対応フレームへ
+///          ユーザーローカル行列として写す。平行移動は本体の
+///          静止位置を保ち、回転だけを写すため単位違いで腕が
+///          飛ばない。needsArmDrive のクリップでのみ呼ぶ。
+void ApplyArmFrameDrive(int baseModelHandle, int animationModelHandle,
+                        const AnimationBoneMatch& match,
+                        float animationTime, float blendRate);
+
+/// @brief 腕フレームの直接駆動を解除し、通常のアタッチへ戻す。
+void ResetArmFrameDrive(int baseModelHandle,
+                        const AnimationBoneMatch& match);
 
 /// @brief ブレンド中の描画スケール補正を求める。
 /// @details 骨の平行移動はブレンド率で線形に混ざるため、混ざった
