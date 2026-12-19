@@ -512,6 +512,10 @@ EnemyTypeTuning ReadEnemyType(const JsonValue* parent, const char* key,
         1.5f);
     result.attackTrailColor = ReadColor(
         child, "attackTrailColor", fallback.attackTrailColor);
+    result.shotOriginUseHand = ReadBool(
+        child, "shotOriginUseHand", fallback.shotOriginUseHand);
+    result.shotOriginOffset = ReadVector(
+        child, "shotOriginOffset", fallback.shotOriginOffset, 3.0f);
     const JsonValue* animations = FindChild(child, "animations");
     result.animations.idle = ReadAnimation(
         animations, "idle", fallback.animations.idle, 0.0f);

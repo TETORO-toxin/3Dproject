@@ -222,6 +222,13 @@ public:
     /// @brief 胸の位置。射撃と反射の狙点に使う。
     VECTOR GetChestPosition() const;
 
+    /// @brief 弾の発生位置（射撃型）。
+    /// @details 既定は胸の位置。種類別設定で手ボーン基準に切り替え
+    ///          でき、左右・上下・前後のずれ（shotOriginOffset）を
+    ///          敵の向きに合わせて加える。手ボーンが取れない場合は
+    ///          胸の位置へ戻る。予兆の帯もこの位置から引く。
+    VECTOR GetShotOriginPosition() const;
+
     /// @brief 攻撃の命中判定タイミングが来ていればtrueを返し、状態を消費する。
     bool ConsumeAttackHit();
 
@@ -407,4 +414,8 @@ private:
     mutable std::string trailHandSelection_; ///< 前回の手の選択。
     mutable int trailWeaponFrameIndex_ = -2;  ///< 武器フレームの番号。
     mutable int trailFrameModelHandle_ = -1;  ///< フレーム番号の対象モデル。
+    // 弾の発生位置を手ボーン基準にするときの手フレーム番号。
+    mutable int shotRightHandFrameIndex_ = -2; ///< 右手ボーンの番号。
+    mutable int shotLeftHandFrameIndex_ = -2;  ///< 左手ボーンの番号。
+    mutable int shotFrameModelHandle_ = -1;    ///< フレーム番号の対象モデル。
 };

@@ -3698,6 +3698,12 @@
           "green": 120,
           "blue": 60
         },
+        "shotOriginUseHand": false,
+        "shotOriginOffset": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.0
+        },
         "animations": {
           "idle": {
             "path": "assets/models/imported/enemy_melee_animations/Idle_idle.mv1",
@@ -3770,6 +3776,12 @@
           "red": 255,
           "green": 120,
           "blue": 60
+        },
+        "shotOriginUseHand": false,
+        "shotOriginOffset": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.0
         },
         "animations": {
           "idle": {
@@ -3844,6 +3856,12 @@
           "green": 120,
           "blue": 60
         },
+        "shotOriginUseHand": false,
+        "shotOriginOffset": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.0
+        },
         "animations": {
           "idle": {
             "path": "",
@@ -3917,6 +3935,12 @@
           "green": 120,
           "blue": 60
         },
+        "shotOriginUseHand": false,
+        "shotOriginOffset": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.0
+        },
         "animations": {
           "idle": {
             "path": "",
@@ -3989,6 +4013,12 @@
           "red": 255,
           "green": 120,
           "blue": 60
+        },
+        "shotOriginUseHand": false,
+        "shotOriginOffset": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.0
         },
         "animations": {
           "idle": {
