@@ -41,6 +41,21 @@ struct AnimationBoneMatch {
 AnimationBoneMatch EvaluateAnimationBoneMatch(int baseModelHandle,
                                               int animationModelHandle);
 
+/// @brief ブレンド中の描画スケール補正を求める。
+/// @details 骨の平行移動はブレンド率で線形に混ざるため、混ざった
+///          スケルトンの大きさは補正の逆数を線形に混ぜたものになる。
+///          補正そのものを幾何補間すると、単位違いの大きい遷移
+///          （例: 補正1から101）で途中だけ数倍に膨らんで見えなく
+///          なる。逆数を混ぜてから戻すことで、遷移の途中でも
+///          大きさが一定に保たれる。
+/// @param previousCorrection 遷移元アニメーションの補正。
+/// @param currentCorrection 遷移先アニメーションの補正。
+/// @param easedBlendRate 姿勢ブレンドと同じ滑らかさの遷移率
+///                       （0で遷移元、1で遷移先）。
+float BlendAnimationScaleCorrection(float previousCorrection,
+                                    float currentCorrection,
+                                    float easedBlendRate);
+
 /// @brief ルート／腰の移動を打ち消す描画位置の補正量を求める。
 /// @details 水平移動は描画から全て差し引く。その場再生ではそのまま
 ///          足元が固定され、ルートモーション有効時は差し引いた分を

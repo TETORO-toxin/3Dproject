@@ -115,13 +115,42 @@ inline Bounds Measure(int modelHandle)
     // 横倒しモデルでは高さ方向がY以外になるため、最大辺で判定する。
     const float largestExtent =
         std::max({std::abs(size.x), std::abs(size.y), std::abs(size.z)});
-    if (largestExtent <= 0.001f || largestExtent > 100000.0f) {
+    // 単位が極端に大きいモデル（ビューアで通常モデルよりかなり
+    // 大きく表示されるもの）も、実寸から適正倍率を求められるよう
+    // 測定自体は広い範囲で受ける。判定側はFitの上限で止まる。
+    if (largestExtent <= 0.001f || largestExtent > 10000000.0f) {
         return bounds;
     }
     bounds.isValid = true;
     bounds.minimum = minimum;
     bounds.maximum = maximum;
     return bounds;
+}
+
+/// @brief 倒れ補正後の見た目の身長（メートル）を求める。
+/// @details 横倒しモデルでは高さ方向がY以外になるため、範囲の
+///          8隅を倒れ補正で回してからY方向の広がりを測る。
+/// @return 測れない場合は0。
+inline float VisualHeight(const Bounds& bounds, float scale,
+                          float pitchRadians = 0.0f,
+                          float rollRadians = 0.0f)
+{
+    if (!bounds.isValid || scale <= 0.0f) {
+        return 0.0f;
+    }
+    float minimumY = 1.0e18f;
+    float maximumY = -1.0e18f;
+    for (int corner = 0; corner < 8; ++corner) {
+        const VECTOR point = VGet(
+            (corner & 1) != 0 ? bounds.maximum.x : bounds.minimum.x,
+            (corner & 2) != 0 ? bounds.maximum.y : bounds.minimum.y,
+            (corner & 4) != 0 ? bounds.maximum.z : bounds.minimum.z);
+        const VECTOR rotated =
+            RotateCorrectionPoint(point, pitchRadians, rollRadians);
+        minimumY = std::min(minimumY, rotated.y);
+        maximumY = std::max(maximumY, rotated.y);
+    }
+    return (maximumY - minimumY) * scale;
 }
 
 /// @brief 範囲と表示スケールからカプセル寸法を決める。

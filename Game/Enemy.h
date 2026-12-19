@@ -283,6 +283,12 @@ private:
     /// @details アニメーション未装着時は1。ブレンド中は遷移元と
     ///          遷移先の補正を混ぜ、大きさが跳ねないようにする。
     float AnimationScaleCorrection() const;
+    /// @brief 実際に描くモデル倍率（アニメーション補正を除く）。
+    /// @details カプセル自動フィット有効時、設定Scaleとモデル実寸
+    ///          から求めた身長が極端（小さすぎて見えない／大きすぎて
+    ///          画面を覆う）な場合は、カプセル高さ相当へ自動で
+    ///          合わせる。妥当な範囲では設定Scaleそのまま。
+    float EffectiveModelScale() const;
     void PlayAnimation(EnemyAnimation animation, bool isLooping,
                        float blendSeconds = 0.0f,
                        float playbackSpeedScale = 1.0f,

@@ -211,13 +211,13 @@ float Enemy::AnimationScaleCorrection() const
     const float previousCorrection =
         animationClips_[static_cast<size_t>(previousAnimation_)]
             .boneMatch.animationScaleCorrection;
-    // 姿勢のブレンドと同じ滑らかさで倍率も混ぜる。倍率は対数的に
-    // 効くため、線形補間ではなく幾何補間にする。
+    // 姿勢のブレンドと同じ滑らかさで倍率も混ぜる。骨の平行移動は
+    // 線形に混ざるため、補正の逆数を混ぜる形にしないと、単位違いの
+    // 大きい遷移で途中だけ数倍に膨らんで見えなくなる。
     const float rate = std::clamp(blendRate_, 0.0f, 1.0f);
     const float eased = rate * rate * (3.0f - 2.0f * rate);
-    return std::exp(std::log(std::max(previousCorrection, 0.0001f)) *
-                        (1.0f - eased) +
-                    std::log(std::max(currentCorrection, 0.0001f)) * eased);
+    return BlendAnimationScaleCorrection(previousCorrection,
+                                         currentCorrection, eased);
 }
 
 void Enemy::LoadAnimations(AssetManager& assetManager)
@@ -592,13 +592,14 @@ void Enemy::UpdateAnimation(float deltaTime)
     }
     // 腰の移動を正規化し、足が地面から離れないよう補正する。
     {
-        const EnemyTypeTuning& correctionTypeTuning = TypeTuning();
         const float modelYaw =
             yaw_ + ModelYawOffsetDegrees() * DX_PI_F / 180.0f;
         const bool hasAnimation =
             attachedAnimationIndex_ != -1 && modelHandle_ != -1;
+        // 描画と同じ実効倍率を使う。自動フィットで倍率が変わった
+        // モデルでも、腰補正だけ設定Scaleのままだと位置がずれる。
         const float correctionScale =
-            correctionTypeTuning.scale * AnimationScaleCorrection();
+            EffectiveModelScale() * AnimationScaleCorrection();
         const VECTOR targetCorrection =
             hasAnimation
                 ? CalculateRootMotionCorrection(
@@ -664,7 +665,7 @@ void Enemy::UpdateAnimation(float deltaTime)
                             drawPosition,
                             yaw_ + ModelYawOffsetDegrees() * DX_PI_F /
                                        180.0f,
-                            typeTuning.scale *
+                            EffectiveModelScale() *
                                 AnimationScaleCorrection(),
                             VSize(VSub(targetPosition_, position_)),
                             ModelPitchOffsetDegrees() * DX_PI_F / 180.0f,
