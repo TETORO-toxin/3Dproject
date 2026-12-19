@@ -656,6 +656,23 @@ void SceneManager::Update()
         // 枚数に応じた段階的な振動をまとめて出す。
         const int pendingCoinThrowCount =
             player_->GetPendingCoinThrowCount();
+        // 連打で枚数が増えるたびに、投げ振動より弱い段階振動で
+        // 現在の枚数を指でも分かるようにする。
+        if (pendingCoinThrowCount > previousPendingCoinThrowCount_ &&
+            pendingCoinThrowCount > 0) {
+            dualSenseFeedback_.PulseCoinThrow(
+                pendingCoinThrowCount,
+                gameplayTuning.coinThrowVibrationScale * 0.35f);
+            static constexpr int kCoinSelectPower[5] = {50, 75, 105, 140,
+                                                        180};
+            vibrateXbox(
+                static_cast<int>(
+                    kCoinSelectPower[std::clamp(pendingCoinThrowCount, 1,
+                                                5) -
+                                     1] *
+                    gameplayTuning.coinThrowVibrationScale),
+                25);
+        }
         if (previousPendingCoinThrowCount_ > 0 &&
             pendingCoinThrowCount == 0 && player_->HasCoinInAir()) {
             const int coinCount = previousPendingCoinThrowCount_;
@@ -3750,16 +3767,64 @@ void SceneManager::DrawBattleHud() const
                               player_->GetCoinRechargeRate(),
                               UiDraw::ColorGold(), 220, 3);
         }
-        if (player_->GetPendingCoinThrowCount() > 0) {
-            UiDraw::DrawTextFormat(
-                panelX + panelWidth - layout.Scale(18.0f),
-                panelY + layout.Scale(86.0f), UiDraw::ColorGold(),
-                UiDraw::FontRole::Caption, scale, 255,
-                UiDraw::TextAlign::Right, "THROW x%d",
-                player_->GetPendingCoinThrowCount());
-        }
         }
         UiDraw::EndElement();
+    }
+
+    // コイン連打中の選択枚数：画面下中央に大きく出す。左上の
+    // ストック表示とは離し、構え・スロー中は狙いの邪魔になるため
+    // 出さない（WIPEOUT中はこのHUD自体が呼ばれない）。
+    {
+        const int pendingCount = player_->GetPendingCoinThrowCount();
+        if (pendingCount > 0 && ui.showCoinThrowCount &&
+            !player_->IsAiming() &&
+            !player_->IsCoinSlowMotionActive()) {
+            const float countScale =
+                std::clamp(ui.coinThrowCountScale, 0.5f, 2.0f);
+            const auto scaled = [&](float value) {
+                return layout.Scale(value * countScale);
+            };
+            const int panelWidth = scaled(430.0f);
+            const int panelHeight = scaled(124.0f);
+            const int panelX = centerX - panelWidth / 2;
+            const int panelY =
+                layout.screenHeight - scaled(310.0f);
+            UiDraw::DrawSlantedPanel(
+                panelX, panelY, panelWidth, panelHeight, scaled(14.0f),
+                UiDraw::ColorPanel(), 178, UiDraw::ColorGold(), 230);
+            UiDraw::DrawText(panelX + scaled(22.0f),
+                             panelY + scaled(10.0f), "THROW",
+                             UiDraw::ColorGold(),
+                             UiDraw::FontRole::Caption,
+                             scale * countScale);
+            UiDraw::DrawTextFormat(
+                panelX + panelWidth - scaled(22.0f),
+                panelY + scaled(2.0f), UiDraw::ColorGold(),
+                UiDraw::FontRole::Display, scale * countScale, 255,
+                UiDraw::TextAlign::Right, "x%d", pendingCount);
+            // 5枚分の枠を出し、選択済みを金色に点灯する。最後に
+            // 増えた1枚は受付直後ほど大きくして、増えた瞬間が
+            // 目に留まるようにする。
+            const float timeRate =
+                player_->GetPendingCoinThrowTimeRate();
+            for (int i = 0; i < 5; ++i) {
+                const int coinCenterX = centerX + scaled(
+                    (static_cast<float>(i) - 2.0f) * 68.0f);
+                const int coinCenterY = panelY + scaled(72.0f);
+                const bool isSelected = i < pendingCount;
+                const bool isNewest = i == pendingCount - 1;
+                const int coinRadius = scaled(
+                    26.0f + (isNewest ? 7.0f * timeRate : 0.0f));
+                UiDraw::DrawCoinIcon(coinCenterX, coinCenterY,
+                                     coinRadius, isSelected, false,
+                                     0.0f, isSelected ? 255 : 150);
+            }
+            // 受付終了までの残り時間。減り切ると投げる合図になる。
+            UiDraw::DrawGauge(panelX + scaled(22.0f),
+                              panelY + panelHeight - scaled(16.0f),
+                              panelWidth - scaled(44.0f), scaled(7.0f),
+                              timeRate, UiDraw::ColorGold(), 240, 3);
+        }
     }
 
     // コイン専用アクティブリロード：自機付近を想定し画面下中央へ出す。
