@@ -3925,7 +3925,7 @@
         "attackHitTimingRate": 0.45,
         "attackTrailEnabled": true,
         "attackTrailHasWeapon": false,
-        "attackTrailHand": "auto",
+        "attackTrailHand": "right",
         "attackTrailReachMeters": 0.35,
         "attackTrailWidthScale": 1.0,
         "attackTrailLifetimeSeconds": 0.22,
