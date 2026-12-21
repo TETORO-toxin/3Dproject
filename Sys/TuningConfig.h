@@ -129,6 +129,12 @@ struct EnemyTypeTuning {
     float capsuleRadius = 0.45f; ///< 被弾カプセルの半径（メートル）。
     float capsuleHeight = 1.85f; ///< 被弾カプセルの全高（メートル）。
     bool capsuleAutoFit = true;  ///< モデル実寸からカプセルを自動決定するか。
+    /// @brief 移動・押し出し・分離に使う半径（メートル）。0は自動。
+    /// @details 被弾カプセル（頭まで含む実寸）とは分ける。実寸のまま
+    ///          移動に使うと、壁・スロープ入口・敵同士で引っ掛かって
+    ///          経路どおりに動けなくなる。0のときは種類ごとの上限で
+    ///          自動決定し、値を入れるとその半径で固定する。
+    float moveRadius = 0.0f;
     std::string modelPath;       ///< 種類別モデル。空欄は敵共通モデル。
     std::string modelSourcePath; ///< 元の .vrm / .fbx パス。ゲームは読まない。
     /// @brief 後入れテクスチャの相対パス。順にテクスチャ枠へ差し替える。

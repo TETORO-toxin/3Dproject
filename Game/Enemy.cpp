@@ -290,6 +290,12 @@ void Enemy::RequestPathTo(const VECTOR& goal)
     }
     path_ = navMesh_->FindPath(position_, adjustedGoal);
     currentPathIndex_ = 0;
+    lastPathGoal_ = goal;
+    hasLastPathGoal_ = true;
+    // 新しい経路では経路点の停滞判定も仕切り直す。前の経路の
+    // 番号と混ざると、取り直した直後に詰まり扱いになる。
+    waypointTimer_ = 0.0f;
+    lastWaypointIndex_ = static_cast<size_t>(-1);
 }
 
 bool Enemy::HasLineOfSight(const VECTOR& from, const VECTOR& to) const
@@ -323,6 +329,9 @@ bool Enemy::HasWalkableLine(const VECTOR& from, const VECTOR& to) const
     // 足場高さが少しずつ変わる経路だけを近道として認める。
     const int sampleCount =
         std::clamp(static_cast<int>(distance / 0.25f) + 1, 2, 160);
+    // 近道の可否は被弾カプセルではなく移動半径で見る。固定値だと
+    // 大型が通れない隙間を近道と誤認し、側面に押し戻され続ける。
+    const float clearance = CurrentStats().moveRadius + 0.05f;
     float previousSupport =
         Arena::SupportHeight(from.x, from.z, from.y);
     for (int i = 1; i <= sampleCount; ++i) {
@@ -342,7 +351,7 @@ bool Enemy::HasWalkableLine(const VECTOR& from, const VECTOR& to) const
             return false;
         }
         if (i < sampleCount &&
-            Arena::IsPositionBlockedAtHeight(sampleX, sampleZ, 0.45f,
+            Arena::IsPositionBlockedAtHeight(sampleX, sampleZ, clearance,
                                              support)) {
             return false;
         }
@@ -460,10 +469,16 @@ void Enemy::Update(float deltaTime,
         : std::clamp(playerDistance /
                          std::max(earlyStats.moveSpeed, 0.1f) * 0.35f,
                      0.0f, 0.55f);
-    const VECTOR predictedPlayerPosition = VAdd(
+    VECTOR predictedPlayerPosition = VAdd(
         playerPosition,
         VGet(playerVelocity_.x * leadSeconds, 0.0f,
              playerVelocity_.z * leadSeconds));
+    // 先回り先が壁や崖の向こうなら現在位置へ戻す。届かない点を
+    // 経路目標にすると、壁際で右往左往するだけになる。
+    if (leadSeconds > 0.0f &&
+        !HasWalkableLine(playerPosition, predictedPlayerPosition)) {
+        predictedPlayerPosition = playerPosition;
+    }
     const auto facePlayer = [this, &toPlayer, playerDistance, deltaTime]() {
         if (playerDistance <= 0.001f) {
             return;
@@ -588,20 +603,36 @@ void Enemy::Update(float deltaTime,
         return;
     }
 
+    const bool hasSight = HasLineOfSight(position_, playerPosition);
+    const bool canWalkToPlayer =
+        HasWalkableLine(position_, playerPosition);
+
     pathRecalculationTimer_ -= deltaTime;
-    if (navMesh_ != nullptr && pathRecalculationTimer_ <= 0.0f && !isAirborne_) {
+    if (navMesh_ != nullptr && pathRecalculationTimer_ <= 0.0f &&
+        !isAirborne_) {
         // 全員が同じフレームに探索しないよう、個体ごとにずらす。
         const float stagger =
             0.15f + 0.05f * static_cast<float>(
                         static_cast<int>(std::abs(position_.x * 7.0f +
                                                   position_.z * 13.0f)) % 5);
         pathRecalculationTimer_ = kPathRecalculationInterval + stagger;
-        RequestPathTo(predictedPlayerPosition);
+        // 直進できる間は経路探索をしない。目標が少し動いただけでも
+        // 取り直すと、経路点が毎回先頭へ戻って進みが鈍る。目標が
+        // 大きく動いたか、経路を使い切ったときだけ取り直す。
+        const float goalShiftX =
+            predictedPlayerPosition.x - lastPathGoal_.x;
+        const float goalShiftZ =
+            predictedPlayerPosition.z - lastPathGoal_.z;
+        const bool goalMoved =
+            !hasLastPathGoal_ ||
+            goalShiftX * goalShiftX + goalShiftZ * goalShiftZ > 1.44f ||
+            std::abs(predictedPlayerPosition.y - lastPathGoal_.y) > 0.6f;
+        const bool pathExhausted =
+            path_.empty() || currentPathIndex_ >= path_.size();
+        if (!canWalkToPlayer && (goalMoved || pathExhausted)) {
+            RequestPathTo(predictedPlayerPosition);
+        }
     }
-
-    const bool hasSight = HasLineOfSight(position_, playerPosition);
-    const bool canWalkToPlayer =
-        HasWalkableLine(position_, playerPosition);
 
     // 詰まったら一度下がって横へ回り、経路を取り直す。横方向は
     // 足場の低い側（スロープなら入口側）を選び、角から離れる。
@@ -620,7 +651,18 @@ void Enemy::Update(float deltaTime,
             Arena::SupportHeight(sideA.x, sideA.z, position_.y);
         const float heightB =
             Arena::SupportHeight(sideB.x, sideB.z, position_.y);
-        if (heightB < heightA - 0.05f) {
+        // 下がる先が塞がれている側は選ばない。低い側（入口側）を
+        // 優先しつつ、壁へ下がって押し合い続ける形を避ける。
+        const float clearance = CurrentStats().moveRadius + 0.05f;
+        const bool blockedA = Arena::IsPositionBlockedAtHeight(
+            sideA.x, sideA.z, clearance, position_.y);
+        const bool blockedB = Arena::IsPositionBlockedAtHeight(
+            sideB.x, sideB.z, clearance, position_.y);
+        if (blockedA && !blockedB) {
+            tangent = VScale(tangent, -1.0f);
+        } else if (!blockedA && blockedB) {
+            // そのまま下がる。
+        } else if (heightB < heightA - 0.05f) {
             tangent = VScale(tangent, -1.0f);
         } else if (std::abs(heightA - heightB) <= 0.05f) {
             detourDirection_ = -detourDirection_;
@@ -649,8 +691,8 @@ void Enemy::Update(float deltaTime,
             const float offsetZ = waypoint.z - position_.z;
             // 入口の端の経路点は衝突半径の分だけ中心へ届かないことが
             // あるため、到達判定はセル間隔より少し小さめに留める。
-            const float arrivalRadius =
-                currentPathIndex_ == 0 ? 0.7f : 0.6f;
+            const float arrivalRadius = std::clamp(
+                stats.moveRadius + 0.25f, 0.6f, 0.95f);
             if (offsetX * offsetX + offsetZ * offsetZ >
                 arrivalRadius * arrivalRadius) {
                 break;
@@ -702,6 +744,7 @@ void Enemy::Update(float deltaTime,
 
     detourTimer_ = std::max(0.0f, detourTimer_ - deltaTime);
     backoffTimer_ = std::max(0.0f, backoffTimer_ - deltaTime);
+    strafeFlipTimer_ = std::max(0.0f, strafeFlipTimer_ - deltaTime);
     VECTOR desiredMove = VGet(0.0f, 0.0f, 0.0f);
     if (!isAirborne_) {
         if (backoffTimer_ > 0.0f) {
@@ -734,16 +777,34 @@ void Enemy::Update(float deltaTime,
                 desiredMove = side;
             }
             // 横移動先が塞がっていたら反対へ回る。壁へ擦り続けない。
+            // 反対側も塞がれている場合は反転を繰り返さず、その場で
+            // 間合いだけ保つ。反転には間隔を空け、壁際で左右へ
+            // 震える動きにならないようにする。
+            const float probeDistance = stats.moveRadius + 1.1f;
             const VECTOR ahead = VAdd(
-                position_, VScale(side, stats.capsuleRadius + 0.8f));
-            if (Arena::IsPositionBlockedAtHeight(
-                    ahead.x, ahead.z, 0.32f, position_.y) ||
-                !HasWalkableLine(position_, ahead)) {
+                position_, VScale(side, probeDistance));
+            const VECTOR opposite = VSub(
+                position_, VScale(side, probeDistance));
+            const auto sideBlocked = [this](const VECTOR& point) {
+                return Arena::IsPositionBlockedAtHeight(
+                           point.x, point.z,
+                           CurrentStats().moveRadius + 0.05f,
+                           position_.y) ||
+                       !HasWalkableLine(position_, point);
+            };
+            const bool aheadBlocked = sideBlocked(ahead);
+            const bool oppositeBlocked = sideBlocked(opposite);
+            const bool nearEdge =
+                std::abs(position_.x) > Arena::kHalfSize - 3.0f ||
+                std::abs(position_.z) > Arena::kHalfSize - 3.0f;
+            if (strafeFlipTimer_ <= 0.0f &&
+                ((aheadBlocked && !oppositeBlocked) || nearEdge)) {
                 strafeDirection_ = -strafeDirection_;
-            }
-            if (std::abs(position_.x) > Arena::kHalfSize - 3.0f ||
-                std::abs(position_.z) > Arena::kHalfSize - 3.0f) {
-                strafeDirection_ = -strafeDirection_;
+                strafeFlipTimer_ = 0.9f;
+            } else if (aheadBlocked && oppositeBlocked) {
+                // 両側とも塞がれたら横移動を止め、前後だけ調整する。
+                desiredMove.x -= side.x * 0.8f;
+                desiredMove.z -= side.z * 0.8f;
             }
         } else if (type_ != EnemyType::Shooter &&
                    playerDistance <= stats.attackRange + 0.6f &&
@@ -762,8 +823,21 @@ void Enemy::Update(float deltaTime,
             int slotIndex = 0;
             int slotCount = 0;
             for (const std::unique_ptr<Enemy>& other : neighbors) {
-                if (!other || other->IsDead() ||
+                if (!other || other->IsDead() || other->IsDown() ||
                     other->GetType() == EnemyType::Shooter) {
+                    continue;
+                }
+                // 遠くの敵や別階の敵まで数えると、囲み位置が毎回
+                // ずれ、全員が同じ場所へ寄って押し合う。近くで
+                // 同じ高さにいる敵だけで分担する。
+                const VECTOR otherToPlayer =
+                    VSub(playerPosition, other->GetPosition());
+                const float otherDistance = std::sqrt(
+                    otherToPlayer.x * otherToPlayer.x +
+                    otherToPlayer.z * otherToPlayer.z);
+                if (other.get() != this &&
+                    (otherDistance > stats.attackRange + 5.0f ||
+                     std::abs(otherToPlayer.y) > 0.9f)) {
                     continue;
                 }
                 if (other.get() == this) {
@@ -776,10 +850,16 @@ void Enemy::Update(float deltaTime,
                     ? DX_PI_F * 2.0f * static_cast<float>(slotIndex) /
                           static_cast<float>(slotCount)
                     : std::atan2(-toPlayer.x, -toPlayer.z);
+            const float slotRadius = std::max(
+                stats.stopDistance,
+                stats.moveRadius + playerCapsuleRadius +
+                    tuningConfig_->GetValues()
+                        .enemy.playerSeparationGap +
+                    0.15f);
             const VECTOR slotPosition = VAdd(
                 playerPosition,
-                VGet(std::sin(slotAngle) * stats.stopDistance, 0.0f,
-                     std::cos(slotAngle) * stats.stopDistance));
+                VGet(std::sin(slotAngle) * slotRadius, 0.0f,
+                     std::cos(slotAngle) * slotRadius));
             const VECTOR toSlot = VSub(slotPosition, position_);
             const float slotDistance = std::sqrt(
                 toSlot.x * toSlot.x + toSlot.z * toSlot.z);
@@ -805,13 +885,18 @@ void Enemy::Update(float deltaTime,
     }
 
     // 敵同士が重ならないよう、近い相手から離れる力を加える。
+    // 下がって入り直している間は分離で打ち消さない。下がる向きが
+    // 団子の押しで消えると、角から離れられず詰まり続ける。
     for (const std::unique_ptr<Enemy>& other : neighbors) {
+        if (backoffTimer_ > 0.0f) {
+            break;
+        }
         if (!other || other.get() == this || other->IsDead()) {
             continue;
         }
         const VECTOR difference = VSub(position_, other->GetPosition());
         const float distanceSquared = difference.x * difference.x + difference.z * difference.z;
-        // 分離距離は双方のカプセル半径の和に隙間を足したものにする。
+        // 分離距離は双方の移動半径の和に隙間を足したものにする。
         const float separationRadius = stats.moveRadius +
                                        other->GetMoveRadius() +
                                        tuningConfig_->GetValues()
@@ -822,7 +907,10 @@ void Enemy::Update(float deltaTime,
             continue;
         }
         const float distance = std::sqrt(distanceSquared);
-        const float push = (separationRadius - distance) * kSeparationStrength / distance;
+        // 分離が進行方向を丸ごと打ち消して震えないよう上限を付ける。
+        const float push = std::min(
+            (separationRadius - distance) * kSeparationStrength, 0.85f) /
+            distance;
         desiredMove.x += difference.x * push;
         desiredMove.z += difference.z * push;
     }
@@ -857,6 +945,13 @@ void Enemy::Update(float deltaTime,
                 std::atan2(desiredMove.x, desiredMove.z) + DX_PI_F;
             yaw_ = ApproachAngle(yaw_, targetYaw, kTurnSpeed * deltaTime);
         }
+    } else if (!isAirborne_ &&
+               (type_ == EnemyType::Shield ||
+                type_ == EnemyType::Boss ||
+                playerDistance <= stats.attackRange + 1.0f)) {
+        // 攻撃権待ちやクールダウンで止まっている間も正面を保つ。
+        // 盾持ちが横を向いたまま待つと、盾の意味がなくなる。
+        facePlayer();
     }
 
     // 位置ベースの分離。移動方向の押しだけでは団子が解けないため、
@@ -941,8 +1036,14 @@ void Enemy::Update(float deltaTime,
             lastTargetDistance_ > 1.0f && targetDistance > 1.0f &&
             targetDistance > lastTargetDistance_ - 0.05f &&
             movedSquared < 0.25f;
+        // 囲んで順番を待っている間は、ゆっくり回るだけでも詰まり
+        // 扱いにしない。下がって入り直すと囲みが崩れてしまう。
+        const bool isWaitingAroundPlayer =
+            type_ != EnemyType::Shooter &&
+            playerDistance <= stats.attackRange + 0.6f &&
+            std::abs(toPlayer.y) <= 0.6f;
         if (isMoving && !isRootMotionEnabled_ && backoffTimer_ <= 0.0f &&
-            !isInAttackRange &&
+            !isInAttackRange && !isWaitingAroundPlayer &&
             (movedSquared < 0.04f || isNotProgressing) &&
             (playerDistance > stats.stopDistance ||
              std::abs(toPlayer.y) > 0.6f)) {
@@ -2185,15 +2286,24 @@ EnemyDetail::Stats Enemy::CurrentStats() const
 {
     EnemyStats stats = GetStats(type_, *tuningConfig_);
     const EnemyTypeTuning& tuning = TypeTuningFor(*tuningConfig_, type_);
-    // 移動判定は被弾カプセルと分ける。ボスの実寸カプセルは翼などを
-    // 含んで太くなり（上限1.4m）、そのまま壁・台・スロープ側面の
-    // 押し出しに使うと初期位置や入口で引っ掛かって動けなくなる。
-    // 移動側だけ0.85mを上限にし、見た目の大きさと被弾判定は
-    // そのまま残す。他の種類は従来どおりカプセル半径を使う。
-    const auto applyMoveRadius = [this](EnemyStats& target) {
-        target.moveRadius = type_ == EnemyType::Boss
-                                ? std::min(target.capsuleRadius, 0.85f)
-                                : target.capsuleRadius;
+    // 移動判定は被弾カプセルと分ける。実寸カプセルは頭・翼・武器
+    // まで含んで太くなり、そのまま壁・台・スロープ側面の押し出しや
+    // 敵同士の分離に使うと、入口で引っ掛かり、団子になって押し合い、
+    // 経路どおりに動けなくなる。移動側だけ種類ごとの上限にし、
+    // 見た目の大きさと被弾判定はそのまま残す。エディタで移動半径を
+    // 入れた種類はその値で固定する（0は自動）。
+    const auto applyMoveRadius = [this, &tuning](EnemyStats& target) {
+        if (tuning.moveRadius > 0.0f) {
+            target.moveRadius =
+                std::clamp(tuning.moveRadius, 0.15f, 1.5f);
+            return;
+        }
+        const float automaticCap = type_ == EnemyType::Boss    ? 0.85f
+                                   : type_ == EnemyType::Heavy ? 0.80f
+                                                               : 0.50f;
+        target.moveRadius =
+            std::clamp(std::min(target.capsuleRadius, automaticCap),
+                       0.15f, automaticCap);
     };
     applyMoveRadius(stats);
     if (!tuning.capsuleAutoFit) {

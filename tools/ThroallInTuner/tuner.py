@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """THROALL`IN 外部エディタ。
 
 Unity Editor風のレイアウトで、config/tuning.json を編集する。
@@ -349,7 +349,7 @@ def _enemy_type(scale, hit_points, move_speed, attack_damage,
         "attackCooldownSeconds": attack_cooldown,
         "capsuleRadius": capsule_radius,
         "capsuleHeight": capsule_height,
-        "capsuleAutoFit": True,
+        "capsuleAutoFit": True, "moveRadius": 0.0,
         "modelPath": "", "modelSourcePath": "", "texturePaths": [],
         "yawOffsetDegrees": 0.0, "pitchOffsetDegrees": 0.0,
         "rollOffsetDegrees": 0.0, "modelBrightness": 0.8,
@@ -2986,6 +2986,14 @@ class TunerApp:
         self._note(body, "自動決定が有効な間は、半径と高さの"
                          "手動値は使われません。頭上表示もモデル"
                          "実寸の頭頂へ追従します。")
+        self._number_row(body, "移動半径（0で自動）",
+                         (*base, "moveRadius"), 0, 1.5, 0.01)
+        self._note(body, "移動・壁の押し出し・敵同士の分離に使う"
+                         "半径です。被弾カプセル（頭まで含む実寸）"
+                         "とは別で、0のときは種類ごとの上限で自動"
+                         "決定します。大きくすると壁や入口で"
+                         "引っ掛かりやすくなります。実行中の"
+                         "ゲームへ反映されます。")
         self._note(body, f"{label}のアニメーション（空欄は敵共通を"
                          "使います。被弾・ダウン・死亡が未設定なら"
                          "従来どおりの見た目になります）")

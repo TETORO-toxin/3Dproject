@@ -466,6 +466,8 @@ EnemyTypeTuning ReadEnemyType(const JsonValue* parent, const char* key,
     // 高さが直径より小さいとカプセルが球より潰れるため下限をそろえる。
     result.capsuleHeight =
         std::max(result.capsuleHeight, result.capsuleRadius * 2.0f);
+    result.moveRadius = ReadNumber(child, "moveRadius",
+                                   fallback.moveRadius, 0.0f, 1.5f);
     if (FindChild(child, "capsuleAutoFit") != nullptr) {
         result.capsuleAutoFit =
             ReadBool(child, "capsuleAutoFit", fallback.capsuleAutoFit);
