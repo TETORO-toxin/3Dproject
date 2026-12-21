@@ -3942,7 +3942,7 @@ void SceneManager::DrawBattleHud() const
     // 左上パネル：HPとコイン所持をまとめる。
     {
         const int panelWidth = layout.Scale(332.0f);
-        const int panelHeight = layout.Scale(108.0f);
+        const int panelHeight = layout.Scale(124.0f);
         const int panelX = margin;
         const int panelY = margin;
         const int innerX = panelX + layout.Scale(20.0f);
@@ -3979,13 +3979,13 @@ void SceneManager::DrawBattleHud() const
         UiDraw::EndElement();
 
         if (UiDraw::BeginElement(ui.coinStock, panelX, panelY)) {
-        UiDraw::DrawText(innerX, panelY + layout.Scale(60.0f), "COIN",
+        UiDraw::DrawText(innerX, panelY + layout.Scale(56.0f), "COIN",
                          UiDraw::ColorGold(), UiDraw::FontRole::Caption, scale);
         const int availableCoinCount = player_->GetAvailableCoinCount();
         for (int i = 0; i < player_->GetMaxCoinCount(); ++i) {
             const int coinCenterX =
                 innerX + layout.Scale(62.0f) + i * layout.Scale(34.0f);
-            const int coinCenterY = panelY + layout.Scale(76.0f);
+            const int coinCenterY = panelY + layout.Scale(94.0f);
             const bool isAvailable = i < availableCoinCount;
             const bool isRecharging = i == availableCoinCount;
             // ジャスト判定中は所持コインをわずかに膨らませ、撃つ合図に重ねる。
@@ -3998,11 +3998,11 @@ void SceneManager::DrawBattleHud() const
                                  isAvailable, isRecharging,
                                  player_->GetCoinRechargeRate(), 255);
         }
-        // 残数とリロード案内はアイコン行と重ならないよう、COINラベルと
-        // 同じ段の右端へ置く。
+        // 残数とリロード案内はコインアイコンの段より上へ置き、
+        // 5枚並んでも重ならないようにする。
         UiDraw::DrawTextFormat(
-            panelX + layout.Scale(212.0f),
-            panelY + layout.Scale(54.0f),
+            panelX + layout.Scale(188.0f),
+            panelY + layout.Scale(56.0f),
             availableCoinCount >= player_->GetMaxCoinCount()
                 ? UiDraw::ColorCyan()
                 : UiDraw::ColorGold(),
@@ -4017,15 +4017,28 @@ void SceneManager::DrawBattleHud() const
                 {PadChoiceLabel(options.padCoinReload),
                  options.keyCoinReload.c_str(),
                  options.keyCoinReload.c_str(), "RELOAD"}};
-            DrawKeyHints(panelX + panelWidth - layout.Scale(62.0f),
-                         panelY + layout.Scale(50.0f),
+            // キー画像の幅はデバイスで変わるため、右端をそろえて
+            // 残数側へはみ出さない中心位置を求める。
+            const char* reloadKey =
+                lastInputDevice_ == 2
+                    ? reloadHints[0].controllerKey
+                    : reloadHints[0].keyboardKey;
+            const int iconWidth = UiDraw::KeyIconDrawWidth(
+                &tuningConfig_, lastInputDevice_, reloadKey,
+                layout.Scale(30.0f));
+            const int hintWidth =
+                (iconWidth > 0 ? iconWidth : layout.Scale(31.0f)) +
+                layout.Scale(8.0f) + layout.Scale(54.0f);
+            DrawKeyHints(panelX + panelWidth - layout.Scale(16.0f) -
+                             hintWidth / 2,
+                         panelY + layout.Scale(48.0f),
                          lastInputDevice_, reloadHints, 1, layout,
                          &tuningConfig_);
         }
         if (availableCoinCount < player_->GetMaxCoinCount()) {
             // 次の1枚までの自動回復ゲージ。
             UiDraw::DrawGauge(innerX + layout.Scale(62.0f),
-                              panelY + layout.Scale(94.0f),
+                              panelY + layout.Scale(112.0f),
                               layout.Scale(140.0f), layout.Scale(5.0f),
                               player_->GetCoinRechargeRate(),
                               UiDraw::ColorGold(), 220, 3);
