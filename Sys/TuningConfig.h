@@ -168,6 +168,15 @@ struct EnemyTypeTuning {
     ///          クリップを差し替えたらここで合わせ直す。予備動作の
     ///          最低時間より早くはならない。
     float attackHitTimingRate = 0.45f;
+    /// @brief 近接攻撃が当たる正面の半角（度）。0は自動。
+    /// @details 70なら正面±70度だけ当たる。自動では近接・盾持ちが
+    ///          70度、大型・ボスは衝撃波として全周（180度）になる。
+    ///          予兆の扇も同じ角度で描く。
+    float attackHalfAngleDegrees = 0.0f;
+    /// @brief 旋回速度（ラジアン/秒）。0は自動。
+    /// @details 自動では盾持ちだけ遅くし、背後を取る駆け引きが
+    ///          成立するようにする。他の種類は従来どおり速い。
+    float turnSpeed = 0.0f;
     /// @brief 近接攻撃の軌跡を出すか。射撃型には出さない。
     bool attackTrailEnabled = true;
     /// @brief 武器を持っているか。軌跡の先端を武器の先として扱う。

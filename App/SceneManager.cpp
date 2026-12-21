@@ -3429,12 +3429,9 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
             }
         }
         if (enemy->ConsumeAttackHit()) {
-            const VECTOR difference = VSub(playerPosition, enemy->GetPosition());
-            const float horizontalDistance =
-                std::sqrt(difference.x * difference.x + difference.z * difference.z);
-            const float hitRange = enemy->GetAttackHitRange();
-            if (horizontalDistance <= hitRange &&
-                std::abs(difference.y) < 1.1f) {
+            // 距離・高さに加え、正面の扇（大型・ボスは全周）で判定する。
+            // 予兆の扇とまったく同じ範囲なので、真後ろでは当たらない。
+            if (enemy->IsPlayerInAttackHitArea(playerPosition)) {
                 player_->TakeDamage(enemy->GetAttackDamage());
             }
         }
