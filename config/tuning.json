@@ -3953,11 +3953,11 @@
           "green": 120,
           "blue": 60
         },
-        "shieldOpacity": 0.38,
+        "shieldOpacity": 1.0,
         "shieldColor": {
-          "red": 64,
-          "green": 224,
-          "blue": 255
+          "red": 0,
+          "green": 255,
+          "blue": 0
         },
         "shotOriginUseHand": false,
         "shotOriginOffset": {
