@@ -226,6 +226,8 @@ public:
     bool IsInvulnerable() const { return hurtInvulnerableTimer_ > 0.0f; }
     /// @brief 空中にコインがあるか。照準カメラと移動速度の判定に使う。
     bool HasCoinInAir() const;
+    /// @brief 地面に置かれたコインがあるか。チュートリアルの案内切替に使う。
+    bool HasPlacedCoin() const;
     /// @brief コインが空中にあるときに構えている間のスローモーション中か。
     bool IsCoinSlowMotionActive() const
     {
@@ -273,6 +275,13 @@ public:
     int GetRicochetHitCount() const { return ricochetHitCount_; }
     /// @brief ジャストのタイミングでコインを撃った累計回数（命中は問わない）。
     int GetJustShotCount() const { return justShotCount_; }
+    /// @brief 置きコインが起爆した累計回数。チュートリアルの達成判定に使う。
+    int GetPlacedCoinDetonationCount() const
+    {
+        return placedCoinDetonationCount_;
+    }
+    /// @brief 飛行中コインで敵弾を跳ね返した累計回数。チュートリアルの達成判定に使う。
+    int GetBulletReflectCount() const { return bulletReflectCount_; }
 
     /// @brief 現在所持しているコインの枚数。
     int GetAvailableCoinCount() const { return availableCoinCount_; }
@@ -699,6 +708,8 @@ private:
     int justCount_ = 0;
     int ricochetHitCount_ = 0; ///< 跳弾が敵へ当たった累計回数。
     int justShotCount_ = 0;    ///< ジャストでコインを撃った累計回数。
+    int placedCoinDetonationCount_ = 0; ///< 置きコイン起爆の累計回数。
+    int bulletReflectCount_ = 0;        ///< 敵弾を跳ね返した累計回数。
     float comboTimer_ = 0.0f;
     int killChainCount_ = 0;      ///< 連続撃破の現在の数。
     float killChainTimer_ = 0.0f; ///< 連続撃破の受付残り時間。

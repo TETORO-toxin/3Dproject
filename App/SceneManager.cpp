@@ -1599,13 +1599,14 @@ void SceneManager::ReturnToTitleFromOptions()
 namespace {
 
 /// @brief チュートリアルのステップ数。
-constexpr int kTutorialStepCount = 5;
+constexpr int kTutorialStepCount = 7;
 /// @brief 最後のステップ（止まった的を全部倒す）の番号。
 constexpr int kTutorialFinalStep = kTutorialStepCount - 1;
 
 } // namespace
 
-void SceneManager::SpawnTutorialEnemy(int enemyTypeIndex, float lateralOffset)
+void SceneManager::SpawnTutorialEnemy(int enemyTypeIndex, float lateralOffset,
+                                      float forwardDistance)
 {
     const EnemyType type =
         static_cast<EnemyType>(std::clamp(enemyTypeIndex, 0, 4));
@@ -1623,11 +1624,11 @@ void SceneManager::SpawnTutorialEnemy(int enemyTypeIndex, float lateralOffset)
     // 実戦で複数体を並べられるよう、正面方向と直交する横ずれを受ける。
     const VECTOR side = VGet(forward.z, 0.0f, -forward.x);
     const VECTOR desiredPosition = VGet(
-        std::clamp(playerPosition.x + forward.x * 14.0f +
+        std::clamp(playerPosition.x + forward.x * forwardDistance +
                        side.x * lateralOffset,
                    -limit, limit),
         0.0f,
-        std::clamp(playerPosition.z + forward.z * 14.0f +
+        std::clamp(playerPosition.z + forward.z * forwardDistance +
                        side.z * lateralOffset,
                    -limit, limit));
     // 正面14m先は中央基壇・反応炉に重なることがあるため、
@@ -1664,6 +1665,10 @@ void SceneManager::StartTutorialStep(int step)
         player_ != nullptr ? player_->GetRicochetHitCount() : 0;
     tutorialPrevJustShotCount_ =
         player_ != nullptr ? player_->GetJustShotCount() : 0;
+    tutorialPrevPlacedDetonationCount_ =
+        player_ != nullptr ? player_->GetPlacedCoinDetonationCount() : 0;
+    tutorialPrevBulletReflectCount_ =
+        player_ != nullptr ? player_->GetBulletReflectCount() : 0;
     tutorialHasCameraYaw_ = false;
     tutorialHasPlayerPosition_ = false;
     waveBannerTimer_ = 0.0f;
@@ -1688,6 +1693,14 @@ void SceneManager::StartTutorialStep(int step)
         if (enemies_.empty()) {
             SpawnTutorialEnemy(0);
         }
+        break;
+    case 4: // 置きコイン。起爆が敵へ届く近さに的を1体置く。
+        enemies_.clear();
+        SpawnTutorialEnemy(0, 0.0f, 5.5f);
+        break;
+    case 5: // 弾反射。止まった射撃型が一定間隔で弾を出す。
+        enemies_.clear();
+        SpawnTutorialEnemy(1, 0.0f, 12.0f);
         break;
     default: // 最後は止まった的を3体並べて、全部倒して締める。
         enemies_.clear();
@@ -1774,6 +1787,12 @@ void SceneManager::UpdateTutorial(const InputState& input, float rawDeltaTime)
                         tutorialPrevRicochetHitCount_);
     const bool isJustShot =
         player_->GetJustShotCount() > tutorialPrevJustShotCount_;
+    const int placedDetonationCount =
+        std::max(0, player_->GetPlacedCoinDetonationCount() -
+                        tutorialPrevPlacedDetonationCount_);
+    const int bulletReflectCount =
+        std::max(0, player_->GetBulletReflectCount() -
+                        tutorialPrevBulletReflectCount_);
 
     // コインが尽きて練習できなくならないよう、コインを使う場面では補充する。
     if (tutorialStep_ >= 2 &&
@@ -1823,6 +1842,54 @@ void SceneManager::UpdateTutorial(const InputState& input, float rawDeltaTime)
             }
         }
         break;
+    case 4: // 置きコイン。長押しで置いて、撃って起爆できれば次へ。
+        // 敵を倒し切っても即終了せず、起爆を実際に試してもらう。
+        // 詰まらないよう、長くかかったら次へ進める。
+        if (placedDetonationCount >= 1 ||
+            tutorialStepSeconds_ >= 35.0f) {
+            AdvanceTutorialStep();
+        } else if (enemies_.empty()) {
+            tutorialProgress_ += rawDeltaTime;
+            if (tutorialProgress_ >= 1.0f) {
+                tutorialProgress_ = 0.0f;
+                SpawnTutorialEnemy(0, 0.0f, 5.5f);
+            }
+        }
+        break;
+    case 5: { // 弾反射。止まった射撃型が一定間隔で弾を出す。
+        if (bulletReflectCount >= 1 ||
+            tutorialStepSeconds_ >= 40.0f) {
+            AdvanceTutorialStep();
+            break;
+        }
+        if (enemies_.empty()) {
+            tutorialProgress_ += rawDeltaTime;
+            if (tutorialProgress_ >= 1.0f) {
+                tutorialProgress_ = 0.0f;
+                SpawnTutorialEnemy(1, 0.0f, 12.0f);
+            }
+            break;
+        }
+        // 的自体は動かさず、練習用の弾だけをゆっくり出す。
+        // コインを投げて当てる余裕がある速さと間隔にする。
+        tutorialProgress_ += rawDeltaTime;
+        if (tutorialProgress_ >= 2.2f) {
+            tutorialProgress_ = 0.0f;
+            const VECTOR origin = enemies_.front()->GetShotOriginPosition();
+            const VECTOR target = VAdd(
+                playerPosition,
+                VGet(0.0f, player_->GetModelTopOffset() * 0.65f, 0.0f));
+            VECTOR direction = VSub(target, origin);
+            const float length = VSize(direction);
+            if (length > 0.001f) {
+                direction = VScale(direction, 1.0f / length);
+                enemyProjectiles_.push_back(
+                    {origin, VScale(direction, 9.0f), 4.0f, false, 5.0f});
+                audioManager_.Play(SoundEffect::EnemyShoot, 0.7f);
+            }
+        }
+        break;
+    }
     default: // 止まった的を全部倒せばクリア。
         if (enemies_.empty()) {
             AdvanceTutorialStep();
@@ -1854,6 +1921,12 @@ void SceneManager::DrawTutorialGuide() const
         {"頂点で撃とう",
          {{"L1", "F", "F", "コイン投げ"},
           {"R2", "クリック", "クリック", "頂点で撃つ"}}, 2},
+        {"L1長押しで置きコインを置こう",
+         {{"L1", "F", "F", "長押しで置く"},
+          {"R2", "クリック", "クリック", "撃って起爆"}}, 2},
+        {"敵の弾へコインを投げよう",
+         {{"L1", "F", "F", "コイン投げ"},
+          {"L2", "右クリック", "右クリック", "構える"}}, 2},
         {"全部倒そう",
          {{"R2", "クリック", "クリック", "撃つ"},
           {"L1", "F", "F", "コインは切り札"}}, 2},
@@ -1930,6 +2003,10 @@ void SceneManager::DrawTutorialGuide() const
 
     // 実戦ではコインの使い方を1行だけ順に知らせる。足止めはしない。
     const char* line = guide.line;
+    if (tutorialStep_ == 4 && player_ != nullptr &&
+        player_->HasPlacedCoin()) {
+        line = "置きコインを撃とう";
+    }
     if (tutorialStep_ == kTutorialFinalStep) {
         if (guideTarget != nullptr &&
             guideTarget->GetType() == EnemyType::Shield) {
@@ -3864,11 +3941,11 @@ void SceneManager::DrawBattleHud() const
                                  layout.Scale(12.0f), UiDraw::ColorPanel(), 165,
                                  UiDraw::ColorMagentaDim(), 200);
         if (IsTutorialMode()) {
-            UiDraw::DrawTextFormat(centerX, panelY + layout.Scale(6.0f),
-                                   UiDraw::ColorGold(),
-                                   UiDraw::FontRole::Heading, scale, 255,
-                                   UiDraw::TextAlign::Center,
-                                   "TUTORIAL %d / 13", tutorialStep_ + 1);
+            // 段階表示は出さない。チュートリアル中であることだけ示す。
+            UiDraw::DrawText(centerX, panelY + layout.Scale(6.0f),
+                             "TUTORIAL", UiDraw::ColorGold(),
+                             UiDraw::FontRole::Heading, scale, 255,
+                             UiDraw::TextAlign::Center);
         } else if (isFinalWave) {
             UiDraw::DrawText(centerX, panelY + layout.Scale(6.0f), "FINAL WAVE",
                              UiDraw::ColorGold(), UiDraw::FontRole::Heading,
@@ -3881,15 +3958,9 @@ void SceneManager::DrawBattleHud() const
                                    currentWave_, WaveCount());
         }
         // ウェーブの進み具合はダイヤの点灯で示し、残り敵数を並べる。
-        // チュートリアルはステップの進み具合をゲージで示す。
+        // チュートリアルでは段階表示を出さない。
         const int rowCenterY = panelY + layout.Scale(47.0f);
         const int pipStartX = centerX - layout.Scale(78.0f);
-        if (IsTutorialMode()) {
-            UiDraw::DrawGauge(pipStartX, rowCenterY - layout.Scale(4.0f),
-                              layout.Scale(110.0f), layout.Scale(8.0f),
-                              static_cast<float>(tutorialStep_) / 13.0f,
-                              UiDraw::ColorGold(), 240, 3);
-        }
         for (int i = 0; !IsTutorialMode() && i < WaveCount(); ++i) {
             const bool isReached = i < currentWave_;
             UiDraw::DrawDiamond(pipStartX + i * layout.Scale(20.0f), rowCenterY,
