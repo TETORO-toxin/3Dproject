@@ -470,6 +470,58 @@ struct EffectTuning {
 };
 
 /// @brief イベントごとのEffekseerエフェクト設定。
+/// @brief ボイス1状況分の設定。
+struct VoiceLineTuning {
+    bool enabled = true;
+    std::string path;
+    float volume = 1.0f;
+};
+
+/// @brief 英語ボイスと日本語字幕の設定。
+struct VoiceTuning {
+    bool enabled = true;          ///< ボイス全体のオン／オフ。
+    bool subtitlesEnabled = true; ///< 字幕のオン／オフ。
+    float volume = 1.0f;          ///< ボイス音量（全体・SE音量に掛かる）。
+    float subtitleScale = 1.0f;   ///< 字幕の大きさ倍率。
+    float subtitleOffsetY = 0.0f; ///< 字幕位置の上下ずれ（基準解像度px）。
+    float subtitleSecondsScale = 1.0f; ///< 字幕表示時間の倍率。
+    float minIntervalSeconds = 0.35f;  ///< ボイス開始の最小間隔。
+    VoiceLineTuning coinThrow;
+    VoiceLineTuning ricochet;
+    VoiceLineTuning just;
+    VoiceLineTuning placedDetonate;
+    VoiceLineTuning weakMark;
+    VoiceLineTuning bulletReflect;
+    VoiceLineTuning hurt;
+    VoiceLineTuning enemyDown;
+    VoiceLineTuning meleeCharge;
+    VoiceLineTuning shooterLock;
+    VoiceLineTuning bruteShockwave;
+    VoiceLineTuning shieldBlock;
+    VoiceLineTuning shieldBreak;
+    VoiceLineTuning bossDown;
+    VoiceLineTuning bossRecover;
+
+    VoiceTuning()
+    {
+        coinThrow.path = "assets/Audio/voice/coin_throw.mp3";
+        ricochet.path = "assets/Audio/voice/ricochet.mp3";
+        just.path = "assets/Audio/voice/just.mp3";
+        placedDetonate.path = "assets/Audio/voice/placed_detonate.mp3";
+        weakMark.path = "assets/Audio/voice/weak_mark.mp3";
+        bulletReflect.path = "assets/Audio/voice/bullet_reflect.mp3";
+        hurt.path = "assets/Audio/voice/hurt.mp3";
+        enemyDown.path = "assets/Audio/voice/enemy_down.mp3";
+        meleeCharge.path = "assets/Audio/voice/melee_charge.mp3";
+        shooterLock.path = "assets/Audio/voice/shooter_lock.mp3";
+        bruteShockwave.path = "assets/Audio/voice/brute_shockwave.mp3";
+        shieldBlock.path = "assets/Audio/voice/shield_block.mp3";
+        shieldBreak.path = "assets/Audio/voice/shield_break.mp3";
+        bossDown.path = "assets/Audio/voice/boss_down.mp3";
+        bossRecover.path = "assets/Audio/voice/boss_recover.mp3";
+    }
+};
+
 struct EffectsTuning {
     EffectTuning muzzle;
     EffectTuning coinThrow;
@@ -765,7 +817,7 @@ struct TitleTuning {
     /// @brief 起動直後のロゴアニメーションを表示するか。
     /// @details 表示中は裏で初期化を段階的に進める。無効時は従来どおり
     ///          初期化を終えてからタイトル導入アニメーションを流す。
-    bool bootLogoEnabled = true;
+    bool bootLogoEnabled = false; ///< 起動ロゴは既定オフ。
     /// @brief 起動ロゴアニメーションの長さ（秒）。ロードが長引く場合は
     ///        終わった後もロゴを表示したまま待つ。
     float bootLogoSeconds = 2.0f;
@@ -928,6 +980,7 @@ struct TuningValues {
     CameraTuning camera;
     CoinTuning coin;
     AudioTuning audio;
+    VoiceTuning voice;
     EffectsTuning effects;
     ArenaTuning arena;
     LightsTuning lights;

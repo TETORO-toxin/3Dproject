@@ -145,6 +145,7 @@ bool Player::TakeDamage(float damage)
     hurtInvulnerableTimer_ = kHurtInvulnerableSeconds;
     if (audioManager_ != nullptr) {
         audioManager_->Play(SoundEffect::PlayerHurt);
+        audioManager_->PlayVoice(VoiceLine::Hurt);
     }
     if (effectManager_ != nullptr) {
         effectManager_->Play(EffectEvent::PlayerHurt,

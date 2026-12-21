@@ -679,6 +679,14 @@ void Player::ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
                             : isReflect || isJust ? 0.9f
                                                   : 0.75f,
                             pitch);
+        if (becameDown && isBoss) {
+            audioManager_->PlayVoice(VoiceLine::BossDown);
+        } else if (becameDown || becameWeak) {
+            if (enemy.GetType() == EnemyType::Shield) {
+                audioManager_->PlayVoice(VoiceLine::ShieldBreak);
+            }
+            audioManager_->PlayVoice(VoiceLine::EnemyDown);
+        }
     }
     if (effectManager_ != nullptr) {
         effectManager_->Play(wasKilled ? EffectEvent::EnemyKill
@@ -1083,6 +1091,9 @@ void Player::DetonatePlacedCoin(
     if (audioManager_ != nullptr) {
         audioManager_->Play(SoundEffect::CoinExplosion, 1.0f,
                             isChain ? 1.05f : 0.95f);
+        if (!isChain) {
+            audioManager_->PlayVoice(VoiceLine::PlacedDetonate);
+        }
         if (isChain) {
             // 誘爆は連鎖が進むほど音程を上げ、つながっている感を出す。
             audioManager_->Play(
@@ -1229,6 +1240,7 @@ void Player::ThrowCoins(int count)
     }
     if (audioManager_ != nullptr) {
         audioManager_->Play(SoundEffect::CoinThrow);
+        audioManager_->PlayVoice(VoiceLine::CoinThrow);
     }
     if (effectManager_ != nullptr) {
         effectManager_->Play(EffectEvent::CoinThrow, basePosition,
@@ -1707,6 +1719,8 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
                 1.0f,
                 1.0f + 0.03f * static_cast<float>(
                                    std::min(chainCount - 1, 4)));
+            audioManager_->PlayVoice(isJust ? VoiceLine::Just
+                                            : VoiceLine::Ricochet);
         }
         if (effectManager_ != nullptr) {
             effectManager_->Play(EffectEvent::CoinHit, firstCoinPosition,
@@ -1932,6 +1946,7 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
             if (audioManager_ != nullptr) {
                 // 金属へ弾かれる音と被弾音を重ね、自傷跳弾と分かるようにする。
                 audioManager_->Play(SoundEffect::EnemyHit);
+                audioManager_->PlayVoice(VoiceLine::ShieldBlock);
             }
             TakeDamage(gunTuning.damage * 0.5f);
             if (camera_ != nullptr) {
@@ -2442,6 +2457,7 @@ void Player::UpdateCombat(float rawDeltaTime,
             ++bulletReflectCount_;
             if (audioManager_ != nullptr) {
                 audioManager_->Play(SoundEffect::BulletReflect, 0.95f);
+                audioManager_->PlayVoice(VoiceLine::BulletReflect);
             }
             coin.isAlive = false;
             coin.reflectCandidate = nullptr;
@@ -2498,6 +2514,7 @@ void Player::UpdateCombat(float rawDeltaTime,
                 AddStylePoints(40.0f);
                 if (audioManager_ != nullptr) {
                     audioManager_->Play(SoundEffect::WeakMark, 0.95f, 1.05f);
+                    audioManager_->PlayVoice(VoiceLine::WeakMark);
                 }
                 coin.isAlive = false;
                 coin.isWeakMarkThrow = false;

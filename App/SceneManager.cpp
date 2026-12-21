@@ -3346,6 +3346,25 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
         enemy->SetTargetPosition(playerPosition);
         enemy->Update(enemyDeltaTime, enemies_, playerPosition,
                       player_->GetCapsuleRadius());
+        if (enemy->ConsumeAttackStart()) {
+            // 敵の攻撃開始ボイス。盾持ちとボスは専用状況で鳴らす。
+            switch (enemy->GetType()) {
+            case EnemyType::Melee:
+                audioManager_.PlayVoice(VoiceLine::MeleeCharge);
+                break;
+            case EnemyType::Shooter:
+                audioManager_.PlayVoice(VoiceLine::ShooterLock);
+                break;
+            case EnemyType::Heavy:
+                audioManager_.PlayVoice(VoiceLine::BruteShockwave);
+                break;
+            default:
+                break;
+            }
+        }
+        if (enemy->ConsumeDownRecover()) {
+            audioManager_.PlayVoice(VoiceLine::BossRecover);
+        }
         if (enemy->ConsumeShotRequest()) {
             // 予備動作の後に、プレイヤーの胸元へ向けて見える弾を撃つ。
             // 発生位置は種類別設定（既定は胸、手ボーン基準とずれも可）。
@@ -4401,6 +4420,34 @@ void SceneManager::DrawBattleHud() const
                          alpha, UiDraw::TextAlign::Center);
         }
         UiDraw::EndElement();
+    }
+
+    // 英語ボイスの日本語字幕。画面下中央に小さく、話者で色分けする。
+    // DrawBattleHud自体がWIPEOUT中は呼ばれないため、演出中は出ない。
+    if (const char* subtitle = audioManager_.GetSubtitleText()) {
+        const VoiceTuning& voice = tuningConfig_.GetValues().voice;
+        const VoiceSpeaker speaker = audioManager_.GetSubtitleSpeaker();
+        const bool isBoss = speaker == VoiceSpeaker::Boss;
+        const float subtitleScale =
+            scale * std::clamp(voice.subtitleScale, 0.3f, 3.0f) *
+            (isBoss ? 1.35f : 1.0f);
+        const unsigned int subtitleColor =
+            speaker == VoiceSpeaker::Player ? UiDraw::ColorCyan()
+                                            : UiDraw::ColorMagenta();
+        const int textWidth = UiDraw::TextWidth(
+            subtitle, UiDraw::FontRole::Body, subtitleScale);
+        const int panelWidth = textWidth + layout.Scale(36.0f);
+        const int panelHeight = layout.Scale(isBoss ? 40.0f : 32.0f);
+        const int panelX = centerX - panelWidth / 2;
+        const int panelY = layout.screenHeight - layout.Scale(64.0f) -
+                           panelHeight +
+                           layout.Scale(voice.subtitleOffsetY);
+        UiDraw::DrawSlantedPanel(panelX, panelY, panelWidth, panelHeight,
+                                 layout.Scale(8.0f), UiDraw::ColorPanel(),
+                                 165, subtitleColor, 200);
+        UiDraw::DrawText(centerX, panelY + layout.Scale(isBoss ? 8.0f : 6.0f),
+                         subtitle, subtitleColor, UiDraw::FontRole::Body,
+                         subtitleScale, 255, UiDraw::TextAlign::Center);
     }
 
     if (IsTutorialMode()) {

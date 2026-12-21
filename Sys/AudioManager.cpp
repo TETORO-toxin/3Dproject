@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -14,6 +15,7 @@
 #include "DebugLog.h"
 #include "DxLib.h"
 #include "TuningConfig.h"
+#include "VoiceAudioData.h"
 
 namespace {
 
@@ -1207,6 +1209,137 @@ float Approach(float current, float target, float maxDelta)
     return std::max(target, current - maxDelta);
 }
 
+
+/// @brief ボイス1状況分の定義。
+struct VoiceDefinition {
+    const char* key;
+    const char* subtitle;
+    VoiceSpeaker speaker;
+    int priority;
+    float cooldownSeconds;
+    float durationSeconds;
+    const char* embeddedBase64;
+    const VoiceLineTuning* tuning;
+};
+
+/// @brief 状況ごとの字幕・優先度・間隔。字幕表と一致させる。
+std::array<VoiceDefinition, static_cast<std::size_t>(VoiceLine::Count)>
+VoiceDefinitions(const VoiceTuning& voice)
+{
+    return {{
+        {"coinThrow", "ほら、受け取って！", VoiceSpeaker::Player, 20, 6.0f,
+         1.40f, VoiceAudioData::kCoinThrowMp3Base64, &voice.coinThrow},
+        {"ricochet", "跳弾！バン！", VoiceSpeaker::Player, 50, 5.0f, 1.66f,
+         VoiceAudioData::kRicochetMp3Base64, &voice.ricochet},
+        {"just", "完璧なタイミング！やった！", VoiceSpeaker::Player, 80,
+         3.0f, 1.93f, VoiceAudioData::kJustMp3Base64, &voice.just},
+        {"placedDetonate", "ドカン！計画通り！", VoiceSpeaker::Player, 60,
+         4.0f, 2.12f, VoiceAudioData::kPlacedDetonateMp3Base64,
+         &voice.placedDetonate},
+        {"weakMark", "弱点、見つけた！ふふっ", VoiceSpeaker::Player, 60,
+         4.0f, 1.99f, VoiceAudioData::kWeakMarkMp3Base64, &voice.weakMark},
+        {"bulletReflect", "お返しだよ！", VoiceSpeaker::Player, 60, 4.0f,
+         1.25f, VoiceAudioData::kBulletReflectMp3Base64,
+         &voice.bulletReflect},
+        {"hurt", "いたっ！っ……痛い！", VoiceSpeaker::Player, 70, 4.0f,
+         2.43f, VoiceAudioData::kHurtMp3Base64, &voice.hurt},
+        {"enemyDown", "今がチャンス！いけいけいけ！", VoiceSpeaker::Player,
+         80, 5.0f, 2.35f, VoiceAudioData::kEnemyDownMp3Base64,
+         &voice.enemyDown},
+        {"meleeCharge", "うおおっ！引き裂いてやる！死ね！死ね！",
+         VoiceSpeaker::Enemy, 40, 8.0f, 4.14f,
+         VoiceAudioData::kMeleeChargeMp3Base64, &voice.meleeCharge},
+        {"shooterLock", "見えている……さあ、燃えろ。燃えろ！",
+         VoiceSpeaker::Enemy, 40, 8.0f, 3.59f,
+         VoiceAudioData::kShooterLockMp3Base64, &voice.shooterLock},
+        {"bruteShockwave", "うおおおっ！全部ぶっ壊す！全部だ！",
+         VoiceSpeaker::Enemy, 45, 8.0f, 3.40f,
+         VoiceAudioData::kBruteShockwaveMp3Base64, &voice.bruteShockwave},
+        {"shieldBlock", "ふん……哀れだな！憎しみはその程度か！",
+         VoiceSpeaker::Enemy, 45, 6.0f, 3.21f,
+         VoiceAudioData::kShieldBlockMp3Base64, &voice.shieldBlock},
+        {"shieldBreak", "何だと！俺の盾が！ぶっ殺してやる！",
+         VoiceSpeaker::Enemy, 75, 5.0f, 2.85f,
+         VoiceAudioData::kShieldBreakMp3Base64, &voice.shieldBreak},
+        {"bossDown", "ぐああっ！貴様……俺を倒すだと？！",
+         VoiceSpeaker::Boss, 100, 5.0f, 3.72f,
+         VoiceAudioData::kBossDownMp3Base64, &voice.bossDown},
+        {"bossRecover", "この世界ごと消し去る……貴様もろとも！",
+         VoiceSpeaker::Boss, 100, 5.0f, 3.83f,
+         VoiceAudioData::kBossRecoverMp3Base64, &voice.bossRecover},
+    }};
+}
+
+/// @brief Base64文字列をバイト列へ戻す。失敗時は空を返す。
+std::vector<std::uint8_t> DecodeVoiceBase64(const char* text)
+{
+    const auto valueOf = [](char character) -> int {
+        if (character >= 'A' && character <= 'Z') {
+            return character - 'A';
+        }
+        if (character >= 'a' && character <= 'z') {
+            return character - 'a' + 26;
+        }
+        if (character >= '0' && character <= '9') {
+            return character - '0' + 52;
+        }
+        if (character == '+') {
+            return 62;
+        }
+        if (character == '/') {
+            return 63;
+        }
+        return -1;
+    };
+    std::vector<std::uint8_t> bytes;
+    int accumulator = 0;
+    int bits = 0;
+    for (const char* cursor = text; *cursor != '\0'; ++cursor) {
+        if (*cursor == '=') {
+            break;
+        }
+        const int value = valueOf(*cursor);
+        if (value < 0) {
+            continue;
+        }
+        accumulator = (accumulator << 6) | value;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            bytes.push_back(static_cast<std::uint8_t>(
+                (accumulator >> bits) & 0xFF));
+        }
+    }
+    return bytes;
+}
+
+/// @brief 埋め込みボイスを設定パスの場所へ書き出す。
+/// @details 初回起動で assets/Audio/voice/ へ実ファイルとして置き、
+///          以後は通常の音声ファイルとして読めるようにする。
+bool ExtractEmbeddedVoice(const std::string& path,
+                          const std::vector<std::uint8_t>& bytes)
+{
+    if (path.empty() || bytes.empty()) {
+        return false;
+    }
+    try {
+        const std::filesystem::path filePath =
+            std::filesystem::u8path(path);
+        if (filePath.has_parent_path()) {
+            std::filesystem::create_directories(filePath.parent_path());
+        }
+        std::ofstream file(filePath, std::ios::binary);
+        if (!file) {
+            return false;
+        }
+        file.write(reinterpret_cast<const char*>(bytes.data()),
+                   static_cast<std::streamsize>(bytes.size()));
+        return file.good();
+    } catch (...) {
+        return false;
+    }
+}
+
 } // namespace
 
 AudioManager::~AudioManager()
@@ -1223,6 +1356,7 @@ void AudioManager::Initialize(const TuningConfig& tuningConfig)
     isInitialized_ = true;
     LoadMusic();
     LoadEffects();
+    LoadVoices();
     ApplyMusicVolumes();
 }
 
@@ -1345,6 +1479,137 @@ void AudioManager::LoadEffects()
     }
 }
 
+
+void AudioManager::LoadVoices()
+{
+    voiceHandles_.fill(-1);
+    voiceLastPlayedSeconds_.fill(-10.0f);
+    currentVoiceHandle_ = -1;
+    currentVoicePriority_ = -1;
+    subtitleText_ = nullptr;
+    subtitleRemainingSeconds_ = 0.0f;
+    if (tuningConfig_ == nullptr) {
+        return;
+    }
+    const VoiceTuning& voice = tuningConfig_->GetValues().voice;
+    const auto definitions = VoiceDefinitions(voice);
+    for (size_t i = 0; i < definitions.size(); ++i) {
+        const VoiceDefinition& definition = definitions[i];
+        const VoiceLineTuning& lineTuning = *definition.tuning;
+        int handle = -1;
+        if (!lineTuning.path.empty()) {
+            const std::string resolvedPath =
+                tuningConfig_->ResolveAssetPath(lineTuning.path);
+            handle = LoadSoundMem(resolvedPath.c_str());
+            if (handle == -1) {
+                // 既定ファイルが未配置なら埋め込み音声を書き出して読む。
+                // 差し替え先として実ファイルが残るため、エディタでも
+                // そのまま確認・置換できる。
+                const std::vector<std::uint8_t> bytes =
+                    DecodeVoiceBase64(definition.embeddedBase64);
+                if (ExtractEmbeddedVoice(lineTuning.path, bytes)) {
+                    handle = LoadSoundMem(lineTuning.path.c_str());
+                }
+                if (handle == -1 && !bytes.empty()) {
+                    handle = LoadSoundMemByMemImage(
+                        bytes.data(), static_cast<int>(bytes.size()));
+                }
+            }
+        }
+        if (handle == -1) {
+            const std::vector<std::uint8_t> bytes =
+                DecodeVoiceBase64(definition.embeddedBase64);
+            if (!bytes.empty()) {
+                handle = LoadSoundMemByMemImage(
+                    bytes.data(), static_cast<int>(bytes.size()));
+            }
+        }
+        voiceHandles_[i] = handle;
+        DebugLog::Write("Audio: ボイス読み込み line=%s path=%s handle=%d\n",
+                        definition.key, lineTuning.path.c_str(), handle);
+    }
+}
+
+void AudioManager::PlayVoice(VoiceLine line)
+{
+    if (!isInitialized_) {
+        if (tuningConfig_ == nullptr) {
+            return;
+        }
+        Initialize(*tuningConfig_);
+    }
+    if (isMuted_ || tuningConfig_ == nullptr || line < VoiceLine::CoinThrow ||
+        line >= VoiceLine::Count) {
+        return;
+    }
+    const VoiceTuning& voice = tuningConfig_->GetValues().voice;
+    if (!voice.enabled) {
+        return;
+    }
+    const size_t index = static_cast<size_t>(line);
+    const auto definitions = VoiceDefinitions(voice);
+    const VoiceDefinition& definition = definitions[index];
+    const VoiceLineTuning& lineTuning = *definition.tuning;
+    if (!lineTuning.enabled) {
+        return;
+    }
+    // 頻出する状況は間引く。コイン投げ等で字幕が張り付かないようにする。
+    if (elapsedSeconds_ - voiceLastPlayedSeconds_[index] <
+        definition.cooldownSeconds) {
+        return;
+    }
+    const bool isCurrentPlaying = currentVoiceHandle_ != -1 &&
+                                  CheckSoundMem(currentVoiceHandle_) != 0;
+    if (isCurrentPlaying && definition.priority <= currentVoicePriority_) {
+        return;
+    }
+    if (!isCurrentPlaying &&
+        elapsedSeconds_ - lastVoiceStartedSeconds_ <
+            std::clamp(voice.minIntervalSeconds, 0.0f, 5.0f) &&
+        definition.priority < 80) {
+        return;
+    }
+    const int handle = voiceHandles_[index];
+    if (handle == -1) {
+        return;
+    }
+    if (isCurrentPlaying) {
+        StopSoundMem(currentVoiceHandle_);
+    }
+    const float volume = masterVolume_ * seVolume_ *
+                         std::clamp(voice.volume, 0.0f, 2.0f) *
+                         std::clamp(lineTuning.volume, 0.0f, 2.0f);
+    ChangeVolumeSoundMem(ToDxLibVolume(volume), handle);
+    StopSoundMem(handle);
+    PlaySoundMem(handle, DX_PLAYTYPE_BACK, TRUE);
+    currentVoiceHandle_ = handle;
+    currentVoicePriority_ = definition.priority;
+    lastVoiceStartedSeconds_ = elapsedSeconds_;
+    voiceLastPlayedSeconds_[index] = elapsedSeconds_;
+    if (voice.subtitlesEnabled) {
+        subtitleText_ = definition.subtitle;
+        subtitleSpeaker_ = definition.speaker;
+        subtitleRemainingSeconds_ =
+            std::clamp(definition.durationSeconds *
+                           std::clamp(voice.subtitleSecondsScale, 0.2f, 3.0f),
+                       0.3f, 12.0f);
+    } else {
+        subtitleText_ = nullptr;
+        subtitleRemainingSeconds_ = 0.0f;
+    }
+}
+
+const char* AudioManager::GetSubtitleText() const
+{
+    if (tuningConfig_ == nullptr ||
+        !tuningConfig_->GetValues().voice.enabled ||
+        !tuningConfig_->GetValues().voice.subtitlesEnabled ||
+        subtitleRemainingSeconds_ <= 0.0f) {
+        return nullptr;
+    }
+    return subtitleText_;
+}
+
 void AudioManager::Update(float deltaTime, MusicMode mode, float slowMotionRate)
 {
     if (!isInitialized_) {
@@ -1355,6 +1620,14 @@ void AudioManager::Update(float deltaTime, MusicMode mode, float slowMotionRate)
     }
     const float clampedDeltaTime = std::clamp(deltaTime, 0.0f, 0.1f);
     elapsedSeconds_ += clampedDeltaTime;
+    if (subtitleRemainingSeconds_ > 0.0f) {
+        subtitleRemainingSeconds_ =
+            std::max(0.0f, subtitleRemainingSeconds_ - clampedDeltaTime);
+        if (subtitleRemainingSeconds_ <= 0.0f) {
+            subtitleText_ = nullptr;
+            currentVoicePriority_ = -1;
+        }
+    }
     musicElapsedSeconds_ += clampedDeltaTime;
 
     float titleTarget = 0.0f;
@@ -1563,6 +1836,14 @@ void AudioManager::StopAll()
             }
         }
     }
+    for (int handle : voiceHandles_) {
+        if (handle != -1) {
+            StopSoundMem(handle);
+        }
+    }
+    subtitleText_ = nullptr;
+    subtitleRemainingSeconds_ = 0.0f;
+    currentVoicePriority_ = -1;
     DebugLog::Write("Audio: 全ての音声を停止 time=%.2fs\n",
                     elapsedSeconds_);
 }
@@ -1587,4 +1868,11 @@ void AudioManager::ReleaseAll()
         }
         pool.voiceCount = 0;
     }
+    for (int& handle : voiceHandles_) {
+        if (handle != -1) {
+            DeleteSoundMem(handle);
+            handle = -1;
+        }
+    }
+    currentVoiceHandle_ = -1;
 }
