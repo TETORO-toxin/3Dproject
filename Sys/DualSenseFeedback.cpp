@@ -176,7 +176,7 @@ void DualSenseFeedback::SetSettings(float triggerStiffness,
                                     bool vibrationEnabled,
                                     float vibrationGain)
 {
-    triggerStiffness_ = std::clamp(triggerStiffness, 0.0f, 2.0f);
+    triggerStiffness_ = std::clamp(triggerStiffness, 0.0f, 3.0f);
     vibrationEnabled_ = vibrationEnabled;
     vibrationGain_ = std::clamp(vibrationGain, 0.0f, 2.0f);
     if (!vibrationEnabled_ || vibrationGain_ <= 0.0f) {
@@ -588,11 +588,15 @@ void DualSenseFeedback::SendIfChanged(bool force)
                               triggerStiffness_)),
                           0, 8);
     };
-    // 硬さ1.0が従来の標準。1.0を超える分は強さを上限8へ寄せるだけでなく、
-    // 抵抗の開始位置を手前へ広げることで、最大強度に達した後も
-    // 重い引きが長く続く感触にする。壁の終わりは発射しきい値側へ固定する。
+    // 硬さ1.6が標準。強さは上限8で頭打ちになるため、硬さを上げる分は
+    // 抵抗の開始位置を手前へ広げて、重い引きが長く続く感触にする。
+    // 壁の終わりは発射しきい値側へ固定する。
     const int rightWallStartZone =
-        triggerStiffness_ >= 1.85f ? 5 : (triggerStiffness_ >= 1.5f ? 6 : 7);
+        triggerStiffness_ >= 2.4f
+            ? 4
+            : (triggerStiffness_ >= 1.9f
+                   ? 5
+                   : (triggerStiffness_ >= 1.4f ? 6 : 7));
     const int leftAimStartZone = triggerStiffness_ >= 1.5f ? 1 : 2;
     const int leftCoinSlowStartZone = triggerStiffness_ >= 1.5f ? 0 : 1;
     if (triggerStiffness_ <= 0.0f) {
@@ -610,7 +614,7 @@ void DualSenseFeedback::SendIfChanged(bool force)
         // 構え中は深い位置に引き金の壁を作り、壁を押し切って
         // ほぼ全押しになった瞬間に発射する感触にする。
         WriteWeaponEffect(rightTrigger, rightWallStartZone, 9,
-                          scaledStrength(6));
+                          scaledStrength(7));
     } else {
         WriteOffEffect(rightTrigger);
     }
