@@ -1,4 +1,4 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """THROALL`IN 外部エディタ。
 
 Unity Editor風のレイアウトで、config/tuning.json を編集する。
@@ -561,6 +561,9 @@ def default_config():
             "enabled": True, "subtitlesEnabled": True, "volume": 1.0,
             "subtitleScale": 1.0, "subtitleOffsetY": 0.0,
             "subtitleSecondsScale": 1.0, "minIntervalSeconds": 0.35,
+            "positionalEnabled": True, "panStrength": 1.0,
+            "distanceAttenuation": 1.0, "enemyIntervalSeconds": 2.5,
+            "maxSimultaneousVoices": 1, "pendingSeconds": 2.5,
             "lines": {key: _voice_line(key)
                       for key, _label in VOICE_LINE_KEYS},
         },
@@ -3936,6 +3939,18 @@ class TunerApp:
                          ("voice", "subtitleSecondsScale"), 0.2, 3, 0.05)
         self._number_row(body, "ボイス開始の最小間隔（秒）",
                          ("voice", "minIntervalSeconds"), 0, 5, 0.05)
+        self._checkbox_row(body, "敵ボイスを位置音声にする",
+                           ("voice", "positionalEnabled"))
+        self._number_row(body, "左右パンの効き",
+                         ("voice", "panStrength"), 0, 2, 0.05)
+        self._number_row(body, "距離減衰の強さ",
+                         ("voice", "distanceAttenuation"), 0, 3, 0.05)
+        self._number_row(body, "敵ボイス全体の最小間隔（秒）",
+                         ("voice", "enemyIntervalSeconds"), 0, 10, 0.1)
+        self._number_row(body, "同時に鳴らすボイス数",
+                         ("voice", "maxSimultaneousVoices"), 1, 2, 1)
+        self._number_row(body, "後回しボイスの保持時間（秒）",
+                         ("voice", "pendingSeconds"), 0, 5, 0.1)
         for key, label in VOICE_LINE_KEYS:
             line_body = self._section(parent, f"Voice: {label}")
             self._checkbox_row(line_body, "この状況で鳴らす",

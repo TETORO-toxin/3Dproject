@@ -486,6 +486,12 @@ struct VoiceTuning {
     float subtitleOffsetY = 0.0f; ///< 字幕位置の上下ずれ（基準解像度px）。
     float subtitleSecondsScale = 1.0f; ///< 字幕表示時間の倍率。
     float minIntervalSeconds = 0.35f;  ///< ボイス開始の最小間隔。
+    bool positionalEnabled = true;     ///< 敵ボイスの位置音声。
+    float panStrength = 1.0f;          ///< 左右パンの効き（0〜2）。
+    float distanceAttenuation = 1.0f;  ///< 距離減衰の強さ（0〜3）。
+    float enemyIntervalSeconds = 2.5f; ///< 敵ボイス全体の最小間隔。
+    int maxSimultaneousVoices = 1;     ///< 同時に鳴らすボイス数（1〜2）。
+    float pendingSeconds = 2.5f;       ///< 後回しボイスの保持時間。
     VoiceLineTuning coinThrow;
     VoiceLineTuning ricochet;
     VoiceLineTuning just;

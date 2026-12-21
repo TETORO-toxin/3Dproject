@@ -3347,23 +3347,40 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
         enemy->Update(enemyDeltaTime, enemies_, playerPosition,
                       player_->GetCapsuleRadius());
         if (enemy->ConsumeAttackStart()) {
-            // 敵の攻撃開始ボイス。盾持ちとボスは専用状況で鳴らす。
+            // 敵の攻撃開始ボイス。位置つきで鳴らし、方向が分かる
+            // ようにする。盾持ちは攻撃開始でも嘲りの声を出す。
+            const VECTOR enemyPosition = enemy->GetPosition();
+            const VECTOR cameraForward = camera_->GetForwardXZ();
+            const auto playEnemyVoice = [&](VoiceLine line) {
+                audioManager_.PlayVoiceAt(
+                    line, enemyPosition.x, enemyPosition.z,
+                    playerPosition.x, playerPosition.z, cameraForward.x,
+                    cameraForward.z);
+            };
             switch (enemy->GetType()) {
             case EnemyType::Melee:
-                audioManager_.PlayVoice(VoiceLine::MeleeCharge);
+                playEnemyVoice(VoiceLine::MeleeCharge);
                 break;
             case EnemyType::Shooter:
-                audioManager_.PlayVoice(VoiceLine::ShooterLock);
+                playEnemyVoice(VoiceLine::ShooterLock);
                 break;
             case EnemyType::Heavy:
-                audioManager_.PlayVoice(VoiceLine::BruteShockwave);
+                playEnemyVoice(VoiceLine::BruteShockwave);
+                break;
+            case EnemyType::Shield:
+                playEnemyVoice(VoiceLine::ShieldBlock);
                 break;
             default:
                 break;
             }
         }
         if (enemy->ConsumeDownRecover()) {
-            audioManager_.PlayVoice(VoiceLine::BossRecover);
+            const VECTOR enemyPosition = enemy->GetPosition();
+            const VECTOR cameraForward = camera_->GetForwardXZ();
+            audioManager_.PlayVoiceAt(
+                VoiceLine::BossRecover, enemyPosition.x, enemyPosition.z,
+                playerPosition.x, playerPosition.z, cameraForward.x,
+                cameraForward.z);
         }
         if (enemy->ConsumeShotRequest()) {
             // 予備動作の後に、プレイヤーの胸元へ向けて見える弾を撃つ。

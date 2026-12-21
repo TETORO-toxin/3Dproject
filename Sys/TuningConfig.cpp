@@ -1280,6 +1280,21 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.voice.minIntervalSeconds = ReadNumber(
         voice, "minIntervalSeconds", values.voice.minIntervalSeconds, 0.0f,
         5.0f);
+    values.voice.positionalEnabled = ReadBool(
+        voice, "positionalEnabled", values.voice.positionalEnabled);
+    values.voice.panStrength = ReadNumber(
+        voice, "panStrength", values.voice.panStrength, 0.0f, 2.0f);
+    values.voice.distanceAttenuation = ReadNumber(
+        voice, "distanceAttenuation", values.voice.distanceAttenuation,
+        0.0f, 3.0f);
+    values.voice.enemyIntervalSeconds = ReadNumber(
+        voice, "enemyIntervalSeconds", values.voice.enemyIntervalSeconds,
+        0.0f, 10.0f);
+    values.voice.maxSimultaneousVoices = static_cast<int>(ReadNumber(
+        voice, "maxSimultaneousVoices",
+        static_cast<float>(values.voice.maxSimultaneousVoices), 1.0f, 2.0f));
+    values.voice.pendingSeconds = ReadNumber(
+        voice, "pendingSeconds", values.voice.pendingSeconds, 0.0f, 5.0f);
     const JsonValue* voiceLines = FindChild(voice, "lines");
     values.voice.coinThrow =
         ReadVoiceLine(voiceLines, "coinThrow", values.voice.coinThrow);
