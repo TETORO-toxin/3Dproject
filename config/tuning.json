@@ -3921,8 +3921,8 @@
       "shield": {
         "scale": 0.024,
         "offset": {
-          "x": 0.4,
-          "y": 0.0,
+          "x": 0.0,
+          "y": 2.0,
           "z": 0.0
         },
         "hitPoints": 70.0,
@@ -3936,7 +3936,7 @@
         "modelSourcePath": "assets/models/imported/Ch30_nonPBR/Ch30_nonPBR.fbx",
         "texturePaths": [],
         "yawOffsetDegrees": 0.0,
-        "pitchOffsetDegrees": -90.0,
+        "pitchOffsetDegrees": 0.0,
         "rollOffsetDegrees": 0.0,
         "modelBrightness": 0.8,
         "deathGroundOffset": -1.5,
@@ -3972,29 +3972,29 @@
             "sourcePath": "assets/models/imported/enemy_shield_animations/Zombie_Idle_mixamo.fbx"
           },
           "move": {
-            "path": "",
-            "durationSeconds": 0.0,
-            "sourcePath": ""
+            "path": "assets/models/imported/enemy_shield_animations/Walking_move.mv1",
+            "durationSeconds": 1.033,
+            "sourcePath": "assets/models/imported/enemy_shield_animations/Walking_mixamo.fbx"
           },
           "attack": {
-            "path": "",
-            "durationSeconds": 0.0,
-            "sourcePath": ""
+            "path": "assets/models/imported/enemy_shield_animations/Zombie_Kicking_attack.mv1",
+            "durationSeconds": 3.367,
+            "sourcePath": "assets/models/imported/enemy_shield_animations/Zombie_Kicking_mixamo.fbx"
           },
           "hit": {
-            "path": "",
-            "durationSeconds": 0.0,
-            "sourcePath": ""
+            "path": "assets/models/imported/enemy_shield_animations/Zombie_Reaction_Hit_hit.mv1",
+            "durationSeconds": 2.0,
+            "sourcePath": "assets/models/imported/enemy_shield_animations/Zombie_Reaction_Hit_mixamo.fbx"
           },
           "down": {
-            "path": "",
-            "durationSeconds": 0.0,
-            "sourcePath": ""
+            "path": "assets/models/imported/enemy_shield_animations/Stunned_down.mv1",
+            "durationSeconds": 2.133,
+            "sourcePath": "assets/models/imported/enemy_shield_animations/Stunned_mixamo.fbx"
           },
           "death": {
-            "path": "",
-            "durationSeconds": 0.0,
-            "sourcePath": ""
+            "path": "assets/models/imported/enemy_shield_animations/Death_From_The_Back_death.mv1",
+            "durationSeconds": 2.967,
+            "sourcePath": "assets/models/imported/enemy_shield_animations/Death_From_The_Back_mixamo.fbx"
           }
         },
         "springBones": {
