@@ -292,9 +292,9 @@ private:
     bool tutorialFlagA_ = false;        ///< ステップ内の達成フラグ。
     float tutorialMessageTimer_ = 0.0f; ///< 旧表示用の残り秒（未使用）。
     int tutorialPrevRicochetHitCount_ = 0; ///< 跳弾命中回数のステップ開始値。
-    int tutorialPrevJustShotCount_ = 0;    ///< ジャスト射撃回数のステップ開始値。
     int tutorialPrevPlacedDetonationCount_ = 0; ///< 置きコイン起爆回数のステップ開始値。
     int tutorialPrevBulletReflectCount_ = 0;    ///< 弾反射回数のステップ開始値。
+    int tutorialPrevWeakMarkCount_ = 0;         ///< 弱点マーク回数のステップ開始値。
     float tutorialPrevCameraYaw_ = 0.0f; ///< カメラ向きの前フレーム値。
     bool tutorialHasCameraYaw_ = false;
     VECTOR tutorialPrevPlayerPosition_ = VGet(0.0f, 0.0f, 0.0f);
