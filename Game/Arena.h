@@ -68,35 +68,62 @@ float RaycastDistance(const VECTOR& origin, const VECTOR& direction,
                       float maxDistance);
 
 /// @brief カメラから見て体が障害物にどれだけ隠れているか（0〜1）。
-/// @details 体の高さ方向に数点をサンプルし、手前の障害物で遮られた
-///          点の割合を返す。1点だけだと障害物の縁で表示が点滅するため、
-///          割合で返して濃さに反映できるようにする。足元そのものは
-///          立っている台に遮られて見えるため、少し上から測る。
+/// @details 体の高さ方向だけでなく、カメラから見た体の幅方向にも
+///          サンプル点を広げる。中心線だけだと、柱の横に体が半分
+///          隠れていても中心が見えて隠れに数えられず、表示が
+///          出なかった。割合で返して濃さに反映できるようにする。
+///          足元そのものは立っている台に遮られて見えるため、
+///          少し上から測る。
 inline float OccludedRateFromCamera(const VECTOR& cameraPosition,
                                     const VECTOR& feetPosition,
-                                    float capsuleHeight)
+                                    float capsuleHeight,
+                                    float capsuleRadius = 0.45f)
 {
     const float height =
         capsuleHeight > 0.4f ? capsuleHeight : 1.8f;
-    constexpr float kSampleRates[] = {0.22f, 0.45f, 0.68f, 0.9f};
+    const float radius = capsuleRadius < 0.2f   ? 0.2f
+                         : capsuleRadius > 1.2f ? 1.2f
+                                                : capsuleRadius;
+    // カメラから体へ向かう水平方向と、その直交方向（体の幅方向）。
+    VECTOR toBody = VSub(feetPosition, cameraPosition);
+    toBody.y = 0.0f;
+    const float horizontalDistance = VSize(toBody);
+    const VECTOR side =
+        horizontalDistance > 0.001f
+            ? VGet(toBody.z / horizontalDistance, 0.0f,
+                   -toBody.x / horizontalDistance)
+            : VGet(1.0f, 0.0f, 0.0f);
+    constexpr float kHeightRates[] = {0.25f, 0.55f, 0.85f};
+    constexpr float kSideRates[] = {-0.75f, 0.0f, 0.75f};
     int occludedCount = 0;
-    for (const float rate : kSampleRates) {
-        const VECTOR point = VAdd(
-            feetPosition, VGet(0.0f, height * rate, 0.0f));
-        const VECTOR toPoint = VSub(point, cameraPosition);
-        const float distance = VSize(toPoint);
-        if (distance <= 0.001f) {
-            continue;
-        }
-        const float hitDistance = RaycastDistance(
-            cameraPosition, VScale(toPoint, 1.0f / distance), distance);
-        // 体の手前0.35m以内で当たった場合は、立っている台や体の
-        // すぐ後ろの壁とみなして隠れに数えない。
-        if (hitDistance >= 0.0f && hitDistance < distance - 0.35f) {
-            ++occludedCount;
+    int sampleCount = 0;
+    for (const float heightRate : kHeightRates) {
+        for (const float sideRate : kSideRates) {
+            const VECTOR point = VAdd(
+                VAdd(feetPosition,
+                     VGet(0.0f, height * heightRate, 0.0f)),
+                VScale(side, radius * sideRate));
+            const VECTOR toPoint = VSub(point, cameraPosition);
+            const float distance = VSize(toPoint);
+            if (distance <= 0.001f) {
+                continue;
+            }
+            ++sampleCount;
+            const float hitDistance = RaycastDistance(
+                cameraPosition, VScale(toPoint, 1.0f / distance),
+                distance);
+            // 体の手前0.25m以内で当たった場合は、立っている台や
+            // 体のすぐ後ろの壁とみなして隠れに数えない。
+            if (hitDistance >= 0.0f &&
+                hitDistance < distance - 0.25f) {
+                ++occludedCount;
+            }
         }
     }
-    return static_cast<float>(occludedCount) / 4.0f;
+    return sampleCount > 0
+               ? static_cast<float>(occludedCount) /
+                     static_cast<float>(sampleCount)
+               : 0.0f;
 }
 
 /// @brief 指定位置が柱・遮蔽物の中か。経路探索の通行不可設定に使う。

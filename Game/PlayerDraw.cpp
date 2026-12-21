@@ -776,9 +776,13 @@ void Player::Draw(bool isMonochrome) const
         (void)monochrome; // 破棄時に元の色へ戻すための保持。
         // 輪郭光の近似。わずかに拡大した像を薄く加算し、
         // 暗い背景でもシルエットが読めるようにする。
-        const float rimStrength = std::clamp(
-            tuningConfig_->GetValues().lights.modelRimLightStrength,
-            0.0f, 1.5f);
+        // WIPEOUT中は拡大した像の加算描画を省いて軽くする。
+        const float rimStrength =
+            isMonochrome
+                ? 0.0f
+                : std::clamp(tuningConfig_->GetValues()
+                                 .lights.modelRimLightStrength,
+                             0.0f, 1.5f);
         if (rimStrength > 0.01f) {
             const float rimScale = modelScale * 1.018f;
             MV1SetScale(baseModelHandle_,
@@ -794,17 +798,20 @@ void Player::Draw(bool isMonochrome) const
         MV1DrawModel(baseModelHandle_);
         // 障害物に隠れているときだけ、壁越しにシルエットを出して
         // 自分の位置が分かるようにする。WIPEOUT中は出さない。
-        // カメラがモデルへ寄ってフェードしている間も出さない。
+        // カメラがモデルへ寄ってフェードしている間は、障害物の
+        // 向こうにいる場合が多いため、完全には消さず薄く出す。
+        // 濃く見えている間だけに限ると、隠れたときほど出なかった。
         const auto& uiTuning = tuningConfig_->GetValues().ui;
-        if (!isMonochrome && drawAlpha >= 200 &&
+        if (!isMonochrome && drawAlpha >= 40 &&
             uiTuning.showOccludedOutline &&
             uiTuning.occludedOutlineStrength > 0.01f) {
             const VECTOR cameraPosition =
                 camera_ != nullptr ? camera_->GetDrawPosition()
                                    : GetCameraPosition();
             const float occludedRate = Arena::OccludedRateFromCamera(
-                cameraPosition, position_, GetCapsuleHeight());
-            if (occludedRate >= 0.5f) {
+                cameraPosition, position_, GetCapsuleHeight(),
+                GetCapsuleRadius());
+            if (occludedRate >= 0.34f) {
                 const TuningColor& outlineColor =
                     uiTuning.occludedPlayerColor;
                 const float outlineScale = modelScale * 1.035f;
@@ -817,11 +824,16 @@ void Player::Draw(bool isMonochrome) const
                     DX_BLENDMODE_ADD,
                     static_cast<int>(std::clamp(
                         uiTuning.occludedOutlineStrength *
-                            occludedRate * 110.0f,
+                            (0.45f + 0.55f * occludedRate) *
+                            150.0f,
                         0.0f, 255.0f)));
                 SetUseZBuffer3D(FALSE);
                 SetWriteZBuffer3D(FALSE);
+                // 発光として描く。ライティングと影を受ける状態の
+                // ままだと暗い側では加算してもほぼ見えなかった。
+                SceneLighting::SetReceiverEnabled(false);
                 MV1DrawModel(baseModelHandle_);
+                SceneLighting::SetReceiverEnabled(true);
                 SetWriteZBuffer3D(TRUE);
                 SetUseZBuffer3D(TRUE);
                 SetDrawBright(255, 255, 255);

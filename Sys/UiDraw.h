@@ -468,6 +468,45 @@ inline void DrawText(int x, int y, const char* text, unsigned int color,
     detail::ResetBlend();
 }
 
+/// @brief 影と縁取りなしで文字を描画する。
+/// @details 巨大文字を何度も重ねる演出用。影付き描画は1回で
+///          影と本体の2回描くため、重ね描きでは倍の描画量になる。
+///          縁は呼び出し側でずらして描く前提で、ここでは省く。
+inline void DrawTextPlain(int x, int y, const char* text,
+                          unsigned int color, FontRole role, float scale,
+                          int alpha = 255)
+{
+    if (text == nullptr || alpha <= 0) {
+        return;
+    }
+    const FontGroupTuning group = detail::FontGroupForRole(role);
+    float fontScale = scale * group.sizeScale;
+    const TuningConfig* tuningConfig = detail::Tuning();
+    if (tuningConfig != nullptr) {
+        fontScale *= tuningConfig->GetValues().ui.fontScale;
+    }
+    if (detail::IsTransformActive()) {
+        fontScale *= detail::CurrentElement().scale *
+                     detail::CurrentElement().fontSizeScale;
+    }
+    detail::TransformPoint(x, y);
+    alpha = detail::TransformAlpha(alpha);
+    color = detail::TransformColor(color);
+    if (alpha <= 0) {
+        return;
+    }
+    const int handle = detail::GetFontHandle(
+        role, fontScale, detail::ResolveFontFamily(role),
+        group.thicknessScale);
+    detail::SetAlpha(alpha);
+    if (handle == -1) {
+        DrawString(x, y, text, color);
+    } else {
+        DrawStringToHandle(x, y, text, color, handle);
+    }
+    detail::ResetBlend();
+}
+
 /// @brief 書式付きの影付き文字を描画する。作業用バッファはスタック上に取る。
 inline void DrawTextFormat(int x, int y, unsigned int color, FontRole role,
                            float scale, int alpha, TextAlign align,
