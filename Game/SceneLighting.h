@@ -55,6 +55,12 @@ void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning,
 ///          明暗とライティングの陰影・階調はそのまま残る。破棄時に元の
 ///          テクスチャとマテリアル色へ必ず戻すので、演出をスキップしても
 ///          色が残らない。複製テクスチャは初回だけ作って使い回す。
+/// @brief モノクロ用テクスチャ複製を先に作っておく。
+/// @details 複製は初回だけだが、大きなモデルでは演出開始の瞬間に
+///          まとめて作ると固まって見える。モデル読み込み直後に
+///          呼んでおき、WIPEOUT中は差し替えだけにする。
+void PrewarmMonochromeTextures(int modelHandle);
+
 class ScopedModelMonochrome {
 public:
     explicit ScopedModelMonochrome(int modelHandle);

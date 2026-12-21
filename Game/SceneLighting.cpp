@@ -462,6 +462,20 @@ int GetMonochromeTexture(int originalGraphHandle, const char* textureName)
 
 } // namespace
 
+void PrewarmMonochromeTextures(int modelHandle)
+{
+    if (modelHandle == -1) {
+        return;
+    }
+    const int textureCount = MV1GetTextureNum(modelHandle);
+    for (int index = 0; index < textureCount; ++index) {
+        // 戻り値はキャッシュへ残るため、ここでは作るだけ。
+        (void)GetMonochromeTexture(
+            MV1GetTextureGraphHandle(modelHandle, index),
+            MV1GetTextureName(modelHandle, index));
+    }
+}
+
 ScopedModelMonochrome::ScopedModelMonochrome(int modelHandle)
     : modelHandle_(modelHandle)
 {
