@@ -30,7 +30,7 @@ public:
                 bool isReloading, bool isMagazineEmpty);
 
     /// @brief エディタのコントローラー設定を反映する。
-    /// @param triggerStiffness トリガーの硬さ。0〜2、0で抵抗なし、1が標準、2が最大。
+    /// @param triggerStiffness トリガーの硬さ。0〜3、0で抵抗なし、1.6が標準、3が最大。
     /// @param vibrationEnabled 振動全体のオン／オフ。
     /// @param vibrationGain 振動全体のゲイン。個別倍率に掛かる。
     void SetSettings(float triggerStiffness, bool vibrationEnabled,
@@ -95,7 +95,7 @@ private:
     unsigned int sequence_ = 0;    ///< Bluetoothレポートの連番。
     float retryTimerSeconds_ = 0.0f;
 
-    float triggerStiffness_ = 1.0f;
+    float triggerStiffness_ = 1.6f;
     bool vibrationEnabled_ = true;
     float vibrationGain_ = 1.0f;
     bool isAiming_ = false;
