@@ -502,6 +502,11 @@ EnemyTypeTuning ReadEnemyType(const JsonValue* parent, const char* key,
     result.attackHitTimingRate = ReadNumber(
         child, "attackHitTimingRate", fallback.attackHitTimingRate,
         0.05f, 0.95f);
+    result.attackHalfAngleDegrees = ReadNumber(
+        child, "attackHalfAngleDegrees", fallback.attackHalfAngleDegrees,
+        0.0f, 180.0f);
+    result.turnSpeed = ReadNumber(child, "turnSpeed", fallback.turnSpeed,
+                                  0.0f, 16.0f);
     result.attackTrailEnabled = ReadBool(
         child, "attackTrailEnabled", fallback.attackTrailEnabled);
     result.attackTrailHasWeapon = ReadBool(

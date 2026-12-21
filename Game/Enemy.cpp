@@ -18,6 +18,8 @@
 namespace {
 
 constexpr float kTurnSpeed = 8.0f;
+/// @brief 盾持ちの自動旋回速度。背後を取る駆け引きが成立するよう遅い。
+constexpr float kShieldTurnSpeed = 2.6f;
 constexpr float kSeparationStrength = 2.8f;
 constexpr float kPathRecalculationInterval = 0.2f;
 constexpr float kGravity = 9.8f;
@@ -479,13 +481,17 @@ void Enemy::Update(float deltaTime,
         !HasWalkableLine(playerPosition, predictedPlayerPosition)) {
         predictedPlayerPosition = playerPosition;
     }
-    const auto facePlayer = [this, &toPlayer, playerDistance, deltaTime]() {
+    const float turnSpeed = TypeTuning().turnSpeed > 0.0f
+        ? std::clamp(TypeTuning().turnSpeed, 0.5f, 16.0f)
+        : (type_ == EnemyType::Shield ? kShieldTurnSpeed : kTurnSpeed);
+    const auto facePlayer = [this, &toPlayer, playerDistance, deltaTime,
+                             turnSpeed]() {
         if (playerDistance <= 0.001f) {
             return;
         }
         // モデルの正面が進行方向と180度ずれているためπを足す。
         const float targetYaw = std::atan2(toPlayer.x, toPlayer.z) + DX_PI_F;
-        yaw_ = ApproachAngle(yaw_, targetYaw, kTurnSpeed * deltaTime);
+        yaw_ = ApproachAngle(yaw_, targetYaw, turnSpeed * deltaTime);
     };
 
     if (isStationaryTarget_) {
@@ -552,25 +558,47 @@ void Enemy::Update(float deltaTime,
                           VAdd(playerPosition, VGet(0.0f, 1.2f, 0.0f))))
         : (playerDistance <= stats.attackRange &&
            std::abs(toPlayer.y) <= 0.9f);
-    // 攻撃トークン。同時に攻撃できる数を近接・大型と射撃型で別枠に
+    // 攻撃トークン。同時に攻撃できる数を近接系と射撃型で別枠に
     // 制限し、囲まれても全員が一斉に殴りかからないようにする。
-    // 予備動作中の敵を数えるため、先に始めた敵が枠を押さえる。
+    // 盾持ちの攻撃は弱いので枠を消費せず、盾持ちが枠を押さえて
+    // ボスが攻撃できない形を避ける。ボス・大型は優先度が高く、
+    // 自分より格下の攻撃中は数えない（枠が埋まっていても始められる）。
     const bool isShooter = type_ == EnemyType::Shooter;
     const int tokenLimit = std::max(
         1, isShooter
                ? tuningConfig_->GetValues().enemy.shooterAttackTokenLimit
                : tuningConfig_->GetValues().enemy.meleeAttackTokenLimit);
+    const auto attackPriority = [](EnemyType type) {
+        switch (type) {
+        case EnemyType::Boss:
+            return 3;
+        case EnemyType::Heavy:
+            return 2;
+        case EnemyType::Melee:
+            return 1;
+        default:
+            return 0;
+        }
+    };
+    const int selfPriority = attackPriority(type_);
     int attackingCount = 0;
     for (const std::unique_ptr<Enemy>& other : neighbors) {
         if (!other || other.get() == this || other->IsDead() ||
             !other->IsAttackMotionPlaying()) {
             continue;
         }
-        if ((other->GetType() == EnemyType::Shooter) == isShooter) {
+        if (isShooter) {
+            if (other->GetType() == EnemyType::Shooter) {
+                ++attackingCount;
+            }
+        } else if (other->GetType() != EnemyType::Shooter &&
+                   other->GetType() != EnemyType::Shield &&
+                   attackPriority(other->GetType()) >= selfPriority) {
             ++attackingCount;
         }
     }
-    const bool hasAttackToken = attackingCount < tokenLimit;
+    const bool hasAttackToken =
+        type_ == EnemyType::Shield || attackingCount < tokenLimit;
     // 向きが合っていないのに攻撃を始めない。振り向きながら間合いを
     // 詰めることで、背後を取られたときに理不尽な即攻撃にならない。
     const float facingDifference = std::abs(NormalizeAngle(
@@ -943,7 +971,7 @@ void Enemy::Update(float deltaTime,
         } else if (moveLength > 0.001f) {
             const float targetYaw =
                 std::atan2(desiredMove.x, desiredMove.z) + DX_PI_F;
-            yaw_ = ApproachAngle(yaw_, targetYaw, kTurnSpeed * deltaTime);
+            yaw_ = ApproachAngle(yaw_, targetYaw, turnSpeed * deltaTime);
         }
     } else if (!isAirborne_ &&
                (type_ == EnemyType::Shield ||
@@ -1246,18 +1274,16 @@ void Enemy::Draw(bool isMonochrome) const
                 SetWriteZBuffer3D(TRUE);
                 SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
             } else {
-                // 近接系の判定は向きによらず距離で当たるため、扇形では
-                // なく判定半径の円で示す。正面だけ明るい扇を重ねて、
-                // 振りの向きも分かるようにする。
+                // 近接系の判定は正面の扇（大型・ボスは全周）なので、
+                // 予兆も判定とまったく同じ扇で示す。円と扇を重ねると
+                // どちらが危険範囲か読めなくなる。
                 const float hitRange = GetAttackHitRange();
-                drawGroundFan(hitRange, DX_PI_F,
+                const float halfAngle = GetAttackHalfAngleRadians();
+                drawGroundFan(hitRange, halfAngle,
                               static_cast<int>((30.0f + 52.0f * urgency) *
                                                strengthRate));
-                drawGroundFan(hitRange * progress, DX_PI_F,
+                drawGroundFan(hitRange * progress, halfAngle,
                               static_cast<int>((58.0f + 96.0f * urgency) *
-                                               strengthRate));
-                drawGroundFan(hitRange, 0.95f,
-                              static_cast<int>((26.0f + 70.0f * urgency) *
                                                strengthRate));
                 // 外周は線を重ねて太く見せ、遠くからでも範囲が読める
                 // ようにする。判定直前は白へ寄せて合図にする。
@@ -1272,13 +1298,14 @@ void Enemy::Draw(bool isMonochrome) const
                                    strengthRate),
                                0, 255));
                 constexpr int kEdgeSegments = 40;
+                const float centerAngle = std::atan2(facing.z, facing.x);
                 for (int ring = 0; ring < 3; ++ring) {
                     const float radius = hitRange - ring * 0.07f;
                     for (int i = 0; i < kEdgeSegments; ++i) {
-                        const float angle0 =
-                            DX_PI_F * 2.0f * i / kEdgeSegments;
-                        const float angle1 =
-                            DX_PI_F * 2.0f * (i + 1) / kEdgeSegments;
+                        const float angle0 = centerAngle - halfAngle +
+                            halfAngle * 2.0f * i / kEdgeSegments;
+                        const float angle1 = centerAngle - halfAngle +
+                            halfAngle * 2.0f * (i + 1) / kEdgeSegments;
                         DrawLine3D(
                             VAdd(position_,
                                  VGet(std::cos(angle0) * radius, 0.08f,
@@ -1287,6 +1314,19 @@ void Enemy::Draw(bool isMonochrome) const
                                  VGet(std::cos(angle1) * radius, 0.08f,
                                       std::sin(angle1) * radius)),
                             ring == 0 ? edgeColor : fillColor);
+                    }
+                    if (halfAngle < DX_PI_F - 0.01f) {
+                        // 扇の両端も線で閉じ、範囲の境目を読めるようにする。
+                        for (const float sign : {-1.0f, 1.0f}) {
+                            const float angle =
+                                centerAngle + sign * halfAngle;
+                            DrawLine3D(
+                                VAdd(position_, VGet(0.0f, 0.08f, 0.0f)),
+                                VAdd(position_,
+                                     VGet(std::cos(angle) * radius, 0.08f,
+                                          std::sin(angle) * radius)),
+                                ring == 0 ? edgeColor : fillColor);
+                        }
                     }
                 }
                 SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
@@ -2393,6 +2433,40 @@ float Enemy::GetAttackHitRange() const
     default:
         return 2.7f;
     }
+}
+
+float Enemy::GetAttackHalfAngleRadians() const
+{
+    const float configured = TypeTuning().attackHalfAngleDegrees;
+    if (configured > 0.0f) {
+        return std::clamp(configured, 10.0f, 180.0f) * DX_PI_F / 180.0f;
+    }
+    // 自動: 大型・ボスは衝撃波として全周、近接・盾持ちは正面±70度。
+    if (type_ == EnemyType::Heavy || type_ == EnemyType::Boss ||
+        type_ == EnemyType::Shooter) {
+        return DX_PI_F;
+    }
+    return 70.0f * DX_PI_F / 180.0f;
+}
+
+bool Enemy::IsPlayerInAttackHitArea(const VECTOR& playerPosition) const
+{
+    const VECTOR difference = VSub(playerPosition, position_);
+    const float horizontalDistance =
+        std::sqrt(difference.x * difference.x +
+                  difference.z * difference.z);
+    if (horizontalDistance > GetAttackHitRange() ||
+        std::abs(difference.y) >= 1.1f) {
+        return false;
+    }
+    const float halfAngle = GetAttackHalfAngleRadians();
+    if (halfAngle >= DX_PI_F - 0.01f || horizontalDistance <= 0.001f) {
+        return true;
+    }
+    // 振りの見た目どおり正面の扇だけ当てる。真後ろでは当たらない。
+    const float facingDifference = std::abs(NormalizeAngle(
+        std::atan2(difference.x, difference.z) + DX_PI_F - yaw_));
+    return facingDifference <= halfAngle;
 }
 
 float Enemy::GetTelegraphStrength() const

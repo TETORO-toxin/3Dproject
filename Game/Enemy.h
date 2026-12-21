@@ -214,6 +214,12 @@ public:
     float GetAttackRange() const;
     /// @brief 判定発生時に実際に当たる距離。表示と判定で共用する。
     float GetAttackHitRange() const;
+    /// @brief 近接攻撃が当たる正面の半角（ラジアン）。
+    /// @details 大型・ボスは全周（π）。予兆の扇も同じ角度を使う。
+    float GetAttackHalfAngleRadians() const;
+    /// @brief プレイヤーが近接攻撃の判定範囲（距離・高さ・正面角度）に
+    ///        入っているか。
+    bool IsPlayerInAttackHitArea(const VECTOR& playerPosition) const;
     /// @brief 判定発生の瞬間かどうか。デバッグ表示でリングを光らせる。
     /// @details 判定そのものは一瞬だけ発生し、この表示用タイマーは
     ///          発生直後の短い間だけ残る。

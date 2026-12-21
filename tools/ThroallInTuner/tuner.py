@@ -355,6 +355,7 @@ def _enemy_type(scale, hit_points, move_speed, attack_damage,
         "rollOffsetDegrees": 0.0, "modelBrightness": 0.8,
         "deathGroundOffset": 0.0, "downGroundOffset": 0.0,
         "attackHitTimingRate": attack_hit_timing_rate,
+        "attackHalfAngleDegrees": 0.0, "turnSpeed": 0.0,
         "attackTrailEnabled": True, "attackTrailHasWeapon": False,
         "attackTrailHand": "auto",
         "attackTrailReachMeters": 0.35, "attackTrailWidthScale": 1.0,
@@ -2897,6 +2898,17 @@ class TunerApp:
                          "します。振り下ろしや発射の見た目の瞬間に"
                          "合わせてください。実行中のゲームへ反映"
                          "されます。")
+        self._number_row(body, "攻撃が当たる正面の半角（度、0で自動）",
+                         (*base, "attackHalfAngleDegrees"), 0, 180, 5)
+        self._note(body, "70なら正面±70度だけ当たります。0の自動では"
+                         "近接・盾持ちが70度、大型・ボスは衝撃波として"
+                         "全周（180度）です。予兆の扇も同じ角度に"
+                         "なります。実行中のゲームへ反映されます。")
+        self._number_row(body, "旋回速度（rad/秒、0で自動）",
+                         (*base, "turnSpeed"), 0, 16, 0.1)
+        self._note(body, "0の自動では盾持ちだけ遅く（2.6）、背後を取る"
+                         "駆け引きが成立します。他の種類は8です。"
+                         "実行中のゲームへ反映されます。")
         if key == "shooter":
             shot = self._section(parent, "弾の発生位置")
             self._checkbox_row(shot, "手ボーン基準にする",
