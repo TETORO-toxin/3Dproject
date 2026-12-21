@@ -240,6 +240,8 @@ public:
                          const VECTOR& direction) const;
     /// @brief 胸の位置。射撃と反射の狙点に使う。
     VECTOR GetChestPosition() const;
+    /// @brief 体の中心（被弾カプセルの中心）。ロックオンの注視点に使う。
+    VECTOR GetBodyCenterPosition() const;
 
     /// @brief 弾の発生位置（射撃型）。
     /// @details 既定は胸の位置。種類別設定で手ボーン基準に切り替え
@@ -443,6 +445,10 @@ private:
     mutable int trailLeftFingerFrameIndex_ = -2;  ///< 左手指ボーンの番号。
     mutable std::string trailHandSelection_; ///< 前回の手の選択。
     mutable int trailWeaponFrameIndex_ = -2;  ///< 武器フレームの番号。
+    mutable int trailRightFootFrameIndex_ = -2; ///< 右足ボーンの番号。
+    mutable int trailLeftFootFrameIndex_ = -2;  ///< 左足ボーンの番号。
+    mutable int trailRightToeFrameIndex_ = -2;  ///< 右つま先の番号。
+    mutable int trailLeftToeFrameIndex_ = -2;   ///< 左つま先の番号。
     mutable int trailFrameModelHandle_ = -1;  ///< フレーム番号の対象モデル。
     // 弾の発生位置を手ボーン基準にするときの手フレーム番号。
     mutable int shotRightHandFrameIndex_ = -2; ///< 右手ボーンの番号。

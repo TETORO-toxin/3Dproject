@@ -3230,8 +3230,10 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
         camera_->SetOrbitView(cameraPosition, target);
         camera_->ApplyCamera();
     } else if (lockOnTarget_ != nullptr && !coinAimPriority) {
+        // ロックオンは敵の体の中心（被弾カプセルの中心）を捉える。
+        // 固定の高さだと大きい敵では足寄り、小さい敵では頭上になる。
         camera_->Update(playerPosition,
-                        VAdd(lockOnTarget_->GetPosition(), VGet(0.0f, 1.2f, 0.0f)),
+                        lockOnTarget_->GetBodyCenterPosition(),
                         true, input, rawDeltaTime, aimFrame);
     } else {
         camera_->Update(playerPosition, VGet(0.0f, 0.0f, 0.0f),

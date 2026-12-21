@@ -1225,22 +1225,41 @@ void Enemy::Draw(bool isMonochrome) const
                 VAdd(position_,
                      VScale(facing, stats.capsuleRadius + 0.22f)),
                 VGet(0.0f, stats.capsuleHeight * 0.52f, 0.0f));
-            const float halfWidth = 0.62f;
-            const float halfHeight = stats.capsuleHeight * 0.42f;
-            const int red = isMonochrome ? 200
-                                         : std::clamp(
-                                               shieldTuning.shieldColor.red,
-                                               0, 255);
-            const int green = isMonochrome
+            // 大きさ倍率は見た目と受け止める角度の両方に効く。
+            const float shieldSizeScale = std::clamp(
+                shieldTuning.shieldSizeScale, 0.2f, 3.0f);
+            const float halfWidth = 0.62f * shieldSizeScale;
+            const float halfHeight =
+                stats.capsuleHeight * 0.42f * shieldSizeScale;
+            // 色1と色2を層・上下位置で混ぜる。モノクロ時は灰色。
+            const int red1 = isMonochrome ? 200
+                                          : std::clamp(
+                                                shieldTuning.shieldColor.red,
+                                                0, 255);
+            const int green1 = isMonochrome
+                                   ? 200
+                                   : std::clamp(
+                                         shieldTuning.shieldColor.green, 0,
+                                         255);
+            const int blue1 = isMonochrome
                                   ? 200
                                   : std::clamp(
-                                        shieldTuning.shieldColor.green, 0,
+                                        shieldTuning.shieldColor.blue, 0,
                                         255);
-            const int blue = isMonochrome
-                                 ? 200
-                                 : std::clamp(
-                                       shieldTuning.shieldColor.blue, 0,
-                                       255);
+            const int red2 = isMonochrome ? 200
+                                          : std::clamp(
+                                                shieldTuning.shieldColor2.red,
+                                                0, 255);
+            const int green2 = isMonochrome
+                                   ? 200
+                                   : std::clamp(
+                                         shieldTuning.shieldColor2.green, 0,
+                                         255);
+            const int blue2 = isMonochrome
+                                  ? 200
+                                  : std::clamp(
+                                        shieldTuning.shieldColor2.blue, 0,
+                                        255);
             constexpr int kShieldColumns = 8;
             constexpr int kShieldRows = 10;
             constexpr int kShieldLayers = 3;
@@ -1278,6 +1297,20 @@ void Enemy::Draw(bool isMonochrome) const
                         rateY * 5.1f + layer * 1.7f);
                     const float alpha = std::clamp(
                         layerOpacity * edgeRate * haze, 0.0f, 1.0f);
+                    // 下と奥の層は色1、上と手前の層は色2へ寄せ、
+                    // 時間の揺らぎでも混ざり方が移るようにする。
+                    const float colorMix = std::clamp(
+                        0.5f + rateY * 0.32f +
+                            (layerRate - 0.5f) * 0.36f +
+                            0.12f * std::sin(animationTime_ * 1.9f +
+                                             rateX * 3.1f),
+                        0.0f, 1.0f);
+                    const float red =
+                        red1 + (red2 - red1) * colorMix;
+                    const float green =
+                        green1 + (green2 - green1) * colorMix;
+                    const float blue =
+                        blue1 + (blue2 - blue1) * colorMix;
                     // 加算描画では色の明るさがそのまま濃さになる。
                     vertex.dif = GetColorU8(
                         static_cast<int>(red * alpha),
@@ -1331,8 +1364,10 @@ void Enemy::Draw(bool isMonochrome) const
                 VAdd(VAdd(center, VScale(side, -halfWidth)),
                      VGet(0.0f, halfHeight, 0.0f)),
             };
-            const unsigned int shieldEdgeColor =
-                GetColor(red, green, blue);
+            // 縁は2色の中間で引く。
+            const unsigned int shieldEdgeColor = GetColor(
+                (red1 + red2) / 2, (green1 + green2) / 2,
+                (blue1 + blue2) / 2);
             SetDrawBlendMode(
                 DX_BLENDMODE_ADD,
                 std::clamp(static_cast<int>(shieldOpacity * 220.0f),
@@ -1689,6 +1724,10 @@ void Enemy::DrawAttackTrail(int modelHandle, bool isMonochrome) const
             trailRightFingerFrameIndex_ = -2;
             trailLeftFingerFrameIndex_ = -2;
             trailWeaponFrameIndex_ = -2;
+            trailRightFootFrameIndex_ = -2;
+            trailLeftFootFrameIndex_ = -2;
+            trailRightToeFrameIndex_ = -2;
+            trailLeftToeFrameIndex_ = -2;
         }
         if (trailHandSelection_ != typeTuning.attackTrailHand) {
             // 手を切り替えたら、反対の手の軌跡と帯をつながない。
@@ -1739,6 +1778,32 @@ void Enemy::DrawAttackTrail(int modelHandle, bool isMonochrome) const
                  "Axe", "Club", "Mace", "Hammer", "武器", "右手武器",
                  "左手武器"});
         }
+        if (trailRightFootFrameIndex_ == -2) {
+            trailRightFootFrameIndex_ = searchFrame(
+                {"mixamorig:RightFoot", "RightFoot", "J_Bip_R_Foot",
+                 "右足首", "Foot_R", "R_Foot", "Right_Foot", "right_foot",
+                 "foot_r", "Bip01 R Foot", "mixamorig:RightLeg",
+                 "RightLeg"});
+        }
+        if (trailLeftFootFrameIndex_ == -2) {
+            trailLeftFootFrameIndex_ = searchFrame(
+                {"mixamorig:LeftFoot", "LeftFoot", "J_Bip_L_Foot",
+                 "左足首", "Foot_L", "L_Foot", "Left_Foot", "left_foot",
+                 "foot_l", "Bip01 L Foot", "mixamorig:LeftLeg",
+                 "LeftLeg"});
+        }
+        if (trailRightToeFrameIndex_ == -2) {
+            trailRightToeFrameIndex_ = searchFrame(
+                {"mixamorig:RightToeBase", "RightToeBase",
+                 "J_Bip_R_ToeBase", "右つま先", "Toe_R", "R_Toe",
+                 "mixamorig:RightToe_End", "RightToe_End"});
+        }
+        if (trailLeftToeFrameIndex_ == -2) {
+            trailLeftToeFrameIndex_ = searchFrame(
+                {"mixamorig:LeftToeBase", "LeftToeBase",
+                 "J_Bip_L_ToeBase", "左つま先", "Toe_L", "L_Toe",
+                 "mixamorig:LeftToe_End", "LeftToe_End"});
+        }
         const auto framePosition = [modelHandle](int frameIndex,
                                                  VECTOR& position) {
             if (modelHandle == -1 || frameIndex < 0) {
@@ -1753,28 +1818,58 @@ void Enemy::DrawAttackTrail(int modelHandle, bool isMonochrome) const
                    std::isfinite(position.z);
         };
         const VECTOR facing = VGet(-std::sin(yaw_), 0.0f, -std::cos(yaw_));
-        // 素手の軌跡を付ける手。autoは右手優先、right / leftは
-        // その手を使い、見つからなければ反対の手へ落とす。
-        const bool preferLeftHand =
-            typeTuning.attackTrailHand == "left";
+        // 軌跡を付ける部位。autoは右手優先、right / leftはその手、
+        // autoFootは右足優先、rightFoot / leftFootはその足を使う。
+        // 見つからなければ反対側へ落とす。足を選ぶと蹴り
+        // モーションでも軌跡が出る。
+        const bool useFoot =
+            typeTuning.attackTrailHand == "autoFoot" ||
+            typeTuning.attackTrailHand == "rightFoot" ||
+            typeTuning.attackTrailHand == "leftFoot";
+        const bool preferLeft =
+            typeTuning.attackTrailHand == "left" ||
+            typeTuning.attackTrailHand == "leftFoot";
         VECTOR rightHandPosition{};
         VECTOR leftHandPosition{};
         const bool hasRightHand =
             framePosition(trailRightHandFrameIndex_, rightHandPosition);
         const bool hasLeftHand =
             framePosition(trailLeftHandFrameIndex_, leftHandPosition);
+        VECTOR rightFootPosition{};
+        VECTOR leftFootPosition{};
+        const bool hasRightFoot =
+            framePosition(trailRightFootFrameIndex_, rightFootPosition);
+        const bool hasLeftFoot =
+            framePosition(trailLeftFootFrameIndex_, leftFootPosition);
         const bool useLeftHand =
-            preferLeftHand ? hasLeftHand : !hasRightHand && hasLeftHand;
+            preferLeft ? hasLeftHand : !hasRightHand && hasLeftHand;
+        const bool useLeftFoot =
+            preferLeft ? hasLeftFoot : !hasRightFoot && hasLeftFoot;
         const bool hasHand = hasRightHand || hasLeftHand;
+        const bool hasFoot = hasRightFoot || hasLeftFoot;
         const VECTOR handPosition =
             useLeftHand ? leftHandPosition : rightHandPosition;
+        const VECTOR footPosition =
+            useLeftFoot ? leftFootPosition : rightFootPosition;
         VECTOR basePosition{};
         VECTOR tipDirection = facing;
         VECTOR weaponPosition{};
+        // 足を明示的に選んだ場合は、武器フレームより足を優先する。
         const bool hasWeaponFrame =
-            typeTuning.attackTrailHasWeapon &&
+            !useFoot && typeTuning.attackTrailHasWeapon &&
             framePosition(trailWeaponFrameIndex_, weaponPosition);
-        if (hasHand) {
+        if (useFoot && hasFoot) {
+            basePosition = footPosition;
+            VECTOR toePosition{};
+            if (framePosition(useLeftFoot
+                                  ? trailLeftToeFrameIndex_
+                                  : trailRightToeFrameIndex_,
+                              toePosition) &&
+                VSize(VSub(toePosition, footPosition)) > 0.02f) {
+                // つま先方向が素足の先端になる。
+                tipDirection = VNorm(VSub(toePosition, footPosition));
+            }
+        } else if (!useFoot && hasHand) {
             basePosition = handPosition;
             VECTOR fingerPosition{};
             if (framePosition(useLeftHand
@@ -1795,16 +1890,22 @@ void Enemy::DrawAttackTrail(int modelHandle, bool isMonochrome) const
                     VNorm(VSub(weaponPosition, handPosition));
             }
             basePosition = weaponPosition;
-        } else if (!hasHand) {
-            // 手ボーンが見つからないモデルでも振りが見えるよう、
-            // 胸の前を予備動作の進行で横へ振る位置を基準にする。
-            // 左手選択では左側から振り始めるよう左右を反転する。
+        } else if (!(useFoot && hasFoot) &&
+                   !(!useFoot && hasHand)) {
+            // ボーンが見つからないモデルでも振りが見えるよう、
+            // 予備動作の進行で横へ振る位置を基準にする。
+            // 左選択では左側から振り始めるよう左右を反転する。
+            // 足選択では足元の高さで振る。
             const float progress =
                 std::clamp(GetAttackWindupProgress(), 0.0f, 1.0f);
             const VECTOR side = VGet(facing.z, 0.0f, -facing.x);
-            const float handSign = preferLeftHand ? -1.0f : 1.0f;
+            const float handSign = preferLeft ? -1.0f : 1.0f;
+            const VECTOR anchor = useFoot
+                                      ? VAdd(position_,
+                                             VGet(0.0f, 0.25f, 0.0f))
+                                      : GetChestPosition();
             basePosition = VAdd(
-                GetChestPosition(),
+                anchor,
                 VAdd(VScale(facing, 0.55f),
                      VScale(side,
                             handSign * (0.7f - 1.4f * progress))));
@@ -2180,6 +2281,15 @@ VECTOR Enemy::GetChestPosition() const
     return VAdd(position_, VGet(0.0f, GetModelTopOffset() * 0.55f, 0.0f));
 }
 
+VECTOR Enemy::GetBodyCenterPosition() const
+{
+    // 被弾カプセルの中心線の中点。モデル実寸に追従するカプセルを
+    // 基準にするため、大きい敵でも小さい敵でも体の中心を指す。
+    const VECTOR bottom = GetCapsuleBottom();
+    const VECTOR top = GetCapsuleTop();
+    return VScale(VAdd(bottom, top), 0.5f);
+}
+
 VECTOR Enemy::GetShotOriginPosition() const
 {
     const EnemyTypeTuning& typeTuning = TypeTuning();
@@ -2242,7 +2352,8 @@ VECTOR Enemy::GetShotOriginPosition() const
             // 手の選択は攻撃の軌跡と共通。自動は右手優先で、選んだ
             // 手が無ければ反対の手へ落とす。
             const bool preferLeftHand =
-                typeTuning.attackTrailHand == "left";
+                typeTuning.attackTrailHand == "left" ||
+                typeTuning.attackTrailHand == "leftFoot";
             const bool useLeftHand =
                 preferLeftHand ? hasLeftHand
                                : !hasRightHand && hasLeftHand;
@@ -2371,8 +2482,17 @@ bool Enemy::IsShieldBlocking(const VECTOR& fromPosition) const
     if (length <= 0.001f) {
         return true;
     }
-    // 正面±60度の範囲だけ盾で受け止める。背後からは通常どおり効く。
-    return VDot(facing, VScale(toAttacker, 1.0f / length)) > 0.5f;
+    // 正面の範囲だけ盾で受け止める。背後からは通常どおり効く。
+    // 角度は盾の大きさ倍率に比例させ、見た目と判定を合わせる。
+    // 倍率1で従来どおり正面±60度、上限は±85度まで。
+    const float shieldSizeScale = std::clamp(
+        TypeTuning().shieldSizeScale, 0.2f, 3.0f);
+    const float halfAngleDegrees =
+        std::min(60.0f * shieldSizeScale, 85.0f);
+    const float cosThreshold =
+        std::cos(halfAngleDegrees * DX_PI_F / 180.0f);
+    return VDot(facing, VScale(toAttacker, 1.0f / length)) >
+           cosThreshold;
 }
 
 void Enemy::ApplyDown(float durationSeconds)

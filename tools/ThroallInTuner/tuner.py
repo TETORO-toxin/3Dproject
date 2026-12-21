@@ -321,6 +321,7 @@ def _enemy_type(scale, hit_points, move_speed, attack_damage,
         "attackTrailOpacity": 0.55,
         "attackTrailColor": _color(255, 120, 60),
         "shieldOpacity": 0.38, "shieldColor": _color(64, 224, 255),
+        "shieldColor2": _color(160, 96, 255), "shieldSizeScale": 1.0,
         "shotOriginUseHand": False, "shotOriginOffset": _vec(),
         "animations": {
             "idle": _animation("", 0.0), "move": _animation("", 0.0),
@@ -2852,23 +2853,34 @@ class TunerApp:
             shield = self._section(parent, "盾の見た目")
             self._number_row(shield, "盾の濃さ",
                              (*base, "shieldOpacity"), 0, 1.0, 0.01)
-            self._color_row(shield, "盾の色",
+            self._color_row(shield, "盾の色1",
                             (*base, "shieldColor"))
-            self._note(shield, "盾は半透明のもや状に描かれます。"
+            self._color_row(shield, "盾の色2",
+                            (*base, "shieldColor2"))
+            self._number_row(shield, "盾の大きさ倍率",
+                             (*base, "shieldSizeScale"), 0.2, 3.0, 0.05)
+            self._note(shield, "盾は半透明のもや状に描かれ、色1と"
+                               "色2が層と上下位置で混ざります。"
                                "濃さ0で見えなくなりますが、正面を"
                                "受け止める判定は変わりません。"
+                               "大きさ倍率は見た目の幅・高さと、"
+                               "受け止める正面の角度の両方に効きます"
+                               "（1で従来どおり）。"
                                "実行中のゲームへ反映されます。")
         trail = self._section(parent, "攻撃の軌跡")
         self._checkbox_row(trail, "近接攻撃の軌跡を出す",
                            (*base, "attackTrailEnabled"))
         self._checkbox_row(trail, "武器を持っている（武器の軌跡）",
                            (*base, "attackTrailHasWeapon"))
-        self._choice_row(trail, "素手の軌跡を付ける手",
+        self._choice_row(trail, "軌跡を付ける部位",
                          (*base, "attackTrailHand"),
                          {"auto": "自動（右手優先）",
                           "right": "右手",
-                          "left": "左手"})
-        self._number_row(trail, "手から先端までの長さ（m）",
+                          "left": "左手",
+                          "autoFoot": "足・自動（右足優先）",
+                          "rightFoot": "右足",
+                          "leftFoot": "左足"})
+        self._number_row(trail, "手／足から先端までの長さ（m）",
                          (*base, "attackTrailReachMeters"),
                          0.05, 3.0, 0.01)
         self._number_row(trail, "軌跡の太さ倍率",
@@ -2882,9 +2894,12 @@ class TunerApp:
                          0, 1.5, 0.05)
         self._color_row(trail, "軌跡の色",
                         (*base, "attackTrailColor"))
-        self._note(trail, "素手は選んだ手の軌跡（自動は右手優先）、"
-                          "武器持ちは武器フレームがあれば武器の先の"
-                          "軌跡になります。素手は長さ0.3前後、"
+        self._note(trail, "選んだ手・足の軌跡になります（自動は"
+                          "右優先、足を選ぶと蹴りモーションでも"
+                          "軌跡が出ます）。武器持ちは武器フレームが"
+                          "あれば武器の先の軌跡になりますが、足を"
+                          "選んだ場合は足が優先です。素手・素足は"
+                          "長さ0.3前後、"
                           "武器持ちは武器の長さ（0.8〜1.2程度）に"
                           "合わせてください。予備動作では薄く、"
                           "振りが速い区間ほど濃くなります。"

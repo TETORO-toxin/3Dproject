@@ -413,10 +413,11 @@ void CameraRig::Update(const VECTOR& playerPositionInput,
                  VAdd(VScale(rightXZ, lockOnSideOffset_),
                       VGet(0.0f, tuning.lockOnHeight, 0.0f)));
         desiredPosition = VAdd(playerPosition, cameraOffset);
-        // 対象だけではなく、プレイヤーとの中間寄りを見る。
-        VECTOR lookPosition = VAdd(playerPosition, VScale(VSub(targetPosition, playerPosition), 0.52f));
-        lookPosition.y = std::max(lookPosition.y, playerPosition.y + 1.25f);
-        targetPosition_ = lookPosition;
+        // ロックオン対象の体の中心そのものを見る。中間点を見ると
+        // 対象が画面中心から外れ、頭上や足元を追っているように
+        // 見える。カメラ位置の決定（肩越し・距離・壁回避）は
+        // 従来どおりで、注視点だけを対象中心へ合わせる。
+        targetPosition_ = targetPosition;
         // 自由視点へ戻った瞬間に視点が跳ばないよう、オービット状態を同期する。
         yaw_ = std::atan2(-forwardXZ.x, -forwardXZ.z);
         pitch_ = 0.12f;

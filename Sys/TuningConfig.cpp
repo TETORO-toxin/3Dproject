@@ -494,7 +494,10 @@ EnemyTypeTuning ReadEnemyType(const JsonValue* parent, const char* key,
     result.attackTrailHand = ReadString(
         child, "attackTrailHand", fallback.attackTrailHand);
     if (result.attackTrailHand != "right" &&
-        result.attackTrailHand != "left") {
+        result.attackTrailHand != "left" &&
+        result.attackTrailHand != "autoFoot" &&
+        result.attackTrailHand != "rightFoot" &&
+        result.attackTrailHand != "leftFoot") {
         // 未知の値は自動（右手優先）へ戻す。
         result.attackTrailHand = "auto";
     }
@@ -516,6 +519,10 @@ EnemyTypeTuning ReadEnemyType(const JsonValue* parent, const char* key,
         child, "shieldOpacity", fallback.shieldOpacity, 0.0f, 1.0f);
     result.shieldColor = ReadColor(
         child, "shieldColor", fallback.shieldColor);
+    result.shieldColor2 = ReadColor(
+        child, "shieldColor2", fallback.shieldColor2);
+    result.shieldSizeScale = ReadNumber(
+        child, "shieldSizeScale", fallback.shieldSizeScale, 0.2f, 3.0f);
     result.shotOriginUseHand = ReadBool(
         child, "shotOriginUseHand", fallback.shotOriginUseHand);
     result.shotOriginOffset = ReadVector(
