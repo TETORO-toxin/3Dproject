@@ -101,6 +101,164 @@ MATRIX FrameModelSpaceMatrix(int modelHandle, int frameIndex)
     return matrix;
 }
 
+/// @brief フレーム名を対応付け用に正規化する。
+/// @details 接頭辞（mixamorig: 等のコロンより前）、区切り文字、
+///          大文字小文字を取り除き、腕・脚まわりの言い換え
+///          （UpperArm→Arm、ForeArm→LowerArm 等）をそろえる。
+///          本体とアニメーションで表記が違っても同じ骨を結べる
+///          ようにするためのもので、左右は区別したままにする。
+std::string NormalizeFrameName(const char* name)
+{
+    if (name == nullptr) {
+        return "";
+    }
+    std::string text = name;
+    const size_t colon = text.rfind(':');
+    if (colon != std::string::npos) {
+        text = text.substr(colon + 1);
+    }
+    std::string normalized;
+    for (const unsigned char ch : text) {
+        if (std::isalnum(ch)) {
+            normalized.push_back(
+                static_cast<char>(std::tolower(ch)));
+        }
+    }
+    const auto replaceAll = [&normalized](const char* from,
+                                          const char* to) {
+        const std::string fromText = from;
+        size_t position = 0;
+        while ((position = normalized.find(fromText, position)) !=
+               std::string::npos) {
+            normalized.replace(position, fromText.size(), to);
+            position += std::string(to).size();
+        }
+    };
+    replaceAll("upperarm", "arm");
+    replaceAll("forearm", "lowerarm");
+    replaceAll("upleg", "upperleg");
+    replaceAll("shin", "lowerleg");
+    // 接頭辞として残る rig 名を取り除く。
+    for (const char* prefix :
+         {"ccbase", "bip001", "bip01", "jbip", "mixamorig",
+          "armature", "bip"}) {
+        const std::string prefixText = prefix;
+        if (normalized.rfind(prefixText, 0) == 0 &&
+            normalized.size() > prefixText.size()) {
+            normalized = normalized.substr(prefixText.size());
+            break;
+        }
+    }
+    return normalized;
+}
+
+
+/// @brief 正規化名から主要関節の分類を求める。添字は
+///        kJointCandidates と同順。分からなければ-1。
+/// @details CC_Base_L_Upperarm、Bip001 L UpperArm、DEF-upper_arm.L
+///          のような表記でも同じ関節として扱う。完全一致の候補名
+///          では拾えない大容量モデルのリグ向けで、完全一致で
+///          見つかる関節の扱いは変えない。
+int ClassifyJointFrame(const std::string& normalizedInput)
+{
+    std::string name = normalizedInput;
+    for (const char* prefix :
+         {"ccbase", "bip001", "bip01", "mixamorig", "armature",
+          "metarig", "def", "rig", "character"}) {
+        const std::string prefixText = prefix;
+        if (name.rfind(prefixText, 0) == 0 &&
+            name.size() > prefixText.size()) {
+            const std::string rest = name.substr(prefixText.size());
+            // "right" の先頭 "rig" のような通常の単語の一部を
+            // 接頭辞として切り取らない。残りが左右・体幹の
+            // 始まりの場合だけ接頭辞として扱う。
+            if (rest.front() == 'l' || rest.front() == 'r' ||
+                rest.rfind("hips", 0) == 0 ||
+                rest.rfind("pelvis", 0) == 0 ||
+                rest.rfind("spine", 0) == 0 ||
+                rest.rfind("chest", 0) == 0 ||
+                rest.rfind("neck", 0) == 0 ||
+                rest.rfind("head", 0) == 0) {
+                name = rest;
+                break;
+            }
+        }
+    }
+    const auto contains = [&name](const char* part) {
+        return name.find(part) != std::string::npos;
+    };
+    const bool isLeft =
+        contains("left") ||
+        (name.size() > 1 && name.front() == 'l' &&
+         name.rfind("lower", 0) != 0 && name.rfind("leg", 0) != 0) ||
+        (name.size() > 1 && name.back() == 'l');
+    const bool isRight = contains("right") ||
+                         (name.size() > 1 && name.front() == 'r') ||
+                         (name.size() > 1 && name.back() == 'r');
+    if (contains("hips") || contains("pelvis") ||
+        contains("waist") || name == "root" || name == "hip") {
+        return 0;
+    }
+    if (contains("upperchest") || contains("spine1") ||
+        contains("spine2") || contains("chest")) {
+        return 2;
+    }
+    if (contains("spine") || contains("torso") || name == "body") {
+        return 1;
+    }
+    if (contains("neck")) {
+        return 3;
+    }
+    if (contains("head") && !contains("headtop")) {
+        return 4;
+    }
+    if (!isLeft && !isRight) {
+        return -1;
+    }
+    const int side = isLeft ? 0 : 1;
+    if (contains("shoulder") || contains("clavicle")) {
+        return side == 0 ? 5 : 9;
+    }
+    if (contains("forearm") || contains("lowerarm") ||
+        contains("elbow") || contains("arm2")) {
+        return side == 0 ? 7 : 11;
+    }
+    if (contains("upperarm") || contains("arm")) {
+        return side == 0 ? 6 : 10;
+    }
+    if ((contains("hand") || contains("wrist")) &&
+        !contains("finger") && !contains("thumb")) {
+        return side == 0 ? 8 : 12;
+    }
+    if (contains("upleg") || contains("upperleg") ||
+        contains("thigh") || contains("leg1")) {
+        return side == 0 ? 13 : 16;
+    }
+    if (contains("lowerleg") || contains("shin") ||
+        contains("calf") || contains("leg2") || contains("leg")) {
+        return side == 0 ? 14 : 17;
+    }
+    if ((contains("foot") || contains("ankle")) &&
+        !contains("toe")) {
+        return side == 0 ? 15 : 18;
+    }
+    return -1;
+}
+
+/// @brief 関節分類に合う最初のフレームを探す。無ければ-1。
+int FindClassifiedJointFrame(int modelHandle, int jointIndex)
+{
+    const int frameCount = MV1GetFrameNum(modelHandle);
+    for (int i = 0; i < frameCount; ++i) {
+        const char* name = MV1GetFrameName(modelHandle, i);
+        if (ClassifyJointFrame(NormalizeFrameName(name)) ==
+            jointIndex) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 /// @brief 骨区間の測定に使う関節の候補名。
 /// @details 本体とアニメーションの両方に同じ名前がある関節だけを
 ///          使う。腰が原点付近にあるモデルでも、骨の長さそのもの
@@ -155,7 +313,7 @@ constexpr int kJointPairs[][2] = {
 
 /// @brief 両モデルに同名で存在する関節のモデル空間位置を求める。
 bool FindJointPositions(int baseModelHandle, int animationModelHandle,
-                        const JointCandidates& candidates,
+                        const JointCandidates& candidates, int jointIndex,
                         VECTOR& basePosition, VECTOR& animationPosition)
 {
     for (const char* name : candidates.names) {
@@ -184,7 +342,29 @@ bool FindJointPositions(int baseModelHandle, int animationModelHandle,
                std::isfinite(animationPosition.y) &&
                std::isfinite(animationPosition.z);
     }
-    return false;
+    // 完全一致が無い関節は、正規化した分類で両モデルから探す。
+    const int baseFrame =
+        FindClassifiedJointFrame(baseModelHandle, jointIndex);
+    const int animationFrame =
+        FindClassifiedJointFrame(animationModelHandle, jointIndex);
+    if (baseFrame == -1 || animationFrame == -1) {
+        return false;
+    }
+    const MATRIX baseMatrix =
+        FrameModelSpaceMatrix(baseModelHandle, baseFrame);
+    const MATRIX animationMatrix =
+        FrameModelSpaceMatrix(animationModelHandle, animationFrame);
+    basePosition =
+        VGet(baseMatrix.m[3][0], baseMatrix.m[3][1], baseMatrix.m[3][2]);
+    animationPosition = VGet(animationMatrix.m[3][0],
+                             animationMatrix.m[3][1],
+                             animationMatrix.m[3][2]);
+    return std::isfinite(basePosition.x) &&
+           std::isfinite(basePosition.y) &&
+           std::isfinite(basePosition.z) &&
+           std::isfinite(animationPosition.x) &&
+           std::isfinite(animationPosition.y) &&
+           std::isfinite(animationPosition.z);
 }
 
 float MedianOf(std::vector<float> values)
@@ -221,7 +401,7 @@ int MeasureSkeletonSizeRatio(int baseModelHandle,
     for (int i = 0; i < kJointCount; ++i) {
         jointFound[i] = FindJointPositions(baseModelHandle,
                                            animationModelHandle,
-                                           kJointCandidates[i],
+                                           kJointCandidates[i], i,
                                            basePositions[i],
                                            animationPositions[i]);
     }
@@ -331,6 +511,10 @@ PoseMeasurement MeasurePose(int modelHandle)
             if (frameIndex != -1) {
                 break;
             }
+        }
+        if (frameIndex == -1) {
+            frameIndex = FindClassifiedJointFrame(
+                modelHandle, currentCandidateIndex);
         }
         if (frameIndex == -1) {
             continue;
@@ -444,55 +628,6 @@ PoseMeasurement MeasurePoseAllFrames(int modelHandle)
     return result;
 }
 
-
-/// @brief フレーム名を対応付け用に正規化する。
-/// @details 接頭辞（mixamorig: 等のコロンより前）、区切り文字、
-///          大文字小文字を取り除き、腕・脚まわりの言い換え
-///          （UpperArm→Arm、ForeArm→LowerArm 等）をそろえる。
-///          本体とアニメーションで表記が違っても同じ骨を結べる
-///          ようにするためのもので、左右は区別したままにする。
-std::string NormalizeFrameName(const char* name)
-{
-    if (name == nullptr) {
-        return "";
-    }
-    std::string text = name;
-    const size_t colon = text.rfind(':');
-    if (colon != std::string::npos) {
-        text = text.substr(colon + 1);
-    }
-    std::string normalized;
-    for (const unsigned char ch : text) {
-        if (std::isalnum(ch)) {
-            normalized.push_back(
-                static_cast<char>(std::tolower(ch)));
-        }
-    }
-    const auto replaceAll = [&normalized](const char* from,
-                                          const char* to) {
-        const std::string fromText = from;
-        size_t position = 0;
-        while ((position = normalized.find(fromText, position)) !=
-               std::string::npos) {
-            normalized.replace(position, fromText.size(), to);
-            position += std::string(to).size();
-        }
-    };
-    replaceAll("upperarm", "arm");
-    replaceAll("forearm", "lowerarm");
-    replaceAll("upleg", "upperleg");
-    replaceAll("shin", "lowerleg");
-    // 接頭辞として残る rig 名を取り除く。
-    for (const char* prefix : {"mixamorig", "armature", "bip01", "bip"}) {
-        const std::string prefixText = prefix;
-        if (normalized.rfind(prefixText, 0) == 0 &&
-            normalized.size() > prefixText.size()) {
-            normalized = normalized.substr(prefixText.size());
-            break;
-        }
-    }
-    return normalized;
-}
 
 /// @brief 正規化名が腕まわり（肩・腕・肘・手・指）かどうか。
 bool IsArmFrameName(const std::string& normalized)
@@ -624,6 +759,32 @@ AnimationBoneMatch EvaluateAnimationBoneMatch(int baseModelHandle,
     // 従来どおり使い、既存アニメーションを壊さない。
     match.isUsable = match.totalCount < 4 ||
                      match.matchedCount * 2 >= match.totalCount;
+    match.isLowNameMatch = !match.isUsable;
+    match.baseFrameCount = MV1GetFrameNum(baseModelHandle);
+    match.animationFrameCount = MV1GetFrameNum(animationModelHandle);
+    {
+        constexpr int kJointCount =
+            static_cast<int>(sizeof(kJointCandidates) /
+                             sizeof(kJointCandidates[0]));
+        for (int i = 0; i < kJointCount; ++i) {
+            if (FindClassifiedJointFrame(animationModelHandle, i) ==
+                -1) {
+                continue;
+            }
+            ++match.normalizedTotalCount;
+            if (FindClassifiedJointFrame(baseModelHandle, i) != -1) {
+                ++match.normalizedMatchedCount;
+            }
+        }
+        // 表記違いだけで関節自体はそろっている場合は、検証へ
+        // 進める。実際に骨が駆動されるかは姿勢検証で実測し、
+        // 名前照合で動かなければ番号順へ切り替える。
+        if (!match.isUsable && match.normalizedTotalCount >= 4 &&
+            match.normalizedMatchedCount * 2 >=
+                match.normalizedTotalCount) {
+            match.isUsable = true;
+        }
+    }
 
     VECTOR animationHipsRestPosition = VGet(0.0f, 0.0f, 0.0f);
     match.baseHipsFrameIndex =
@@ -701,10 +862,13 @@ bool ValidateAnimationPose(int baseModelHandle,
                            int animationModelHandle, bool nameCheck,
                            AnimationBoneMatch& match)
 {
-    if (baseModelHandle == -1 || animationModelHandle == -1 ||
-        !match.isUsable) {
-        return match.isUsable;
+    if (baseModelHandle == -1 || animationModelHandle == -1) {
+        return false;
     }
+    // 完全一致が半数未満でも、ここで即座に無効化しない。表記違い
+    // のリグでは名前照合・番号順のどちらかで骨が駆動されることが
+    // あり、実測で動いて正常範囲に収まれば使えるものとして戻す。
+    const bool wasUsable = match.isUsable;
     match.attachWithNameCheck = nameCheck;
     match.animationCount = MV1GetAnimNum(animationModelHandle);
     PoseMeasurement rest = MeasurePose(baseModelHandle);
@@ -764,6 +928,13 @@ bool ValidateAnimationPose(int baseModelHandle,
                 rest.frameScale > 0.0f && attached.frameScale > 0.0f
                     ? attached.frameScale / rest.frameScale
                     : 1.0f;
+            if (!isJointMeasured) {
+                check.poseChangeRate =
+                    (std::abs(attached.boneSpread - rest.boneSpread) +
+                     VSize(VSub(attached.hipsPosition,
+                                rest.hipsPosition))) /
+                    rest.boneSpread;
+            }
             if (isJointMeasured &&
                 attached.jointPositions.size() ==
                     rest.jointPositions.size()) {
@@ -852,7 +1023,12 @@ bool ValidateAnimationPose(int baseModelHandle,
     applyChecks(checks);
     if (!isJointMeasured) {
         // 姿勢判定はせず、拡大倍率の実測だけ残して従来どおり使う。
-        return true;
+        // 名前一致が低く無効化されていた場合だけ、全フレームの
+        // 広がり・腰位置が実際に変化した場合に使えるものへ戻す。
+        if (!wasUsable && match.poseChangeRate > 0.002f) {
+            match.isUsable = true;
+        }
+        return match.isUsable;
     }
     match.isPoseChecked = true;
 
@@ -1008,8 +1184,13 @@ bool ValidateAnimationPose(int baseModelHandle,
     match.isPoseValid = isValid;
     if (!isValid) {
         match.isUsable = false;
+    } else if (!wasUsable &&
+               match.poseChangeRate > kStaticPoseChangeRate) {
+        // 表記違いで完全一致が低くても、実測で姿勢が付いて
+        // 正常範囲に収まったクリップは使える。
+        match.isUsable = true;
     }
-    return isValid;
+    return isValid && match.isUsable;
 }
 
 

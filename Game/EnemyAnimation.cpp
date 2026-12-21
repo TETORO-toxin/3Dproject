@@ -278,7 +278,9 @@ void Enemy::LoadAnimations(AssetManager& assetManager)
             if (!animationTuning.path.empty()) {
                 DebugLog::Write(
                     "Enemy: ボーン照合 type=%s slot=%s path=%s "
-                    "bones=%d/%d usable=%s scaleCorrection=%.4f "
+                    "bones=%d/%d normalizedBones=%d/%d "
+                    "baseFrames=%d animFrames=%d usable=%s "
+                    "scaleCorrection=%.4f "
                     "skeletonRatio=%.4f baseSize=%.4f animSize=%.4f "
                     "segments=%d poseChecked=%s poseValid=%s "
                     "spreadRatio=%.4f hipsOffsetRate=%.4f "
@@ -292,6 +294,10 @@ void Enemy::LoadAnimations(AssetManager& assetManager)
                     EnemyAnimationLogName(source.animation),
                     animationTuning.path.c_str(),
                     clip.boneMatch.matchedCount, clip.boneMatch.totalCount,
+                    clip.boneMatch.normalizedMatchedCount,
+                    clip.boneMatch.normalizedTotalCount,
+                    clip.boneMatch.baseFrameCount,
+                    clip.boneMatch.animationFrameCount,
                     clip.boneMatch.isUsable ? "YES" : "NO",
                     clip.boneMatch.animationScaleCorrection,
                     clip.boneMatch.skeletonSizeRatio,

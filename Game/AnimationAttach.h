@@ -27,6 +27,17 @@ struct AnimationBoneMatch {
     ///          別リグのアニメーションとみなして使わない。既知の名前が
     ///          見つからないモデルは判定できないため、従来どおり使う。
     bool isUsable = true;
+    int baseFrameCount = 0;      ///< 本体モデルのフレーム数。
+    int animationFrameCount = 0; ///< アニメーション側のフレーム数。
+    /// @brief 正規化した関節分類での一致数／対象数。
+    /// @details 大容量モデルではリグ名の表記（CC_Base、Bip001、
+    ///          DEF-等）が候補名と合わず、完全一致の照合だけでは
+    ///          半数未満になって検証前に無効化されることがある。
+    ///          接頭辞や区切りを除いた関節分類でも数え、ログで
+    ///          完全一致との差を追えるようにする。
+    int normalizedMatchedCount = 0;
+    int normalizedTotalCount = 0;
+    bool isLowNameMatch = false; ///< 完全一致が半数未満か。
     int baseHipsFrameIndex = -1; ///< 本体側の腰フレーム番号。
     VECTOR baseHipsRestPosition = VGet(0.0f, 0.0f, 0.0f); ///< 本体の腰の静止位置。
     float hipsHeightRatio = 1.0f; ///< 本体の腰高さ／アニメーションの腰高さ。

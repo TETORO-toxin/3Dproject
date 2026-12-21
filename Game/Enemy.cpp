@@ -1518,7 +1518,8 @@ void Enemy::Draw(bool isMonochrome) const
                 "hipsOffsetRate=%.4f frameScaleRatio=%.4f "
                 "boneExpansion=%.4f animSlot=%d animTime=%.3f "
                 "animTotal=%.3f blendRate=%.3f nameCheck=%s "
-                "poseChange=%.4f poseStatic=%s reason=%s\n",
+                "poseChange=%.4f poseStatic=%s "
+                "pitch=%.1f roll=%.1f yaw=%.1f reason=%s\n",
                 static_cast<int>(type_), stats.modelScale,
                 AnimationScaleCorrection(), modelScale, visualHeight,
                 modelBounds_.isValid ? "YES" : "NO",
@@ -1546,7 +1547,9 @@ void Enemy::Draw(bool isMonochrome) const
                 attachedAnimationTotalTime_, blendRate_,
                 currentMatch.attachWithNameCheck ? "YES" : "NO",
                 currentMatch.poseChangeRate,
-                currentMatch.isPoseStatic ? "YES" : "NO", reason);
+                currentMatch.isPoseStatic ? "YES" : "NO",
+                ModelPitchOffsetDegrees(), ModelRollOffsetDegrees(),
+                ModelYawOffsetDegrees(), reason);
         }
     }
     const float modelYaw =
