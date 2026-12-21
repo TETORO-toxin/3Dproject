@@ -402,6 +402,9 @@ void Enemy::Update(float deltaTime,
             isWeak_ = false;
             weakGauge_ = 0.0f;
             attackCooldownTimer_ = std::max(attackCooldownTimer_, 0.8f);
+            if (type_ == EnemyType::Boss) {
+                isDownRecoverPending_ = true;
+            }
         }
         AnimatorParameters parameters;
         parameters.isGrounded = !isAirborne_;
@@ -574,6 +577,7 @@ void Enemy::Update(float deltaTime,
         attackWindupDuration_ = attackWindupTimer_;
         attackAnimationTimer_ =
             std::max(attackWindupTimer_, clipDuration);
+        isAttackStartPending_ = true;
         facePlayer();
         AnimatorParameters parameters;
         parameters.isGrounded = !isAirborne_;
@@ -2067,6 +2071,20 @@ bool Enemy::ConsumeShotRequest()
 {
     const bool wasPending = isShotPending_;
     isShotPending_ = false;
+    return wasPending && !isDead_;
+}
+
+bool Enemy::ConsumeAttackStart()
+{
+    const bool wasPending = isAttackStartPending_;
+    isAttackStartPending_ = false;
+    return wasPending && !isDead_;
+}
+
+bool Enemy::ConsumeDownRecover()
+{
+    const bool wasPending = isDownRecoverPending_;
+    isDownRecoverPending_ = false;
     return wasPending && !isDead_;
 }
 

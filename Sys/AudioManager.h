@@ -60,6 +60,33 @@ enum class SoundEffect {
     Count,
 };
 
+/// @brief 英語ボイスの状況。
+enum class VoiceLine {
+    CoinThrow,
+    Ricochet,
+    Just,
+    PlacedDetonate,
+    WeakMark,
+    BulletReflect,
+    Hurt,
+    EnemyDown,
+    MeleeCharge,
+    ShooterLock,
+    BruteShockwave,
+    ShieldBlock,
+    ShieldBreak,
+    BossDown,
+    BossRecover,
+    Count,
+};
+
+/// @brief ボイスの話者。字幕の色分けに使う。
+enum class VoiceSpeaker {
+    Player,
+    Enemy,
+    Boss,
+};
+
 /// @brief BGMの再生状態。シーンに合わせて音量をなめらかに切り替える。
 enum class MusicMode {
     Title,
@@ -101,6 +128,16 @@ public:
     void Play(SoundEffect effect, float volumeScale = 1.0f,
               float pitchScale = 1.0f);
 
+    /// @brief 状況に応じた英語ボイスを再生し、日本語字幕を出す。
+    /// @details 優先度の低いボイスは再生中のボイスへ割り込まない。
+    ///          頻出する状況は状況ごとの間隔で間引く。
+    void PlayVoice(VoiceLine line);
+
+    /// @brief 表示中の字幕。無ければnullptr。
+    const char* GetSubtitleText() const;
+    /// @brief 表示中の字幕の話者。
+    VoiceSpeaker GetSubtitleSpeaker() const { return subtitleSpeaker_; }
+
     /// @brief 希望する遅延を、BGM（152BPM）の16分音符グリッドへ寄せた
     ///        遅延へ量子化する。予兆音のテンポ同期に使う。
     /// @param desiredDelaySeconds 本来鳴らしたいまでの秒数。
@@ -140,6 +177,7 @@ private:
 
     void LoadMusic();
     void LoadEffects();
+    void LoadVoices();
     void ApplyMusicVolumes();
     void ReleaseAll();
 
@@ -163,4 +201,15 @@ private:
 
     std::array<EffectVoicePool, static_cast<std::size_t>(SoundEffect::Count)>
         effectPools_{};
+
+    std::array<int, static_cast<std::size_t>(VoiceLine::Count)>
+        voiceHandles_{};
+    std::array<float, static_cast<std::size_t>(VoiceLine::Count)>
+        voiceLastPlayedSeconds_{};
+    int currentVoiceHandle_ = -1;
+    int currentVoicePriority_ = -1;
+    float lastVoiceStartedSeconds_ = -10.0f;
+    const char* subtitleText_ = nullptr;
+    VoiceSpeaker subtitleSpeaker_ = VoiceSpeaker::Player;
+    float subtitleRemainingSeconds_ = 0.0f;
 };

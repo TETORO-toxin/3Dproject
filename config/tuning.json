@@ -1,4 +1,4 @@
-{
+﻿{
   "player": {
     "modelPath": "assets/models/imported/AvatarSample_M/AvatarSample_M.mv1",
     "modelSourcePath": "assets/models/imported/AvatarSample_M/AvatarSample_M.vrm",
@@ -4477,6 +4477,92 @@
     "slowLowPassStrength": 1.0,
     "omenTempoSyncEnabled": true
   },
+  "voice": {
+    "enabled": true,
+    "subtitlesEnabled": true,
+    "volume": 1.0,
+    "subtitleScale": 1.0,
+    "subtitleOffsetY": 0.0,
+    "subtitleSecondsScale": 1.0,
+    "minIntervalSeconds": 0.35,
+    "lines": {
+      "coinThrow": {
+        "enabled": true,
+        "path": "assets/Audio/voice/coin_throw.mp3",
+        "volume": 1.0
+      },
+      "ricochet": {
+        "enabled": true,
+        "path": "assets/Audio/voice/ricochet.mp3",
+        "volume": 1.0
+      },
+      "just": {
+        "enabled": true,
+        "path": "assets/Audio/voice/just.mp3",
+        "volume": 1.0
+      },
+      "placedDetonate": {
+        "enabled": true,
+        "path": "assets/Audio/voice/placed_detonate.mp3",
+        "volume": 1.0
+      },
+      "weakMark": {
+        "enabled": true,
+        "path": "assets/Audio/voice/weak_mark.mp3",
+        "volume": 1.0
+      },
+      "bulletReflect": {
+        "enabled": true,
+        "path": "assets/Audio/voice/bullet_reflect.mp3",
+        "volume": 1.0
+      },
+      "hurt": {
+        "enabled": true,
+        "path": "assets/Audio/voice/hurt.mp3",
+        "volume": 1.0
+      },
+      "enemyDown": {
+        "enabled": true,
+        "path": "assets/Audio/voice/enemy_down.mp3",
+        "volume": 1.0
+      },
+      "meleeCharge": {
+        "enabled": true,
+        "path": "assets/Audio/voice/melee_charge.mp3",
+        "volume": 1.0
+      },
+      "shooterLock": {
+        "enabled": true,
+        "path": "assets/Audio/voice/shooter_lock.mp3",
+        "volume": 1.0
+      },
+      "bruteShockwave": {
+        "enabled": true,
+        "path": "assets/Audio/voice/brute_shockwave.mp3",
+        "volume": 1.0
+      },
+      "shieldBlock": {
+        "enabled": true,
+        "path": "assets/Audio/voice/shield_block.mp3",
+        "volume": 1.0
+      },
+      "shieldBreak": {
+        "enabled": true,
+        "path": "assets/Audio/voice/shield_break.mp3",
+        "volume": 1.0
+      },
+      "bossDown": {
+        "enabled": true,
+        "path": "assets/Audio/voice/boss_down.mp3",
+        "volume": 1.0
+      },
+      "bossRecover": {
+        "enabled": true,
+        "path": "assets/Audio/voice/boss_recover.mp3",
+        "volume": 1.0
+      }
+    }
+  },
   "effects": {
     "muzzle": {
       "path": "",
@@ -5359,7 +5445,7 @@
     "logoOpacity": 1.0,
     "introSeconds": 2.2,
     "introSkippable": true,
-    "bootLogoEnabled": true,
+    "bootLogoEnabled": false,
     "bootLogoSeconds": 2.0,
     "cameraOrbitSpeed": 0.055,
     "cameraDistanceScale": 1.0,

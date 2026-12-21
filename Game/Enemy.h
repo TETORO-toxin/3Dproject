@@ -262,6 +262,10 @@ public:
 
     /// @brief 射撃型の発射タイミングが来ていればtrueを返し、状態を消費する。
     bool ConsumeShotRequest();
+    /// @brief 攻撃の予備動作を始めた瞬間を1回だけ返す。ボイス用。
+    bool ConsumeAttackStart();
+    /// @brief 大ダウンから復帰した瞬間を1回だけ返す。ボイス用。
+    bool ConsumeDownRecover();
 
     /// @brief 射撃またはコイン反射の命中を適用する。
     /// @param damage 与えるダメージ。
@@ -433,6 +437,8 @@ private:
     float downDuration_ = 0.0f; ///< 今回の大ダウンの全長。
     bool isAttackHitPending_ = false;
     bool isShotPending_ = false;
+    bool isAttackStartPending_ = false;
+    bool isDownRecoverPending_ = false;
     float strafeDirection_ = 1.0f;
 
     float hitFlashTimer_ = 0.0f;

@@ -401,6 +401,17 @@ bool ReadBool(const JsonValue* parent, const char* key, bool fallback)
                : fallback;
 }
 
+VoiceLineTuning ReadVoiceLine(const JsonValue* parent, const char* key,
+                              const VoiceLineTuning& fallback)
+{
+    const JsonValue* child = FindChild(parent, key);
+    VoiceLineTuning result = fallback;
+    result.enabled = ReadBool(child, "enabled", fallback.enabled);
+    result.path = ReadString(child, "path", fallback.path);
+    result.volume = ReadNumber(child, "volume", fallback.volume, 0.0f, 2.0f);
+    return result;
+}
+
 TuningVector3 ReadVector(const JsonValue* parent, const char* key,
                          const TuningVector3& fallback, float limit)
 {
@@ -1251,6 +1262,55 @@ TuningValues ValuesFromJson(const JsonValue& root)
         0.0f, 2.0f);
     values.audio.omenTempoSyncEnabled = ReadBool(
         audio, "omenTempoSyncEnabled", values.audio.omenTempoSyncEnabled);
+
+    const JsonValue* voice = FindChild(&root, "voice");
+    values.voice.enabled = ReadBool(voice, "enabled", values.voice.enabled);
+    values.voice.subtitlesEnabled = ReadBool(
+        voice, "subtitlesEnabled", values.voice.subtitlesEnabled);
+    values.voice.volume =
+        ReadNumber(voice, "volume", values.voice.volume, 0.0f, 2.0f);
+    values.voice.subtitleScale = ReadNumber(
+        voice, "subtitleScale", values.voice.subtitleScale, 0.3f, 3.0f);
+    values.voice.subtitleOffsetY = ReadNumber(
+        voice, "subtitleOffsetY", values.voice.subtitleOffsetY, -360.0f,
+        360.0f);
+    values.voice.subtitleSecondsScale = ReadNumber(
+        voice, "subtitleSecondsScale", values.voice.subtitleSecondsScale,
+        0.2f, 3.0f);
+    values.voice.minIntervalSeconds = ReadNumber(
+        voice, "minIntervalSeconds", values.voice.minIntervalSeconds, 0.0f,
+        5.0f);
+    const JsonValue* voiceLines = FindChild(voice, "lines");
+    values.voice.coinThrow =
+        ReadVoiceLine(voiceLines, "coinThrow", values.voice.coinThrow);
+    values.voice.ricochet =
+        ReadVoiceLine(voiceLines, "ricochet", values.voice.ricochet);
+    values.voice.just =
+        ReadVoiceLine(voiceLines, "just", values.voice.just);
+    values.voice.placedDetonate = ReadVoiceLine(
+        voiceLines, "placedDetonate", values.voice.placedDetonate);
+    values.voice.weakMark =
+        ReadVoiceLine(voiceLines, "weakMark", values.voice.weakMark);
+    values.voice.bulletReflect = ReadVoiceLine(
+        voiceLines, "bulletReflect", values.voice.bulletReflect);
+    values.voice.hurt =
+        ReadVoiceLine(voiceLines, "hurt", values.voice.hurt);
+    values.voice.enemyDown =
+        ReadVoiceLine(voiceLines, "enemyDown", values.voice.enemyDown);
+    values.voice.meleeCharge =
+        ReadVoiceLine(voiceLines, "meleeCharge", values.voice.meleeCharge);
+    values.voice.shooterLock =
+        ReadVoiceLine(voiceLines, "shooterLock", values.voice.shooterLock);
+    values.voice.bruteShockwave = ReadVoiceLine(
+        voiceLines, "bruteShockwave", values.voice.bruteShockwave);
+    values.voice.shieldBlock =
+        ReadVoiceLine(voiceLines, "shieldBlock", values.voice.shieldBlock);
+    values.voice.shieldBreak =
+        ReadVoiceLine(voiceLines, "shieldBreak", values.voice.shieldBreak);
+    values.voice.bossDown =
+        ReadVoiceLine(voiceLines, "bossDown", values.voice.bossDown);
+    values.voice.bossRecover =
+        ReadVoiceLine(voiceLines, "bossRecover", values.voice.bossRecover);
 
     const JsonValue* effects = FindChild(&root, "effects");
     values.effects.muzzle = ReadEffect(effects, "muzzle", values.effects.muzzle);

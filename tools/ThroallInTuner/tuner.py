@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """THROALL`IN 外部エディタ。
 
 Unity Editor風のレイアウトで、config/tuning.json を編集する。
@@ -70,7 +70,48 @@ def _effect():
     }
 
 
-AUDIO_EFFECT_KEYS = [
+AUDIO_
+VOICE_LINE_KEYS = [
+    ("coinThrow", "プレイヤー：コイン投げ"),
+    ("ricochet", "プレイヤー：跳弾成功"),
+    ("just", "プレイヤー：ジャスト"),
+    ("placedDetonate", "プレイヤー：置きコイン起爆"),
+    ("weakMark", "プレイヤー：弱点マーク"),
+    ("bulletReflect", "プレイヤー：弾反射"),
+    ("hurt", "プレイヤー：被弾"),
+    ("enemyDown", "プレイヤー：敵ダウン"),
+    ("meleeCharge", "近接敵：突進前"),
+    ("shooterLock", "射撃敵：撃つ前"),
+    ("bruteShockwave", "大型敵：衝撃波前"),
+    ("shieldBlock", "盾持ち敵：防いだ時"),
+    ("shieldBreak", "盾持ち敵：盾が崩れた時"),
+    ("bossDown", "ボス：ダウン時"),
+    ("bossRecover", "ボス：復帰時"),
+]
+
+
+def _voice_line(key):
+    return {
+        "enabled": True,
+        "path": f"assets/Audio/voice/{_voice_file_name(key)}",
+        "volume": 1.0,
+    }
+
+
+def _voice_file_name(key):
+    names = {
+        "coinThrow": "coin_throw.mp3", "ricochet": "ricochet.mp3",
+        "just": "just.mp3", "placedDetonate": "placed_detonate.mp3",
+        "weakMark": "weak_mark.mp3", "bulletReflect": "bullet_reflect.mp3",
+        "hurt": "hurt.mp3", "enemyDown": "enemy_down.mp3",
+        "meleeCharge": "melee_charge.mp3", "shooterLock": "shooter_lock.mp3",
+        "bruteShockwave": "brute_shockwave.mp3",
+        "shieldBlock": "shield_block.mp3", "shieldBreak": "shield_break.mp3",
+        "bossDown": "boss_down.mp3", "bossRecover": "boss_recover.mp3",
+    }
+    return names[key]
+
+EFFECT_KEYS = [
     ("shoot", "銃撃"),
     ("coinThrow", "コイン投げ"),
     ("coinHit", "コイン命中"),
@@ -516,6 +557,13 @@ def default_config():
             "slowLowPassStrength": 1.0,
             "omenTempoSyncEnabled": True,
         },
+        "voice": {
+            "enabled": True, "subtitlesEnabled": True, "volume": 1.0,
+            "subtitleScale": 1.0, "subtitleOffsetY": 0.0,
+            "subtitleSecondsScale": 1.0, "minIntervalSeconds": 0.35,
+            "lines": {key: _voice_line(key)
+                      for key, _label in VOICE_LINE_KEYS},
+        },
         "effects": {key: _effect() for key, _label in EFFECT_KEYS},
         "arena": {
             "pillars": [
@@ -600,7 +648,7 @@ def default_config():
             "logoOffsetX": 0.0, "logoOffsetY": 0.0,
             "logoScale": 1.0, "logoOpacity": 1.0,
             "introSeconds": 2.2, "introSkippable": True,
-            "bootLogoEnabled": True, "bootLogoSeconds": 2.0,
+            "bootLogoEnabled": False, "bootLogoSeconds": 2.0,
             "cameraOrbitSpeed": 0.055,
             "cameraDistanceScale": 1.0, "cameraHeightScale": 1.0,
             "particleCount": 160,
@@ -1493,7 +1541,8 @@ class TunerApp:
             ("camera", "Camera"), ("controller", "Controller / コントローラー"),
             ("coin", "Coin"), ("arena", "Arena"),
             ("lights", "Lights"), ("spawn", "SpawnPoints"),
-            ("waves", "Waves"), ("audio", "Audio"), ("effects", "Effects"),
+            ("waves", "Waves"), ("audio", "Audio"),
+            ("voice", "Voice / ボイス・字幕"), ("effects", "Effects"),
             ("ui", "UI"), ("keyicons", "KeyIcons / キー表示画像"),
             ("resultimages", "Result / リザルト画像"),
             ("title", "Title"), ("loading", "Loading"),
@@ -1578,6 +1627,7 @@ class TunerApp:
             "spawn": self._inspector_spawn,
             "waves": self._inspector_waves,
             "audio": self._inspector_audio,
+            "voice": self._inspector_voice,
             "effects": self._inspector_effects,
             "ui": self._inspector_ui,
             "keyicons": self._inspector_key_icons,
@@ -3864,6 +3914,46 @@ class TunerApp:
                            ("audio", "omenTempoSyncEnabled"))
         for key, label in AUDIO_EFFECT_KEYS:
             self._audio_rows(parent, label, ("audio", "effects", key))
+
+
+    def _inspector_voice(self, parent):
+        note = self._section(parent, "Voice / ボイス・字幕")
+        self._note(note, "英語ボイスと日本語字幕の設定です。オン／オフ・"
+                         "音量・字幕の大きさ／位置／表示時間は実行中に"
+                         "反映されます。音声ファイルの差し替えは再起動／"
+                         "プレビュー再読み込みで反映されます。既定の音声は"
+                         "初回起動で assets/Audio/voice/ へ書き出されます。")
+        body = self._section(parent, "全体")
+        self._checkbox_row(body, "ボイスを有効にする", ("voice", "enabled"))
+        self._checkbox_row(body, "字幕を表示する",
+                           ("voice", "subtitlesEnabled"))
+        self._number_row(body, "ボイス音量", ("voice", "volume"), 0, 2, 0.05)
+        self._number_row(body, "字幕の大きさ",
+                         ("voice", "subtitleScale"), 0.3, 3, 0.05)
+        self._number_row(body, "字幕の位置（上下ずれ）",
+                         ("voice", "subtitleOffsetY"), -360, 360, 1)
+        self._number_row(body, "字幕の表示時間倍率",
+                         ("voice", "subtitleSecondsScale"), 0.2, 3, 0.05)
+        self._number_row(body, "ボイス開始の最小間隔（秒）",
+                         ("voice", "minIntervalSeconds"), 0, 5, 0.05)
+        for key, label in VOICE_LINE_KEYS:
+            line_body = self._section(parent, f"Voice: {label}")
+            self._checkbox_row(line_body, "この状況で鳴らす",
+                               ("voice", "lines", key, "enabled"))
+            self._path_row(line_body, "音声ファイル",
+                           ("voice", "lines", key, "path"),
+                           [("音声", "*.wav *.mp3 *.ogg"),
+                            ("すべてのファイル", "*.*")],
+                           import_dir=Path("assets") / "Audio" / "voice",
+                           attach_label=label,
+                           import_stem=f"voice_{key}",
+                           auto_save=True)
+            self._number_row(line_body, "音量",
+                             ("voice", "lines", key, "volume"), 0, 2, 0.05)
+            ttk.Button(
+                line_body, text="試聴",
+                command=lambda key=key: self.audition_audio(
+                    ("voice", "lines", key))).pack(anchor=tk.W, pady=2)
 
     def _inspector_effects(self, parent):
         note = self._section(parent, "Effects")
