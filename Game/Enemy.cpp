@@ -1208,49 +1208,143 @@ void Enemy::Draw(bool isMonochrome) const
         }
     }
     if (type_ == EnemyType::Shield && !isWeak_ && downTimer_ <= 0.0f) {
-        // 正面の盾を板ポリゴンで描く。通常射撃が効かない向きが
-        // 一目で分かるよう、金の縁と赤い面で大きく出す。
-        const VECTOR facing = VGet(-std::sin(yaw_), 0.0f, -std::cos(yaw_));
-        const VECTOR side = VGet(facing.z, 0.0f, -facing.x);
-        const VECTOR center = VAdd(
-            VAdd(position_, VScale(facing, stats.capsuleRadius + 0.22f)),
-            VGet(0.0f, stats.capsuleHeight * 0.52f, 0.0f));
-        const float halfWidth = 0.62f;
-        const float halfHeight = stats.capsuleHeight * 0.42f;
-        const VECTOR corners[4] = {
-            VAdd(VAdd(center, VScale(side, -halfWidth)),
-                 VGet(0.0f, -halfHeight, 0.0f)),
-            VAdd(VAdd(center, VScale(side, halfWidth)),
-                 VGet(0.0f, -halfHeight, 0.0f)),
-            VAdd(VAdd(center, VScale(side, halfWidth)),
-                 VGet(0.0f, halfHeight, 0.0f)),
-            VAdd(VAdd(center, VScale(side, -halfWidth)),
-                 VGet(0.0f, halfHeight, 0.0f)),
-        };
-        VERTEX3D vertices[6]{};
-        const int indices[6] = {0, 1, 2, 0, 2, 3};
-        for (int i = 0; i < 6; ++i) {
-            vertices[i].pos = corners[indices[i]];
-            vertices[i].norm = facing;
-            vertices[i].dif = isMonochrome
-                                  ? GetColorU8(72, 72, 72, 255)
-                                  : GetColorU8(120, 28, 24, 255);
-            vertices[i].spc = GetColorU8(0, 0, 0, 0);
-            vertices[i].u = 0.0f;
-            vertices[i].v = 0.0f;
-            vertices[i].su = 0.0f;
-            vertices[i].sv = 0.0f;
+        // 正面の盾は半透明のもや状に描く。格子状に割った面へ
+        // 縁ほど薄く、時間で濃さが揺らぐ明るさを与え、
+        // 大きさの違う層を重ねることで、板ではなく霧の膜に
+        // 見せる。通常射撃が効かない向きは、明るい縁で示す。
+        // 半透明面が深度を書くと後から描くモデルが消えるため、
+        // 深度は読むだけにして、描画状態は必ず戻す。
+        const EnemyTypeTuning& shieldTuning = TypeTuning();
+        const float shieldOpacity = std::clamp(
+            shieldTuning.shieldOpacity, 0.0f, 1.0f);
+        if (shieldOpacity > 0.001f) {
+            const VECTOR facing =
+                VGet(-std::sin(yaw_), 0.0f, -std::cos(yaw_));
+            const VECTOR side = VGet(facing.z, 0.0f, -facing.x);
+            const VECTOR center = VAdd(
+                VAdd(position_,
+                     VScale(facing, stats.capsuleRadius + 0.22f)),
+                VGet(0.0f, stats.capsuleHeight * 0.52f, 0.0f));
+            const float halfWidth = 0.62f;
+            const float halfHeight = stats.capsuleHeight * 0.42f;
+            const int red = isMonochrome ? 200
+                                         : std::clamp(
+                                               shieldTuning.shieldColor.red,
+                                               0, 255);
+            const int green = isMonochrome
+                                  ? 200
+                                  : std::clamp(
+                                        shieldTuning.shieldColor.green, 0,
+                                        255);
+            const int blue = isMonochrome
+                                 ? 200
+                                 : std::clamp(
+                                       shieldTuning.shieldColor.blue, 0,
+                                       255);
+            constexpr int kShieldColumns = 8;
+            constexpr int kShieldRows = 10;
+            constexpr int kShieldLayers = 3;
+            SetUseBackCulling(FALSE);
+            SetWriteZBuffer3D(FALSE);
+            SetDrawBlendMode(DX_BLENDMODE_ADD, 255);
+            for (int layer = 0; layer < kShieldLayers; ++layer) {
+                // 奥の層ほど大きく薄く、手前の層ほど小さく濃くする。
+                const float layerRate =
+                    static_cast<float>(layer) /
+                    static_cast<float>(kShieldLayers - 1);
+                const float width = halfWidth * (1.10f - 0.18f * layerRate);
+                const float height =
+                    halfHeight * (1.08f - 0.14f * layerRate);
+                const VECTOR layerCenter = VAdd(
+                    center, VScale(facing, 0.05f * layerRate));
+                const float layerOpacity =
+                    shieldOpacity * (0.45f + 0.55f * layerRate);
+                VERTEX3D vertices[kShieldColumns * kShieldRows * 6]{};
+                int vertexIndex = 0;
+                const auto shieldVertex = [&](float rateX, float rateY) {
+                    VERTEX3D vertex{};
+                    vertex.pos = VAdd(
+                        VAdd(layerCenter,
+                             VScale(side, rateX * width)),
+                        VGet(0.0f, rateY * height, 0.0f));
+                    vertex.norm = facing;
+                    // 縁ほど薄くし、場所と時間で濃さを揺らして
+                    // もやのむらを作る。
+                    const float edgeRate = std::max(
+                        0.0f, 1.0f - std::max(std::abs(rateX),
+                                              std::abs(rateY)));
+                    const float haze = 0.62f + 0.38f * std::sin(
+                        animationTime_ * 2.6f + rateX * 4.2f +
+                        rateY * 5.1f + layer * 1.7f);
+                    const float alpha = std::clamp(
+                        layerOpacity * edgeRate * haze, 0.0f, 1.0f);
+                    // 加算描画では色の明るさがそのまま濃さになる。
+                    vertex.dif = GetColorU8(
+                        static_cast<int>(red * alpha),
+                        static_cast<int>(green * alpha),
+                        static_cast<int>(blue * alpha), 255);
+                    vertex.spc = GetColorU8(0, 0, 0, 0);
+                    vertex.u = 0.0f;
+                    vertex.v = 0.0f;
+                    vertex.su = 0.0f;
+                    vertex.sv = 0.0f;
+                    return vertex;
+                };
+                for (int row = 0; row < kShieldRows; ++row) {
+                    const float rateY0 =
+                        -1.0f + 2.0f * row / kShieldRows;
+                    const float rateY1 =
+                        -1.0f + 2.0f * (row + 1) / kShieldRows;
+                    for (int column = 0; column < kShieldColumns;
+                         ++column) {
+                        const float rateX0 =
+                            -1.0f + 2.0f * column / kShieldColumns;
+                        const float rateX1 =
+                            -1.0f +
+                            2.0f * (column + 1) / kShieldColumns;
+                        vertices[vertexIndex++] =
+                            shieldVertex(rateX0, rateY0);
+                        vertices[vertexIndex++] =
+                            shieldVertex(rateX1, rateY0);
+                        vertices[vertexIndex++] =
+                            shieldVertex(rateX1, rateY1);
+                        vertices[vertexIndex++] =
+                            shieldVertex(rateX0, rateY0);
+                        vertices[vertexIndex++] =
+                            shieldVertex(rateX1, rateY1);
+                        vertices[vertexIndex++] =
+                            shieldVertex(rateX0, rateY1);
+                    }
+                }
+                DrawPolygon3D(vertices,
+                              kShieldColumns * kShieldRows * 2,
+                              DX_NONE_GRAPH, FALSE);
+            }
+            // 縁は加算の細い光にして、盾の範囲だけ読めるようにする。
+            const VECTOR corners[4] = {
+                VAdd(VAdd(center, VScale(side, -halfWidth)),
+                     VGet(0.0f, -halfHeight, 0.0f)),
+                VAdd(VAdd(center, VScale(side, halfWidth)),
+                     VGet(0.0f, -halfHeight, 0.0f)),
+                VAdd(VAdd(center, VScale(side, halfWidth)),
+                     VGet(0.0f, halfHeight, 0.0f)),
+                VAdd(VAdd(center, VScale(side, -halfWidth)),
+                     VGet(0.0f, halfHeight, 0.0f)),
+            };
+            const unsigned int shieldEdgeColor =
+                GetColor(red, green, blue);
+            SetDrawBlendMode(
+                DX_BLENDMODE_ADD,
+                std::clamp(static_cast<int>(shieldOpacity * 220.0f),
+                           0, 255));
+            for (int i = 0; i < 4; ++i) {
+                DrawLine3D(corners[i], corners[(i + 1) % 4],
+                           shieldEdgeColor);
+            }
+            SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+            SetWriteZBuffer3D(TRUE);
+            SetUseBackCulling(TRUE);
         }
-        SetUseBackCulling(FALSE);
-        DrawPolygon3D(vertices, 2, DX_NONE_GRAPH, FALSE);
-        SetUseBackCulling(TRUE);
-        const unsigned int shieldEdgeColor =
-            isMonochrome ? GetColor(225, 225, 225) : GetColor(255, 210, 80);
-        for (int i = 0; i < 4; ++i) {
-            DrawLine3D(corners[i], corners[(i + 1) % 4], shieldEdgeColor);
-        }
-        DrawLine3D(corners[0], corners[2], shieldEdgeColor);
-        DrawLine3D(corners[1], corners[3], shieldEdgeColor);
     }
     {
         // WEAKと大ダウンは、状態が続く間ずっと足元と頭上で示す。

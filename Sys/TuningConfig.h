@@ -185,6 +185,12 @@ struct EnemyTypeTuning {
     float attackTrailOpacity = 0.55f;
     /// @brief 軌跡の色。
     TuningColor attackTrailColor{255, 120, 60};
+    /// @brief 盾の濃さ（盾持ちのみ）。0で見えなくなる。
+    /// @details 半透明のもや状に描く盾の不透明度。判定には影響しない。
+    float shieldOpacity = 0.38f;
+    /// @brief 盾の色（盾持ちのみ）。
+    /// @details 赤い予兆や金の縁と混ざらない青緑系を既定にする。
+    TuningColor shieldColor{64, 224, 255};
     /// @brief 弾の発生位置を手ボーン基準にするか（射撃型）。
     /// @details falseなら従来どおり胸の位置が基準。trueなら手ボーン
     ///          （attackTrailHandの選択、自動は右手優先）の現在位置が
