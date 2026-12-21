@@ -100,7 +100,8 @@ private:
     void AdvanceTutorialStep();
     /// @brief チュートリアル用の敵をプレイヤーの正面へ出す。
     /// @param enemyTypeIndex EnemyTypeの並び（0近接 1射撃 2大型 3盾 4ボス）。
-    void SpawnTutorialEnemy(int enemyTypeIndex, float lateralOffset = 0.0f);
+    void SpawnTutorialEnemy(int enemyTypeIndex, float lateralOffset = 0.0f,
+                            float forwardDistance = 14.0f);
     /// @brief チュートリアルの案内パネルを描く。
     void DrawTutorialGuide() const;
     void UpdateBattle(const InputState& input, float rawDeltaTime);
@@ -254,7 +255,7 @@ private:
     int previousPendingCoinThrowCount_ = 0;
     float previousHitPoints_ = -1.0f; ///< 被弾検知用。負は未初期化。
     // チュートリアルの進行状態。ステップごとに使い回す。
-    int tutorialStep_ = 0;              ///< 現在のステップ（0〜5）。
+    int tutorialStep_ = 0;              ///< 現在のステップ（0〜6）。
     float tutorialStepSeconds_ = 0.0f;  ///< 現在のステップの経過秒。
     float tutorialProgress_ = 0.0f;     ///< 距離・角度・時間などの進み具合。
     int tutorialCount_ = 0;             ///< 回数の進み具合。
@@ -262,6 +263,8 @@ private:
     float tutorialMessageTimer_ = 0.0f; ///< 旧表示用の残り秒（未使用）。
     int tutorialPrevRicochetHitCount_ = 0; ///< 跳弾命中回数のステップ開始値。
     int tutorialPrevJustShotCount_ = 0;    ///< ジャスト射撃回数のステップ開始値。
+    int tutorialPrevPlacedDetonationCount_ = 0; ///< 置きコイン起爆回数のステップ開始値。
+    int tutorialPrevBulletReflectCount_ = 0;    ///< 弾反射回数のステップ開始値。
     float tutorialPrevCameraYaw_ = 0.0f; ///< カメラ向きの前フレーム値。
     bool tutorialHasCameraYaw_ = false;
     VECTOR tutorialPrevPlayerPosition_ = VGet(0.0f, 0.0f, 0.0f);

@@ -168,6 +168,16 @@ bool Player::HasCoinInAir() const
     return false;
 }
 
+bool Player::HasPlacedCoin() const
+{
+    for (const Coin& coin : coins_) {
+        if (coin.isAlive && coin.isPlaced) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool Player::IsJustWindow() const
 {
     bool hasCoin = false;
@@ -861,7 +871,9 @@ void Player::ReleaseCoinShards(
         const float angle = DX_PI_F * 2.0f * static_cast<float>(i) /
                                 static_cast<float>(shardCount) +
                             coinPosition.x * 0.37f + coinPosition.z * 0.53f;
-        const float spread = radius * (0.35f + 0.55f * RandomUnit(
+        // 軌跡の着地点は判定半径の内側に収める。輪の外へ線だけ
+        // 伸びたり、逆に輪の内側へ線が届かなかったりしないようにする。
+        const float spread = radius * (0.15f + 0.85f * RandomUnit(
                                                     spreadRandomSeed_));
         const float groundX = coinPosition.x + std::cos(angle) * spread;
         const float groundZ = coinPosition.z + std::sin(angle) * spread;
@@ -870,9 +882,17 @@ void Player::ReleaseCoinShards(
             groundZ);
         AddTracer(coinPosition, groundPoint, shardColor, 0.20f, 0.030f);
     }
+    // 粒の扇の開きは、コインの高さから地面へ届くまでの横移動が
+    // 判定半径を越えない幅にする。高さが低いほど扇は広く見えるが、
+    // 着地点は輪の内側に収まる。
+    const float coinHeight = std::max(
+        0.5f, coinPosition.y -
+                  Arena::GroundHeight(coinPosition.x, coinPosition.z));
+    const float shardSpreadRate =
+        std::clamp(radius / coinHeight, 0.05f, 0.85f);
     SpawnDirectedParticles(coinPosition, shardColor, shardCount * 2, 13.0f,
                            0.075f, ParticleKind::Shard,
-                           VGet(0.0f, -1.0f, 0.0f), 0.45f);
+                           VGet(0.0f, -1.0f, 0.0f), shardSpreadRate);
     SpawnHitFlash(coinPosition, shardColor, isJust ? 0.95f : 0.70f, 0.13f,
                   isJust ? 10 : 7);
     const VECTOR groundCenter = VGet(
@@ -887,7 +907,8 @@ void Player::ReleaseCoinShards(
         audioManager_->Play(SoundEffect::CoinShardImpact, 0.75f,
                             isJust ? 1.1f : 0.95f);
     }
-    // 判定は真下の範囲で近似し、見た目の扇と当たる感覚をそろえる。
+    // 判定は地面の輪（半径）と同じ範囲に限定する。カプセル半径を
+    // 足すと、輪の外にいる敵までダメージを受けて見た目とずれる。
     float damage = std::max(0.0f, coinTuning.shardDamage);
     if (isJust) {
         damage *= std::max(0.0f, coinTuning.shardJustDamageScale);
@@ -902,7 +923,7 @@ void Player::ReleaseCoinShards(
         const float horizontalDistance =
             std::sqrt(deltaX * deltaX + deltaZ * deltaZ);
         // コインより下にいる敵だけが、降り注ぐ破片を受ける。
-        if (horizontalDistance > radius + enemy->GetCapsuleRadius() ||
+        if (horizontalDistance > radius ||
             chest.y > coinPosition.y + 1.0f) {
             continue;
         }
@@ -1000,14 +1021,35 @@ void Player::DetonatePlacedCoin(
         };
         SpawnHitFlash(coinPosition, GetColor(255, 236, 175),
                       1.55f * effectScale, 0.20f, 12);
+        // 空中コインの破片ショットガンを逆さまにした形にする。
+        // 地面のコインから扇状に上へ噴き上がる破片と、その軌跡の線で、
+        // 起爆範囲の輪の内側から吹き上がっていることが読めるようにする。
+        const int upwardShardCount =
+            std::max(6, scaled(14));
+        for (int i = 0; i < upwardShardCount; ++i) {
+            const float angle = DX_PI_F * 2.0f *
+                                    static_cast<float>(i) /
+                                    static_cast<float>(upwardShardCount) +
+                                coinPosition.x * 0.37f +
+                                coinPosition.z * 0.53f;
+            const float spread = radius * (0.25f + 0.70f * RandomUnit(
+                                                        spreadRandomSeed_));
+            const VECTOR tip = VGet(
+                coinPosition.x + std::cos(angle) * spread,
+                coinPosition.y + 2.2f + 1.3f * RandomUnit(
+                                              spreadRandomSeed_),
+                coinPosition.z + std::sin(angle) * spread);
+            AddTracer(VAdd(coinPosition, VGet(0.0f, 0.08f, 0.0f)), tip,
+                      GetColor(255, 226, 140), 0.24f, 0.035f);
+        }
         SpawnDirectedParticles(coinPosition, GetColor(255, 226, 140),
                                scaled(46), 11.0f, 0.085f,
                                ParticleKind::Shard, VGet(0.0f, 1.0f, 0.0f),
-                               0.95f);
+                               0.55f);
         SpawnDirectedParticles(coinPosition, GetColor(255, 170, 70),
                                scaled(30), 8.5f, 0.060f,
                                ParticleKind::Streak, VGet(0.0f, 1.0f, 0.0f),
-                               1.0f);
+                               0.65f);
         SpawnVfxParticles(coinPosition, GetColor(255, 205, 95), scaled(30),
                           5.5f, 0.085f, ParticleKind::Spark);
         SpawnVfxParticles(
@@ -1059,6 +1101,7 @@ void Player::DetonatePlacedCoin(
             0.28f);
     }
     AddStylePoints(isChain ? 60.0f : 40.0f);
+    ++placedCoinDetonationCount_;
     for (const std::unique_ptr<Enemy>& enemy : enemies) {
         if (!enemy || enemy->IsDead()) {
             continue;
@@ -2396,6 +2439,7 @@ void Player::UpdateCombat(float rawDeltaTime,
             SpawnHitFlash(bullet.position, GetColor(140, 240, 255), 0.70f,
                           0.12f, 8);
             AddStylePoints(60.0f);
+            ++bulletReflectCount_;
             if (audioManager_ != nullptr) {
                 audioManager_->Play(SoundEffect::BulletReflect, 0.95f);
             }
