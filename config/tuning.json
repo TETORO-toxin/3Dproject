@@ -3921,7 +3921,7 @@
       "shield": {
         "scale": 0.024,
         "offset": {
-          "x": 0.0,
+          "x": 0.4,
           "y": 0.0,
           "z": 0.0
         },
@@ -3932,14 +3932,14 @@
         "capsuleRadius": 0.9,
         "capsuleHeight": 3.8,
         "capsuleAutoFit": false,
-        "modelPath": "",
-        "modelSourcePath": "",
+        "modelPath": "assets/models/imported/Ch30_nonPBR/Ch30_nonPBR_embedded.mv1",
+        "modelSourcePath": "assets/models/imported/Ch30_nonPBR/Ch30_nonPBR.fbx",
         "texturePaths": [],
         "yawOffsetDegrees": 0.0,
-        "pitchOffsetDegrees": 0.0,
+        "pitchOffsetDegrees": -90.0,
         "rollOffsetDegrees": 0.0,
         "modelBrightness": 0.8,
-        "deathGroundOffset": 0.0,
+        "deathGroundOffset": -1.5,
         "attackHitTimingRate": 0.45,
         "attackTrailEnabled": true,
         "attackTrailHasWeapon": false,
@@ -3967,9 +3967,9 @@
         },
         "animations": {
           "idle": {
-            "path": "",
-            "durationSeconds": 0.0,
-            "sourcePath": ""
+            "path": "assets/models/imported/enemy_shield_animations/Zombie_Idle_idle.mv1",
+            "durationSeconds": 4.0,
+            "sourcePath": "assets/models/imported/enemy_shield_animations/Zombie_Idle_mixamo.fbx"
           },
           "move": {
             "path": "",
