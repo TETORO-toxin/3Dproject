@@ -3698,6 +3698,12 @@
           "green": 120,
           "blue": 60
         },
+        "shieldOpacity": 0.38,
+        "shieldColor": {
+          "red": 64,
+          "green": 224,
+          "blue": 255
+        },
         "shotOriginUseHand": false,
         "shotOriginOffset": {
           "x": 0.0,
@@ -3776,6 +3782,12 @@
           "red": 255,
           "green": 120,
           "blue": 60
+        },
+        "shieldOpacity": 0.38,
+        "shieldColor": {
+          "red": 64,
+          "green": 224,
+          "blue": 255
         },
         "shotOriginUseHand": false,
         "shotOriginOffset": {
@@ -3856,6 +3868,12 @@
           "green": 120,
           "blue": 60
         },
+        "shieldOpacity": 0.38,
+        "shieldColor": {
+          "red": 64,
+          "green": 224,
+          "blue": 255
+        },
         "shotOriginUseHand": false,
         "shotOriginOffset": {
           "x": 0.0,
@@ -3935,6 +3953,12 @@
           "green": 120,
           "blue": 60
         },
+        "shieldOpacity": 0.38,
+        "shieldColor": {
+          "red": 64,
+          "green": 224,
+          "blue": 255
+        },
         "shotOriginUseHand": false,
         "shotOriginOffset": {
           "x": 0.0,
@@ -4013,6 +4037,12 @@
           "red": 255,
           "green": 120,
           "blue": 60
+        },
+        "shieldOpacity": 0.38,
+        "shieldColor": {
+          "red": 64,
+          "green": 224,
+          "blue": 255
         },
         "shotOriginUseHand": false,
         "shotOriginOffset": {

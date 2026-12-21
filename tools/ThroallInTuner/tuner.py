@@ -320,6 +320,7 @@ def _enemy_type(scale, hit_points, move_speed, attack_damage,
         "attackTrailLifetimeSeconds": 0.22,
         "attackTrailOpacity": 0.55,
         "attackTrailColor": _color(255, 120, 60),
+        "shieldOpacity": 0.38, "shieldColor": _color(64, 224, 255),
         "shotOriginUseHand": False, "shotOriginOffset": _vec(),
         "animations": {
             "idle": _animation("", 0.0), "move": _animation("", 0.0),
@@ -2847,6 +2848,16 @@ class TunerApp:
                              "それを見ながら合わせてください。"
                              "予兆の帯も発生位置から引かれます。"
                              "実行中のゲームへ反映されます。")
+        if key == "shield":
+            shield = self._section(parent, "盾の見た目")
+            self._number_row(shield, "盾の濃さ",
+                             (*base, "shieldOpacity"), 0, 1.0, 0.01)
+            self._color_row(shield, "盾の色",
+                            (*base, "shieldColor"))
+            self._note(shield, "盾は半透明のもや状に描かれます。"
+                               "濃さ0で見えなくなりますが、正面を"
+                               "受け止める判定は変わりません。"
+                               "実行中のゲームへ反映されます。")
         trail = self._section(parent, "攻撃の軌跡")
         self._checkbox_row(trail, "近接攻撃の軌跡を出す",
                            (*base, "attackTrailEnabled"))

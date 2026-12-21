@@ -512,6 +512,10 @@ EnemyTypeTuning ReadEnemyType(const JsonValue* parent, const char* key,
         1.5f);
     result.attackTrailColor = ReadColor(
         child, "attackTrailColor", fallback.attackTrailColor);
+    result.shieldOpacity = ReadNumber(
+        child, "shieldOpacity", fallback.shieldOpacity, 0.0f, 1.0f);
+    result.shieldColor = ReadColor(
+        child, "shieldColor", fallback.shieldColor);
     result.shotOriginUseHand = ReadBool(
         child, "shotOriginUseHand", fallback.shotOriginUseHand);
     result.shotOriginOffset = ReadVector(
