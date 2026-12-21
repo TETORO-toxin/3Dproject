@@ -680,7 +680,7 @@ def default_config():
             "killChainWindowSeconds": 2.5,
             "shootTriggerThreshold": 0.9, "footstepVibrationScale": 0.5,
             "coinThrowVibrationScale": 1.0,
-            "triggerStiffness": 1.0, "vibrationEnabled": True,
+            "triggerStiffness": 1.6, "vibrationEnabled": True,
             "vibrationGain": 1.0, "vibrationPreset": "standard",
             "showDebugHud": False, "showFps": False,
             "showDebugColliders": True,
@@ -2120,8 +2120,8 @@ class TunerApp:
                                "アダプティブトリガーと振動の設定です。"
                                "変更は自動保存され、実行中のゲームへ"
                                "反映されます。")
-        self._number_row(controller, "トリガーの硬さ（0で抵抗なし、1が標準、2が最大）",
-                         ("gameplay", "triggerStiffness"), 0, 2, 0.05)
+        self._number_row(controller, "トリガーの硬さ（0で抵抗なし、1.6が標準、3が最大）",
+                         ("gameplay", "triggerStiffness"), 0, 3, 0.05)
         self._number_row(controller, "射撃トリガーしきい値（R2）",
                          ("gameplay", "shootTriggerThreshold"), 0.5, 1.0, 0.01)
         preset_names = {"off": "オフ", "weak": "弱",
