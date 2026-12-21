@@ -312,7 +312,7 @@ def _enemy_type(scale, hit_points, move_speed, attack_damage,
         "modelPath": "", "modelSourcePath": "", "texturePaths": [],
         "yawOffsetDegrees": 0.0, "pitchOffsetDegrees": 0.0,
         "rollOffsetDegrees": 0.0, "modelBrightness": 0.8,
-        "deathGroundOffset": 0.0,
+        "deathGroundOffset": 0.0, "downGroundOffset": 0.0,
         "attackHitTimingRate": attack_hit_timing_rate,
         "attackTrailEnabled": True, "attackTrailHasWeapon": False,
         "attackTrailHand": "auto",
@@ -2816,6 +2816,12 @@ class TunerApp:
                          "めり込む場合は正の値で上げてください。"
                          "死亡モーションの進行に合わせて効き、"
                          "実行中のゲームへ反映されます。")
+        self._number_row(body, "ダウン時の接地オフセット",
+                         (*base, "downGroundOffset"), -2.0, 2.0, 0.01)
+        self._note(body, "ダウン中の倒れた姿勢が浮く場合は負の値で"
+                         "沈ませ、めり込む場合は正の値で上げて"
+                         "ください。ダウンの入りと終わりに滑らかに"
+                         "効き、実行中のゲームへ反映されます。")
         self._number_row(body, "HP", (*base, "hitPoints"), 1, 10000, 1)
         self._number_row(body, "移動速度", (*base, "moveSpeed"),
                          0, 30, 0.1)
