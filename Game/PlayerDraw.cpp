@@ -11,6 +11,7 @@
 #include <initializer_list>
 
 #include "../Sys/TuningConfig.h"
+#include "Arena.h"
 #include "CameraRig.h"
 #include "GameParameters.h"
 #include "SceneLighting.h"
@@ -791,6 +792,44 @@ void Player::Draw(bool isMonochrome) const
             SetDrawBlendMode(DX_BLENDMODE_ALPHA, drawAlpha);
         }
         MV1DrawModel(baseModelHandle_);
+        // 障害物に隠れているときだけ、壁越しにシルエットを出して
+        // 自分の位置が分かるようにする。WIPEOUT中は出さない。
+        // カメラがモデルへ寄ってフェードしている間も出さない。
+        const auto& uiTuning = tuningConfig_->GetValues().ui;
+        if (!isMonochrome && drawAlpha >= 200 &&
+            uiTuning.showOccludedOutline &&
+            uiTuning.occludedOutlineStrength > 0.01f) {
+            const VECTOR cameraPosition =
+                camera_ != nullptr ? camera_->GetDrawPosition()
+                                   : GetCameraPosition();
+            const float occludedRate = Arena::OccludedRateFromCamera(
+                cameraPosition, position_, GetCapsuleHeight());
+            if (occludedRate >= 0.5f) {
+                const TuningColor& outlineColor =
+                    uiTuning.occludedPlayerColor;
+                const float outlineScale = modelScale * 1.035f;
+                MV1SetScale(baseModelHandle_,
+                            VGet(outlineScale, outlineScale,
+                                 outlineScale));
+                SetDrawBright(outlineColor.red, outlineColor.green,
+                              outlineColor.blue);
+                SetDrawBlendMode(
+                    DX_BLENDMODE_ADD,
+                    static_cast<int>(std::clamp(
+                        uiTuning.occludedOutlineStrength *
+                            occludedRate * 110.0f,
+                        0.0f, 255.0f)));
+                SetUseZBuffer3D(FALSE);
+                SetWriteZBuffer3D(FALSE);
+                MV1DrawModel(baseModelHandle_);
+                SetWriteZBuffer3D(TRUE);
+                SetUseZBuffer3D(TRUE);
+                SetDrawBright(255, 255, 255);
+                MV1SetScale(baseModelHandle_,
+                            VGet(modelScale, modelScale, modelScale));
+                SetDrawBlendMode(DX_BLENDMODE_ALPHA, drawAlpha);
+            }
+        }
         SetUseBackCulling(TRUE);
     } else {
         DrawPlaceholder(position_);

@@ -1614,9 +1614,20 @@ void Enemy::Draw(bool isMonochrome) const
         1.5f);
     const float modelBrightness = std::clamp(
         typeTuning.modelBrightness, 0.05f, 2.0f);
+    // 障害物に隠れている割合。半分以上隠れたときだけ、壁越しに
+    // シルエットを出して位置が分かるようにする。WIPEOUT中と
+    // 死亡時は出さない。
+    const auto& uiTuning = tuningConfig_->GetValues().ui;
+    const float occludedRate =
+        (!isMonochrome && !isDead_ && uiTuning.showOccludedOutline &&
+         uiTuning.occludedOutlineStrength > 0.01f)
+            ? Arena::OccludedRateFromCamera(GetCameraPosition(),
+                                            position_,
+                                            stats.capsuleHeight)
+            : 0.0f;
     const auto drawWithRim = [this, rimStrength, modelScale, modelYaw,
                               modelPitch, modelRoll, modelBrightness,
-                              isMonochrome,
+                              isMonochrome, occludedRate, &uiTuning,
                               &drawPosition](int handle,
                                              float extraPitchRadians) {
         const auto setModelMatrix = [&](float scale) {
@@ -1648,6 +1659,29 @@ void Enemy::Draw(bool isMonochrome) const
             SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
         }
         MV1DrawModel(handle);
+        if (occludedRate >= 0.5f) {
+            // 隠れ表示。少し拡大した像を深度テストなしで加算し、
+            // 障害物の向こうでも色のシルエットとして読めるようにする。
+            // 深度は書かず、ブレンド・明るさ・深度設定は全て戻す。
+            const TuningColor& outlineColor = uiTuning.occludedEnemyColor;
+            setModelMatrix(modelScale * 1.035f);
+            SetDrawBright(outlineColor.red, outlineColor.green,
+                          outlineColor.blue);
+            SetDrawBlendMode(
+                DX_BLENDMODE_ADD,
+                static_cast<int>(std::clamp(
+                    uiTuning.occludedOutlineStrength * occludedRate *
+                        110.0f,
+                    0.0f, 255.0f)));
+            SetUseZBuffer3D(FALSE);
+            SetWriteZBuffer3D(FALSE);
+            MV1DrawModel(handle);
+            SetWriteZBuffer3D(TRUE);
+            SetUseZBuffer3D(TRUE);
+            SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+            SetDrawBright(255, 255, 255);
+            setModelMatrix(modelScale);
+        }
         SetUseBackCulling(TRUE);
     };
     if (directAnimationModelHandle_ != -1) {

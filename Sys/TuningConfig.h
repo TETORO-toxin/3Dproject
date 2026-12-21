@@ -324,6 +324,9 @@ struct CameraTuning {
     float aimBlendSeconds = 0.14f;
     bool aimAutoShoulder = true;
     float aimShoulderSideScale = 1.0f;
+    /// 障害物から離れた後、カメラ距離が戻る速さ（m/秒）。小さいほど
+    /// 障害物の角で寄せと戻しが往復しにくく、大きいほど早く戻る。
+    float collisionReleaseSpeed = 3.0f;
 };
 
 /// @brief コインの見た目、投げ位置、連打入力とアクティブリロードの設定。
@@ -661,6 +664,11 @@ struct UiTuning {
     /// コイン連打中に選択中の枚数を下端の細い帯で表示するか。
     bool showCoinThrowCount = true;
     float coinThrowCountScale = 1.0f; ///< 枚数表示の大きさ倍率。
+    /// 障害物に隠れた敵・プレイヤーをシルエットで示すか。
+    bool showOccludedOutline = true;
+    float occludedOutlineStrength = 1.0f; ///< 隠れ表示の強さ。
+    TuningColor occludedEnemyColor{255, 72, 40}; ///< 隠れた敵の色。
+    TuningColor occludedPlayerColor{64, 224, 255}; ///< 隠れた自分の色。
     /// リザルト画面の画像。player／melee／shooter／heavy／shield／boss
     /// からassets配下の相対パスへの対応。空欄ならプレースホルダ表示。
     std::map<std::string, std::string> resultImagePaths;

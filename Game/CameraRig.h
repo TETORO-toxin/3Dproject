@@ -143,6 +143,16 @@ private:
     float collisionLimit_ = -1.0f;
     VECTOR collisionDirection_ = VGet(0.0f, 0.0f, 1.0f); ///< 寄せを決めた方向。
     bool hasCollisionDirection_ = false;
+    /// 寄せた直後は戻しを止める残り時間。障害物の角でレイが
+    /// 外れた瞬間に戻し始めると、寄せと戻しが往復して暴れる。
+    float collisionHoldTimer_ = 0.0f;
+    /// 目標位置の下限高さの平滑値。台やスロープの縁を横切ると
+    /// 下限が段差状に跳ぶため、上がる時は速く下がる時は遅く追う。
+    float smoothedDesiredFloorY_ = 0.0f;
+    bool hasSmoothedDesiredFloor_ = false;
+    /// プレイヤーモデル内へ入った状態が続いたフレーム数。1フレーム
+    /// だけの侵入で逃がし先へ跳ばすと、ばねと往復して暴れる。
+    int escapePersistFrames_ = 0;
     float lockOnSideSign_ = 1.0f;
     float lockOnSideOffset_ = 0.0f;
     bool hasLockOnSideOffset_ = false;

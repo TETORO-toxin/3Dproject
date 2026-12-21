@@ -4224,7 +4224,8 @@
     "aimMoveSpeedScale": 0.55,
     "aimBlendSeconds": 0.14,
     "aimAutoShoulder": true,
-    "aimShoulderSideScale": 1.0
+    "aimShoulderSideScale": 1.0,
+    "collisionReleaseSpeed": 3.0
   },
   "coin": {
     "maxCount": 5,
@@ -5292,6 +5293,18 @@
     "tutorialGuideScale": 1.0,
     "showCoinThrowCount": true,
     "coinThrowCountScale": 1.0,
+    "showOccludedOutline": true,
+    "occludedOutlineStrength": 1.0,
+    "occludedEnemyColor": {
+      "red": 255,
+      "green": 72,
+      "blue": 40
+    },
+    "occludedPlayerColor": {
+      "red": 64,
+      "green": 224,
+      "blue": 255
+    },
     "resultImages": {
       "player": "assets/ui/result/player_Character.png",
       "melee": "",

@@ -1034,6 +1034,9 @@ TuningValues ValuesFromJson(const JsonValue& root)
     cameraValues.aimShoulderSideScale = ReadNumber(
         camera, "aimShoulderSideScale", cameraValues.aimShoulderSideScale,
         0.0f, 3.0f);
+    cameraValues.collisionReleaseSpeed = ReadNumber(
+        camera, "collisionReleaseSpeed",
+        cameraValues.collisionReleaseSpeed, 0.5f, 12.0f);
 
     const JsonValue* coin = FindChild(&root, "coin");
     values.coin.maxCount = static_cast<int>(ReadNumber(
@@ -1454,6 +1457,15 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.ui.coinThrowCountScale = ReadNumber(
         ui, "coinThrowCountScale", values.ui.coinThrowCountScale, 0.5f,
         1.5f);
+    values.ui.showOccludedOutline = ReadBool(
+        ui, "showOccludedOutline", values.ui.showOccludedOutline);
+    values.ui.occludedOutlineStrength = ReadNumber(
+        ui, "occludedOutlineStrength", values.ui.occludedOutlineStrength,
+        0.0f, 2.0f);
+    values.ui.occludedEnemyColor = ReadColor(
+        ui, "occludedEnemyColor", values.ui.occludedEnemyColor);
+    values.ui.occludedPlayerColor = ReadColor(
+        ui, "occludedPlayerColor", values.ui.occludedPlayerColor);
     if (const JsonValue* keyIcons = FindChild(ui, "keyIcons");
         keyIcons != nullptr &&
         keyIcons->type == JsonValue::Type::Object) {
