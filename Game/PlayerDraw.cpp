@@ -811,7 +811,12 @@ void Player::Draw(bool isMonochrome) const
             const float occludedRate = Arena::OccludedRateFromCamera(
                 cameraPosition, position_, GetCapsuleHeight(),
                 GetCapsuleRadius());
-            if (occludedRate >= 0.34f) {
+            // 敵と同じく、遮蔽率の境界で点滅しないよう滑らかに出す。
+            const float occludedFade = std::clamp(
+                (occludedRate - 0.18f) / 0.42f, 0.0f, 1.0f);
+            const float occludedSmooth = occludedFade * occludedFade *
+                                         (3.0f - 2.0f * occludedFade);
+            if (occludedSmooth > 0.01f) {
                 const TuningColor& outlineColor =
                     uiTuning.occludedPlayerColor;
                 const float outlineScale = modelScale * 1.035f;
@@ -824,8 +829,7 @@ void Player::Draw(bool isMonochrome) const
                     DX_BLENDMODE_ADD,
                     static_cast<int>(std::clamp(
                         uiTuning.occludedOutlineStrength *
-                            (0.45f + 0.55f * occludedRate) *
-                            150.0f,
+                            occludedSmooth * 150.0f,
                         0.0f, 255.0f)));
                 SetUseZBuffer3D(FALSE);
                 SetWriteZBuffer3D(FALSE);

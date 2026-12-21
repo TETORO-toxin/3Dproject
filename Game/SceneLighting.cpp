@@ -293,8 +293,19 @@ bool BeginShadowPass(const TuningValues& tuning,
 
     // 影の範囲は注視点まわりへ絞り、解像度を有効に使う。
     const float halfArea = std::clamp(lights.shadowAreaSize, 16.0f, 90.0f) * 0.5f;
-    const VECTOR center = VGet(std::clamp(focusPosition.x, -34.0f, 34.0f), 0.0f,
-                               std::clamp(focusPosition.z, -34.0f, 34.0f));
+    // 影の範囲の中心をシャドウマップのテクセル単位へそろえる。
+    // 注視点にそのまま追従させると、移動のたびに影の境界が
+    // テクセル単位で跳び、敵の明るさが点滅して見える。
+    const float texelSize =
+        (halfArea * 2.0f) / static_cast<float>(resolution);
+    const auto snapToTexel = [texelSize](float value) {
+        return texelSize > 0.0f
+                   ? std::floor(value / texelSize) * texelSize
+                   : value;
+    };
+    const VECTOR center = VGet(
+        snapToTexel(std::clamp(focusPosition.x, -34.0f, 34.0f)), 0.0f,
+        snapToTexel(std::clamp(focusPosition.z, -34.0f, 34.0f)));
     SetShadowMapDrawArea(g_shadowMapHandle,
                          VGet(center.x - halfArea, -2.0f, center.z - halfArea),
                          VGet(center.x + halfArea, 24.0f, center.z + halfArea));

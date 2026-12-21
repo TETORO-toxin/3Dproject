@@ -1211,192 +1211,200 @@ void Enemy::Draw(bool isMonochrome) const
             SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
         }
     }
-    if (type_ == EnemyType::Shield && !isWeak_ && downTimer_ <= 0.0f) {
-        // 正面の盾は半透明のもや状に描く。格子状に割った面へ
-        // 縁ほど薄く、時間で濃さが揺らぐ明るさを与え、
-        // 大きさの違う層を重ねることで、板ではなく霧の膜に
-        // 見せる。通常射撃が効かない向きは、明るい縁で示す。
-        // 半透明面が深度を書くと後から描くモデルが消えるため、
-        // 深度は読むだけにして、描画状態は必ず戻す。
-        const EnemyTypeTuning& shieldTuning = TypeTuning();
-        const float shieldOpacity = std::clamp(
-            shieldTuning.shieldOpacity, 0.0f, 1.0f);
-        const float shieldGlowStrength = std::clamp(
-            shieldTuning.shieldGlowStrength, 0.0f, 3.0f);
-        if (shieldOpacity > 0.001f) {
-            const VECTOR facing =
-                VGet(-std::sin(yaw_), 0.0f, -std::cos(yaw_));
-            const VECTOR side = VGet(facing.z, 0.0f, -facing.x);
-            const VECTOR center = VAdd(
-                VAdd(position_,
-                     VScale(facing, stats.capsuleRadius + 0.22f)),
-                VGet(0.0f, stats.capsuleHeight * 0.52f, 0.0f));
-            // 大きさ倍率は見た目と受け止める角度の両方に効く。
-            const float shieldSizeScale = std::clamp(
-                shieldTuning.shieldSizeScale, 0.2f, 3.0f);
-            const float halfWidth = 0.62f * shieldSizeScale;
-            const float halfHeight =
-                stats.capsuleHeight * 0.42f * shieldSizeScale;
-            // 色1と色2を層・上下位置で混ぜる。モノクロ時は灰色。
-            const int red1 = isMonochrome ? 200
-                                          : std::clamp(
-                                                shieldTuning.shieldColor.red,
-                                                0, 255);
-            const int green1 = isMonochrome
-                                   ? 200
-                                   : std::clamp(
-                                         shieldTuning.shieldColor.green, 0,
-                                         255);
-            const int blue1 = isMonochrome
-                                  ? 200
-                                  : std::clamp(
-                                        shieldTuning.shieldColor.blue, 0,
-                                        255);
-            const int red2 = isMonochrome ? 200
-                                          : std::clamp(
-                                                shieldTuning.shieldColor2.red,
-                                                0, 255);
-            const int green2 = isMonochrome
-                                   ? 200
-                                   : std::clamp(
-                                         shieldTuning.shieldColor2.green, 0,
-                                         255);
-            const int blue2 = isMonochrome
-                                  ? 200
-                                  : std::clamp(
-                                        shieldTuning.shieldColor2.blue, 0,
-                                        255);
-            constexpr int kShieldColumns = 8;
-            constexpr int kShieldRows = 10;
-            constexpr int kShieldLayers = 3;
-            // 敵モデルはライティングと影を受ける状態で描かれるが、
-            // 水平な盾面は光の向きと合わず暗くなり、濃さを最大に
-            // してもほぼ見えなかった。盾は発光として扱い、
-            // ライティングと影の受け側を切って描く。描き終わったら
-            // 受け側へ戻し、後続のモデル描画に影響させない。
-            SceneLighting::SetReceiverEnabled(false);
-            SetUseBackCulling(FALSE);
-            SetWriteZBuffer3D(FALSE);
-            SetDrawBlendMode(DX_BLENDMODE_ADD, 255);
-            for (int layer = 0; layer < kShieldLayers; ++layer) {
-                // 奥の層ほど大きく薄く、手前の層ほど小さく濃くする。
-                const float layerRate =
-                    static_cast<float>(layer) /
-                    static_cast<float>(kShieldLayers - 1);
-                const float width = halfWidth * (1.10f - 0.18f * layerRate);
-                const float height =
-                    halfHeight * (1.08f - 0.14f * layerRate);
-                const VECTOR layerCenter = VAdd(
-                    center, VScale(facing, 0.05f * layerRate));
-                const float layerOpacity =
-                    shieldOpacity * (0.45f + 0.55f * layerRate);
-                VERTEX3D vertices[kShieldColumns * kShieldRows * 6]{};
-                int vertexIndex = 0;
-                const auto shieldVertex = [&](float rateX, float rateY) {
-                    VERTEX3D vertex{};
-                    vertex.pos = VAdd(
-                        VAdd(layerCenter,
-                             VScale(side, rateX * width)),
-                        VGet(0.0f, rateY * height, 0.0f));
-                    vertex.norm = facing;
-                    // 縁ほど薄くし、場所と時間で濃さを揺らして
-                    // もやのむらを作る。
-                    const float edgeRate = std::max(
-                        0.0f, 1.0f - std::max(std::abs(rateX),
-                                              std::abs(rateY)));
-                    const float haze = 0.62f + 0.38f * std::sin(
-                        animationTime_ * 2.6f + rateX * 4.2f +
-                        rateY * 5.1f + layer * 1.7f);
-                    const float alpha = std::clamp(
-                        layerOpacity * edgeRate * haze *
-                            shieldGlowStrength,
-                        0.0f, 1.0f);
-                    // 下と奥の層は色1、上と手前の層は色2へ寄せ、
-                    // 時間の揺らぎでも混ざり方が移るようにする。
-                    const float colorMix = std::clamp(
-                        0.5f + rateY * 0.32f +
-                            (layerRate - 0.5f) * 0.36f +
-                            0.12f * std::sin(animationTime_ * 1.9f +
-                                             rateX * 3.1f),
-                        0.0f, 1.0f);
-                    const float red =
-                        red1 + (red2 - red1) * colorMix;
-                    const float green =
-                        green1 + (green2 - green1) * colorMix;
-                    const float blue =
-                        blue1 + (blue2 - blue1) * colorMix;
-                    // 加算描画では色の明るさがそのまま濃さになる。
-                    vertex.dif = GetColorU8(
-                        static_cast<int>(red * alpha),
-                        static_cast<int>(green * alpha),
-                        static_cast<int>(blue * alpha), 255);
-                    vertex.spc = GetColorU8(0, 0, 0, 0);
-                    vertex.u = 0.0f;
-                    vertex.v = 0.0f;
-                    vertex.su = 0.0f;
-                    vertex.sv = 0.0f;
-                    return vertex;
-                };
-                for (int row = 0; row < kShieldRows; ++row) {
-                    const float rateY0 =
-                        -1.0f + 2.0f * row / kShieldRows;
-                    const float rateY1 =
-                        -1.0f + 2.0f * (row + 1) / kShieldRows;
-                    for (int column = 0; column < kShieldColumns;
-                         ++column) {
-                        const float rateX0 =
-                            -1.0f + 2.0f * column / kShieldColumns;
-                        const float rateX1 =
-                            -1.0f +
-                            2.0f * (column + 1) / kShieldColumns;
-                        vertices[vertexIndex++] =
-                            shieldVertex(rateX0, rateY0);
-                        vertices[vertexIndex++] =
-                            shieldVertex(rateX1, rateY0);
-                        vertices[vertexIndex++] =
-                            shieldVertex(rateX1, rateY1);
-                        vertices[vertexIndex++] =
-                            shieldVertex(rateX0, rateY0);
-                        vertices[vertexIndex++] =
-                            shieldVertex(rateX1, rateY1);
-                        vertices[vertexIndex++] =
-                            shieldVertex(rateX0, rateY1);
+    // 盾はモデルを描いた後に描く。先に描くと深度を書かない盾の
+    // 上へモデルが重なり、盾が盾持ちの後ろにあるように見える。
+    // 深度テストは有効のままにするため、建造物が手前にあれば
+    // 盾は建造物に隠れ、盾持ち自身よりは手前に出る。
+    const auto drawShield = [this, &stats, isMonochrome]() {
+        if (type_ == EnemyType::Shield && !isWeak_ && downTimer_ <= 0.0f) {
+            // 正面の盾は半透明のもや状に描く。格子状に割った面へ
+            // 縁ほど薄く、時間で濃さが揺らぐ明るさを与え、
+            // 大きさの違う層を重ねることで、板ではなく霧の膜に
+            // 見せる。通常射撃が効かない向きは、明るい縁で示す。
+            // 半透明面が深度を書くと後から描くモデルが消えるため、
+            // 深度は読むだけにして、描画状態は必ず戻す。
+            const EnemyTypeTuning& shieldTuning = TypeTuning();
+            const float shieldOpacity = std::clamp(
+                shieldTuning.shieldOpacity, 0.0f, 1.0f);
+            const float shieldGlowStrength = std::clamp(
+                shieldTuning.shieldGlowStrength, 0.0f, 3.0f);
+            if (shieldOpacity > 0.001f) {
+                const VECTOR facing =
+                    VGet(-std::sin(yaw_), 0.0f, -std::cos(yaw_));
+                const VECTOR side = VGet(facing.z, 0.0f, -facing.x);
+                const VECTOR center = VAdd(
+                    VAdd(position_,
+                         VScale(facing, stats.capsuleRadius + 0.22f)),
+                    VGet(0.0f, stats.capsuleHeight * 0.52f, 0.0f));
+                // 大きさ倍率は見た目と受け止める角度の両方に効く。
+                const float shieldSizeScale = std::clamp(
+                    shieldTuning.shieldSizeScale, 0.2f, 3.0f);
+                const float halfWidth = 0.62f * shieldSizeScale;
+                const float halfHeight =
+                    stats.capsuleHeight * 0.42f * shieldSizeScale;
+                // 色1と色2を層・上下位置で混ぜる。モノクロ時は灰色。
+                const int red1 = isMonochrome ? 200
+                                              : std::clamp(
+                                                    shieldTuning.shieldColor.red,
+                                                    0, 255);
+                const int green1 = isMonochrome
+                                       ? 200
+                                       : std::clamp(
+                                             shieldTuning.shieldColor.green, 0,
+                                             255);
+                const int blue1 = isMonochrome
+                                      ? 200
+                                      : std::clamp(
+                                            shieldTuning.shieldColor.blue, 0,
+                                            255);
+                const int red2 = isMonochrome ? 200
+                                              : std::clamp(
+                                                    shieldTuning.shieldColor2.red,
+                                                    0, 255);
+                const int green2 = isMonochrome
+                                       ? 200
+                                       : std::clamp(
+                                             shieldTuning.shieldColor2.green, 0,
+                                             255);
+                const int blue2 = isMonochrome
+                                      ? 200
+                                      : std::clamp(
+                                            shieldTuning.shieldColor2.blue, 0,
+                                            255);
+                constexpr int kShieldColumns = 8;
+                constexpr int kShieldRows = 10;
+                constexpr int kShieldLayers = 3;
+                // 敵モデルはライティングと影を受ける状態で描かれるが、
+                // 水平な盾面は光の向きと合わず暗くなり、濃さを最大に
+                // してもほぼ見えなかった。盾は発光として扱い、
+                // ライティングと影の受け側を切って描く。描き終わったら
+                // 受け側へ戻し、後続のモデル描画に影響させない。
+                SceneLighting::SetReceiverEnabled(false);
+                SetUseBackCulling(FALSE);
+                SetUseZBuffer3D(TRUE);
+                SetWriteZBuffer3D(FALSE);
+                SetDrawBlendMode(DX_BLENDMODE_ADD, 255);
+                for (int layer = 0; layer < kShieldLayers; ++layer) {
+                    // 奥の層ほど大きく薄く、手前の層ほど小さく濃くする。
+                    const float layerRate =
+                        static_cast<float>(layer) /
+                        static_cast<float>(kShieldLayers - 1);
+                    const float width = halfWidth * (1.10f - 0.18f * layerRate);
+                    const float height =
+                        halfHeight * (1.08f - 0.14f * layerRate);
+                    const VECTOR layerCenter = VAdd(
+                        center, VScale(facing, 0.05f * layerRate));
+                    const float layerOpacity =
+                        shieldOpacity * (0.45f + 0.55f * layerRate);
+                    VERTEX3D vertices[kShieldColumns * kShieldRows * 6]{};
+                    int vertexIndex = 0;
+                    const auto shieldVertex = [&](float rateX, float rateY) {
+                        VERTEX3D vertex{};
+                        vertex.pos = VAdd(
+                            VAdd(layerCenter,
+                                 VScale(side, rateX * width)),
+                            VGet(0.0f, rateY * height, 0.0f));
+                        vertex.norm = facing;
+                        // 縁ほど薄くし、場所と時間で濃さを揺らして
+                        // もやのむらを作る。
+                        const float edgeRate = std::max(
+                            0.0f, 1.0f - std::max(std::abs(rateX),
+                                                  std::abs(rateY)));
+                        const float haze = 0.62f + 0.38f * std::sin(
+                            animationTime_ * 2.6f + rateX * 4.2f +
+                            rateY * 5.1f + layer * 1.7f);
+                        const float alpha = std::clamp(
+                            layerOpacity * edgeRate * haze *
+                                shieldGlowStrength,
+                            0.0f, 1.0f);
+                        // 下と奥の層は色1、上と手前の層は色2へ寄せ、
+                        // 時間の揺らぎでも混ざり方が移るようにする。
+                        const float colorMix = std::clamp(
+                            0.5f + rateY * 0.32f +
+                                (layerRate - 0.5f) * 0.36f +
+                                0.12f * std::sin(animationTime_ * 1.9f +
+                                                 rateX * 3.1f),
+                            0.0f, 1.0f);
+                        const float red =
+                            red1 + (red2 - red1) * colorMix;
+                        const float green =
+                            green1 + (green2 - green1) * colorMix;
+                        const float blue =
+                            blue1 + (blue2 - blue1) * colorMix;
+                        // 加算描画では色の明るさがそのまま濃さになる。
+                        vertex.dif = GetColorU8(
+                            static_cast<int>(red * alpha),
+                            static_cast<int>(green * alpha),
+                            static_cast<int>(blue * alpha), 255);
+                        vertex.spc = GetColorU8(0, 0, 0, 0);
+                        vertex.u = 0.0f;
+                        vertex.v = 0.0f;
+                        vertex.su = 0.0f;
+                        vertex.sv = 0.0f;
+                        return vertex;
+                    };
+                    for (int row = 0; row < kShieldRows; ++row) {
+                        const float rateY0 =
+                            -1.0f + 2.0f * row / kShieldRows;
+                        const float rateY1 =
+                            -1.0f + 2.0f * (row + 1) / kShieldRows;
+                        for (int column = 0; column < kShieldColumns;
+                             ++column) {
+                            const float rateX0 =
+                                -1.0f + 2.0f * column / kShieldColumns;
+                            const float rateX1 =
+                                -1.0f +
+                                2.0f * (column + 1) / kShieldColumns;
+                            vertices[vertexIndex++] =
+                                shieldVertex(rateX0, rateY0);
+                            vertices[vertexIndex++] =
+                                shieldVertex(rateX1, rateY0);
+                            vertices[vertexIndex++] =
+                                shieldVertex(rateX1, rateY1);
+                            vertices[vertexIndex++] =
+                                shieldVertex(rateX0, rateY0);
+                            vertices[vertexIndex++] =
+                                shieldVertex(rateX1, rateY1);
+                            vertices[vertexIndex++] =
+                                shieldVertex(rateX0, rateY1);
+                        }
                     }
+                    DrawPolygon3D(vertices,
+                                  kShieldColumns * kShieldRows * 2,
+                                  DX_NONE_GRAPH, FALSE);
                 }
-                DrawPolygon3D(vertices,
-                              kShieldColumns * kShieldRows * 2,
-                              DX_NONE_GRAPH, FALSE);
+                // 縁は加算の細い光にして、盾の範囲だけ読めるようにする。
+                const VECTOR corners[4] = {
+                    VAdd(VAdd(center, VScale(side, -halfWidth)),
+                         VGet(0.0f, -halfHeight, 0.0f)),
+                    VAdd(VAdd(center, VScale(side, halfWidth)),
+                         VGet(0.0f, -halfHeight, 0.0f)),
+                    VAdd(VAdd(center, VScale(side, halfWidth)),
+                         VGet(0.0f, halfHeight, 0.0f)),
+                    VAdd(VAdd(center, VScale(side, -halfWidth)),
+                         VGet(0.0f, halfHeight, 0.0f)),
+                };
+                // 縁は2色の中間で引く。
+                const unsigned int shieldEdgeColor = GetColor(
+                    (red1 + red2) / 2, (green1 + green2) / 2,
+                    (blue1 + blue2) / 2);
+                SetDrawBlendMode(
+                    DX_BLENDMODE_ADD,
+                    std::clamp(static_cast<int>(shieldOpacity * 220.0f *
+                                                shieldGlowStrength),
+                               0, 255));
+                for (int i = 0; i < 4; ++i) {
+                    DrawLine3D(corners[i], corners[(i + 1) % 4],
+                               shieldEdgeColor);
+                }
+                SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+                SetWriteZBuffer3D(TRUE);
+                SetUseZBuffer3D(TRUE);
+                SetUseBackCulling(TRUE);
+                SceneLighting::SetReceiverEnabled(true);
             }
-            // 縁は加算の細い光にして、盾の範囲だけ読めるようにする。
-            const VECTOR corners[4] = {
-                VAdd(VAdd(center, VScale(side, -halfWidth)),
-                     VGet(0.0f, -halfHeight, 0.0f)),
-                VAdd(VAdd(center, VScale(side, halfWidth)),
-                     VGet(0.0f, -halfHeight, 0.0f)),
-                VAdd(VAdd(center, VScale(side, halfWidth)),
-                     VGet(0.0f, halfHeight, 0.0f)),
-                VAdd(VAdd(center, VScale(side, -halfWidth)),
-                     VGet(0.0f, halfHeight, 0.0f)),
-            };
-            // 縁は2色の中間で引く。
-            const unsigned int shieldEdgeColor = GetColor(
-                (red1 + red2) / 2, (green1 + green2) / 2,
-                (blue1 + blue2) / 2);
-            SetDrawBlendMode(
-                DX_BLENDMODE_ADD,
-                std::clamp(static_cast<int>(shieldOpacity * 220.0f *
-                                            shieldGlowStrength),
-                           0, 255));
-            for (int i = 0; i < 4; ++i) {
-                DrawLine3D(corners[i], corners[(i + 1) % 4],
-                           shieldEdgeColor);
-            }
-            SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
-            SetWriteZBuffer3D(TRUE);
-            SetUseBackCulling(TRUE);
-            SceneLighting::SetReceiverEnabled(true);
         }
-    }
+    };
     {
         // WEAKと大ダウンは、状態が続く間ずっと足元と頭上で示す。
         // 「今が攻めどき」が遠くからでも分かるよう、脈打つ二重の輪にする。
@@ -1670,7 +1678,14 @@ void Enemy::Draw(bool isMonochrome) const
             SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
         }
         MV1DrawModel(handle);
-        if (occludedRate >= 0.34f) {
+        // 遮蔽率は9点サンプルの離散値のため、閾値で二値に切り替える
+        // と境界付近でシルエットが点滅して見える。遮蔽率に応じて
+        // 滑らかに濃くし、境界でも明るさが跳ねないようにする。
+        const float occludedFade = std::clamp(
+            (occludedRate - 0.18f) / 0.42f, 0.0f, 1.0f);
+        const float occludedSmooth =
+            occludedFade * occludedFade * (3.0f - 2.0f * occludedFade);
+        if (occludedSmooth > 0.01f) {
             // 隠れ表示。少し拡大した像を深度テストなしで加算し、
             // 障害物の向こうでも色のシルエットとして読めるようにする。
             // 深度は書かず、ブレンド・明るさ・深度設定は全て戻す。
@@ -1686,7 +1701,7 @@ void Enemy::Draw(bool isMonochrome) const
                 DX_BLENDMODE_ADD,
                 static_cast<int>(std::clamp(
                     uiTuning.occludedOutlineStrength *
-                        (0.45f + 0.55f * occludedRate) * 150.0f,
+                        occludedSmooth * 150.0f,
                     0.0f, 255.0f)));
             SetUseZBuffer3D(FALSE);
             SetWriteZBuffer3D(FALSE);
@@ -1703,6 +1718,7 @@ void Enemy::Draw(bool isMonochrome) const
     };
     if (directAnimationModelHandle_ != -1) {
         drawWithRim(directAnimationModelHandle_, 0.0f);
+        drawShield();
         DrawAttackTrail(directAnimationModelHandle_, isMonochrome);
         return;
     }
@@ -1721,6 +1737,7 @@ void Enemy::Draw(bool isMonochrome) const
         }
         // 薄い板ポリゴンの両面表示のため裏面カリングを切る。
         drawWithRim(modelHandle_, pitch);
+        drawShield();
         DrawAttackTrail(modelHandle_, isMonochrome);
         return;
     }
@@ -1747,6 +1764,7 @@ void Enemy::Draw(bool isMonochrome) const
     for (const auto& edge : kEdges) {
         DrawLine3D(corners[edge[0]], corners[edge[1]], color);
     }
+    drawShield();
     DrawAttackTrail(-1, isMonochrome);
 }
 
