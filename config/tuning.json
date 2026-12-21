@@ -3958,10 +3958,10 @@
         "rollOffsetDegrees": 0.0,
         "modelBrightness": 0.8,
         "deathGroundOffset": -1.5,
-        "attackHitTimingRate": 0.45,
+        "attackHitTimingRate": 0.95,
         "attackTrailEnabled": true,
         "attackTrailHasWeapon": false,
-        "attackTrailHand": "right",
+        "attackTrailHand": "rightFoot",
         "attackTrailReachMeters": 0.35,
         "attackTrailWidthScale": 1.0,
         "attackTrailLifetimeSeconds": 0.22,
@@ -3973,16 +3973,16 @@
         },
         "shieldOpacity": 1.0,
         "shieldColor": {
-          "red": 0,
-          "green": 255,
-          "blue": 0
-        },
-        "shieldColor2": {
-          "red": 64,
-          "green": 224,
+          "red": 128,
+          "green": 0,
           "blue": 255
         },
-        "shieldSizeScale": 1.0,
+        "shieldColor2": {
+          "red": 255,
+          "green": 0,
+          "blue": 0
+        },
+        "shieldSizeScale": 1.2,
         "shotOriginUseHand": false,
         "shotOriginOffset": {
           "x": 0.0,
