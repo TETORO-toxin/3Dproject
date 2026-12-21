@@ -944,6 +944,9 @@ inline const char* KeyIconIdForText(int device, const char* key)
         if (text == "右スティック") return "psRightStick";
         if (text == "○／Options") return "psCircleOptions";
         if (text == "○／L3") return "psCircleL3";
+        if (text == "○／L3長押し") return "psCircleL3";
+        if (text == "○長押し") return "psCircle";
+        if (text == "L3長押し") return "psL3";
         if (text == "△／R3") return "psTriangleR3";
         if (text == "Options") return "psOptions";
         if (text == "Create") return "psCreate";
@@ -967,6 +970,7 @@ inline const char* KeyIconIdForText(int device, const char* key)
     if (text == "Q／E") return "keyQE";
     if (text == "Space") return "keySpace";
     if (text == "Shift") return "keyShift";
+    if (text == "Shift長押し") return "keyShift";
     if (text == "F") return "keyF";
     if (text == "R") return "keyR";
     if (text == "G") return "keyG";

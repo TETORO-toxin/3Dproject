@@ -1697,7 +1697,7 @@ void SceneManager::ReturnToTitleFromOptions()
 namespace {
 
 /// @brief チュートリアルのステップ数。
-constexpr int kTutorialStepCount = 7;
+constexpr int kTutorialStepCount = 8;
 /// @brief 最後のステップ（止まった的を全部倒す）の番号。
 constexpr int kTutorialFinalStep = kTutorialStepCount - 1;
 
@@ -1768,6 +1768,8 @@ void SceneManager::StartTutorialStep(int step)
         player_ != nullptr ? player_->GetBulletReflectCount() : 0;
     tutorialPrevWeakMarkCount_ =
         player_ != nullptr ? player_->GetWeakMarkCount() : 0;
+    tutorialPrevCoinReloadSuccessCount_ =
+        player_ != nullptr ? player_->GetCoinReloadSuccessCount() : 0;
     tutorialHasCameraYaw_ = false;
     tutorialHasPlayerPosition_ = false;
     waveBannerTimer_ = 0.0f;
@@ -1788,16 +1790,23 @@ void SceneManager::StartTutorialStep(int step)
         SpawnTutorialEnemy(0);
         break;
     case 2: // コインを投げて撃ち抜く。
-    case 3: // 弱点マーク。構えて投げ、マークして銃で倒す。
+    case 4: // 弱点マーク。構えて投げ、マークして銃で倒す。
         if (enemies_.empty()) {
             SpawnTutorialEnemy(0);
         }
         break;
-    case 4: // 置きコイン。起爆が敵へ届く近さに的を1体置く。
+    case 3: // コインリロード。満タンだと始まらないため、少し減らしておく。
+        enemies_.clear();
+        if (player_ != nullptr) {
+            player_->ConsumeCoins(
+                std::max(0, player_->GetMaxCoinCount() - 2));
+        }
+        break;
+    case 5: // 置きコイン。起爆が敵へ届く近さに的を1体置く。
         enemies_.clear();
         SpawnTutorialEnemy(0, 0.0f, 5.5f);
         break;
-    case 5: // 弾反射。止まった射撃型が一定間隔で弾を出す。
+    case 6: // 弾反射。止まった射撃型が一定間隔で弾を出す。
         enemies_.clear();
         SpawnTutorialEnemy(1, 0.0f, 12.0f);
         break;
@@ -1893,9 +1902,12 @@ void SceneManager::UpdateTutorial(const InputState& input, float rawDeltaTime)
     const int weakMarkCount =
         std::max(0, player_->GetWeakMarkCount() -
                         tutorialPrevWeakMarkCount_);
+    const int coinReloadSuccessCount =
+        std::max(0, player_->GetCoinReloadSuccessCount() -
+                        tutorialPrevCoinReloadSuccessCount_);
 
     // コインが尽きて練習できなくならないよう、コインを使う場面では補充する。
-    if (tutorialStep_ >= 2 &&
+    if (tutorialStep_ >= 2 && tutorialStep_ != 3 &&
         player_->GetAvailableCoinCount() <= 0 && !player_->HasCoinInAir()) {
         player_->TopUpCoinsTo(3);
     }
@@ -1930,7 +1942,19 @@ void SceneManager::UpdateTutorial(const InputState& input, float rawDeltaTime)
             }
         }
         break;
-    case 3: // 弱点マーク。構えて投げて付け、銃で倒し切ったら次へ。
+    case 3: // コインリロード。バーが光る所で止めて成功したら次へ。
+        // 自動回復で満タンに戻ると始められないため、その都度減らし直す。
+        if (coinReloadSuccessCount >= 1 ||
+            tutorialStepSeconds_ >= 20.0f) {
+            AdvanceTutorialStep();
+        } else if (!player_->IsCoinReloadActive() &&
+                   player_->GetAvailableCoinCount() >=
+                       player_->GetMaxCoinCount()) {
+            player_->ConsumeCoins(
+                std::max(0, player_->GetMaxCoinCount() - 2));
+        }
+        break;
+    case 4: // 弱点マーク。構えて投げて付け、銃で倒し切ったら次へ。
         // マークが付いた瞬間（累計回数の差）で第一段階を達成とし、
         // その的を倒すまで進めない。詰まらないよう救済でも進める。
         if (weakMarkCount >= 1) {
@@ -1948,7 +1972,7 @@ void SceneManager::UpdateTutorial(const InputState& input, float rawDeltaTime)
             }
         }
         break;
-    case 4: // 置きコイン。長押しで置いて、撃って起爆できれば次へ。
+    case 5: // 置きコイン。長押しで置いて、撃って起爆できれば次へ。
         // 敵を倒し切っても即終了せず、起爆を実際に試してもらう。
         // 詰まらないよう、長くかかったら次へ進める。
         if (placedDetonationCount >= 1 ||
@@ -1962,7 +1986,7 @@ void SceneManager::UpdateTutorial(const InputState& input, float rawDeltaTime)
             }
         }
         break;
-    case 5: { // 弾反射。止まった射撃型が一定間隔で弾を出す。
+    case 6: { // 弾反射。止まった射撃型が一定間隔で弾を出す。
         if (bulletReflectCount >= 1 ||
             tutorialStepSeconds_ >= 20.0f) {
             AdvanceTutorialStep();
@@ -2026,6 +2050,8 @@ void SceneManager::DrawTutorialGuide() const
          {{"L1", "F", "F", "連打で投げる"},
           {"L2", "右クリック", "右クリック", "構えてスロー"},
           {"R2", "クリック", "クリック", "コインを撃つ"}}, 3},
+        {"コインリロードで満タンに戻そう",
+         {{"R1", "G", "G", "バー開始／光る所で止める"}}, 1},
         {"弱点マークを付けよう",
          {{"L2", "右クリック", "右クリック", "構える"},
           {"L1", "F", "F", "構えて投げる"}}, 2},
@@ -2112,17 +2138,21 @@ void SceneManager::DrawTutorialGuide() const
 
     // 実戦ではコインの使い方を1行だけ順に知らせる。足止めはしない。
     const char* line = guide.line;
-    if (tutorialStep_ == 3 && tutorialFlagA_) {
+    if (tutorialStep_ == 4 && tutorialFlagA_) {
         line = "マークした敵を銃で倒そう";
     }
-    if (tutorialStep_ == 4 && player_ != nullptr &&
+    if (tutorialStep_ == 3 && player_ != nullptr &&
+        player_->IsCoinReloadActive()) {
+        line = "光る所で止めよう";
+    }
+    if (tutorialStep_ == 5 && player_ != nullptr &&
         player_->HasPlacedCoin()) {
         line = "置きコインを撃とう";
-    } else if (tutorialStep_ == 4 && tutorialStepSeconds_ >= 9.0f) {
+    } else if (tutorialStep_ == 5 && tutorialStepSeconds_ >= 9.0f) {
         // 救済までの途中で、もう一段階だけ具体的にする。
         line = "敵の近くへ置いて、輪の中で撃とう";
     }
-    if (tutorialStep_ == 5 && tutorialStepSeconds_ >= 10.0f) {
+    if (tutorialStep_ == 6 && tutorialStepSeconds_ >= 10.0f) {
         line = "コインを弾の進路へ投げよう";
     }
     if (tutorialStep_ == kTutorialFinalStep &&
@@ -2150,10 +2180,25 @@ void SceneManager::DrawTutorialGuide() const
                                                guideScale),
                      line, UiDraw::ColorText(), UiDraw::FontRole::Heading,
                      scale, alpha, UiDraw::TextAlign::Center);
-    DrawKeyHints(centerX,
-                 panelY + panelHeight - layout.Scale(36.0f),
-                 lastInputDevice_, guide.hints, guide.hintCount,
-                 layout, &tuningConfig_);
+    if (tutorialStep_ == 3) {
+        // コインリロードのキーはキーコンフィグに合わせる。
+        const OptionsTuning& options =
+            tuningConfig_.GetValues().options;
+        const KeyHint reloadHints[] = {
+            {PadChoiceLabel(options.padCoinReload),
+             options.keyCoinReload.c_str(),
+             options.keyCoinReload.c_str(),
+             "バー開始／光る所で止める"}};
+        DrawKeyHints(centerX,
+                     panelY + panelHeight - layout.Scale(36.0f),
+                     lastInputDevice_, reloadHints, 1, layout,
+                     &tuningConfig_);
+    } else {
+        DrawKeyHints(centerX,
+                     panelY + panelHeight - layout.Scale(36.0f),
+                     lastInputDevice_, guide.hints, guide.hintCount,
+                     layout, &tuningConfig_);
+    }
 }
 
 
@@ -3956,14 +4001,27 @@ void SceneManager::DrawBattleHud() const
         // 残数とリロード案内はアイコン行と重ならないよう、COINラベルと
         // 同じ段の右端へ置く。
         UiDraw::DrawTextFormat(
-            panelX + panelWidth - layout.Scale(18.0f),
+            panelX + layout.Scale(212.0f),
             panelY + layout.Scale(54.0f),
             availableCoinCount >= player_->GetMaxCoinCount()
                 ? UiDraw::ColorCyan()
                 : UiDraw::ColorGold(),
             UiDraw::FontRole::Caption, scale, 230,
-            UiDraw::TextAlign::Right, "%d / %d  G RELOAD",
-            availableCoinCount, player_->GetMaxCoinCount());
+            UiDraw::TextAlign::Right, "%d / %d", availableCoinCount,
+            player_->GetMaxCoinCount());
+        {
+            // コインリロード案内は今使っているデバイスのキーで出す。
+            const OptionsTuning& options =
+                tuningConfig_.GetValues().options;
+            const KeyHint reloadHints[] = {
+                {PadChoiceLabel(options.padCoinReload),
+                 options.keyCoinReload.c_str(),
+                 options.keyCoinReload.c_str(), "RELOAD"}};
+            DrawKeyHints(panelX + panelWidth - layout.Scale(62.0f),
+                         panelY + layout.Scale(50.0f),
+                         lastInputDevice_, reloadHints, 1, layout,
+                         &tuningConfig_);
+        }
         if (availableCoinCount < player_->GetMaxCoinCount()) {
             // 次の1枚までの自動回復ゲージ。
             UiDraw::DrawGauge(innerX + layout.Scale(62.0f),
@@ -4051,16 +4109,29 @@ void SceneManager::DrawBattleHud() const
             const int barHeight = layout.Scale(18.0f);
             const int barX = centerX - barWidth / 2;
             const int barY = layout.screenHeight - layout.Scale(150.0f);
-            UiDraw::DrawText(centerX, barY - layout.Scale(26.0f),
+            UiDraw::DrawText(centerX - layout.Scale(70.0f),
+                             barY - layout.Scale(26.0f),
                              isResultActive
                                  ? (isReloadSuccess ? "COIN RELOAD JUST!"
                                                     : "COIN RELOAD +1")
-                                 : "COIN RELOAD - G",
+                                 : "COIN RELOAD",
                              isResultActive && isReloadSuccess
                                  ? UiDraw::ColorCyan()
                                  : UiDraw::ColorGold(),
                              UiDraw::FontRole::Caption, scale, 255,
                              UiDraw::TextAlign::Center);
+            if (!isResultActive) {
+                const OptionsTuning& options =
+                    tuningConfig_.GetValues().options;
+                const KeyHint reloadHints[] = {
+                    {PadChoiceLabel(options.padCoinReload),
+                     options.keyCoinReload.c_str(),
+                     options.keyCoinReload.c_str(), "光る所で止める"}};
+                DrawKeyHints(centerX + layout.Scale(120.0f),
+                             barY - layout.Scale(32.0f),
+                             lastInputDevice_, reloadHints, 1, layout,
+                             &tuningConfig_);
+            }
             UiDraw::DrawGauge(barX, barY, barWidth, barHeight, 0.0f,
                               UiDraw::ColorGold(), 240, 5);
             const float justCenter = std::clamp(

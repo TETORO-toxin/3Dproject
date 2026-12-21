@@ -295,6 +295,7 @@ private:
     int tutorialPrevPlacedDetonationCount_ = 0; ///< 置きコイン起爆回数のステップ開始値。
     int tutorialPrevBulletReflectCount_ = 0;    ///< 弾反射回数のステップ開始値。
     int tutorialPrevWeakMarkCount_ = 0;         ///< 弱点マーク回数のステップ開始値。
+    int tutorialPrevCoinReloadSuccessCount_ = 0; ///< コインリロード成功回数のステップ開始値。
     float tutorialPrevCameraYaw_ = 0.0f; ///< カメラ向きの前フレーム値。
     bool tutorialHasCameraYaw_ = false;
     VECTOR tutorialPrevPlayerPosition_ = VGet(0.0f, 0.0f, 0.0f);
