@@ -4032,10 +4032,10 @@
         }
       },
       "boss": {
-        "scale": 0.037,
+        "scale": 0.024,
         "offset": {
           "x": 0.0,
-          "y": 0.0,
+          "y": 3.7,
           "z": 0.0
         },
         "hitPoints": 280.0,
@@ -4043,16 +4043,16 @@
         "attackDamage": 26.0,
         "attackCooldownSeconds": 2.0,
         "capsuleRadius": 1.2,
-        "capsuleHeight": 5.0,
+        "capsuleHeight": 6.0,
         "capsuleAutoFit": true,
-        "modelPath": "",
-        "modelSourcePath": "",
+        "modelPath": "assets/models/imported/Demon T Wiezzorek/Demon T Wiezzorek_embedded.mv1",
+        "modelSourcePath": "assets/models/imported/Demon T Wiezzorek/Demon T Wiezzorek.fbx",
         "texturePaths": [],
         "yawOffsetDegrees": 0.0,
         "pitchOffsetDegrees": 0.0,
         "rollOffsetDegrees": 0.0,
         "modelBrightness": 0.8,
-        "deathGroundOffset": 0.0,
+        "deathGroundOffset": -1.5,
         "attackHitTimingRate": 0.5,
         "attackTrailEnabled": true,
         "attackTrailHasWeapon": false,
@@ -4087,34 +4087,34 @@
         },
         "animations": {
           "idle": {
-            "path": "",
-            "durationSeconds": 0.0,
-            "sourcePath": ""
+            "path": "assets/models/imported/enemy_boss_animations/Breathing_Idle_idle.mv1",
+            "durationSeconds": 9.933,
+            "sourcePath": "assets/models/imported/enemy_boss_animations/Breathing_Idle_mixamo.fbx"
           },
           "move": {
-            "path": "",
-            "durationSeconds": 0.0,
-            "sourcePath": ""
+            "path": "assets/models/imported/enemy_boss_animations/Walking_move.mv1",
+            "durationSeconds": 1.4,
+            "sourcePath": "assets/models/imported/enemy_boss_animations/Walking_mixamo.fbx"
           },
           "attack": {
-            "path": "",
-            "durationSeconds": 0.0,
-            "sourcePath": ""
+            "path": "assets/models/imported/enemy_boss_animations/Roundhouse_Kick_attack.mv1",
+            "durationSeconds": 2.5,
+            "sourcePath": "assets/models/imported/enemy_boss_animations/Roundhouse_Kick_mixamo.fbx"
           },
           "hit": {
-            "path": "",
-            "durationSeconds": 0.0,
-            "sourcePath": ""
+            "path": "assets/models/imported/enemy_boss_animations/Stomach_Hit_hit.mv1",
+            "durationSeconds": 1.2,
+            "sourcePath": "assets/models/imported/enemy_boss_animations/Stomach_Hit_mixamo.fbx"
           },
           "down": {
-            "path": "",
-            "durationSeconds": 0.0,
-            "sourcePath": ""
+            "path": "assets/models/imported/enemy_boss_animations/Falling_Down_down.mv1",
+            "durationSeconds": 2.267,
+            "sourcePath": "assets/models/imported/enemy_boss_animations/Falling_Down_mixamo.fbx"
           },
           "death": {
-            "path": "",
-            "durationSeconds": 0.0,
-            "sourcePath": ""
+            "path": "assets/models/imported/enemy_boss_animations/Dying_death.mv1",
+            "durationSeconds": 4.333,
+            "sourcePath": "assets/models/imported/enemy_boss_animations/Dying_mixamo.fbx"
           }
         },
         "springBones": {
