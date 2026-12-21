@@ -52,6 +52,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="App\BootLogo.h" />
+    <ClInclude Include="App\BootLogoImage.h" />
     <ClInclude Include="App\GameApplication.h" />
     <ClInclude Include="App\ModelPreviewRenderer.h" />
     <ClInclude Include="App\SceneManager.h" />

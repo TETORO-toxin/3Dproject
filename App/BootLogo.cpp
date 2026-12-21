@@ -13,7 +13,7 @@
 #include "../Sys/DebugLog.h"
 #include "../Sys/TuningConfig.h"
 #include "DxLib.h"
-#include "TitleLogoImage.h"
+#include "BootLogoImage.h"
 
 namespace {
 
@@ -59,9 +59,9 @@ std::vector<std::uint8_t> DecodeBase64(const char* text)
 int LoadEmbeddedLogoGraph()
 {
     const std::vector<std::uint8_t> png =
-        DecodeBase64(TitleLogoImage::kPngBase64);
+        DecodeBase64(BootLogoImage::kPngBase64);
     if (png.empty() ||
-        static_cast<int>(png.size()) != TitleLogoImage::kPngByteCount) {
+        static_cast<int>(png.size()) != BootLogoImage::kPngByteCount) {
         return -1;
     }
     return CreateGraphFromMem(png.data(), static_cast<int>(png.size()));
@@ -172,25 +172,12 @@ void BootLogo::Initialize(const TuningConfig& tuningConfig,
     elapsedSeconds_ = 0.0f;
     nextSoundIndex_ = 0;
 
-    // タイトルと同じく、指定されたロゴ画像を優先し、読めなければ
-    // 埋め込みロゴを使う。どちらも失敗したら文字で代替する。
-    const std::string& logoPath = tuningConfig.GetValues().title.logoPath;
-    logoGraphHandle_ = -1;
-    if (!logoPath.empty()) {
-        logoGraphHandle_ =
-            LoadGraph(tuningConfig.ResolveAssetPath(logoPath).c_str());
-        if (logoGraphHandle_ == -1) {
-            DebugLog::Write("BootLogo: ロゴ画像を読めないため埋め込み"
-                            "ロゴを使う path=%s\n",
-                            logoPath.c_str());
-        }
-    }
+    // 個人ロゴは埋め込み画像をそのまま使う。タイトルロゴの設定
+    // （logoPath）とは混同しない。
+    logoGraphHandle_ = LoadEmbeddedLogoGraph();
     if (logoGraphHandle_ == -1) {
-        logoGraphHandle_ = LoadEmbeddedLogoGraph();
-        if (logoGraphHandle_ == -1) {
-            DebugLog::Write("BootLogo: 埋め込みロゴも読めないため文字"
-                            "タイトルを使う\n");
-        }
+        DebugLog::Write("BootLogo: 埋め込みロゴを読めないため文字"
+                        "表示を使う\n");
     }
     if (logoGraphHandle_ != -1) {
         GetGraphSize(logoGraphHandle_, &logoWidth_, &logoHeight_);
@@ -228,17 +215,11 @@ void BootLogo::Draw(float loadProgress, bool isLoading) const
     const int centerX = screenWidth / 2;
     const int centerY = screenHeight / 2;
 
-    // 暗い背景。上から下へわずかに明るくして、平坦にならないようにする。
-    for (int band = 0; band < 16; ++band) {
-        const int top = screenHeight * band / 16;
-        const int bottom = screenHeight * (band + 1) / 16;
-        const int brightness = 4 + band;
-        DrawBox(0, top, screenWidth, bottom,
-                GetColor(brightness, brightness + 2, brightness + 8), TRUE);
-    }
+    // ロゴ画像の黒地と境目が出ないよう、背景は黒で統一する。
+    DrawBox(0, 0, screenWidth, screenHeight, GetColor(0, 0, 0), TRUE);
 
     // ロゴの表示矩形。画面幅の6割を上限に、縦にも収める。
-    float logoDrawWidth = static_cast<float>(screenWidth) * 0.60f;
+    float logoDrawWidth = static_cast<float>(screenWidth) * 0.68f;
     float logoDrawHeight = logoDrawWidth * 0.52f;
     if (logoWidth_ > 0 && logoHeight_ > 0) {
         logoDrawHeight = logoDrawWidth * static_cast<float>(logoHeight_) /
@@ -266,7 +247,7 @@ void BootLogo::Draw(float loadProgress, bool isLoading) const
         SetDrawBlendMode(DX_BLENDMODE_ADD,
                          static_cast<int>(logoAlpha *
                                           (0.10f + 0.35f * flashRate)));
-        SetDrawBright(255, 190, 70);
+        SetDrawBright(70, 255, 110);
         DrawRotaGraph(centerX, centerY, extRate * 1.03f, 0.0,
                       logoGraphHandle_, TRUE);
         SetDrawBright(255, 255, 255);
@@ -276,7 +257,7 @@ void BootLogo::Draw(float loadProgress, bool isLoading) const
         if (flashRate > 0.0f) {
             SetDrawBlendMode(DX_BLENDMODE_ADD,
                              static_cast<int>(160.0f * flashRate));
-            SetDrawBright(255, 244, 205);
+            SetDrawBright(210, 255, 220);
             DrawRotaGraph(centerX, centerY, extRate, 0.0, logoGraphHandle_,
                           TRUE);
             SetDrawBright(255, 255, 255);
@@ -285,8 +266,8 @@ void BootLogo::Draw(float loadProgress, bool isLoading) const
     } else if (logoAlpha > 0) {
         // ロゴ画像が無い場合の文字代替。
         SetDrawBlendMode(DX_BLENDMODE_ALPHA, logoAlpha);
-        DrawString(centerX - 90, centerY - 12, "THROALL`IN",
-                   GetColor(235, 45, 45));
+        DrawString(centerX - 70, centerY - 12, "TETORO-toxin",
+                   GetColor(80, 230, 100));
         SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
     }
 
@@ -305,7 +286,7 @@ void BootLogo::Draw(float loadProgress, bool isLoading) const
             float relativeY = 0.0f;
             CoinPositionAt(trailRate, relativeX, relativeY);
             const float x = centerX + relativeX * halfWidth;
-            const float y = centerY + relativeY * halfHeight;
+            const float y = centerY + relativeY * halfWidth * 0.36f;
             if (hasPrevious) {
                 const float fade =
                     static_cast<float>(step) /
@@ -334,7 +315,7 @@ void BootLogo::Draw(float loadProgress, bool isLoading) const
         const int coinX =
             centerX + static_cast<int>(coinRelativeX * halfWidth);
         const int coinY =
-            centerY + static_cast<int>(coinRelativeY * halfHeight);
+            centerY + static_cast<int>(coinRelativeY * halfWidth * 0.36f);
         const float shrink = 1.0f - SmoothRate((timeRate - 0.68f) / 0.14f);
         const int coinRadius = std::max(
             2, static_cast<int>(screenHeight * 0.028f * shrink));
@@ -362,6 +343,6 @@ void BootLogo::Draw(float loadProgress, bool isLoading) const
             TRUE);
     DrawBox(barX, barY,
             barX + static_cast<int>(barWidth * progress), barY + 3,
-            GetColor(255, 205, 70), TRUE);
+            GetColor(80, 230, 100), TRUE);
     SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
 }

@@ -7,10 +7,10 @@ class AudioManager;
 class TuningConfig;
 
 /// @brief 起動ロゴアニメーション。
-/// @details 暗い画面にコインが跳ね、金の軌跡がロゴの輪郭付近をなぞり、
-///          最後にロゴが光ってタイトルへ進む。表示している間、初期化は
-///          SceneManager::StepInitializeで段階的に進める。ロゴ画像は
-///          タイトルと同じ埋め込み画像をそのまま使う。
+/// @details 暗い画面にコインが跳ね、金の軌跡が個人ロゴ「TETORO-toxin」
+///          の輪郭付近をなぞり、最後にロゴが光ってタイトルへ進む。
+///          表示している間、初期化はSceneManager::StepInitializeで
+///          段階的に進める。ロゴ画像は埋め込み画像をそのまま使う。
 class BootLogo {
 public:
     BootLogo() = default;
@@ -20,7 +20,7 @@ public:
     BootLogo& operator=(const BootLogo&) = delete;
 
     /// @brief ロゴ画像を読み込み、アニメーションを開始できる状態にする。
-    /// @param tuningConfig 設定。所有者はSceneManager。ロゴ画像の指定に使う。
+    /// @param tuningConfig 設定。所有者はSceneManager。表示時間に使う。
     /// @param audioManager 効果音の再生先。所有者はSceneManager。
     void Initialize(const TuningConfig& tuningConfig,
                     AudioManager& audioManager);

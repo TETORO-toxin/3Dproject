@@ -113,6 +113,9 @@
     <ClInclude Include="App\BootLogo.h">
       <Filter>App</Filter>
     </ClInclude>
+    <ClInclude Include="App\BootLogoImage.h">
+      <Filter>App</Filter>
+    </ClInclude>
     <ClInclude Include="App\GameApplication.h">
       <Filter>App</Filter>
     </ClInclude>
