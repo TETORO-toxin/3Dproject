@@ -1247,16 +1247,16 @@ VoiceDefinitions(const VoiceTuning& voice)
          80, 5.0f, 2.35f, VoiceAudioData::kEnemyDownMp3Base64,
          &voice.enemyDown},
         {"meleeCharge", "うおおっ！引き裂いてやる！死ね！死ね！",
-         VoiceSpeaker::Enemy, 40, 8.0f, 4.14f,
+         VoiceSpeaker::Enemy, 40, 5.0f, 4.14f,
          VoiceAudioData::kMeleeChargeMp3Base64, &voice.meleeCharge},
         {"shooterLock", "見えている……さあ、燃えろ。燃えろ！",
-         VoiceSpeaker::Enemy, 40, 8.0f, 3.59f,
+         VoiceSpeaker::Enemy, 40, 5.0f, 3.59f,
          VoiceAudioData::kShooterLockMp3Base64, &voice.shooterLock},
         {"bruteShockwave", "うおおおっ！全部ぶっ壊す！全部だ！",
-         VoiceSpeaker::Enemy, 45, 8.0f, 3.40f,
+         VoiceSpeaker::Enemy, 45, 5.0f, 3.40f,
          VoiceAudioData::kBruteShockwaveMp3Base64, &voice.bruteShockwave},
         {"shieldBlock", "ふん……哀れだな！憎しみはその程度か！",
-         VoiceSpeaker::Enemy, 45, 6.0f, 3.21f,
+         VoiceSpeaker::Enemy, 45, 4.0f, 3.21f,
          VoiceAudioData::kShieldBlockMp3Base64, &voice.shieldBlock},
         {"shieldBreak", "何だと！俺の盾が！ぶっ殺してやる！",
          VoiceSpeaker::Enemy, 75, 5.0f, 2.85f,
@@ -1484,8 +1484,9 @@ void AudioManager::LoadVoices()
 {
     voiceHandles_.fill(-1);
     voiceLastPlayedSeconds_.fill(-10.0f);
-    currentVoiceHandle_ = -1;
-    currentVoicePriority_ = -1;
+    voiceChannels_ = {};
+    pendingVoice_ = PendingVoice{};
+    lastEnemyVoiceStartedSeconds_ = -10.0f;
     subtitleText_ = nullptr;
     subtitleRemainingSeconds_ = 0.0f;
     if (tuningConfig_ == nullptr) {
@@ -1532,6 +1533,152 @@ void AudioManager::LoadVoices()
 
 void AudioManager::PlayVoice(VoiceLine line)
 {
+    PlayVoiceInternal(line, 0.0f, 1.0f, 0.0f);
+}
+
+void AudioManager::PlayVoiceAt(VoiceLine line, float sourceX, float sourceZ,
+                               float listenerX, float listenerZ,
+                               float forwardX, float forwardZ)
+{
+    float pan = 0.0f;
+    float volumeScale = 1.0f;
+    float distance = 0.0f;
+    if (tuningConfig_ != nullptr &&
+        tuningConfig_->GetValues().voice.positionalEnabled) {
+        const VoiceTuning& voice = tuningConfig_->GetValues().voice;
+        const float deltaX = sourceX - listenerX;
+        const float deltaZ = sourceZ - listenerZ;
+        distance = std::sqrt(deltaX * deltaX + deltaZ * deltaZ);
+        const float forwardLength =
+            std::sqrt(forwardX * forwardX + forwardZ * forwardZ);
+        if (distance > 0.001f && forwardLength > 0.001f) {
+            const float normalizedForwardX = forwardX / forwardLength;
+            const float normalizedForwardZ = forwardZ / forwardLength;
+            // 右方向は前方を上から見て時計回りに90度回した向き。
+            const float rightX = normalizedForwardZ;
+            const float rightZ = -normalizedForwardX;
+            const float side =
+                (deltaX * rightX + deltaZ * rightZ) / distance;
+            pan = std::clamp(
+                side * std::clamp(voice.panStrength, 0.0f, 2.0f),
+                -1.0f, 1.0f);
+        }
+        const float attenuation =
+            std::clamp(voice.distanceAttenuation, 0.0f, 3.0f);
+        volumeScale = std::clamp(
+            1.0f / (1.0f + distance * 0.08f * attenuation), 0.25f, 1.0f);
+    }
+    PlayVoiceInternal(line, pan, volumeScale, distance);
+}
+
+int AudioManager::ActiveVoiceCount() const
+{
+    int count = 0;
+    for (const VoiceChannel& channel : voiceChannels_) {
+        if (channel.handle != -1 && CheckSoundMem(channel.handle) != 0) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+bool AudioManager::StartVoice(VoiceLine line, float pan, float volumeScale)
+{
+    const VoiceTuning& voice = tuningConfig_->GetValues().voice;
+    const size_t index = static_cast<size_t>(line);
+    const auto definitions = VoiceDefinitions(voice);
+    const VoiceDefinition& definition = definitions[index];
+    const VoiceLineTuning& lineTuning = *definition.tuning;
+    const int handle = voiceHandles_[index];
+    if (handle == -1) {
+        return false;
+    }
+    const int maxSimultaneous =
+        std::clamp(voice.maxSimultaneousVoices, 1, 2);
+    VoiceChannel* freeChannel = nullptr;
+    for (int i = 0; i < maxSimultaneous; ++i) {
+        VoiceChannel& channel = voiceChannels_[static_cast<size_t>(i)];
+        if (channel.handle == -1 || CheckSoundMem(channel.handle) == 0) {
+            freeChannel = &channel;
+            break;
+        }
+    }
+    if (freeChannel == nullptr) {
+        return false;
+    }
+    const float volume = masterVolume_ * seVolume_ *
+                         std::clamp(voice.volume, 0.0f, 2.0f) *
+                         std::clamp(lineTuning.volume, 0.0f, 2.0f) *
+                         std::clamp(volumeScale, 0.0f, 1.0f);
+    ChangeVolumeSoundMem(ToDxLibVolume(volume), handle);
+    // パンは左が-255、右が255。プレイヤーボイスは中央（0）。
+    ChangePanSoundMem(
+        static_cast<int>(std::clamp(pan, -1.0f, 1.0f) * 255.0f), handle);
+    StopSoundMem(handle);
+    PlaySoundMem(handle, DX_PLAYTYPE_BACK, TRUE);
+    freeChannel->handle = handle;
+    freeChannel->priority = definition.priority;
+    freeChannel->isPlayer = definition.speaker == VoiceSpeaker::Player;
+    lastVoiceStartedSeconds_ = elapsedSeconds_;
+    if (definition.speaker != VoiceSpeaker::Player) {
+        lastEnemyVoiceStartedSeconds_ = elapsedSeconds_;
+    }
+    voiceLastPlayedSeconds_[index] = elapsedSeconds_;
+    if (voice.subtitlesEnabled) {
+        subtitleText_ = definition.subtitle;
+        subtitleSpeaker_ = definition.speaker;
+        subtitleRemainingSeconds_ =
+            std::clamp(definition.durationSeconds *
+                           std::clamp(voice.subtitleSecondsScale, 0.2f, 3.0f),
+                       0.3f, 12.0f);
+    } else {
+        subtitleText_ = nullptr;
+        subtitleRemainingSeconds_ = 0.0f;
+    }
+    return true;
+}
+
+void AudioManager::TryPlayPendingVoice()
+{
+    if (!pendingVoice_.isActive || tuningConfig_ == nullptr || isMuted_) {
+        return;
+    }
+    if (elapsedSeconds_ > pendingVoice_.expiresSeconds) {
+        pendingVoice_.isActive = false;
+        return;
+    }
+    const VoiceTuning& voice = tuningConfig_->GetValues().voice;
+    if (!voice.enabled) {
+        pendingVoice_.isActive = false;
+        return;
+    }
+    // プレイヤーボイス再生中は敵ボイスを出さない。
+    for (const VoiceChannel& channel : voiceChannels_) {
+        if (channel.isPlayer && channel.handle != -1 &&
+            CheckSoundMem(channel.handle) != 0) {
+            return;
+        }
+    }
+    if (ActiveVoiceCount() >=
+        std::clamp(voice.maxSimultaneousVoices, 1, 2)) {
+        return;
+    }
+    if (elapsedSeconds_ - lastEnemyVoiceStartedSeconds_ <
+        std::clamp(voice.enemyIntervalSeconds, 0.0f, 10.0f)) {
+        return;
+    }
+    if (elapsedSeconds_ - lastVoiceStartedSeconds_ <
+        std::clamp(voice.minIntervalSeconds, 0.0f, 5.0f)) {
+        return;
+    }
+    const PendingVoice pending = pendingVoice_;
+    pendingVoice_.isActive = false;
+    StartVoice(pending.line, pending.pan, pending.volumeScale);
+}
+
+void AudioManager::PlayVoiceInternal(VoiceLine line, float pan,
+                                     float volumeScale, float distance)
+{
     if (!isInitialized_) {
         if (tuningConfig_ == nullptr) {
             return;
@@ -1553,49 +1700,90 @@ void AudioManager::PlayVoice(VoiceLine line)
     if (!lineTuning.enabled) {
         return;
     }
-    // 頻出する状況は間引く。コイン投げ等で字幕が張り付かないようにする。
+    // 頻出する状況は間引く。後回し中の同じ状況も重ねない。
     if (elapsedSeconds_ - voiceLastPlayedSeconds_[index] <
         definition.cooldownSeconds) {
         return;
     }
-    const bool isCurrentPlaying = currentVoiceHandle_ != -1 &&
-                                  CheckSoundMem(currentVoiceHandle_) != 0;
-    if (isCurrentPlaying && definition.priority <= currentVoicePriority_) {
+    if (pendingVoice_.isActive && pendingVoice_.line == line) {
         return;
     }
-    if (!isCurrentPlaying &&
-        elapsedSeconds_ - lastVoiceStartedSeconds_ <
-            std::clamp(voice.minIntervalSeconds, 0.0f, 5.0f) &&
-        definition.priority < 80) {
+    const bool isPlayer = definition.speaker == VoiceSpeaker::Player;
+    if (isPlayer) {
+        // プレイヤーが最優先。敵ボイスは止めて割り込み、後回し中の
+        // 敵ボイスも保持時間内だけ待たせる。
+        for (VoiceChannel& channel : voiceChannels_) {
+            if (!channel.isPlayer && channel.handle != -1 &&
+                CheckSoundMem(channel.handle) != 0) {
+                StopSoundMem(channel.handle);
+                channel.handle = -1;
+                channel.priority = -1;
+            }
+        }
+        if (ActiveVoiceCount() >=
+            std::clamp(voice.maxSimultaneousVoices, 1, 2)) {
+            // プレイヤー同士は重要度で割り込む。弱いものは捨てる。
+            VoiceChannel* weakest = nullptr;
+            for (VoiceChannel& channel : voiceChannels_) {
+                if (channel.handle != -1 &&
+                    CheckSoundMem(channel.handle) != 0 &&
+                    (weakest == nullptr ||
+                     channel.priority < weakest->priority)) {
+                    weakest = &channel;
+                }
+            }
+            if (weakest == nullptr ||
+                definition.priority <= weakest->priority) {
+                return;
+            }
+            StopSoundMem(weakest->handle);
+            weakest->handle = -1;
+            weakest->priority = -1;
+        }
+        StartVoice(line, 0.0f, 1.0f);
         return;
     }
-    const int handle = voiceHandles_[index];
-    if (handle == -1) {
+    // 敵ボイス。プレイヤー再生中・同時数上限・敵全体の間隔に
+    // 掛かったら捨てずに1件だけ後回しにする。近接・大型・盾持ちの
+    // 攻撃開始が、プレイヤーの掛け声に弾かれて一度も聞こえない
+    // 状態を防ぐため。保持時間を過ぎたら破棄する。
+    bool isPlayerPlaying = false;
+    for (const VoiceChannel& channel : voiceChannels_) {
+        if (channel.isPlayer && channel.handle != -1 &&
+            CheckSoundMem(channel.handle) != 0) {
+            isPlayerPlaying = true;
+        }
+    }
+    const bool canStartNow =
+        !isPlayerPlaying &&
+        ActiveVoiceCount() <
+            std::clamp(voice.maxSimultaneousVoices, 1, 2) &&
+        elapsedSeconds_ - lastEnemyVoiceStartedSeconds_ >=
+            std::clamp(voice.enemyIntervalSeconds, 0.0f, 10.0f) &&
+        elapsedSeconds_ - lastVoiceStartedSeconds_ >=
+            std::clamp(voice.minIntervalSeconds, 0.0f, 5.0f);
+    if (canStartNow) {
+        StartVoice(line, pan, volumeScale);
         return;
     }
-    if (isCurrentPlaying) {
-        StopSoundMem(currentVoiceHandle_);
+    const float pendingSeconds =
+        std::clamp(voice.pendingSeconds, 0.0f, 5.0f);
+    if (pendingSeconds <= 0.0f) {
+        return;
     }
-    const float volume = masterVolume_ * seVolume_ *
-                         std::clamp(voice.volume, 0.0f, 2.0f) *
-                         std::clamp(lineTuning.volume, 0.0f, 2.0f);
-    ChangeVolumeSoundMem(ToDxLibVolume(volume), handle);
-    StopSoundMem(handle);
-    PlaySoundMem(handle, DX_PLAYTYPE_BACK, TRUE);
-    currentVoiceHandle_ = handle;
-    currentVoicePriority_ = definition.priority;
-    lastVoiceStartedSeconds_ = elapsedSeconds_;
-    voiceLastPlayedSeconds_[index] = elapsedSeconds_;
-    if (voice.subtitlesEnabled) {
-        subtitleText_ = definition.subtitle;
-        subtitleSpeaker_ = definition.speaker;
-        subtitleRemainingSeconds_ =
-            std::clamp(definition.durationSeconds *
-                           std::clamp(voice.subtitleSecondsScale, 0.2f, 3.0f),
-                       0.3f, 12.0f);
-    } else {
-        subtitleText_ = nullptr;
-        subtitleRemainingSeconds_ = 0.0f;
+    const bool isBetterPending =
+        !pendingVoice_.isActive ||
+        definition.priority > pendingVoice_.priority ||
+        (definition.priority == pendingVoice_.priority &&
+         distance < pendingVoice_.distance);
+    if (isBetterPending) {
+        pendingVoice_.isActive = true;
+        pendingVoice_.line = line;
+        pendingVoice_.pan = pan;
+        pendingVoice_.volumeScale = volumeScale;
+        pendingVoice_.distance = distance;
+        pendingVoice_.priority = definition.priority;
+        pendingVoice_.expiresSeconds = elapsedSeconds_ + pendingSeconds;
     }
 }
 
@@ -1625,10 +1813,10 @@ void AudioManager::Update(float deltaTime, MusicMode mode, float slowMotionRate)
             std::max(0.0f, subtitleRemainingSeconds_ - clampedDeltaTime);
         if (subtitleRemainingSeconds_ <= 0.0f) {
             subtitleText_ = nullptr;
-            currentVoicePriority_ = -1;
         }
     }
     musicElapsedSeconds_ += clampedDeltaTime;
+    TryPlayPendingVoice();
 
     float titleTarget = 0.0f;
     float battleTarget = 0.0f;
@@ -1843,7 +2031,8 @@ void AudioManager::StopAll()
     }
     subtitleText_ = nullptr;
     subtitleRemainingSeconds_ = 0.0f;
-    currentVoicePriority_ = -1;
+    voiceChannels_ = {};
+    pendingVoice_.isActive = false;
     DebugLog::Write("Audio: 全ての音声を停止 time=%.2fs\n",
                     elapsedSeconds_);
 }
@@ -1874,5 +2063,5 @@ void AudioManager::ReleaseAll()
             handle = -1;
         }
     }
-    currentVoiceHandle_ = -1;
+    voiceChannels_ = {};
 }

@@ -680,10 +680,23 @@ void Player::ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
                                                   : 0.75f,
                             pitch);
         if (becameDown && isBoss) {
-            audioManager_->PlayVoice(VoiceLine::BossDown);
+            const VECTOR forward = camera_ != nullptr
+                                       ? camera_->GetForwardXZ()
+                                       : VGet(0.0f, 0.0f, 1.0f);
+            const VECTOR enemyPosition = enemy.GetPosition();
+            audioManager_->PlayVoiceAt(
+                VoiceLine::BossDown, enemyPosition.x, enemyPosition.z,
+                position_.x, position_.z, forward.x, forward.z);
         } else if (becameDown || becameWeak) {
             if (enemy.GetType() == EnemyType::Shield) {
-                audioManager_->PlayVoice(VoiceLine::ShieldBreak);
+                const VECTOR forward = camera_ != nullptr
+                                           ? camera_->GetForwardXZ()
+                                           : VGet(0.0f, 0.0f, 1.0f);
+                const VECTOR enemyPosition = enemy.GetPosition();
+                audioManager_->PlayVoiceAt(
+                    VoiceLine::ShieldBreak, enemyPosition.x,
+                    enemyPosition.z, position_.x, position_.z, forward.x,
+                    forward.z);
             }
             audioManager_->PlayVoice(VoiceLine::EnemyDown);
         }
@@ -1946,7 +1959,16 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
             if (audioManager_ != nullptr) {
                 // 金属へ弾かれる音と被弾音を重ね、自傷跳弾と分かるようにする。
                 audioManager_->Play(SoundEffect::EnemyHit);
-                audioManager_->PlayVoice(VoiceLine::ShieldBlock);
+                {
+                    const VECTOR forward = camera_ != nullptr
+                                               ? camera_->GetForwardXZ()
+                                               : VGet(0.0f, 0.0f, 1.0f);
+                    const VECTOR enemyPosition = hitEnemy->GetPosition();
+                    audioManager_->PlayVoiceAt(
+                        VoiceLine::ShieldBlock, enemyPosition.x,
+                        enemyPosition.z, position_.x, position_.z,
+                        forward.x, forward.z);
+                }
             }
             TakeDamage(gunTuning.damage * 0.5f);
             if (camera_ != nullptr) {

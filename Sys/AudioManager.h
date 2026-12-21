@@ -133,6 +133,14 @@ public:
     ///          頻出する状況は状況ごとの間隔で間引く。
     void PlayVoice(VoiceLine line);
 
+    /// @brief 敵ボイスを発生位置つきで再生する。
+    /// @details 聞き手の向きから左右パンと距離減衰を付け、敵の方向が
+    ///          分かるようにする。プレイヤーボイスが最優先で、敵ボイスは
+    ///          再生中なら後回しにされ、保持時間を過ぎたら破棄される。
+    void PlayVoiceAt(VoiceLine line, float sourceX, float sourceZ,
+                     float listenerX, float listenerZ, float forwardX,
+                     float forwardZ);
+
     /// @brief 表示中の字幕。無ければnullptr。
     const char* GetSubtitleText() const;
     /// @brief 表示中の字幕の話者。
@@ -178,6 +186,11 @@ private:
     void LoadMusic();
     void LoadEffects();
     void LoadVoices();
+    void PlayVoiceInternal(VoiceLine line, float pan, float volumeScale,
+                           float distance);
+    bool StartVoice(VoiceLine line, float pan, float volumeScale);
+    void TryPlayPendingVoice();
+    int ActiveVoiceCount() const;
     void ApplyMusicVolumes();
     void ReleaseAll();
 
@@ -206,9 +219,26 @@ private:
         voiceHandles_{};
     std::array<float, static_cast<std::size_t>(VoiceLine::Count)>
         voiceLastPlayedSeconds_{};
-    int currentVoiceHandle_ = -1;
-    int currentVoicePriority_ = -1;
+    /// @brief 同時再生を制限するためのボイス枠。
+    struct VoiceChannel {
+        int handle = -1;
+        int priority = -1;
+        bool isPlayer = false;
+    };
+    std::array<VoiceChannel, 2> voiceChannels_{};
+    /// @brief 後回し中のボイス。1件だけ保持し、重要・近いものを優先する。
+    struct PendingVoice {
+        bool isActive = false;
+        VoiceLine line = VoiceLine::CoinThrow;
+        float pan = 0.0f;
+        float volumeScale = 1.0f;
+        float distance = 0.0f;
+        int priority = -1;
+        float expiresSeconds = 0.0f;
+    };
+    PendingVoice pendingVoice_;
     float lastVoiceStartedSeconds_ = -10.0f;
+    float lastEnemyVoiceStartedSeconds_ = -10.0f;
     const char* subtitleText_ = nullptr;
     VoiceSpeaker subtitleSpeaker_ = VoiceSpeaker::Player;
     float subtitleRemainingSeconds_ = 0.0f;

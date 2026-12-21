@@ -1,7 +1,7 @@
 @echo off
-rem THROALL`IN 外部エディタを起動する。Python標準ライブラリだけで動く。
-rem 起動に失敗したときは理由を表示して止まる。窓が出ないまま
-rem 終わることがないよう、エラー出力をログへ残す。
+rem Launch the THROALL'IN external editor (Python standard library only).
+rem On failure, keep the reason in a log and show it instead of
+rem exiting with no window.
 setlocal
 cd /d "%~dp0"
 set "LOG=%~dp0editor_error.log"
@@ -15,12 +15,12 @@ if %errorlevel%==0 (
     pyw -3 "%~dp0tuner.py" 2>>"%LOG%"
     goto :check
 )
-echo Pythonが見つかりません。Python 3をインストールしてください。
+echo Python was not found. Please install Python 3.
 pause
 goto :end
 :check
 if %errorlevel% neq 0 (
-    echo エディタの起動に失敗しました。詳細は editor_error.log を確認してください。
+    echo Failed to start the editor. See editor_error.log for details.
     type "%LOG%"
     pause
 )
