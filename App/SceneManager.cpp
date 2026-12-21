@@ -2728,19 +2728,34 @@ void SceneManager::DrawWipeoutTextLayer() const
     const int desaturateAlpha = std::clamp(
         static_cast<int>(125.0f * desaturateRate * std::min(strength, 1.4f)),
         0, 200);
-    if (desaturateAlpha > 0) {
-        SetDrawBlendMode(DX_BLENDMODE_ALPHA, desaturateAlpha);
-        DrawBox(0, 0, width, height, GetColor(64, 82, 80), TRUE);
-        SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
-    }
     const float mustardRate = WipeoutSmooth(0.22f, 0.55f, progress) *
                               (1.0f - WipeoutSmooth(0.80f, 1.0f, progress));
     const int mustardAlpha = std::clamp(
         static_cast<int>(78.0f * mustardRate * std::min(strength, 1.4f)), 0,
         160);
-    if (mustardAlpha > 0) {
-        SetDrawBlendMode(DX_BLENDMODE_ALPHA, mustardAlpha);
-        DrawBox(0, 0, width, height, GetColor(196, 142, 28), TRUE);
+    // 脱色とマスタード色調は全画面を2回塗っていたため、色と
+    // 不透明度を合成して1回で描く。見た目はほぼ同じで、
+    // 全画面の描画量が半分になる。
+    if (desaturateAlpha > 0 || mustardAlpha > 0) {
+        const float alpha1 = desaturateAlpha / 255.0f;
+        const float alpha2 = mustardAlpha / 255.0f;
+        const float combinedAlpha = 1.0f - (1.0f - alpha1) * (1.0f - alpha2);
+        const float weight1 = combinedAlpha > 0.001f
+                                  ? alpha1 * (1.0f - alpha2) / combinedAlpha
+                                  : 0.0f;
+        const float weight2 = combinedAlpha > 0.001f
+                                  ? alpha2 / combinedAlpha
+                                  : 0.0f;
+        const int red = std::clamp(
+            static_cast<int>(64.0f * weight1 + 196.0f * weight2), 0, 255);
+        const int green = std::clamp(
+            static_cast<int>(82.0f * weight1 + 142.0f * weight2), 0, 255);
+        const int blue = std::clamp(
+            static_cast<int>(80.0f * weight1 + 28.0f * weight2), 0, 255);
+        SetDrawBlendMode(
+            DX_BLENDMODE_ALPHA,
+            std::clamp(static_cast<int>(combinedAlpha * 255.0f), 0, 255));
+        DrawBox(0, 0, width, height, GetColor(red, green, blue), TRUE);
         SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
     }
 
@@ -2772,8 +2787,10 @@ void SceneManager::DrawWipeoutTextLayer() const
         const int scanAlpha =
             std::clamp(static_cast<int>(30.0f * glitchRate), 0, 60);
         SetDrawBlendMode(DX_BLENDMODE_ALPHA, scanAlpha);
-        for (int y = 0; y < height; y += 4) {
-            DrawBox(0, y, width, y + 1, GetColor(0, 0, 0), TRUE);
+        // 走査線は間隔と太さを倍にして描画回数を半分にする。
+        // 覆う割合は同じため見た目はほぼ変わらない。
+        for (int y = 0; y < height; y += 8) {
+            DrawBox(0, y, width, y + 2, GetColor(0, 0, 0), TRUE);
         }
         SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
     }
@@ -2857,7 +2874,9 @@ void SceneManager::DrawWipeoutTextLayer() const
                                                        : 0;
                 const TuningColor& outline =
                     tuningConfig_.GetValues().shader.wipeoutOutlineColor;
-                UiDraw::DrawText(
+                // 影付き描画だと1文字で影と本体の2回描くため、
+                // 巨大文字の重ね描きでは影なしを使う。
+                UiDraw::DrawTextPlain(
                     letterX + offsetX, textY + offsetY, letter,
                     GetColor(outline.red, outline.green, outline.blue),
                     UiDraw::FontRole::Hero, fontScale, outlineAlpha);
@@ -2895,7 +2914,7 @@ void SceneManager::DrawWipeoutTextLayer() const
                     static_cast<int>(static_cast<float>(baseAlpha) *
                                      letterFill),
                     0, 255);
-                UiDraw::DrawText(letterX, textY, letter, color,
+                UiDraw::DrawTextPlain(letterX, textY, letter, color,
                                  UiDraw::FontRole::Hero, fontScale,
                                  letterAlpha);
             }

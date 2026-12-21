@@ -1609,21 +1609,28 @@ void Enemy::Draw(bool isMonochrome) const
         ModelPitchOffsetDegrees() * DX_PI_F / 180.0f;
     const float modelRoll =
         ModelRollOffsetDegrees() * DX_PI_F / 180.0f;
-    const float rimStrength = std::clamp(
-        tuningConfig_->GetValues().lights.modelRimLightStrength, 0.0f,
-        1.5f);
+    // WIPEOUT中は拡大した像の加算描画を省く。モノクロの階調で
+    // 十分読めるため、モデル描画を1回分減らして軽くする。
+    const float rimStrength =
+        isMonochrome
+            ? 0.0f
+            : std::clamp(
+                  tuningConfig_->GetValues().lights.modelRimLightStrength,
+                  0.0f, 1.5f);
     const float modelBrightness = std::clamp(
         typeTuning.modelBrightness, 0.05f, 2.0f);
-    // 障害物に隠れている割合。半分以上隠れたときだけ、壁越しに
-    // シルエットを出して位置が分かるようにする。WIPEOUT中と
-    // 死亡時は出さない。
+    // 障害物に隠れている割合。3分の1ほど隠れたら、壁越しに
+    // シルエットを出して位置が分かるようにする。半分以上を
+    // 条件にすると、柱や台の向こうで上半身が見えている敵に
+    // 出なかった。WIPEOUT中と死亡時は出さない。
     const auto& uiTuning = tuningConfig_->GetValues().ui;
     const float occludedRate =
         (!isMonochrome && !isDead_ && uiTuning.showOccludedOutline &&
          uiTuning.occludedOutlineStrength > 0.01f)
             ? Arena::OccludedRateFromCamera(GetCameraPosition(),
                                             position_,
-                                            stats.capsuleHeight)
+                                            stats.capsuleHeight,
+                                            stats.capsuleRadius)
             : 0.0f;
     const auto drawWithRim = [this, rimStrength, modelScale, modelYaw,
                               modelPitch, modelRoll, modelBrightness,
@@ -1659,23 +1666,29 @@ void Enemy::Draw(bool isMonochrome) const
             SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
         }
         MV1DrawModel(handle);
-        if (occludedRate >= 0.5f) {
+        if (occludedRate >= 0.34f) {
             // 隠れ表示。少し拡大した像を深度テストなしで加算し、
             // 障害物の向こうでも色のシルエットとして読めるようにする。
             // 深度は書かず、ブレンド・明るさ・深度設定は全て戻す。
             const TuningColor& outlineColor = uiTuning.occludedEnemyColor;
             setModelMatrix(modelScale * 1.035f);
+            // シルエットは発光として描く。ライティングと影を受ける
+            // 状態のままだと、暗い側のモデルでは加算してもほぼ
+            // 見えなかった（盾のもやと同じ理由）。描き終わったら
+            // 受け側へ戻す。
             SetDrawBright(outlineColor.red, outlineColor.green,
                           outlineColor.blue);
             SetDrawBlendMode(
                 DX_BLENDMODE_ADD,
                 static_cast<int>(std::clamp(
-                    uiTuning.occludedOutlineStrength * occludedRate *
-                        110.0f,
+                    uiTuning.occludedOutlineStrength *
+                        (0.45f + 0.55f * occludedRate) * 150.0f,
                     0.0f, 255.0f)));
             SetUseZBuffer3D(FALSE);
             SetWriteZBuffer3D(FALSE);
+            SceneLighting::SetReceiverEnabled(false);
             MV1DrawModel(handle);
+            SceneLighting::SetReceiverEnabled(true);
             SetWriteZBuffer3D(TRUE);
             SetUseZBuffer3D(TRUE);
             SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
@@ -2115,6 +2128,11 @@ void Enemy::PreloadAllTypes(AssetManager& assetManager,
         Enemy preload(assetManager, VGet(0.0f, -100.0f, 0.0f), type,
                       tuningConfig);
         preload.EnsureModelBounds();
+        // WIPEOUTのモノクロ複製もここで済ませ、演出開始の瞬間に
+        // 大きなテクスチャをまとめて複製して固まらないようにする。
+        SceneLighting::PrewarmMonochromeTextures(preload.modelHandle_);
+        SceneLighting::PrewarmMonochromeTextures(
+            preload.directAnimationModelHandle_);
         // 全スロットを一度付けて、アタッチ側の初回処理も済ませる。
         const EnemyAnimation animations[] = {
             EnemyAnimation::Idle, EnemyAnimation::Move,

@@ -9,6 +9,7 @@
 #include "../Sys/AssetManager.h"
 #include "../Sys/DebugLog.h"
 #include "../Sys/TuningConfig.h"
+#include "SceneLighting.h"
 
 namespace {
 
@@ -179,6 +180,11 @@ void Player::LoadModelAndAnimations(AssetManager& assetManager)
             }
         }
     }
+
+    // WIPEOUTのモノクロ複製を読み込み時に済ませ、演出開始で
+    // 固まらないようにする。
+    SceneLighting::PrewarmMonochromeTextures(baseModelHandle_);
+    SceneLighting::PrewarmMonochromeTextures(gunModelHandle_);
 
     constexpr PlayerAnimation kAnimations[] = {
         PlayerAnimation::Idle, PlayerAnimation::Move, PlayerAnimation::Jump,
