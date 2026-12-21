@@ -1526,6 +1526,7 @@ void Player::FinishCoinReload(bool isSuccess)
     coinReloadResultSuccess_ = isSuccess;
     coinReloadResultTimer_ = 0.9f;
     if (isSuccess) {
+        ++coinReloadSuccessCount_;
         availableCoinCount_ = GetMaxCoinCount();
     } else {
         const int recovery = std::clamp(
