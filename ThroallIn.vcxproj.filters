@@ -18,6 +18,9 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="App\BootLogo.cpp">
+      <Filter>App</Filter>
+    </ClCompile>
     <ClCompile Include="App\GameApplication.cpp">
       <Filter>App</Filter>
     </ClCompile>
@@ -107,6 +110,9 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="App\BootLogo.h">
+      <Filter>App</Filter>
+    </ClInclude>
     <ClInclude Include="App\GameApplication.h">
       <Filter>App</Filter>
     </ClInclude>

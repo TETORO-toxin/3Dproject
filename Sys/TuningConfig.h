@@ -762,6 +762,13 @@ struct TitleTuning {
     float logoOpacity = 1.0f;
     float introSeconds = 2.2f;
     bool introSkippable = true;
+    /// @brief 起動直後のロゴアニメーションを表示するか。
+    /// @details 表示中は裏で初期化を段階的に進める。無効時は従来どおり
+    ///          初期化を終えてからタイトル導入アニメーションを流す。
+    bool bootLogoEnabled = true;
+    /// @brief 起動ロゴアニメーションの長さ（秒）。ロードが長引く場合は
+    ///        終わった後もロゴを表示したまま待つ。
+    float bootLogoSeconds = 2.0f;
     float cameraOrbitSpeed = 0.055f; ///< 周回速度（rad/秒）。
     float cameraDistanceScale = 1.0f;
     float cameraHeightScale = 1.0f;

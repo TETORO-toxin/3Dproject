@@ -41,6 +41,33 @@ public:
     void Initialize(bool isTuningPreview = false,
                     bool isAnimationPreview = false);
 
+    /// @brief 初期化の最初の段階（設定・音声）だけを行う。
+    /// @details 起動ロゴ表示中に残りをStepInitializeで進めるための入口。
+    ///          設定と音声を先に用意し、ロゴの長さと音を決められるようにする。
+    void BeginInitialize(bool isTuningPreview = false,
+                         bool isAnimationPreview = false);
+
+    /// @brief 初期化を1段階進める。
+    /// @return 全段階が終わったらtrue。
+    bool StepInitialize();
+
+    /// @brief 初期化が全て終わったか。
+    bool IsInitializeComplete() const { return initializeStep_ < 0; }
+
+    /// @brief 初期化の進み具合（0.0〜1.0）。起動ロゴの進捗表示に使う。
+    float InitializeProgress() const;
+
+    /// @brief 起動ロゴを表示したことを伝える。
+    /// @details 表示した場合はタイトル側の導入アニメーションを省略し、
+    ///          二重に流れないようにする。
+    void SetBootLogoPlayed(bool played) { bootLogoPlayed_ = played; }
+
+    /// @brief 読み込み済みの設定。起動ロゴの表示判定に使う。
+    const TuningConfig& GetTuningConfig() const { return tuningConfig_; }
+
+    /// @brief 音声管理。起動ロゴの効果音に使う。
+    AudioManager& GetAudioManager() { return audioManager_; }
+
     /// @brief 1フレーム分の更新と描画を行う。
     void Update();
 
@@ -169,6 +196,9 @@ private:
     Enemy* lockOnTarget_ = nullptr; ///< 借用。敵の削除時に必ず解除する。
     long long previousTimeMicroseconds_ = 0; ///< 前フレームの時刻（マイクロ秒）。
     bool isInitialized_ = false;
+    int initializeStep_ = -1; ///< 段階初期化の次に進める位置。負は完了。
+    int initializeNavRow_ = 0; ///< NavMesh構築の次に処理する行。
+    bool bootLogoPlayed_ = false; ///< 起動ロゴを表示したか。
     bool isTuningPreview_ = false;
     bool isAnimationPreview_ = false;
     /// @brief アニメーションプレビューの操作対象。-1はプレイヤー、

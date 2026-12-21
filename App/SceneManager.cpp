@@ -256,66 +256,147 @@ int SceneManager::TotalEnemyCount() const
 
 void SceneManager::Initialize(bool isTuningPreview, bool isAnimationPreview)
 {
+    BeginInitialize(isTuningPreview, isAnimationPreview);
+    while (!StepInitialize()) {
+    }
+}
+
+void SceneManager::BeginInitialize(bool isTuningPreview,
+                                   bool isAnimationPreview)
+{
     if (isInitialized_) {
         return;
     }
     isInitialized_ = true;
     isTuningPreview_ = isTuningPreview;
     isAnimationPreview_ = isAnimationPreview;
+    initializeStep_ = 0;
+    initializeNavRow_ = 0;
 
     SetUseLighting(FALSE);
 
+    // 設定と音声だけ先に用意する。起動ロゴの長さ・表示可否と効果音は
+    // ここで決まるため、残りの重い初期化より前に済ませる。
     tuningConfig_.Load();
     LoadHighScores();
     Arena::SetTuningConfig(&tuningConfig_);
     UiDraw::SetTuningConfig(&tuningConfig_);
     audioManager_.Initialize(tuningConfig_);
-    effectManager_.Initialize(tuningConfig_);
-    shaderManager_.Initialize(tuningConfig_);
-    camera_ = std::make_unique<CameraRig>();
-    camera_->SetTuningConfig(&tuningConfig_);
-    player_ = std::make_unique<Player>(assetManager_, tuningConfig_);
-    player_->SetCamera(camera_.get());
-    player_->SetAudioManager(&audioManager_);
-    player_->SetEffectManager(&effectManager_);
+    // オプションの音量は通常Updateで反映されるが、起動ロゴの音にも
+    // 同じ音量で鳴るよう、ここで一度合わせておく。
+    const OptionsTuning& options = tuningConfig_.GetValues().options;
+    audioManager_.SetVolumes(options.masterVolume, options.bgmVolume,
+                             options.seVolume);
+}
 
-    navMesh_.Initialize(100, 100, 1.0f, VGet(-50.0f, 0.0f, -50.0f));
-    // 固定レイアウトの高さと構造物をNavMeshへ写す。高さ差の大きいセル間は
-    // 崖として通れないため、敵はスロープ経由で高台へ上がる。
-    for (int cellZ = 0; cellZ < 100; ++cellZ) {
-        for (int cellX = 0; cellX < 100; ++cellX) {
-            const VECTOR cellCenter = navMesh_.CellToWorld(cellX, cellZ);
-            navMesh_.SetGroundHeight(
-                cellX, cellZ,
-                Arena::GroundHeight(cellCenter.x, cellCenter.z));
-            if (std::abs(cellCenter.x) > Arena::kHalfSize - 0.5f ||
-                std::abs(cellCenter.z) > Arena::kHalfSize - 0.5f ||
-                Arena::IsPositionBlocked(cellCenter.x, cellCenter.z, 0.45f)) {
-                navMesh_.SetBlocked(cellX, cellZ, true);
+float SceneManager::InitializeProgress() const
+{
+    if (initializeStep_ < 0) {
+        return 1.0f;
+    }
+    // NavMesh構築（段階2）は行数で細かく進むため、その分を足す。
+    constexpr float kStepCount = 6.0f;
+    float progress = static_cast<float>(initializeStep_) / kStepCount;
+    if (initializeStep_ == 2) {
+        progress += static_cast<float>(initializeNavRow_) / 100.0f /
+                    kStepCount;
+    }
+    return progress < 0.0f ? 0.0f : (progress > 1.0f ? 1.0f : progress);
+}
+
+bool SceneManager::StepInitialize()
+{
+    if (initializeStep_ < 0) {
+        return true;
+    }
+    switch (initializeStep_) {
+    case 0:
+        effectManager_.Initialize(tuningConfig_);
+        shaderManager_.Initialize(tuningConfig_);
+        break;
+    case 1:
+        camera_ = std::make_unique<CameraRig>();
+        camera_->SetTuningConfig(&tuningConfig_);
+        player_ = std::make_unique<Player>(assetManager_, tuningConfig_);
+        player_->SetCamera(camera_.get());
+        player_->SetAudioManager(&audioManager_);
+        player_->SetEffectManager(&effectManager_);
+        break;
+    case 2: {
+        // NavMesh構築は行単位に分ける。1回で全行を処理すると
+        // 起動ロゴの描画が止まって見えるため。
+        if (initializeNavRow_ == 0) {
+            navMesh_.Initialize(100, 100, 1.0f, VGet(-50.0f, 0.0f, -50.0f));
+        }
+        const int endRow = initializeNavRow_ + 20;
+        for (int cellZ = initializeNavRow_; cellZ < endRow && cellZ < 100;
+             ++cellZ) {
+            for (int cellX = 0; cellX < 100; ++cellX) {
+                const VECTOR cellCenter = navMesh_.CellToWorld(cellX, cellZ);
+                navMesh_.SetGroundHeight(
+                    cellX, cellZ,
+                    Arena::GroundHeight(cellCenter.x, cellCenter.z));
+                if (std::abs(cellCenter.x) > Arena::kHalfSize - 0.5f ||
+                    std::abs(cellCenter.z) > Arena::kHalfSize - 0.5f ||
+                    Arena::IsPositionBlocked(cellCenter.x, cellCenter.z,
+                                             0.45f)) {
+                    navMesh_.SetBlocked(cellX, cellZ, true);
+                }
             }
         }
+        initializeNavRow_ = endRow;
+        if (initializeNavRow_ < 100) {
+            return false;
+        }
+        // 崖とスロープ側面の際は、敵の半径分だけ経路を内側へ寄せる。
+        navMesh_.ErodeCliffEdges();
+        break;
     }
-    // 崖とスロープ側面の際は、敵の半径分だけ経路を内側へ寄せる。
-    navMesh_.ErodeCliffEdges();
-
-    titleScene_ = std::make_unique<TitleScene>();
-    titleScene_->SetTuningConfig(&tuningConfig_);
-    titleScene_->SetAudioManager(&audioManager_);
-    titleScene_->Initialize();
-    titleScene_->SetHighScores(normalHighScore_, rushHighScore_);
-    titleScene_->SetCoinUnlockLevel(coinUnlockLevel_);
-
-    previousTimeMicroseconds_ = GetNowHiPerformanceCount();
-    if (isAnimationPreview_) {
-        ResetAnimationPreview();
-    } else if (isTuningPreview_) {
-        ResetPreview();
-    } else {
-        ResetBattle();
-        // タイトル背景に戦闘の敵は出さない。開始時にロード中の
-        // ResetBattleで改めて湧かせるため、ここで消しておく。
-        ClearBattleObjects();
+    case 3:
+        titleScene_ = std::make_unique<TitleScene>();
+        titleScene_->SetTuningConfig(&tuningConfig_);
+        titleScene_->SetAudioManager(&audioManager_);
+        titleScene_->Initialize();
+        titleScene_->SetHighScores(normalHighScore_, rushHighScore_);
+        titleScene_->SetCoinUnlockLevel(coinUnlockLevel_);
+        if (bootLogoPlayed_) {
+            // 起動ロゴを流した場合は、タイトル側の導入アニメーションを
+            // 省略してメニューから始める（二重に流さない）。
+            titleScene_->Reset(false);
+        }
+        break;
+    case 4:
+        // 敵全種類の事前読み込みは重いため、単独の段階にする。
+        // ResetBattle側でも同じ旗を見るため、二重には走らない。
+        if (!isTuningPreview_ && !isAnimationPreview_ &&
+            !isEnemyPreloaded_) {
+            Enemy::PreloadAllTypes(assetManager_, tuningConfig_);
+            isEnemyPreloaded_ = true;
+        }
+        break;
+    case 5:
+        previousTimeMicroseconds_ = GetNowHiPerformanceCount();
+        if (isAnimationPreview_) {
+            ResetAnimationPreview();
+        } else if (isTuningPreview_) {
+            ResetPreview();
+        } else {
+            ResetBattle();
+            // タイトル背景に戦闘の敵は出さない。開始時にロード中の
+            // ResetBattleで改めて湧かせるため、ここで消しておく。
+            ClearBattleObjects();
+        }
+        break;
+    default:
+        initializeStep_ = -1;
+        return true;
     }
+    ++initializeStep_;
+    if (initializeStep_ >= 6) {
+        initializeStep_ = -1;
+        return true;
+    }
+    return false;
 }
 
 

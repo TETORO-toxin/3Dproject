@@ -19,6 +19,7 @@
     </ProjectConfiguration>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="App\BootLogo.cpp" />
     <ClCompile Include="App\GameApplication.cpp" />
     <ClCompile Include="App\ModelPreviewRenderer.cpp" />
     <ClCompile Include="App\SceneManager.cpp" />
@@ -50,6 +51,7 @@
     <ClCompile Include="Sys\TuningConfig.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="App\BootLogo.h" />
     <ClInclude Include="App\GameApplication.h" />
     <ClInclude Include="App\ModelPreviewRenderer.h" />
     <ClInclude Include="App\SceneManager.h" />

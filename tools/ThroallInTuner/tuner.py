@@ -600,6 +600,7 @@ def default_config():
             "logoOffsetX": 0.0, "logoOffsetY": 0.0,
             "logoScale": 1.0, "logoOpacity": 1.0,
             "introSeconds": 2.2, "introSkippable": True,
+            "bootLogoEnabled": True, "bootLogoSeconds": 2.0,
             "cameraOrbitSpeed": 0.055,
             "cameraDistanceScale": 1.0, "cameraHeightScale": 1.0,
             "particleCount": 160,
@@ -3983,9 +3984,17 @@ class TunerApp:
         self._number_row(logo, "大きさ", ("title", "logoScale"), 0.1, 4, 0.05)
         self._number_row(logo, "透明度", ("title", "logoOpacity"), 0, 1, 0.05)
         intro = self._section(parent, "起動アニメーション／カメラ／粒子")
-        self._number_row(intro, "起動アニメーション時間（秒）",
+        self._checkbox_row(intro, "起動ロゴアニメーションを表示",
+                           ("title", "bootLogoEnabled"))
+        self._number_row(intro, "起動ロゴの長さ（秒）",
+                         ("title", "bootLogoSeconds"), 0.5, 6, 0.1)
+        self._note(intro, "起動直後にコインの光がロゴをなぞる演出を"
+                          "流し、その裏でロードを進めます。表示した場合は"
+                          "タイトル側の導入アニメーションは省略されます。"
+                          "変更は次回起動から反映されます。")
+        self._number_row(intro, "タイトル導入アニメーション時間（秒）",
                          ("title", "introSeconds"), 0.1, 30, 0.1)
-        self._checkbox_row(intro, "起動アニメーションをスキップできる",
+        self._checkbox_row(intro, "タイトル導入アニメーションをスキップできる",
                            ("title", "introSkippable"))
         self._number_row(intro, "カメラ周回速度（rad/秒）",
                          ("title", "cameraOrbitSpeed"), -2, 2, 0.005)
