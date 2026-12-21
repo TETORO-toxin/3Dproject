@@ -229,7 +229,7 @@ public:
     float GetYaw() const { return yaw_; }
     /// @brief 被弾カプセルの半径。モデル実寸から自動決定する。
     float GetCapsuleRadius() const;
-    /// @brief 移動・押し出しに使う半径。ボスだけ上限付き。
+    /// @brief 移動・押し出し・分離に使う半径。被弾カプセルとは別。
     float GetMoveRadius() const;
     /// @brief 被弾カプセルの全高。モデル実寸から自動決定する。
     float GetHeight() const;
@@ -408,6 +408,8 @@ private:
     std::vector<VECTOR> path_;
     size_t currentPathIndex_ = 0;
     float pathRecalculationTimer_ = 0.0f;
+    VECTOR lastPathGoal_{};      ///< 前回経路探索した目標位置。
+    bool hasLastPathGoal_ = false;
     VECTOR lastPosition_{};      ///< 詰まり検出用の前回位置。
     float stuckCheckTimer_ = 0.0f;
     float detourTimer_ = 0.0f;   ///< 経路が無い／詰まったときの回り込み時間。
@@ -440,6 +442,7 @@ private:
     bool isAttackStartPending_ = false;
     bool isDownRecoverPending_ = false;
     float strafeDirection_ = 1.0f;
+    float strafeFlipTimer_ = 0.0f; ///< 横移動の反転を繰り返さないための間隔。
 
     float hitFlashTimer_ = 0.0f;
     float hitReactionTimer_ = 0.0f; ///< 被弾リアクションの残り時間。
