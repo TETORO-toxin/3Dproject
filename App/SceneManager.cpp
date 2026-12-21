@@ -329,7 +329,8 @@ VECTOR FindWalkableSpawnPosition(
     const VECTOR& desired, float margin, float referenceGroundHeight,
     const std::vector<VECTOR>* avoidPositions = nullptr,
     const VECTOR* viewOrigin = nullptr,
-    const VECTOR* viewForward = nullptr)
+    const VECTOR* viewForward = nullptr,
+    bool checkCollisionPushOut = false)
 {
     const float limit = Arena::kHalfSize - 2.0f;
     const auto evaluate = [&](float x, float z, float& score) {
@@ -337,6 +338,20 @@ VECTOR FindWalkableSpawnPosition(
         z = std::clamp(z, -limit, limit);
         if (Arena::IsPositionBlocked(x, z, margin)) {
             return false;
+        }
+        if (checkCollisionPushOut) {
+            // 障害物判定だけでは台・スロープ側面・壁との重なりを
+            // 見られない。実際に押し出し判定へ通し、動かされる
+            // 候補は初期位置で引っ掛かるため外す（ボス用）。
+            VECTOR candidate =
+                VGet(x, Arena::GroundHeight(x, z), z);
+            VECTOR resolved = candidate;
+            Arena::ResolveCollision(resolved, margin);
+            const float pushX = resolved.x - candidate.x;
+            const float pushZ = resolved.z - candidate.z;
+            if (pushX * pushX + pushZ * pushZ > 0.05f * 0.05f) {
+                return false;
+            }
         }
         if (viewOrigin != nullptr && viewForward != nullptr) {
             // 建築物の裏側へ回り込まないよう、視点の前方に残す。
@@ -525,7 +540,8 @@ void SceneManager::SpawnWave(int wave, bool playStartSound)
         }
         const VECTOR spawnPosition = FindWalkableSpawnPosition(
             desired, SpawnMarginForType(composition[i]), desired.y,
-            &spawnedPositions);
+            &spawnedPositions, nullptr, nullptr,
+            composition[i] == EnemyType::Boss);
         auto enemy = std::make_unique<Enemy>(assetManager_, spawnPosition,
                                              composition[i], tuningConfig_);
         enemy->SetNavMesh(&navMesh_);
@@ -1639,7 +1655,8 @@ void SceneManager::SpawnTutorialEnemy(int enemyTypeIndex, float lateralOffset,
     }
     const VECTOR spawnPosition = FindWalkableSpawnPosition(
         desiredPosition, SpawnMarginForType(type), playerPosition.y,
-        &existingPositions, &playerPosition, &forward);
+        &existingPositions, &playerPosition, &forward,
+        type == EnemyType::Boss);
     auto enemy = std::make_unique<Enemy>(assetManager_, spawnPosition, type,
                                          tuningConfig_);
     enemy->SetNavMesh(&navMesh_);

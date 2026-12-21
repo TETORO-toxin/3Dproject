@@ -57,6 +57,11 @@ struct Stats {
     float weakGainScale;
     float capsuleRadius;
     float capsuleHeight;
+    /// @brief 移動・押し出しに使う半径。被弾カプセルとは分ける。
+    /// @details ボスは翼などを含む実寸カプセルが太くなり、そのまま
+    ///          移動判定に使うと初期位置や入口で引っ掛かるため、
+    ///          移動側だけ上限を設ける。見た目と被弾判定は変えない。
+    float moveRadius = 0.45f;
 };
 
 } // namespace EnemyDetail
@@ -224,6 +229,8 @@ public:
     float GetYaw() const { return yaw_; }
     /// @brief 被弾カプセルの半径。モデル実寸から自動決定する。
     float GetCapsuleRadius() const;
+    /// @brief 移動・押し出しに使う半径。ボスだけ上限付き。
+    float GetMoveRadius() const;
     /// @brief 被弾カプセルの全高。モデル実寸から自動決定する。
     float GetHeight() const;
     /// @brief 足元からモデル頭頂までの高さ。頭上表示の基準に使う。
@@ -337,6 +344,10 @@ private:
     ///          見えるため、種類別の補正値を死亡アニメーションの進行に
     ///          合わせて滑らかに効かせる。生存中は0。
     float DeathGroundOffsetY() const;
+    /// @brief ダウン中に描画位置へ足す接地補正（メートル）。
+    /// @details 死亡時と同じく種類別の補正値を、ダウンの入りと
+    ///          終わりに滑らかに効かせる。ダウン中以外は0。
+    float DownGroundOffsetY() const;
     /// @brief 攻撃の軌跡1点分。内側（手元）と外側（先端）の組。
     struct AttackTrailSample {
         VECTOR inner{}; ///< 手元側の位置。

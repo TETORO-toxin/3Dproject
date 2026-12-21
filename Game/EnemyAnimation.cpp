@@ -199,6 +199,27 @@ float Enemy::DeathGroundOffsetY() const
     return offset * eased;
 }
 
+float Enemy::DownGroundOffsetY() const
+{
+    if (isDead_ || downTimer_ <= 0.0f) {
+        return 0.0f;
+    }
+    const float offset = std::clamp(TypeTuning().downGroundOffset,
+                                    -2.0f, 2.0f);
+    if (offset == 0.0f) {
+        return 0.0f;
+    }
+    // ダウンの入り（倒れる間）と終わり（起き上がる間）に滑らかに
+    // 効かせ、状態が切り替わった瞬間に跳ねないようにする。
+    const float elapsed = downDuration_ > downTimer_
+                              ? downDuration_ - downTimer_
+                              : 0.0f;
+    const float rate = std::clamp(
+        std::min(elapsed / 0.5f, downTimer_ / 0.5f), 0.0f, 1.0f);
+    const float eased = rate * rate * (3.0f - 2.0f * rate);
+    return offset * eased;
+}
+
 float Enemy::AnimationScaleCorrection() const
 {
     if (attachedAnimationIndex_ == -1) {
@@ -831,6 +852,7 @@ void Enemy::UpdateAnimation(float deltaTime)
         drawPosition.y += typeTuning.offset.y;
         // 描画側と同じ接地補正を入れ、揺れものだけ浮かないようにする。
         drawPosition.y += DeathGroundOffsetY();
+        drawPosition.y += DownGroundOffsetY();
         drawPosition = VAdd(drawPosition, VScale(forward, typeTuning.offset.z));
         springBones_.Update(modelHandle_, springBones, deltaTime,
                             drawPosition,
