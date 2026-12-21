@@ -5,6 +5,8 @@
 
 #include <Windows.h>
 
+#include <algorithm>
+
 #include "DxLib.h"
 
 namespace {
@@ -97,6 +99,65 @@ void GameApplication::FollowFullscreenMonitor()
                  width, height, SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
 }
 
+bool GameApplication::RunBootLogo()
+{
+    const float durationSeconds = std::clamp(
+        sceneManager_.GetTuningConfig().GetValues().title.bootLogoSeconds,
+        0.5f, 6.0f);
+    bootLogo_.Initialize(sceneManager_.GetTuningConfig(),
+                         sceneManager_.GetAudioManager());
+    sceneManager_.SetBootLogoPlayed(true);
+    SetMouseDispFlag(FALSE);
+
+    unsigned int previousMilliseconds = GetNowCount();
+    bool isSkipRequested = false;
+    while (ProcessMessage() == 0) {
+        frameLimiter_.BeginFrame();
+        FollowFullscreenMonitor();
+
+        const unsigned int nowMilliseconds = GetNowCount();
+        const float deltaTime = std::clamp(
+            static_cast<float>(nowMilliseconds - previousMilliseconds) /
+                1000.0f,
+            0.0f, 0.05f);
+        previousMilliseconds = nowMilliseconds;
+
+        // 入力でスキップできる。起動直後の押下を拾わないよう、
+        // 最初の0.3秒は受け付けない。
+        if (!isSkipRequested && bootLogo_.ElapsedSeconds() > 0.3f &&
+            (CheckHitKey(KEY_INPUT_RETURN) != 0 ||
+             CheckHitKey(KEY_INPUT_SPACE) != 0 ||
+             CheckHitKey(KEY_INPUT_ESCAPE) != 0 ||
+             (GetMouseInput() & MOUSE_INPUT_LEFT) != 0 ||
+             GetJoypadInputState(DX_INPUT_PAD1) != 0)) {
+            isSkipRequested = true;
+        }
+
+        bootLogo_.Update(deltaTime);
+        ClearDrawScreen();
+        bootLogo_.Draw(sceneManager_.InitializeProgress(),
+                       !sceneManager_.IsInitializeComplete());
+        ScreenFlip();
+
+        if (isSkipRequested) {
+            // スキップ時は残りの初期化をそのまま終えてタイトルへ進む。
+            while (!sceneManager_.StepInitialize()) {
+            }
+            bootLogo_.Release();
+            return true;
+        }
+        // 初期化を1段階進める。アニメーションが終わっても初期化が
+        // 残っている間は、ロゴを表示したまま待つ。
+        const bool isComplete = sceneManager_.StepInitialize();
+        if (isComplete && bootLogo_.ElapsedSeconds() >= durationSeconds) {
+            bootLogo_.Release();
+            return true;
+        }
+        frameLimiter_.WaitForNextFrame();
+    }
+    return false;
+}
+
 void GameApplication::Run(bool isTuningPreview, bool isAnimationPreview,
                           bool isFullscreen)
 {
@@ -108,7 +169,20 @@ void GameApplication::Run(bool isTuningPreview, bool isAnimationPreview,
         monitorCheckCounter_ = 14;
         FollowFullscreenMonitor();
     }
-    sceneManager_.Initialize(isTuningPreview, isAnimationPreview);
+    sceneManager_.BeginInitialize(isTuningPreview, isAnimationPreview);
+    const bool isBootLogoEnabled =
+        !isTuningPreview && !isAnimationPreview &&
+        sceneManager_.GetTuningConfig().GetValues().title.bootLogoEnabled;
+    if (isBootLogoEnabled) {
+        // 起動直後に窓を出し、ロゴアニメーションの裏で初期化を進める。
+        if (!RunBootLogo()) {
+            sceneManager_.Shutdown();
+            return;
+        }
+    } else {
+        while (!sceneManager_.StepInitialize()) {
+        }
+    }
 
     // ESCでは終了しない。終了はタイトルの「終了」から行う。
     while (ProcessMessage() == 0 && !sceneManager_.IsExitRequested()) {

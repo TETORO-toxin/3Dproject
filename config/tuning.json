@@ -5359,6 +5359,8 @@
     "logoOpacity": 1.0,
     "introSeconds": 2.2,
     "introSkippable": true,
+    "bootLogoEnabled": true,
+    "bootLogoSeconds": 2.0,
     "cameraOrbitSpeed": 0.055,
     "cameraDistanceScale": 1.0,
     "cameraHeightScale": 1.0,

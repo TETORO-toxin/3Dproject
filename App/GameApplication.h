@@ -4,6 +4,7 @@
 #pragma once
 
 #include "../Sys/FrameLimiter.h"
+#include "BootLogo.h"
 #include "SceneManager.h"
 
 /// @brief ゲームアプリケーション本体。
@@ -24,7 +25,12 @@ private:
     /// @brief フルスクリーン時に、ウィンドウがあるモニター全体へ表示を合わせる。
     void FollowFullscreenMonitor();
 
+    /// @brief 起動ロゴを流しながら初期化を段階的に進める。
+    /// @return ウィンドウが閉じられた場合はfalse。
+    bool RunBootLogo();
+
     SceneManager sceneManager_;
+    BootLogo bootLogo_;
     FrameLimiter frameLimiter_{60};
     bool isFullscreen_ = false;
     int monitorCheckCounter_ = 0; ///< モニター確認の間引き用。

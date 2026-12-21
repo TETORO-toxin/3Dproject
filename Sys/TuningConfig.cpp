@@ -1585,6 +1585,10 @@ TuningValues ValuesFromJson(const JsonValue& root)
         ReadNumber(title, "introSeconds", values.title.introSeconds, 0.1f, 30.0f);
     values.title.introSkippable =
         ReadBool(title, "introSkippable", values.title.introSkippable);
+    values.title.bootLogoEnabled =
+        ReadBool(title, "bootLogoEnabled", values.title.bootLogoEnabled);
+    values.title.bootLogoSeconds = ReadNumber(
+        title, "bootLogoSeconds", values.title.bootLogoSeconds, 0.5f, 6.0f);
     values.title.cameraOrbitSpeed = ReadNumber(
         title, "cameraOrbitSpeed", values.title.cameraOrbitSpeed, -2.0f, 2.0f);
     values.title.cameraDistanceScale = ReadNumber(
