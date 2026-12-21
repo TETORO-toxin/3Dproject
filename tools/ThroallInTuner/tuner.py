@@ -466,6 +466,7 @@ def default_config():
             "aimBlendSeconds": 0.14,
             "aimAutoShoulder": True,
             "aimShoulderSideScale": 1.0,
+            "collisionReleaseSpeed": 3.0,
         },
         "coin": {
             "maxCount": 5,
@@ -792,6 +793,10 @@ def _ui_defaults():
         "tutorialGuideScale": 1.0,
         "showCoinThrowCount": True,
         "coinThrowCountScale": 1.0,
+        "showOccludedOutline": True,
+        "occludedOutlineStrength": 1.0,
+        "occludedEnemyColor": _color(255, 72, 40),
+        "occludedPlayerColor": _color(64, 224, 255),
         "resultImages": {key: "" for key, _label in RESULT_IMAGE_KEYS},
         "resultImageFraming": {
             key: {"offsetX": 0.0, "offsetY": -0.7, "scale": 1.0}
@@ -3393,6 +3398,12 @@ class TunerApp:
                          ("camera", "normalSideOffset"), -10, 10, 0.05)
         self._number_row(normal, "FOV（度）",
                          ("camera", "normalFieldOfViewDegrees"), 20, 140, 0.5)
+        self._number_row(normal, "障害物から戻る速さ",
+                         ("camera", "collisionReleaseSpeed"), 0.5, 12, 0.1)
+        self._note(normal, "障害物に寄せられたカメラ距離が、離れた後に"
+                           "戻る速さ（m/秒）です。小さいほど障害物の角で"
+                           "寄せと戻しが往復しにくくなります。変更は自動"
+                           "保存され、実行中のゲームへ反映されます。")
         lock = self._section(parent, "Camera: ロックオン")
         self._number_row(lock, "最小距離",
                          ("camera", "lockOnMinimumDistance"), 1, 40, 0.1)
@@ -4354,6 +4365,20 @@ class TunerApp:
                            ("ui", "showCoinThrowCount"))
         self._number_row(coin_count, "枚数表示の大きさ倍率",
                          ("ui", "coinThrowCountScale"), 0.5, 1.5, 0.05)
+        occluded = self._section(parent, "障害物に隠れたときの表示")
+        self._note(occluded, "敵やプレイヤーがカメラから見て障害物に"
+                             "隠れているとき、壁越しにシルエットで位置を"
+                             "示します。隠れていないときとWIPEOUT中は"
+                             "出ません。変更は自動保存され、実行中の"
+                             "ゲームへ反映されます。")
+        self._checkbox_row(occluded, "隠れたときシルエットを表示する",
+                           ("ui", "showOccludedOutline"))
+        self._number_row(occluded, "表示の強さ",
+                         ("ui", "occludedOutlineStrength"), 0, 2, 0.05)
+        self._color_row(occluded, "敵の色",
+                        ("ui", "occludedEnemyColor"))
+        self._color_row(occluded, "プレイヤーの色",
+                        ("ui", "occludedPlayerColor"))
         button_row = ttk.Frame(body, style="Panel.TFrame")
         button_row.pack(fill=tk.X, pady=2)
         ttk.Button(button_row, text="UIプリセット保存",

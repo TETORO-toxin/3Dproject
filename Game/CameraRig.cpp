@@ -13,10 +13,12 @@
 namespace {
 
 // 臨界減衰付近に置き、遅れと行き過ぎの両方を抑える。
-constexpr float kSpringStiffness = 110.0f;
-constexpr float kSpringDamping = 21.0f;
-constexpr float kLockOnSpringStiffness = 140.0f;
-constexpr float kLockOnSpringDamping = 24.0f;
+// 臨界減衰（2*sqrt(剛性)）付近。硬すぎると回転時の目標位置の
+// 跳びをそのまま速度へ変えて跳ねるため、少し柔らかく置く。
+constexpr float kSpringStiffness = 95.0f;
+constexpr float kSpringDamping = 20.0f;
+constexpr float kLockOnSpringStiffness = 120.0f;
+constexpr float kLockOnSpringDamping = 22.0f;
 /// @brief 度をラジアンへ変換する。
 float DegreesToRadians(float degrees)
 {
@@ -214,6 +216,9 @@ void CameraRig::ResetForBattle()
     recoilVelocity_ = 0.0f;
     collisionLimit_ = -1.0f;
     hasCollisionDirection_ = false;
+    collisionHoldTimer_ = 0.0f;
+    hasSmoothedDesiredFloor_ = false;
+    escapePersistFrames_ = 0;
     lockOnSideSign_ = 1.0f;
     lockOnSideOffset_ = 0.0f;
     hasLockOnSideOffset_ = false;
@@ -285,6 +290,9 @@ void CameraRig::Update(const VECTOR& playerPositionInput,
         velocity_ = VGet(0.0f, 0.0f, 0.0f);
         collisionLimit_ = -1.0f;
         hasCollisionDirection_ = false;
+        collisionHoldTimer_ = 0.0f;
+        hasSmoothedDesiredFloor_ = false;
+        escapePersistFrames_ = 0;
     }
     velocity_ = FiniteVectorOr(velocity_, VGet(0.0f, 0.0f, 0.0f));
     targetPosition_ = FiniteVectorOr(
@@ -600,21 +608,22 @@ void CameraRig::Update(const VECTOR& playerPositionInput,
                 obstacleCapsules_);
             const float allowedDistance =
                 AllowedDistance(hit, desiredDistance);
-            // 寄せ距離は方向ごとの量なので、旋回で向きが大きく変わったら
-            // 前の障害物の距離を引きずらない。引きずると新しい向きでも
-            // 急に寄ったり戻ったりして、障害物の角で荒ぶる。
-            const bool directionChanged =
-                hasCollisionDirection_ &&
-                VDot(direction, collisionDirection_) < 0.86f;
+            // 寄せは速く、戻しは遅く。回転でレイが障害物の角を
+            // かすめると許容距離が毎フレーム跳ぶため、戻しに
+            // 不感帯と保持時間を入れて往復を止める。向きが大きく
+            // 変わった場合も即座に切り替えず、同じ寄せ・戻しの
+            // 速度上限で追わせる（即時切替が旋回時の跳びの原因）。
+            collisionHoldTimer_ =
+                std::max(0.0f, collisionHoldTimer_ - deltaTime);
             if (collisionLimit_ < 0.0f ||
-                !std::isfinite(collisionLimit_) || directionChanged) {
+                !std::isfinite(collisionLimit_)) {
                 collisionLimit_ = allowedDistance;
-            } else if (allowedDistance < collisionLimit_ - 0.08f) {
+            } else if (allowedDistance < collisionLimit_ - 0.05f) {
                 // 壁へ近づくときは速めに、ただし一瞬では切り替えない。
                 // 敵は動くため、寄せを遅くして相手の移動に振り回され
                 // ないようにする。
-                const float approachRate = hit.isEnemy ? 8.0f : 18.0f;
-                const float approachSpeed = hit.isEnemy ? 6.0f : 20.0f;
+                const float approachRate = hit.isEnemy ? 8.0f : 14.0f;
+                const float approachSpeed = hit.isEnemy ? 6.0f : 16.0f;
                 const float step =
                     (collisionLimit_ - allowedDistance) *
                     (1.0f - std::exp(-approachRate * deltaTime));
@@ -622,20 +631,27 @@ void CameraRig::Update(const VECTOR& playerPositionInput,
                     std::min(step, approachSpeed * deltaTime + 0.001f);
                 collisionLimit_ =
                     std::max(collisionLimit_, allowedDistance);
-            } else if (allowedDistance >
-                       collisionLimit_ + (hit.isEnemy ? 0.35f : 0.15f)) {
-                // 離れたらゆっくり戻す。不感帯で境界付近の往復を止める。
-                // 敵相手では不感帯を広くし、囲まれた状態で寄せと戻しが
-                // 交互に効いて跳ねるのを防ぐ。
+                // 寄せた直後は戻さない。角をかすめてレイが外れた
+                // 瞬間に戻し始めると、寄せと戻しが交互に効く。
+                collisionHoldTimer_ = 0.22f;
+            } else if (collisionHoldTimer_ <= 0.0f &&
+                       allowedDistance >
+                           collisionLimit_ +
+                               (hit.isEnemy ? 0.45f : 0.30f)) {
+                // 離れたらゆっくり戻す。戻し速度はエディタの
+                // 「Camera: 通常」→「障害物から戻る速さ」で調整できる。
                 // 障害物が無くなった場合は少し速く戻し、構え解除や
                 // 旋回で距離が戻るまで長く待たせない。
-                const float releaseRate =
-                    hit.distance >= 0.0f ? (hit.isEnemy ? 3.0f : 5.0f)
-                                          : 9.0f;
-                const float releaseSpeed = hit.isEnemy ? 4.0f : 12.0f;
+                const float baseReleaseSpeed = std::clamp(
+                    tuning.collisionReleaseSpeed, 0.5f, 12.0f);
+                const float releaseSpeed =
+                    hit.distance >= 0.0f
+                        ? (hit.isEnemy ? baseReleaseSpeed * 0.6f
+                                       : baseReleaseSpeed)
+                        : baseReleaseSpeed * 1.8f;
                 const float step =
                     (allowedDistance - collisionLimit_) *
-                    (1.0f - std::exp(-releaseRate * deltaTime));
+                    (1.0f - std::exp(-2.2f * deltaTime));
                 collisionLimit_ +=
                     std::min(step, releaseSpeed * deltaTime + 0.001f);
                 collisionLimit_ =
@@ -662,8 +678,22 @@ void CameraRig::Update(const VECTOR& playerPositionInput,
         const float minimumDesiredHeight =
             std::max(supportHeight + 0.55f,
                      playerPosition.y + minimumHeightAbovePlayer * 0.55f);
+        // 台やスロープの縁を横切ると下限が段差状に跳び、目標位置が
+        // 上下に跳ねる。上がる時は速く（めり込み防止）、下がる時は
+        // 遅く追わせて段差をならす。
+        if (!hasSmoothedDesiredFloor_) {
+            smoothedDesiredFloorY_ = minimumDesiredHeight;
+            hasSmoothedDesiredFloor_ = true;
+        } else {
+            const float floorRate =
+                minimumDesiredHeight > smoothedDesiredFloorY_ ? 18.0f
+                                                               : 4.0f;
+            smoothedDesiredFloorY_ +=
+                (minimumDesiredHeight - smoothedDesiredFloorY_) *
+                (1.0f - std::exp(-floorRate * deltaTime));
+        }
         desiredPosition.y =
-            std::max(desiredPosition.y, minimumDesiredHeight);
+            std::max(desiredPosition.y, smoothedDesiredFloorY_);
     }
 
     // 障害物で距離が潰れている間はばねを弱く・重くし、目標位置の
@@ -697,9 +727,11 @@ void CameraRig::Update(const VECTOR& playerPositionInput,
             // 状態でばねの速度が溜まって跳ね回らないようにする。
             const bool isConstrained =
                 collisionLimit_ >= 0.0f && collisionLimit_ < 2.5f;
+            // 上限が高すぎると、回転で跳んだ目標位置へ一気に
+            // 飛んで跳ね返る。旋回に追いつく範囲で抑える。
             const float kMaximumCameraSpeed =
                 isConstrained ? 5.0f
-                              : (aimRate > 0.001f ? 16.0f : 35.0f);
+                              : (aimRate > 0.001f ? 13.0f : 22.0f);
             if (speed > kMaximumCameraSpeed) {
                 velocity_ =
                     VScale(velocity_, kMaximumCameraSpeed / speed);
@@ -720,12 +752,16 @@ void CameraRig::Update(const VECTOR& playerPositionInput,
              std::max(playerCapsuleRadius_,
                       playerCapsuleHeight_ - playerCapsuleRadius_),
              0.0f));
-    auto resolveCameraPosition = [&](VECTOR& position, VECTOR& velocity) {
+    // applyFeedbackは本体位置のときだけ真。揺れ込みの描画位置で
+    // 寄せ距離や逃がし判定を進めると、本体の状態とずれる。
+    auto resolveCameraPosition = [&](VECTOR& position, VECTOR& velocity,
+                                     bool applyFeedback) {
         if (!IsFiniteVector(position)) {
             position = VAdd(playerPosition, VGet(0.0f, 3.4f, -9.5f));
             velocity = VGet(0.0f, 0.0f, 0.0f);
         }
         velocity = FiniteVectorOr(velocity, VGet(0.0f, 0.0f, 0.0f));
+        const VECTOR positionBeforeResolve = position;
 
         for (int pass = 0; pass < 4; ++pass) {
             bool changed = false;
@@ -799,7 +835,20 @@ void CameraRig::Update(const VECTOR& playerPositionInput,
         // 場合だけピボット付近に留め、プレイヤーの近接フェードで守る。
         const float playerDistance = PointCapsuleDistance(
             position, playerCapsuleBottom, playerCapsuleTop, nullptr);
-        if (playerDistance < playerCapsuleRadius_ + 0.10f) {
+        // 1フレームだけの侵入で逃がし先へ跳ばすと、ばねが元の
+        // 目標へ戻そうとして往復する。深く入った場合か、侵入が
+        // 数フレーム続いた場合だけ逃がす。それまでは近接フェードで守る。
+        const bool isInsidePlayer =
+            playerDistance < playerCapsuleRadius_ + 0.10f;
+        if (applyFeedback) {
+            escapePersistFrames_ =
+                isInsidePlayer ? escapePersistFrames_ + 1 : 0;
+        }
+        const bool shouldEscape =
+            isInsidePlayer &&
+            (playerDistance < playerCapsuleRadius_ * 0.6f ||
+             escapePersistFrames_ >= 4);
+        if (shouldEscape) {
             VECTOR backDirection = VSub(desiredPosition, pivotPosition);
             backDirection.y = 0.0f;
             const float backLength = VSize(backDirection);
@@ -896,7 +945,7 @@ void CameraRig::Update(const VECTOR& playerPositionInput,
             velocity = VScale(velocity, 0.25f);
         }
         const float speed = VSize(velocity);
-        constexpr float kAbsoluteMaximumCameraSpeed = 35.0f;
+        constexpr float kAbsoluteMaximumCameraSpeed = 24.0f;
         if (speed > kAbsoluteMaximumCameraSpeed) {
             velocity = VScale(velocity,
                               kAbsoluteMaximumCameraSpeed / speed);
@@ -905,8 +954,28 @@ void CameraRig::Update(const VECTOR& playerPositionInput,
             position = VAdd(playerPosition, VGet(0.0f, 3.4f, -9.5f));
             velocity = VGet(0.0f, 0.0f, 0.0f);
         }
+        if (applyFeedback) {
+            const float correctionDistance =
+                VSize(VSub(position, positionBeforeResolve));
+            if (correctionDistance > 0.05f) {
+                // 硬い押し戻しを受けた直後に速度を残すと、次フレームに
+                // また障害物へ入って押し戻され、フレーム単位で往復する。
+                // 速度を落とし、寄せ距離も実際の位置へ合わせて、
+                // 目標位置側が外へ引っ張り戻さないようにする。
+                velocity = VScale(velocity, 0.55f);
+                const float resolvedDistance =
+                    VSize(VSub(position, pivotPosition));
+                if (collisionLimit_ < 0.0f ||
+                    resolvedDistance < collisionLimit_) {
+                    collisionLimit_ =
+                        std::max(0.02f, resolvedDistance);
+                }
+                collisionHoldTimer_ =
+                    std::max(collisionHoldTimer_, 0.22f);
+            }
+        }
     };
-    resolveCameraPosition(position_, velocity_);
+    resolveCameraPosition(position_, velocity_, true);
 
     // 注視点がカメラへ重なると視線方向が不安定になる。現在の向きを
     // 保ったまま、最低限の距離だけ注視点を先へ置く。
@@ -973,7 +1042,7 @@ void CameraRig::Update(const VECTOR& playerPositionInput,
     drawTargetPosition_ = drawTargetPosition;
     {
         VECTOR drawVelocity = VGet(0.0f, 0.0f, 0.0f);
-        resolveCameraPosition(drawPosition, drawVelocity);
+        resolveCameraPosition(drawPosition, drawVelocity, false);
     }
     drawPosition_ = drawPosition;
     ApplyCamera();
