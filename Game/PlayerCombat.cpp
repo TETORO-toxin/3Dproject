@@ -2525,6 +2525,10 @@ void Player::UpdateCombat(float rawDeltaTime,
                 }
                 enemy->ApplyWeakMark(
                     std::max(0.0f, coinPhysics.weakMarkDurationSeconds));
+                if (coin.isWeakMarkThrow) {
+                    // 弱点狙いで付けた瞬間に数える（チュートリアル判定用）。
+                    ++weakMarkCount_;
+                }
                 SpawnHitFlash(coin.position, GetColor(255, 220, 110), 0.85f,
                               0.14f, 9);
                 SpawnDirectedParticles(coin.position,
