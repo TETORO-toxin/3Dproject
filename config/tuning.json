@@ -4056,8 +4056,8 @@
         "pitchOffsetDegrees": 0.0,
         "rollOffsetDegrees": 0.0,
         "modelBrightness": 0.8,
-        "deathGroundOffset": -1.5,
-        "downGroundOffset": 0.0,
+        "deathGroundOffset": -2.0,
+        "downGroundOffset": -2.0,
         "attackHitTimingRate": 0.95,
         "attackTrailEnabled": true,
         "attackTrailHasWeapon": false,
@@ -4485,6 +4485,12 @@
     "subtitleOffsetY": 0.0,
     "subtitleSecondsScale": 1.0,
     "minIntervalSeconds": 0.35,
+    "positionalEnabled": true,
+    "panStrength": 1.0,
+    "distanceAttenuation": 1.0,
+    "enemyIntervalSeconds": 2.5,
+    "maxSimultaneousVoices": 1,
+    "pendingSeconds": 2.5,
     "lines": {
       "coinThrow": {
         "enabled": true,
@@ -4561,13 +4567,7 @@
         "path": "assets/Audio/voice/boss_recover.mp3",
         "volume": 1.0
       }
-    },
-    "positionalEnabled": true,
-    "panStrength": 1.0,
-    "distanceAttenuation": 1.0,
-    "enemyIntervalSeconds": 2.5,
-    "maxSimultaneousVoices": 1,
-    "pendingSeconds": 2.5
+    }
   },
   "effects": {
     "muzzle": {
