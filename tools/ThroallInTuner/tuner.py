@@ -322,6 +322,7 @@ def _enemy_type(scale, hit_points, move_speed, attack_damage,
         "attackTrailColor": _color(255, 120, 60),
         "shieldOpacity": 0.38, "shieldColor": _color(64, 224, 255),
         "shieldColor2": _color(160, 96, 255), "shieldSizeScale": 1.0,
+        "shieldGlowStrength": 1.5,
         "shotOriginUseHand": False, "shotOriginOffset": _vec(),
         "animations": {
             "idle": _animation("", 0.0), "move": _animation("", 0.0),
@@ -2859,6 +2860,8 @@ class TunerApp:
                             (*base, "shieldColor2"))
             self._number_row(shield, "盾の大きさ倍率",
                              (*base, "shieldSizeScale"), 0.2, 3.0, 0.05)
+            self._number_row(shield, "盾の発光の強さ",
+                             (*base, "shieldGlowStrength"), 0, 3.0, 0.05)
             self._note(shield, "盾は半透明のもや状に描かれ、色1と"
                                "色2が層と上下位置で混ざります。"
                                "濃さ0で見えなくなりますが、正面を"
@@ -2866,6 +2869,9 @@ class TunerApp:
                                "大きさ倍率は見た目の幅・高さと、"
                                "受け止める正面の角度の両方に効きます"
                                "（1で従来どおり）。"
+                               "盾はライティングを受けない発光として"
+                               "描くので、見えにくいときは発光の強さを"
+                               "上げてください（既定1.5、0で発光なし）。"
                                "実行中のゲームへ反映されます。")
         trail = self._section(parent, "攻撃の軌跡")
         self._checkbox_row(trail, "近接攻撃の軌跡を出す",

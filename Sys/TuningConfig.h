@@ -200,6 +200,11 @@ struct EnemyTypeTuning {
     /// @details 見た目の幅・高さと、正面を受け止める角度の
     ///          両方に効くため、判定と見た目が食い違わない。
     float shieldSizeScale = 1.0f;
+    /// @brief 盾の発光の強さ（盾持ちのみ）。0で発光しない。
+    /// @details 盾はライティングを受けない発光として描くため、
+    ///          この値がそのまま明るさになる。既定1.5で、
+    ///          濃さが既定のままでももやがはっきり見える。
+    float shieldGlowStrength = 1.5f;
     /// @brief 弾の発生位置を手ボーン基準にするか（射撃型）。
     /// @details falseなら従来どおり胸の位置が基準。trueなら手ボーン
     ///          （attackTrailHandの選択、自動は右手優先）の現在位置が

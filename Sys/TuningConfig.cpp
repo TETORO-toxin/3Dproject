@@ -523,6 +523,9 @@ EnemyTypeTuning ReadEnemyType(const JsonValue* parent, const char* key,
         child, "shieldColor2", fallback.shieldColor2);
     result.shieldSizeScale = ReadNumber(
         child, "shieldSizeScale", fallback.shieldSizeScale, 0.2f, 3.0f);
+    result.shieldGlowStrength = ReadNumber(
+        child, "shieldGlowStrength", fallback.shieldGlowStrength, 0.0f,
+        3.0f);
     result.shotOriginUseHand = ReadBool(
         child, "shotOriginUseHand", fallback.shotOriginUseHand);
     result.shotOriginOffset = ReadVector(

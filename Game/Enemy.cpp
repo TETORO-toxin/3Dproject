@@ -1217,6 +1217,8 @@ void Enemy::Draw(bool isMonochrome) const
         const EnemyTypeTuning& shieldTuning = TypeTuning();
         const float shieldOpacity = std::clamp(
             shieldTuning.shieldOpacity, 0.0f, 1.0f);
+        const float shieldGlowStrength = std::clamp(
+            shieldTuning.shieldGlowStrength, 0.0f, 3.0f);
         if (shieldOpacity > 0.001f) {
             const VECTOR facing =
                 VGet(-std::sin(yaw_), 0.0f, -std::cos(yaw_));
@@ -1263,6 +1265,12 @@ void Enemy::Draw(bool isMonochrome) const
             constexpr int kShieldColumns = 8;
             constexpr int kShieldRows = 10;
             constexpr int kShieldLayers = 3;
+            // 敵モデルはライティングと影を受ける状態で描かれるが、
+            // 水平な盾面は光の向きと合わず暗くなり、濃さを最大に
+            // してもほぼ見えなかった。盾は発光として扱い、
+            // ライティングと影の受け側を切って描く。描き終わったら
+            // 受け側へ戻し、後続のモデル描画に影響させない。
+            SceneLighting::SetReceiverEnabled(false);
             SetUseBackCulling(FALSE);
             SetWriteZBuffer3D(FALSE);
             SetDrawBlendMode(DX_BLENDMODE_ADD, 255);
@@ -1296,7 +1304,9 @@ void Enemy::Draw(bool isMonochrome) const
                         animationTime_ * 2.6f + rateX * 4.2f +
                         rateY * 5.1f + layer * 1.7f);
                     const float alpha = std::clamp(
-                        layerOpacity * edgeRate * haze, 0.0f, 1.0f);
+                        layerOpacity * edgeRate * haze *
+                            shieldGlowStrength,
+                        0.0f, 1.0f);
                     // 下と奥の層は色1、上と手前の層は色2へ寄せ、
                     // 時間の揺らぎでも混ざり方が移るようにする。
                     const float colorMix = std::clamp(
@@ -1370,7 +1380,8 @@ void Enemy::Draw(bool isMonochrome) const
                 (blue1 + blue2) / 2);
             SetDrawBlendMode(
                 DX_BLENDMODE_ADD,
-                std::clamp(static_cast<int>(shieldOpacity * 220.0f),
+                std::clamp(static_cast<int>(shieldOpacity * 220.0f *
+                                            shieldGlowStrength),
                            0, 255));
             for (int i = 0; i < 4; ++i) {
                 DrawLine3D(corners[i], corners[(i + 1) % 4],
@@ -1379,6 +1390,7 @@ void Enemy::Draw(bool isMonochrome) const
             SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
             SetWriteZBuffer3D(TRUE);
             SetUseBackCulling(TRUE);
+            SceneLighting::SetReceiverEnabled(true);
         }
     }
     {
