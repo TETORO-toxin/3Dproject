@@ -362,7 +362,7 @@ void Enemy::Update(float deltaTime,
         position_.x += knockbackVelocity_.x * deltaTime;
         position_.z += knockbackVelocity_.z * deltaTime;
         Arena::ResolveCollision(position_,
-                                CurrentStats().capsuleRadius + 0.1f);
+                                CurrentStats().moveRadius + 0.1f);
         if (!isAirborne_) {
             const float groundHeight = Arena::SupportHeight(
                 position_.x, position_.z, previousY);
@@ -808,8 +808,8 @@ void Enemy::Update(float deltaTime,
         const VECTOR difference = VSub(position_, other->GetPosition());
         const float distanceSquared = difference.x * difference.x + difference.z * difference.z;
         // 分離距離は双方のカプセル半径の和に隙間を足したものにする。
-        const float separationRadius = stats.capsuleRadius +
-                                       other->GetCapsuleRadius() +
+        const float separationRadius = stats.moveRadius +
+                                       other->GetMoveRadius() +
                                        tuningConfig_->GetValues()
                                            .enemy.enemySeparationGap;
         if (distanceSquared <= 0.0001f ||
@@ -841,7 +841,7 @@ void Enemy::Update(float deltaTime,
                            deltaTime;
             position_.z += desiredMove.z * moveScale * stats.moveSpeed *
                            deltaTime;
-            Arena::ResolveCollision(position_, stats.capsuleRadius + 0.1f);
+            Arena::ResolveCollision(position_, stats.moveRadius + 0.1f);
         }
         // 見通せない間は進行方向を向き、スロープを登る姿が自然に見えるようにする。
         if (canWalkToPlayer || type_ == EnemyType::Shield ||
@@ -870,7 +870,7 @@ void Enemy::Update(float deltaTime,
                 continue;
             }
             const float separationRadius =
-                stats.capsuleRadius + other->GetCapsuleRadius() +
+                stats.moveRadius + other->GetMoveRadius() +
                 tuningConfig_->GetValues().enemy.enemySeparationGap;
             const float distance = std::sqrt(
                 difference.x * difference.x +
@@ -898,7 +898,7 @@ void Enemy::Update(float deltaTime,
         const VECTOR fromPlayer = VSub(position_, playerPosition);
         if (std::abs(fromPlayer.y) <= 0.9f) {
             const float minimumDistance =
-                stats.capsuleRadius + playerCapsuleRadius +
+                stats.moveRadius + playerCapsuleRadius +
                 tuningConfig_->GetValues().enemy.playerSeparationGap;
             const float distance = std::sqrt(
                 fromPlayer.x * fromPlayer.x +
@@ -917,7 +917,7 @@ void Enemy::Update(float deltaTime,
                 position_.z += direction.z * push;
             }
         }
-        Arena::ResolveCollision(position_, stats.capsuleRadius + 0.1f);
+        Arena::ResolveCollision(position_, stats.moveRadius + 0.1f);
     }
 
     // 詰まり検出。動こうとしているのに進んでいない、または目標へ
@@ -1499,6 +1499,7 @@ void Enemy::Draw(bool isMonochrome) const
     // 倒れた姿勢では立ち姿勢向けの上下調整の分だけ浮くことがあるため、
     // 死亡モーションの進行に合わせて接地補正を効かせる。
     drawPosition.y += DeathGroundOffsetY();
+    drawPosition.y += DownGroundOffsetY();
     drawPosition = VAdd(drawPosition, VScale(forward, typeTuning.offset.z));
     drawPosition = VAdd(drawPosition, rootMotionCorrection_);
     // アニメーション側スケルトンの単位違いで装着前後で大きさが
@@ -2096,6 +2097,17 @@ EnemyDetail::Stats Enemy::CurrentStats() const
 {
     EnemyStats stats = GetStats(type_, *tuningConfig_);
     const EnemyTypeTuning& tuning = TypeTuningFor(*tuningConfig_, type_);
+    // 移動判定は被弾カプセルと分ける。ボスの実寸カプセルは翼などを
+    // 含んで太くなり（上限1.4m）、そのまま壁・台・スロープ側面の
+    // 押し出しに使うと初期位置や入口で引っ掛かって動けなくなる。
+    // 移動側だけ0.85mを上限にし、見た目の大きさと被弾判定は
+    // そのまま残す。他の種類は従来どおりカプセル半径を使う。
+    const auto applyMoveRadius = [this](EnemyStats& target) {
+        target.moveRadius = type_ == EnemyType::Boss
+                                ? std::min(target.capsuleRadius, 0.85f)
+                                : target.capsuleRadius;
+    };
+    applyMoveRadius(stats);
     if (!tuning.capsuleAutoFit) {
         return stats;
     }
@@ -2114,6 +2126,7 @@ EnemyDetail::Stats Enemy::CurrentStats() const
     const float radiusDelta = fitted.radius - stats.capsuleRadius;
     stats.capsuleRadius = fitted.radius;
     stats.capsuleHeight = fitted.height;
+    applyMoveRadius(stats);
     if (type_ != EnemyType::Shooter) {
         // 間合いも体の太さへ追従させ、大きいモデルへめり込まない。
         stats.stopDistance = std::max(0.8f, stats.stopDistance + radiusDelta);
@@ -2194,6 +2207,11 @@ float Enemy::GetTelegraphStrength() const
 float Enemy::GetCapsuleRadius() const
 {
     return CurrentStats().capsuleRadius;
+}
+
+float Enemy::GetMoveRadius() const
+{
+    return CurrentStats().moveRadius;
 }
 
 float Enemy::GetHeight() const

@@ -484,6 +484,8 @@ EnemyTypeTuning ReadEnemyType(const JsonValue* parent, const char* key,
         child, "modelBrightness", fallback.modelBrightness, 0.05f, 2.0f);
     result.deathGroundOffset = ReadNumber(
         child, "deathGroundOffset", fallback.deathGroundOffset, -2.0f, 2.0f);
+    result.downGroundOffset = ReadNumber(
+        child, "downGroundOffset", fallback.downGroundOffset, -2.0f, 2.0f);
     result.attackHitTimingRate = ReadNumber(
         child, "attackHitTimingRate", fallback.attackHitTimingRate,
         0.05f, 0.95f);
