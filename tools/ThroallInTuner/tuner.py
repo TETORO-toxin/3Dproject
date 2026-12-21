@@ -17,6 +17,7 @@ import re
 import struct
 import subprocess
 import threading
+import traceback
 import urllib.request
 import sys
 import time
@@ -70,7 +71,6 @@ def _effect():
     }
 
 
-AUDIO_
 VOICE_LINE_KEYS = [
     ("coinThrow", "プレイヤー：コイン投げ"),
     ("ricochet", "プレイヤー：跳弾成功"),
@@ -111,7 +111,7 @@ def _voice_file_name(key):
     }
     return names[key]
 
-EFFECT_KEYS = [
+AUDIO_EFFECT_KEYS = [
     ("shoot", "銃撃"),
     ("coinThrow", "コイン投げ"),
     ("coinHit", "コイン命中"),
@@ -11965,4 +11965,26 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        # pythonw起動ではコンソールが無いため、失敗理由をログへ残して
+        # ダイアログでも知らせる。窓が出ないまま終わらせない。
+        detail = traceback.format_exc()
+        log_path = Path(__file__).resolve().parent / "editor_error.log"
+        try:
+            with open(log_path, "a", encoding="utf-8") as log_file:
+                log_file.write(
+                    f"[{datetime.now().isoformat(timespec='seconds')}]\n"
+                    f"{detail}\n")
+        except OSError:
+            pass
+        try:
+            messagebox.showerror(
+                "THROALL`IN Editor",
+                "エディタの起動に失敗しました。\n"
+                f"詳細は {log_path} を確認してください。\n\n"
+                + detail.strip().splitlines()[-1])
+        except Exception:
+            pass
+        raise
