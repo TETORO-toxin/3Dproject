@@ -165,7 +165,8 @@ struct EnemyTypeTuning {
     ///          武器持ちでは先端までの長さを長く取る前提で、
     ///          attackTrailReachMeters を武器の長さに合わせて調整する。
     bool attackTrailHasWeapon = false;
-    /// @brief 素手の軌跡を付ける手。"auto" / "right" / "left"。
+    /// @brief 軌跡を付ける部位。"auto" / "right" / "left"（手）か
+    ///        "autoFoot" / "rightFoot" / "leftFoot"（足）。
     /// @details autoは右手優先で、右手が無ければ左手を使う。
     ///          right / leftはその手のボーン位置で軌跡を記録する
     ///          （その手が見つからなければ反対の手、手ボーン自体が
@@ -188,9 +189,17 @@ struct EnemyTypeTuning {
     /// @brief 盾の濃さ（盾持ちのみ）。0で見えなくなる。
     /// @details 半透明のもや状に描く盾の不透明度。判定には影響しない。
     float shieldOpacity = 0.38f;
-    /// @brief 盾の色（盾持ちのみ）。
+    /// @brief 盾の色1（盾持ちのみ）。
     /// @details 赤い予兆や金の縁と混ざらない青緑系を既定にする。
     TuningColor shieldColor{64, 224, 255};
+    /// @brief 盾の色2（盾持ちのみ）。
+    /// @details 色1と層・上下位置で混ざる。青緑と相性の良い
+    ///          紫系を既定にし、もやの中で色が移って見える。
+    TuningColor shieldColor2{160, 96, 255};
+    /// @brief 盾の大きさ倍率（盾持ちのみ）。1で従来の大きさ。
+    /// @details 見た目の幅・高さと、正面を受け止める角度の
+    ///          両方に効くため、判定と見た目が食い違わない。
+    float shieldSizeScale = 1.0f;
     /// @brief 弾の発生位置を手ボーン基準にするか（射撃型）。
     /// @details falseなら従来どおり胸の位置が基準。trueなら手ボーン
     ///          （attackTrailHandの選択、自動は右手優先）の現在位置が
