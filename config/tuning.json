@@ -4053,7 +4053,7 @@
         "rollOffsetDegrees": 0.0,
         "modelBrightness": 0.8,
         "deathGroundOffset": -1.5,
-        "attackHitTimingRate": 0.5,
+        "attackHitTimingRate": 0.95,
         "attackTrailEnabled": true,
         "attackTrailHasWeapon": false,
         "attackTrailHand": "auto",
