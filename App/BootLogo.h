@@ -37,6 +37,11 @@ public:
     /// @brief ロゴ画像を解放する。タイトルへ進んだら呼ぶ。
     void Release();
 
+    /// @brief 画面モード変更後にロゴ画像を作り直す。
+    /// @details メモリから作った画像は画面モード変更で復元されない
+    ///          ことがある。表示中でなければ何もしない。
+    void ReloadGraph();
+
     /// @brief アニメーション開始からの経過秒。
     float ElapsedSeconds() const { return elapsedSeconds_; }
 

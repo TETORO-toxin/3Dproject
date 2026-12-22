@@ -61,6 +61,12 @@ void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning,
 ///          呼んでおき、WIPEOUT中は差し替えだけにする。
 void PrewarmMonochromeTextures(int modelHandle);
 
+/// @brief 画面モード変更後にシャドウマップとモノクロ複製を作り直させる。
+/// @details どちらも描画先として作るハンドルで、画面モード変更で
+///          復元されないことがある。解放しておき、次に使うときに
+///          現在の画面で確保し直す。
+void OnScreenModeChanged();
+
 class ScopedModelMonochrome {
 public:
     explicit ScopedModelMonochrome(int modelHandle);

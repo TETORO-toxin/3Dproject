@@ -293,12 +293,15 @@ void TitleScene::EnsureSelectionGraph()
     hasLoadedSelection_ = true;
 }
 
-void TitleScene::Initialize()
+void TitleScene::LoadLogoGraph()
 {
+    if (logoGraphHandle_ != -1) {
+        DeleteGraph(logoGraphHandle_);
+        logoGraphHandle_ = -1;
+    }
     // 指定されたロゴ画像を優先し、空欄・読めない場合は埋め込みロゴ、
     // それも失敗した場合は文字タイトルで代替する。
     const std::string& logoPath = TitleSettings().logoPath;
-    logoGraphHandle_ = -1;
     if (!logoPath.empty()) {
         const std::string resolvedPath = tuningConfig_ != nullptr
                                              ? tuningConfig_->ResolveAssetPath(
@@ -321,6 +324,19 @@ void TitleScene::Initialize()
     if (logoGraphHandle_ != -1) {
         GetGraphSize(logoGraphHandle_, &logoWidth_, &logoHeight_);
     }
+}
+
+void TitleScene::ReloadGraphs()
+{
+    LoadLogoGraph();
+    // 選択表示も読み直させる。メニュー位置や演出状態は変えない。
+    hasLoadedSelection_ = false;
+    EnsureSelectionGraph();
+}
+
+void TitleScene::Initialize()
+{
+    LoadLogoGraph();
     EnsureSelectionGraph();
     SetUseZBuffer3D(TRUE);
     SetWriteZBuffer3D(TRUE);

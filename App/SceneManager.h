@@ -74,6 +74,9 @@ public:
     /// @brief 終了前にBGMと効果音を全て止める。
     void Shutdown();
 
+    /// @brief 画面モード変更（モニター移動）後にUI用ハンドルを作り直す。
+    void OnScreenModeChanged();
+
     /// @brief タイトルの「終了」が選ばれたか。メインループが見る。
     bool IsExitRequested() const { return isExitRequested_; }
 

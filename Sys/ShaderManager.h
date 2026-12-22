@@ -26,6 +26,12 @@ public:
     /// @brief シェーダーを読み直す。プレビューの再読み込みで使う。
     void Reload(const TuningConfig& tuningConfig);
 
+    /// @brief 画面モード変更後にバッファとシェーダーを作り直させる。
+    /// @details MakeScreenのレンダーターゲットは画面モード変更で
+    ///          復元されないことがある。解放しておき、次の描画で
+    ///          現在の解像度に合わせて確保し直す。
+    void OnScreenModeChanged();
+
     /// @brief プレビューでのオン／オフ比較用の一時切り替え。
     void SetPreviewOverride(bool isEnabled) { isPreviewOverride_ = isEnabled; }
     bool IsPreviewOverrideEnabled() const { return isPreviewOverride_; }
