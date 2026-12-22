@@ -29,6 +29,61 @@ struct Obstacle {
 
 const TuningConfig* g_tuningConfig = nullptr;
 
+/// @brief 現在のステージ配置。既定は本編アリーナ。
+Arena::StageLayout g_stageLayout = Arena::StageLayout::MainArena;
+
+/// @brief チュートリアル専用練習場を使っているか。
+bool IsTutorialYard()
+{
+    return g_stageLayout == Arena::StageLayout::TutorialYard;
+}
+
+/// @brief 練習場の境界壁までの半分の大きさ（m）。
+/// @details 開始位置（南側）から的までの距離と、カメラが引く余地を
+///          両方残せる範囲へ収める。設定の読み込み側でも同じ範囲へ
+///          収めるため、実行中に値を変えても境界だけが跳ばない。
+float TutorialHalfSize()
+{
+    const TuningValues defaults;
+    const float halfSize =
+        g_tuningConfig != nullptr
+            ? g_tuningConfig->GetValues().arena.tutorialStageHalfSize
+            : defaults.arena.tutorialStageHalfSize;
+    return std::clamp(halfSize, 20.0f, 30.0f);
+}
+
+/// @brief 現在の境界壁までの半分の大きさ（m）。
+float ActiveHalfSizeInternal()
+{
+    return IsTutorialYard() ? TutorialHalfSize() : Arena::kHalfSize;
+}
+
+/// @brief 練習場の隅と入口に立つ細い標識柱1つ分。
+/// @details 主戦場には置かず、的の並ぶ中央レーンとカメラの動線を
+///          空ける。見た目・体の衝突・射線・通行可否で同じ形を使う。
+///          カメラ専用判定には入れないため、柱の角でカメラ距離が
+///          跳ぶことはない。
+struct TutorialPost {
+    float centerX;
+    float centerZ;
+};
+
+/// @brief 練習場の標識柱の位置。境界の大きさに追従する。
+std::array<TutorialPost, 6> TutorialPosts()
+{
+    const float halfSize = TutorialHalfSize();
+    const float corner = halfSize - 2.0f;
+    return {{{-corner, -corner},
+             {corner, -corner},
+             {-corner, corner},
+             {corner, corner},
+             {-6.0f, -halfSize + 0.8f},
+             {6.0f, -halfSize + 0.8f}}};
+}
+
+constexpr float kTutorialPostHalfSize = 0.45f;
+constexpr float kTutorialPostHeight = 2.4f;
+
 /// @brief 前フレームの不透明形状。シャドウマップ描画で再利用する。
 /// @details 影パスは本描画より前に走るため、組み立て直さず前フレーム分を
 ///          使う。ステージは静的なので1フレーム遅れても見た目は変わらない。
@@ -37,6 +92,13 @@ std::vector<VERTEX3D> g_shadowCasterGeometry;
 /// @brief 設定から柱・遮蔽物一覧を作る。変更が無ければキャッシュを使う。
 const std::vector<Obstacle>& Obstacles()
 {
+    // 練習場では本編の柱・遮蔽物を使わない。描画・衝突・射線・
+    // カメラ判定・火花の発生源が同じ空の一覧を見るため、本編の
+    // 障害物だけが見えない判定として残ることはない。
+    static const std::vector<Obstacle> noObstacles;
+    if (IsTutorialYard()) {
+        return noObstacles;
+    }
     static std::vector<Obstacle> cached;
     static std::vector<ObstacleTuning> cachedPillars;
     static std::vector<ObstacleTuning> cachedCovers;
@@ -248,6 +310,9 @@ bool IsInRamp(float x, float z, const Ramp& ramp)
 /// @brief 台・スロープ・通路を含む地面高さ。描画と同じ固定レイアウトから求める。
 float GroundHeightAt(float x, float z)
 {
+    if (IsTutorialYard()) {
+        return 0.0f; // 練習場は全面が平坦で、段差とスロープが無い。
+    }
     float ground = 0.0f;
     for (const Platform& platform : kPlatforms) {
         const bool isOn = (&platform == &kPlatforms[0])
@@ -274,6 +339,10 @@ float GroundHeightAt(float x, float z)
 ///          上面へ吸い付かない。
 float SupportHeightAt(float x, float z, float referenceY)
 {
+    if (IsTutorialYard()) {
+        (void)referenceY;
+        return 0.0f;
+    }
     float ground = 0.0f;
     for (const Platform& platform : kPlatforms) {
         if (!platform.isSolid && referenceY < platform.height - 0.55f) {
@@ -1247,10 +1316,11 @@ float RayBoxDistance(const VECTOR& origin, const VECTOR& direction,
 }
 
 /// @brief 境界壁と四隅の塔を組み立てる。衝突面は内側面のまま変えない。
+/// @param halfSize 境界壁までの半分の大きさ。本編と練習場で共有する。
 void BuildBoundary(float elapsedSeconds, const Palette& palette,
-                   std::vector<VERTEX3D>& opaque, std::vector<VERTEX3D>& glow)
+                   std::vector<VERTEX3D>& opaque, std::vector<VERTEX3D>& glow,
+                   float halfSize)
 {
-    const float halfSize = Arena::kHalfSize;
     const float wallOuter = halfSize + kWallThickness;
     // 壁本体。衝突・レイキャストの形状と一致させるため寸法は従来どおり。
     AddBox(opaque, VGet(-wallOuter, 0.0f, halfSize),
@@ -1304,22 +1374,27 @@ void BuildBoundary(float elapsedSeconds, const Palette& palette,
                          ScaleColor(palette.metalDark, 0.8f));
 
         // 壁面パネルと斜めの補強材。区画ごとに明るさを変える。
+        // 練習場でも同じ区画数になるよう、間隔は境界の大きさから決める。
+        const float panelSpacing = halfSize * 0.25f;
         for (int panel = 0; panel < 8; ++panel) {
-            const float centerAlong = -halfSize + (panel + 0.5f) * 8.5f;
+            const float centerAlong =
+                -halfSize + (panel + 0.5f) * panelSpacing;
             const std::uint32_t seed =
                 20000u + static_cast<std::uint32_t>(sideIndex * 40 + panel) * 7u;
             const COLOR_U8 panelColor =
                 ScaleColor(palette.wallPanel, HashRange(seed, 0.85f, 1.12f));
             AddFaceQuad(opaque, WallPoint(side, centerAlong, 0.03f, 3.0f),
-                        side.tangent, VGet(0.0f, 1.0f, 0.0f), 3.55f, 1.72f,
-                        panelColor);
+                        side.tangent, VGet(0.0f, 1.0f, 0.0f),
+                        panelSpacing * 0.42f, 1.72f, panelColor);
             // パネル上端の細い発光と、斜め材の影。
             AddFaceQuad(glow, WallPoint(side, centerAlong, 0.05f, 4.78f),
-                        side.tangent, VGet(0.0f, 1.0f, 0.0f), 3.55f, 0.035f,
+                        side.tangent, VGet(0.0f, 1.0f, 0.0f),
+                        panelSpacing * 0.42f, 0.035f,
                         ScaleColor(side.accent, 0.38f * pulse));
-            const VECTOR braceFrom =
-                WallPoint(side, centerAlong - 3.3f, 0.05f, 1.45f);
-            const VECTOR braceTo = WallPoint(side, centerAlong + 3.3f, 0.05f, 2.85f);
+            const VECTOR braceFrom = WallPoint(
+                side, centerAlong - panelSpacing * 0.39f, 0.05f, 1.45f);
+            const VECTOR braceTo = WallPoint(
+                side, centerAlong + panelSpacing * 0.39f, 0.05f, 2.85f);
             VECTOR braceWidth = VCross(VSub(braceTo, braceFrom), side.inward);
             braceWidth = VScale(braceWidth, 1.0f / VSize(braceWidth));
             AddSegmentQuad(opaque, braceFrom, braceTo, braceWidth, 0.09f,
@@ -1329,7 +1404,8 @@ void BuildBoundary(float elapsedSeconds, const Palette& palette,
 
         // 付け柱。縦の発光ラインを通し、壁の区切りと距離感を作る。
         for (int pilaster = 0; pilaster < 7; ++pilaster) {
-            const float along = -25.5f + pilaster * 8.5f;
+            const float along =
+                -halfSize * 0.75f + pilaster * panelSpacing;
             AddWallBox(opaque, side, along - 0.55f, along + 0.55f, 0.0f, 0.34f,
                        0.0f, kWallHeight + 0.3f, palette.concreteDark);
             AddFaceQuad(opaque, WallPoint(side, along, 0.35f, 3.05f),
@@ -1696,6 +1772,135 @@ void AddRailing(float fromX, float fromZ, float toX, float toZ, float baseY,
     const COLOR_U8 light = ScaleColor(palette.magenta, 0.65f);
     AddFlatSegment(glow, VAdd(from, VGet(0.0f, 1.12f, 0.0f)),
                    VAdd(to, VGet(0.0f, 1.12f, 0.0f)), 0.035f, light, light);
+}
+
+/// @brief チュートリアル専用の練習場を組み立てる。
+/// @details 本編と同じ空・境界壁・材質・非常灯の色を使いながら、
+///          中央基壇・スロープ・配管橋・柱・遮蔽物を持たない平坦な
+///          広場にする。開始位置から北へ伸びる中央レーンと、的を
+///          置く位置の輪だけを床に描き、1操作ずつの練習で見る場所を
+///          迷わせない。標識柱は隅と南入口だけに置き、カメラが
+///          引っ掛かる形を主戦場へ持ち込まない。
+void BuildTutorialYard(float elapsedSeconds, const Palette& palette,
+                       std::vector<VERTEX3D>& opaque,
+                       std::vector<VERTEX3D>& glow)
+{
+    const float halfSize = TutorialHalfSize();
+    const float pulse = 0.84f + 0.16f * std::sin(elapsedSeconds * 2.2f);
+
+    // 練習場の外側は本編と同じ敷地の地面で埋め、壁の外が虚空に
+    // 見えないようにする。境界壁より外へは出られない。
+    AddFlatQuad(opaque, 0.0f, 0.0f, Arena::kHalfSize, Arena::kHalfSize,
+                -0.08f, MakeColor(20, 16, 14));
+    AddFlatQuad(opaque, 0.0f, 0.0f, halfSize, halfSize, -0.04f,
+                MakeColor(16, 13, 12));
+
+    // 床パネル。中央レーンだけ少し明るくし、進む方向が分かるようにする。
+    constexpr int kPanelCount = 12;
+    const float panelSize = halfSize * 2.0f / kPanelCount;
+    for (int panelZ = 0; panelZ < kPanelCount; ++panelZ) {
+        for (int panelX = 0; panelX < kPanelCount; ++panelX) {
+            const float centerX =
+                -halfSize + (panelX + 0.5f) * panelSize;
+            const float centerZ =
+                -halfSize + (panelZ + 0.5f) * panelSize;
+            const bool isLane = std::abs(centerX) < 6.0f;
+            const std::uint32_t seed =
+                41000u + static_cast<std::uint32_t>(panelZ * kPanelCount +
+                                                   panelX) *
+                             13u;
+            COLOR_U8 color = ScaleColor(
+                isLane ? palette.floorLight : palette.floorDark,
+                HashRange(seed, 0.92f, 1.08f));
+            if ((panelX + panelZ) % 2 == 0) {
+                color = OffsetColor(color, 5, 4, 3);
+            }
+            AddFlatQuad(opaque, centerX, centerZ, panelSize * 0.495f,
+                        panelSize * 0.495f, 0.0f, color);
+        }
+    }
+
+    // 中央レーンの両縁。左は端末光、右は非常灯で、本編の色分けと揃える。
+    const COLOR_U8 laneLeft = ScaleColor(palette.cyan, 0.72f * pulse);
+    const COLOR_U8 laneRight = ScaleColor(palette.magenta, 0.72f * pulse);
+    AddFlatSegment(glow, VGet(-6.0f, 0.03f, -halfSize + 0.4f),
+                   VGet(-6.0f, 0.03f, halfSize - 0.4f), 0.07f, laneLeft,
+                   laneLeft);
+    AddFlatSegment(glow, VGet(6.0f, 0.03f, -halfSize + 0.4f),
+                   VGet(6.0f, 0.03f, halfSize - 0.4f), 0.07f, laneRight,
+                   laneRight);
+    // 距離の目盛り。開始位置から的までの距離感を床で読めるようにする。
+    for (float z = -halfSize + 4.0f; z < halfSize - 1.0f; z += 4.0f) {
+        const COLOR_U8 tick = ScaleColor(palette.gold, 0.42f);
+        AddFlatSegment(opaque, VGet(-6.45f, 0.025f, z),
+                       VGet(-6.05f, 0.025f, z), 0.05f, tick, tick);
+        AddFlatSegment(opaque, VGet(6.05f, 0.025f, z),
+                       VGet(6.45f, 0.025f, z), 0.05f, tick, tick);
+    }
+
+    // 開始位置と的の輪。開始位置はプレイヤーの初期位置（南側）、
+    // 金の輪は通常の的、北の輪は遠くの的を置く目安である。
+    AddFlatRing(glow, 0.0f, 0.035f, -16.0f, 1.45f, 1.62f,
+                ScaleColor(palette.cyan, 0.78f * pulse),
+                ScaleColor(palette.cyan, 0.30f), 48, 3,
+                elapsedSeconds * 0.10f);
+    AddFlatRing(glow, 0.0f, 0.035f, -2.0f, 2.75f, 2.95f,
+                ScaleColor(palette.gold, 0.82f * pulse),
+                ScaleColor(palette.gold, 0.34f), 64, 4,
+                -elapsedSeconds * 0.08f);
+    AddFlatRing(glow, 0.0f, 0.035f, -2.0f, 1.15f, 1.28f,
+                ScaleColor(palette.gold, 0.48f),
+                ScaleColor(palette.gold, 0.20f), 48);
+    if (halfSize >= 22.0f) {
+        AddFlatRing(glow, 0.0f, 0.035f, 10.0f, 2.15f, 2.32f,
+                    ScaleColor(palette.cyan, 0.62f * pulse),
+                    ScaleColor(palette.cyan, 0.26f), 56, 4,
+                    elapsedSeconds * 0.09f);
+    }
+
+    // 隅と南入口の標識柱。判定は TutorialPosts と同じ位置・太さで、
+    // 見た目だけの柱やすり抜けられる柱を残さない。
+    const std::array<TutorialPost, 6> posts = TutorialPosts();
+    for (std::size_t i = 0; i < posts.size(); ++i) {
+        const TutorialPost& post = posts[i];
+        const COLOR_U8 accent = (i % 2 == 0) ? palette.cyan : palette.magenta;
+        AddChamferedPrism(opaque, post.centerX, post.centerZ,
+                          kTutorialPostHalfSize + 0.16f,
+                          kTutorialPostHalfSize + 0.16f, 0.0f, 0.24f, 0.24f,
+                          palette.metalDark);
+        AddChamferedPrism(opaque, post.centerX, post.centerZ,
+                          kTutorialPostHalfSize, kTutorialPostHalfSize, 0.24f,
+                          kTutorialPostHeight - 0.28f, 0.18f,
+                          palette.concreteDark);
+        AddChamferedPrism(opaque, post.centerX, post.centerZ,
+                          kTutorialPostHalfSize + 0.08f,
+                          kTutorialPostHalfSize + 0.08f,
+                          kTutorialPostHeight - 0.28f, kTutorialPostHeight,
+                          0.2f, palette.metalDark);
+        AddFlatQuad(glow, post.centerX, post.centerZ,
+                    kTutorialPostHalfSize * 0.72f,
+                    kTutorialPostHalfSize * 0.72f, kTutorialPostHeight + 0.02f,
+                    ScaleColor(accent, 0.88f * pulse));
+        AddLightBeam(glow, post.centerX, post.centerZ, kTutorialPostHeight,
+                     kTutorialPostHeight + 4.2f, 0.30f, 0.12f,
+                     ScaleColor(accent, 0.20f * pulse));
+        AddFlatDisc(glow, post.centerX, 0.02f, post.centerZ, 1.45f,
+                    ScaleColor(accent, 0.13f * pulse), MakeColor(0, 0, 0),
+                    24);
+    }
+
+    // 北壁の的の背景。遠くの的が壁と重なっても輪郭を拾えるよう、
+    // 壁面へ薄い発光の枠だけを置く（判定は境界壁そのもの）。
+    const float backZ = halfSize - 0.06f;
+    const COLOR_U8 frame = ScaleColor(palette.gold, 0.50f * pulse);
+    AddFaceQuad(glow, VGet(0.0f, 5.25f, backZ), VGet(1.0f, 0.0f, 0.0f),
+                VGet(0.0f, 1.0f, 0.0f), 6.0f, 0.06f, frame);
+    AddFaceQuad(glow, VGet(-6.0f, 2.7f, backZ), VGet(1.0f, 0.0f, 0.0f),
+                VGet(0.0f, 1.0f, 0.0f), 0.06f, 2.55f,
+                ScaleColor(palette.cyan, 0.46f * pulse));
+    AddFaceQuad(glow, VGet(6.0f, 2.7f, backZ), VGet(1.0f, 0.0f, 0.0f),
+                VGet(0.0f, 1.0f, 0.0f), 0.06f, 2.55f,
+                ScaleColor(palette.magenta, 0.46f * pulse));
 }
 
 /// @brief 区画ごとに役割の違う立体レベルを組み立てる。
@@ -2448,13 +2653,14 @@ void BuildSkyline(float elapsedSeconds, const Palette& palette,
 void BuildAtmosphere(float elapsedSeconds, const Palette& palette,
                      std::vector<VERTEX3D>& glow)
 {
-    const float halfSize = Arena::kHalfSize;
+    const float halfSize = ActiveHalfSizeInternal();
     // 地表の靄。大きな淡い円盤を重ね、床の光を空気へ滲ませる。
     for (int i = 0; i < 7; ++i) {
         const std::uint32_t seed = 70000u + static_cast<std::uint32_t>(i) * 41u;
         const float drift = std::sin(elapsedSeconds * 0.05f + i * 1.7f) * 3.0f;
-        const float x = HashRange(seed, -24.0f, 24.0f) + drift;
-        const float z = HashRange(seed + 1u, -24.0f, 24.0f);
+        const float hazeRange = std::max(halfSize - 6.0f, 4.0f);
+        const float x = HashRange(seed, -hazeRange, hazeRange) + drift;
+        const float z = HashRange(seed + 1u, -hazeRange, hazeRange);
         const COLOR_U8 haze = ScaleColor(i % 2 == 0 ? palette.cyan : palette.magenta,
                                          0.045f);
         AddFlatDisc(glow, x, 0.35f + i * 0.14f, z,
@@ -3174,6 +3380,115 @@ void BuildMaterialSurfaces(MaterialContext& context)
     const float wetness = context.tuning.arena.wetness;
     const int aoAlpha = static_cast<int>(105.0f * shadowStrength);
 
+    if (IsTutorialYard()) {
+        // 練習場の材質面。床と境界壁だけに絞り、本編の台・スロープ・
+        // コンテナの材質が平坦な床の上へ残らないようにする。
+        const float halfSize = TutorialHalfSize();
+        AddTexturedFloor(context, MaterialKind::FloorPlate, -halfSize,
+                         halfSize, -halfSize, halfSize, 0.012f, 2.0f, true);
+        // 中央レーンの両側はコンクリート、壁際は格子の排水帯にする。
+        AddTexturedFloor(context, MaterialKind::Concrete, -halfSize, -6.0f,
+                         -halfSize, halfSize, 0.02f, 2.0f, true);
+        AddTexturedFloor(context, MaterialKind::Concrete, 6.0f, halfSize,
+                         -halfSize, halfSize, 0.02f, 2.0f, true);
+        AddTexturedFloor(context, MaterialKind::Grate, -halfSize,
+                         -halfSize + 1.6f, -halfSize, halfSize, 0.032f, 1.4f,
+                         false);
+        AddTexturedFloor(context, MaterialKind::Grate, halfSize - 1.6f,
+                         halfSize, -halfSize, halfSize, 0.032f, 1.4f, false);
+        // 境界壁の内側面と足元の危険表示。
+        AddTexturedPlane(context, MaterialKind::Concrete,
+                         VGet(-halfSize, 0.0f, halfSize - 0.02f),
+                         VGet(1.0f, 0.0f, 0.0f), VGet(0.0f, 1.0f, 0.0f),
+                         halfSize * 2.0f, kWallHeight, 2.0f);
+        AddTexturedPlane(context, MaterialKind::Concrete,
+                         VGet(halfSize, 0.0f, -halfSize + 0.02f),
+                         VGet(-1.0f, 0.0f, 0.0f), VGet(0.0f, 1.0f, 0.0f),
+                         halfSize * 2.0f, kWallHeight, 2.0f);
+        AddTexturedPlane(context, MaterialKind::Concrete,
+                         VGet(halfSize - 0.02f, 0.0f, halfSize),
+                         VGet(0.0f, 0.0f, -1.0f), VGet(0.0f, 1.0f, 0.0f),
+                         halfSize * 2.0f, kWallHeight, 2.0f);
+        AddTexturedPlane(context, MaterialKind::Concrete,
+                         VGet(-halfSize + 0.02f, 0.0f, -halfSize),
+                         VGet(0.0f, 0.0f, 1.0f), VGet(0.0f, 1.0f, 0.0f),
+                         halfSize * 2.0f, kWallHeight, 2.0f);
+        AddTexturedPlane(context, MaterialKind::Hazard,
+                         VGet(-halfSize, 0.14f, halfSize - 0.17f),
+                         VGet(1.0f, 0.0f, 0.0f), VGet(0.0f, 1.0f, 0.0f),
+                         halfSize * 2.0f, 0.36f, 0.72f);
+        AddTexturedPlane(context, MaterialKind::Hazard,
+                         VGet(halfSize, 0.14f, -halfSize + 0.17f),
+                         VGet(-1.0f, 0.0f, 0.0f), VGet(0.0f, 1.0f, 0.0f),
+                         halfSize * 2.0f, 0.36f, 0.72f);
+        AddTexturedPlane(context, MaterialKind::Hazard,
+                         VGet(halfSize - 0.17f, 0.14f, halfSize),
+                         VGet(0.0f, 0.0f, -1.0f), VGet(0.0f, 1.0f, 0.0f),
+                         halfSize * 2.0f, 0.36f, 0.72f);
+        AddTexturedPlane(context, MaterialKind::Hazard,
+                         VGet(-halfSize + 0.17f, 0.14f, -halfSize),
+                         VGet(0.0f, 0.0f, 1.0f), VGet(0.0f, 1.0f, 0.0f),
+                         halfSize * 2.0f, 0.36f, 0.72f);
+        // 標識柱の材質と足元の暗がり。
+        for (const TutorialPost& post : TutorialPosts()) {
+            AddTexturedBox(
+                context, MaterialKind::Concrete, MaterialKind::DarkMetal,
+                VGet(post.centerX - kTutorialPostHalfSize * 0.82f, 0.0f,
+                     post.centerZ - kTutorialPostHalfSize * 0.82f),
+                VGet(post.centerX + kTutorialPostHalfSize * 0.82f,
+                     kTutorialPostHeight,
+                     post.centerZ + kTutorialPostHalfSize * 0.82f),
+                1.2f);
+            AddShadowDisc(context.shadow, post.centerX, 0.035f, post.centerZ,
+                          0.85f, aoAlpha);
+        }
+        // 壁際の暗がり。
+        AddShadowQuad(context.shadow, VGet(-halfSize, 0.04f, halfSize),
+                      VGet(halfSize, 0.04f, halfSize),
+                      VGet(halfSize, 0.04f, halfSize - 1.5f),
+                      VGet(-halfSize, 0.04f, halfSize - 1.5f), aoAlpha, 0);
+        AddShadowQuad(context.shadow, VGet(halfSize, 0.04f, -halfSize),
+                      VGet(-halfSize, 0.04f, -halfSize),
+                      VGet(-halfSize, 0.04f, -halfSize + 1.5f),
+                      VGet(halfSize, 0.04f, -halfSize + 1.5f), aoAlpha, 0);
+        AddShadowQuad(context.shadow, VGet(halfSize, 0.04f, halfSize),
+                      VGet(halfSize, 0.04f, -halfSize),
+                      VGet(halfSize - 1.5f, 0.04f, -halfSize),
+                      VGet(halfSize - 1.5f, 0.04f, halfSize), aoAlpha, 0);
+        AddShadowQuad(context.shadow, VGet(-halfSize, 0.04f, -halfSize),
+                      VGet(-halfSize, 0.04f, halfSize),
+                      VGet(-halfSize + 1.5f, 0.04f, halfSize),
+                      VGet(-halfSize + 1.5f, 0.04f, -halfSize), aoAlpha, 0);
+        // 的の輪と開始位置の光だまり。濡れた床の反射も本編と同じ強さ。
+        const struct {
+            float x;
+            float z;
+            float radius;
+            COLOR_U8 color;
+        } kYardLightPools[] = {
+            {0.0f, -16.0f, 4.5f, palette.cyan},
+            {0.0f, -2.0f, 6.0f, palette.gold},
+            {0.0f, 10.0f, 5.0f, palette.cyan},
+            {-halfSize + 5.0f, halfSize - 5.0f, 4.5f, palette.magenta},
+            {halfSize - 5.0f, halfSize - 5.0f, 4.5f, palette.cyan},
+        };
+        for (const auto& pool : kYardLightPools) {
+            AddFlatDisc(context.glow, pool.x, 0.045f, pool.z, pool.radius,
+                        ScaleColor(pool.color, 0.14f * emergency * pulse),
+                        MakeColor(0, 0, 0), 28);
+            if (wetness > 0.01f) {
+                const VECTOR from = VGet(pool.x, 0.055f, pool.z);
+                const VECTOR to =
+                    VGet(pool.x * 0.45f, 0.055f, pool.z * 0.45f);
+                AddFlatSegment(
+                    context.glow, from, to, pool.radius * 0.14f,
+                    ScaleColor(pool.color, 0.18f * wetness * emergency),
+                    MakeColor(0, 0, 0));
+            }
+        }
+        return;
+    }
+
     // 床。区画で材質を変え、西の排水帯は格子にする。
     AddTexturedFloor(context, MaterialKind::FloorPlate, -Arena::kHalfSize,
                      Arena::kHalfSize, -Arena::kHalfSize, Arena::kHalfSize,
@@ -3482,6 +3797,21 @@ void SetTuningConfig(const TuningConfig* tuningConfig)
     g_tuningConfig = tuningConfig;
 }
 
+void SetStageLayout(StageLayout layout)
+{
+    g_stageLayout = layout;
+}
+
+StageLayout GetStageLayout()
+{
+    return g_stageLayout;
+}
+
+float ActiveHalfSize()
+{
+    return ActiveHalfSizeInternal();
+}
+
 float GroundHeight(float x, float z)
 {
     return GroundHeightAt(x, z);
@@ -3494,6 +3824,19 @@ float SupportHeight(float x, float z, float referenceY)
 
 GroundMaterial GroundMaterialAt(float x, float z, float referenceY)
 {
+    if (IsTutorialYard()) {
+        (void)referenceY;
+        // 描画側の区画と合わせる。中央レーンは鋼板、壁際は格子、
+        // その間はコンクリートで、足音振動でも場所が分かる。
+        const float halfSize = TutorialHalfSize();
+        if (std::abs(x) > halfSize - 1.6f) {
+            return GroundMaterial::Grate;
+        }
+        if (std::abs(x) < 6.0f) {
+            return GroundMaterial::MetalPlate;
+        }
+        return GroundMaterial::Concrete;
+    }
     const float support = SupportHeightAt(x, z, referenceY);
     // スロープ上は材質より傾斜の感触を優先する。
     for (const Ramp& ramp : kRamps) {
@@ -3538,8 +3881,11 @@ void DrawShadowCasters(const VECTOR& focusPosition, float areaSize)
         return;
     }
     const float halfArea = std::clamp(areaSize, 16.0f, 90.0f) * 0.5f;
-    const float centerX = std::clamp(focusPosition.x, -kHalfSize, kHalfSize);
-    const float centerZ = std::clamp(focusPosition.z, -kHalfSize, kHalfSize);
+    const float activeHalfSize = ActiveHalfSizeInternal();
+    const float centerX =
+        std::clamp(focusPosition.x, -activeHalfSize, activeHalfSize);
+    const float centerZ =
+        std::clamp(focusPosition.z, -activeHalfSize, activeHalfSize);
     // 範囲外と遠景ビルの三角形は影へ送らず、描画量を抑える。
     static std::vector<VERTEX3D> casters;
     casters.clear();
@@ -3633,9 +3979,18 @@ void Draw(float elapsedSeconds)
     };
 
     BuildSky(elapsedSeconds, palette, skyGeometry, skyGlowGeometry);
-    BuildLevel(elapsedSeconds, palette, opaqueGeometry, glowGeometry);
-    BuildBoundary(elapsedSeconds, palette, opaqueGeometry, glowGeometry);
-    BuildObstacles(elapsedSeconds, palette, opaqueGeometry, glowGeometry);
+    if (IsTutorialYard()) {
+        BuildTutorialYard(elapsedSeconds, palette, opaqueGeometry,
+                          glowGeometry);
+        BuildBoundary(elapsedSeconds, palette, opaqueGeometry, glowGeometry,
+                      TutorialHalfSize());
+    } else {
+        BuildLevel(elapsedSeconds, palette, opaqueGeometry, glowGeometry);
+        BuildBoundary(elapsedSeconds, palette, opaqueGeometry, glowGeometry,
+                      kHalfSize);
+        BuildObstacles(elapsedSeconds, palette, opaqueGeometry,
+                       glowGeometry);
+    }
     BuildSkyline(elapsedSeconds, palette, opaqueGeometry, glowGeometry);
     BuildAtmosphere(elapsedSeconds, palette, glowGeometry);
     {
@@ -3729,9 +4084,24 @@ void DrawContactShadow(const VECTOR& position, float radius)
 
 void ResolveCollision(VECTOR& position, float radius)
 {
-    const float limit = kHalfSize - radius;
+    const float limit = ActiveHalfSizeInternal() - radius;
     position.x = std::clamp(position.x, -limit, limit);
     position.z = std::clamp(position.z, -limit, limit);
+
+    if (IsTutorialYard()) {
+        // 練習場の判定は境界壁と隅・入口の標識柱だけ。中央レーンと
+        // 的のまわりには、体が引っ掛かる形を置かない。
+        if (position.y < kTutorialPostHeight - 0.25f) {
+            for (const TutorialPost& post : TutorialPosts()) {
+                PushOutOfRect(position, radius,
+                              post.centerX - kTutorialPostHalfSize,
+                              post.centerX + kTutorialPostHalfSize,
+                              post.centerZ - kTutorialPostHalfSize,
+                              post.centerZ + kTutorialPostHalfSize);
+            }
+        }
+        return;
+    }
 
     // 固定構造物。手すりや配管橋のように高い位置にあるものは、
     // その高さに体が届くときだけ塞ぐ（通路の下は通れる）。
@@ -3818,6 +4188,35 @@ float RaycastDistance(const VECTOR& origin, const VECTOR& direction,
             bestDistance = distance;
         }
     };
+
+    if (IsTutorialYard()) {
+        // 練習場の射線は標識柱と境界壁だけを止める。本編の反応炉や
+        // 台の判定が、見えない壁として的の前に残らないようにする。
+        for (const TutorialPost& post : TutorialPosts()) {
+            consider(RayBoxDistance(
+                origin, direction,
+                VGet(post.centerX - kTutorialPostHalfSize, 0.0f,
+                     post.centerZ - kTutorialPostHalfSize),
+                VGet(post.centerX + kTutorialPostHalfSize,
+                     kTutorialPostHeight,
+                     post.centerZ + kTutorialPostHalfSize)));
+        }
+        const float halfSize = TutorialHalfSize();
+        const float wallOuter = halfSize + kWallThickness;
+        consider(RayBoxDistance(origin, direction,
+                                VGet(-wallOuter, 0.0f, halfSize),
+                                VGet(wallOuter, kWallHeight, wallOuter)));
+        consider(RayBoxDistance(origin, direction,
+                                VGet(-wallOuter, 0.0f, -wallOuter),
+                                VGet(wallOuter, kWallHeight, -halfSize)));
+        consider(RayBoxDistance(origin, direction,
+                                VGet(halfSize, 0.0f, -halfSize),
+                                VGet(wallOuter, kWallHeight, halfSize)));
+        consider(RayBoxDistance(origin, direction,
+                                VGet(-wallOuter, 0.0f, -halfSize),
+                                VGet(-halfSize, kWallHeight, halfSize)));
+        return bestDistance;
+    }
 
     for (const Obstacle& obstacle : Obstacles()) {
         consider(RayBoxDistance(
@@ -3928,6 +4327,8 @@ float CameraRaycastDistance(const VECTOR& origin, const VECTOR& direction,
                                 expandedMaximum));
     };
 
+    // 練習場では標識柱もカメラ判定へ入れず、境界壁だけを見る。
+    // 隅の柱の角でカメラ距離が跳ぶ余地を残さないためである。
     for (const Obstacle& obstacle : Obstacles()) {
         // 柱は常に判定する。低い遮蔽物は、ピボットがその上端より
         // 上にある間は見通しを塞がないため判定から外す。遮蔽物の
@@ -3942,6 +4343,9 @@ float CameraRaycastDistance(const VECTOR& origin, const VECTOR& direction,
                  obstacle.centerZ + obstacle.halfDepth));
     }
     for (const FixedObstacle& obstacle : kFixedObstacles) {
+        if (IsTutorialYard()) {
+            break; // 本編の固定構造物は練習場に無い。
+        }
         // 手すりや網足場の側面のような薄い形状はカメラ判定から外す。
         // 薄い板の縁でレイが当たったり外れたりして距離が跳ぶためで、
         // 見た目の遮蔽はシルエット表示側で守る。
@@ -3956,6 +4360,9 @@ float CameraRaycastDistance(const VECTOR& origin, const VECTOR& direction,
                          obstacle.maximumZ));
     }
     for (const Platform& platform : kPlatforms) {
+        if (IsTutorialYard()) {
+            break; // 練習場は平坦で、台の側面が無い。
+        }
         // 下を通れるデッキと、ピボットより低い台は判定から外す。
         // 台の上面は地面高さ側の押し上げで守り、側面の縁で
         // カメラ距離を跳ばせない。スロープも同じ理由で外す。
@@ -3971,7 +4378,7 @@ float CameraRaycastDistance(const VECTOR& origin, const VECTOR& direction,
     }
     // 境界壁は箱ではなく内側の平面として判定する。壁に張り付いた
     // 状態でも距離が連続に決まり、壁の内側へ終わらない。
-    const float limit = kHalfSize - expand;
+    const float limit = ActiveHalfSizeInternal() - expand;
     if (direction.x > 1.0e-6f) {
         consider((limit - origin.x) / direction.x);
     } else if (direction.x < -1.0e-6f) {
@@ -3993,6 +4400,24 @@ bool IsPositionBlocked(float x, float z, float margin)
 bool IsPositionBlockedAtHeight(float x, float z, float margin,
                                float ground)
 {
+    if (IsTutorialYard()) {
+        const float halfSize = TutorialHalfSize();
+        if (std::abs(x) > halfSize - margin ||
+            std::abs(z) > halfSize - margin) {
+            return true;
+        }
+        if (ground < kTutorialPostHeight - 0.6f) {
+            for (const TutorialPost& post : TutorialPosts()) {
+                if (std::abs(x - post.centerX) <=
+                        kTutorialPostHalfSize + margin &&
+                    std::abs(z - post.centerZ) <=
+                        kTutorialPostHalfSize + margin) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
     for (const Obstacle& obstacle : Obstacles()) {
         if (obstacle.height > ground + 0.6f &&
             std::abs(x - obstacle.centerX) <= obstacle.halfWidth + margin &&

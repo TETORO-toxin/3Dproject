@@ -1401,10 +1401,11 @@ void Player::PlaceCoin()
             VECTOR candidate = VAdd(
                 position_,
                 VAdd(VScale(forward, distance), VScale(right, lateral)));
-            candidate.x = std::clamp(candidate.x, -Arena::kHalfSize + 1.0f,
-                                     Arena::kHalfSize - 1.0f);
-            candidate.z = std::clamp(candidate.z, -Arena::kHalfSize + 1.0f,
-                                     Arena::kHalfSize - 1.0f);
+            // チュートリアル練習場では境界が内側にあるため、
+            // 現在のステージの広さで収める。
+            const float stageLimit = Arena::ActiveHalfSize() - 1.0f;
+            candidate.x = std::clamp(candidate.x, -stageLimit, stageLimit);
+            candidate.z = std::clamp(candidate.z, -stageLimit, stageLimit);
             if (Arena::IsPositionBlocked(candidate.x, candidate.z, 0.45f)) {
                 continue;
             }

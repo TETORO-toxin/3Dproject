@@ -609,6 +609,8 @@ def default_config():
             "wetness": 0.65,
             "materialReliefStrength": 1.0,
             "materialSpecularStrength": 1.0,
+            "tutorialStageEnabled": True,
+            "tutorialStageHalfSize": 24.0,
         },
         "lights": {
             "ambientColor": _color(255, 226, 205),
@@ -3724,6 +3726,19 @@ class TunerApp:
             self._number_row(body, "高さ", (*base, "height"), 0.05, 30, 0.1)
 
     def _inspector_arena(self, parent):
+        tutorial_stage = self._section(parent, "チュートリアル専用ステージ")
+        self._note(tutorial_stage,
+                   "チュートリアルは本編アリーナではなく、平坦で"
+                   "密度の低い専用の練習場で行います。中央レーンと"
+                   "的の輪だけを床に描き、柱・遮蔽物・スロープは"
+                   "置きません。有効／無効の変更は次にチュートリアルを"
+                   "始めたとき、広さの変更は実行中の境界にも"
+                   "反映されます。変更は自動保存されます。")
+        self._checkbox_row(tutorial_stage, "専用の練習場を使う",
+                           ("arena", "tutorialStageEnabled"))
+        self._number_row(tutorial_stage,
+                         "練習場の広さ（境界までの半分・m）",
+                         ("arena", "tutorialStageHalfSize"), 20, 30, 0.5)
         layout = self._section(parent, "固定レイアウト")
         self._note(layout, "中央基壇・反応炉、東の整備通路、西の搬入ドック、"
                            "北の炉門、南の搬入口、配管橋とスロープは"
