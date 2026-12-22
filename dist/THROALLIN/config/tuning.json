@@ -14,8 +14,19 @@
     "jumpVelocity": 10.5,
     "dashSpeedScale": 1.55,
     "aimUpperYawOffsetDegrees": 25.0,
+    "aimUpperPitchOffsetDegrees": 0.0,
     "aimUpperPitchScale": 0.55,
     "aimUpperTwistLimitDegrees": 60.0,
+    "shootUpperYawOffsetDegrees": 0.0,
+    "shootUpperPitchOffsetDegrees": 0.0,
+    "armSpaceOffset": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "armSpaceYawOffsetDegrees": 0.0,
+    "armSpacePitchOffsetDegrees": 0.0,
+    "armSpaceRollOffsetDegrees": 0.0,
     "maxHitPoints": 100.0,
     "capsuleRadius": 0.42,
     "capsuleHeight": 1.8,
@@ -3559,7 +3570,7 @@
     "animations": {
       "idle": {
         "path": "assets/models/imported/player_animations/Dwarf_Idle_idle.mv1",
-        "durationSeconds": 3.263020833333333,
+        "durationSeconds": 3.8,
         "sourcePath": "assets/models/imported/player_animations/Walking_mixamo.fbx"
       },
       "move": {
@@ -3608,6 +3619,8 @@
     "modelPath": "assets/models/NX.mv1",
     "modelSourcePath": "",
     "yawOffsetDegrees": 0.0,
+    "pitchOffsetDegrees": 0.0,
+    "rollOffsetDegrees": 0.0,
     "meleeAttackTokenLimit": 2,
     "shooterAttackTokenLimit": 2,
     "playerSeparationGap": 0.67,
@@ -3632,14 +3645,29 @@
         "path": "assets/models/NX_attack.mv1",
         "durationSeconds": 0.0,
         "sourcePath": ""
+      },
+      "hit": {
+        "path": "",
+        "durationSeconds": 0.0,
+        "sourcePath": ""
+      },
+      "down": {
+        "path": "",
+        "durationSeconds": 0.0,
+        "sourcePath": ""
+      },
+      "death": {
+        "path": "",
+        "durationSeconds": 0.0,
+        "sourcePath": ""
       }
     },
     "types": {
       "melee": {
-        "scale": 0.024,
+        "scale": 0.02,
         "offset": {
           "x": 0.0,
-          "y": 0.0,
+          "y": 2.0,
           "z": 0.0
         },
         "hitPoints": 70.0,
@@ -3648,13 +3676,94 @@
         "attackCooldownSeconds": 1.35,
         "capsuleRadius": 0.9,
         "capsuleHeight": 3.8,
-        "capsuleAutoFit": false
-      },
-      "shooter": {
-        "scale": 0.025,
-        "offset": {
+        "capsuleAutoFit": false,
+        "moveRadius": 0.0,
+        "modelPath": "assets/models/imported/Skeletonzombie T Avelange_embedded/Skeletonzombie T Avelange_embedded.mv1",
+        "modelSourcePath": "assets/models/imported/Skeletonzombie T Avelange_embedded/Skeletonzombie T Avelange_embedded.fbx",
+        "texturePaths": [],
+        "yawOffsetDegrees": 0.0,
+        "pitchOffsetDegrees": 0.0,
+        "rollOffsetDegrees": 0.0,
+        "modelBrightness": 0.8,
+        "deathGroundOffset": -1.5,
+        "downGroundOffset": 0.0,
+        "attackHitTimingRate": 0.45,
+        "attackHalfAngleDegrees": 0.0,
+        "turnSpeed": 0.0,
+        "attackTrailEnabled": true,
+        "attackTrailHasWeapon": false,
+        "attackTrailHand": "auto",
+        "attackTrailReachMeters": 0.35,
+        "attackTrailWidthScale": 1.5,
+        "attackTrailLifetimeSeconds": 0.4,
+        "attackTrailOpacity": 1.0,
+        "attackTrailColor": {
+          "red": 255,
+          "green": 120,
+          "blue": 60
+        },
+        "shieldOpacity": 0.38,
+        "shieldColor": {
+          "red": 64,
+          "green": 224,
+          "blue": 255
+        },
+        "shieldColor2": {
+          "red": 160,
+          "green": 96,
+          "blue": 255
+        },
+        "shieldSizeScale": 1.0,
+        "shieldGlowStrength": 1.5,
+        "shotOriginUseHand": false,
+        "shotOriginOffset": {
           "x": 0.0,
           "y": 0.0,
+          "z": 0.0
+        },
+        "animations": {
+          "idle": {
+            "path": "assets/models/imported/enemy_melee_animations/Idle_idle.mv1",
+            "durationSeconds": 10.0,
+            "sourcePath": "assets/models/imported/enemy_melee_animations/Idle_mixamo.fbx"
+          },
+          "move": {
+            "path": "assets/models/imported/enemy_melee_animations/Mutant_Walking_move.mv1",
+            "durationSeconds": 1.433,
+            "sourcePath": "assets/models/imported/enemy_melee_animations/Mutant_Walking_mixamo.fbx"
+          },
+          "attack": {
+            "path": "assets/models/imported/enemy_melee_animations/Mutant_Swiping_attack.mv1",
+            "durationSeconds": 2.667,
+            "sourcePath": "assets/models/imported/enemy_melee_animations/Mutant_Swiping_mixamo.fbx"
+          },
+          "hit": {
+            "path": "assets/models/imported/enemy_melee_animations/Taking_Punch_hit.mv1",
+            "durationSeconds": 3.8,
+            "sourcePath": "assets/models/imported/enemy_melee_animations/Taking_Punch_mixamo.fbx"
+          },
+          "down": {
+            "path": "assets/models/imported/enemy_melee_animations/Knocked_Down_down.mv1",
+            "durationSeconds": 1.4,
+            "sourcePath": "assets/models/imported/enemy_melee_animations/Knocked_Down_mixamo.fbx"
+          },
+          "death": {
+            "path": "assets/models/imported/enemy_melee_animations/Mutant_Dying_death.mv1",
+            "durationSeconds": 4.6,
+            "sourcePath": "assets/models/imported/enemy_melee_animations/Mutant_Dying_mixamo.fbx"
+          }
+        },
+        "springBones": {
+          "enabled": true,
+          "unitScale": 100.0,
+          "chains": []
+        }
+      },
+      "shooter": {
+        "scale": 0.02,
+        "offset": {
+          "x": 0.0,
+          "y": 2.0,
           "z": 0.0
         },
         "hitPoints": 85.0,
@@ -3663,13 +3772,286 @@
         "attackCooldownSeconds": 2.2,
         "capsuleRadius": 0.9,
         "capsuleHeight": 3.8,
-        "capsuleAutoFit": false
+        "capsuleAutoFit": false,
+        "moveRadius": 0.0,
+        "modelPath": "assets/models/imported/Warzombie F Pedroso/Warzombie F Pedroso_embedded.mv1",
+        "modelSourcePath": "assets/models/imported/Warzombie F Pedroso/Warzombie F Pedroso.fbx",
+        "texturePaths": [],
+        "yawOffsetDegrees": 0.0,
+        "pitchOffsetDegrees": 0.0,
+        "rollOffsetDegrees": 1.0,
+        "modelBrightness": 0.9,
+        "deathGroundOffset": -1.5,
+        "downGroundOffset": 0.0,
+        "attackHitTimingRate": 0.4,
+        "attackHalfAngleDegrees": 0.0,
+        "turnSpeed": 0.0,
+        "attackTrailEnabled": true,
+        "attackTrailHasWeapon": false,
+        "attackTrailHand": "left",
+        "attackTrailReachMeters": 0.35,
+        "attackTrailWidthScale": 1.0,
+        "attackTrailLifetimeSeconds": 0.22,
+        "attackTrailOpacity": 0.55,
+        "attackTrailColor": {
+          "red": 255,
+          "green": 120,
+          "blue": 60
+        },
+        "shieldOpacity": 0.38,
+        "shieldColor": {
+          "red": 64,
+          "green": 224,
+          "blue": 255
+        },
+        "shieldColor2": {
+          "red": 160,
+          "green": 96,
+          "blue": 255
+        },
+        "shieldSizeScale": 1.0,
+        "shieldGlowStrength": 1.5,
+        "shotOriginUseHand": false,
+        "shotOriginOffset": {
+          "x": 0.0,
+          "y": 1.5,
+          "z": 0.0
+        },
+        "animations": {
+          "idle": {
+            "path": "assets/models/imported/enemy_shooter_animations/Zombie_Idle_idle.mv1",
+            "durationSeconds": 4.0,
+            "sourcePath": "assets/models/imported/enemy_shooter_animations/Zombie_Idle_mixamo.fbx"
+          },
+          "move": {
+            "path": "assets/models/imported/enemy_shooter_animations/Rifle_Run_move.mv1",
+            "durationSeconds": 0.733,
+            "sourcePath": "assets/models/imported/enemy_shooter_animations/Rifle_Run_mixamo.fbx"
+          },
+          "attack": {
+            "path": "assets/models/imported/enemy_shooter_animations/Firing_Rifle_attack.mv1",
+            "durationSeconds": 1.167,
+            "sourcePath": "assets/models/imported/enemy_shooter_animations/Firing_Rifle_mixamo.fbx"
+          },
+          "hit": {
+            "path": "assets/models/imported/enemy_shooter_animations/Hit_Reaction_hit.mv1",
+            "durationSeconds": 2.3,
+            "sourcePath": "assets/models/imported/enemy_shooter_animations/Hit_Reaction_mixamo.fbx"
+          },
+          "down": {
+            "path": "assets/models/imported/enemy_shooter_animations/Knocked_Down_down.mv1",
+            "durationSeconds": 1.8,
+            "sourcePath": "assets/models/imported/enemy_shooter_animations/Knocked_Down_mixamo.fbx"
+          },
+          "death": {
+            "path": "assets/models/imported/enemy_shooter_animations/Zombie_Dying_death.mv1",
+            "durationSeconds": 3.333,
+            "sourcePath": "assets/models/imported/enemy_shooter_animations/Zombie_Dying_mixamo.fbx"
+          }
+        },
+        "springBones": {
+          "enabled": true,
+          "unitScale": 100.0,
+          "chains": []
+        }
       },
       "heavy": {
-        "scale": 0.037,
+        "scale": 0.026,
         "offset": {
           "x": 0.0,
+          "y": 3.0,
+          "z": 0.0
+        },
+        "hitPoints": 280.0,
+        "moveSpeed": 2.3,
+        "attackDamage": 26.0,
+        "attackCooldownSeconds": 2.0,
+        "capsuleRadius": 1.8,
+        "capsuleHeight": 6.0,
+        "capsuleAutoFit": true,
+        "moveRadius": 0.0,
+        "modelPath": "assets/models/imported/Parasite L Starkie/Parasite L Starkie_embedded.mv1",
+        "modelSourcePath": "assets/models/imported/Parasite L Starkie/Parasite L Starkie.fbx",
+        "texturePaths": [],
+        "yawOffsetDegrees": 0.0,
+        "pitchOffsetDegrees": 0.0,
+        "rollOffsetDegrees": 0.0,
+        "modelBrightness": 0.8,
+        "deathGroundOffset": -1.5,
+        "downGroundOffset": 0.0,
+        "attackHitTimingRate": 0.5,
+        "attackHalfAngleDegrees": 0.0,
+        "turnSpeed": 0.0,
+        "attackTrailEnabled": true,
+        "attackTrailHasWeapon": false,
+        "attackTrailHand": "left",
+        "attackTrailReachMeters": 0.35,
+        "attackTrailWidthScale": 1.0,
+        "attackTrailLifetimeSeconds": 0.22,
+        "attackTrailOpacity": 0.55,
+        "attackTrailColor": {
+          "red": 255,
+          "green": 120,
+          "blue": 60
+        },
+        "shieldOpacity": 0.38,
+        "shieldColor": {
+          "red": 64,
+          "green": 224,
+          "blue": 255
+        },
+        "shieldColor2": {
+          "red": 160,
+          "green": 96,
+          "blue": 255
+        },
+        "shieldSizeScale": 1.0,
+        "shieldGlowStrength": 1.5,
+        "shotOriginUseHand": false,
+        "shotOriginOffset": {
+          "x": 0.0,
           "y": 0.0,
+          "z": 0.0
+        },
+        "animations": {
+          "idle": {
+            "path": "assets/models/imported/enemy_heavy_animations/Zombie_Idle_idle.mv1",
+            "durationSeconds": 4.0,
+            "sourcePath": "assets/models/imported/enemy_heavy_animations/Zombie_Idle_mixamo.fbx"
+          },
+          "move": {
+            "path": "assets/models/imported/enemy_heavy_animations/Zombie_Running_move.mv1",
+            "durationSeconds": 0.8,
+            "sourcePath": "assets/models/imported/enemy_heavy_animations/Zombie_Running_mixamo.fbx"
+          },
+          "attack": {
+            "path": "assets/models/imported/enemy_heavy_animations/Zombie_Kicking_attack.mv1",
+            "durationSeconds": 3.367,
+            "sourcePath": "assets/models/imported/enemy_heavy_animations/Zombie_Kicking_mixamo.fbx"
+          },
+          "hit": {
+            "path": "assets/models/imported/enemy_heavy_animations/Zombie_Reaction_Hit_hit.mv1",
+            "durationSeconds": 2.0,
+            "sourcePath": "assets/models/imported/enemy_heavy_animations/Zombie_Reaction_Hit_mixamo.fbx"
+          },
+          "down": {
+            "path": "assets/models/imported/enemy_heavy_animations/Walk_Backwards_down.mv1",
+            "durationSeconds": 3.867,
+            "sourcePath": "assets/models/imported/enemy_heavy_animations/Walk_Backwards_mixamo.fbx"
+          },
+          "death": {
+            "path": "assets/models/imported/enemy_heavy_animations/Zombie_Death_death.mv1",
+            "durationSeconds": 2.967,
+            "sourcePath": "assets/models/imported/enemy_heavy_animations/Zombie_Death_mixamo.fbx"
+          }
+        },
+        "springBones": {
+          "enabled": true,
+          "unitScale": 100.0,
+          "chains": []
+        }
+      },
+      "shield": {
+        "scale": 0.024,
+        "offset": {
+          "x": 0.0,
+          "y": 2.0,
+          "z": 0.0
+        },
+        "hitPoints": 70.0,
+        "moveSpeed": 4.7,
+        "attackDamage": 12.0,
+        "attackCooldownSeconds": 1.35,
+        "capsuleRadius": 0.9,
+        "capsuleHeight": 3.8,
+        "capsuleAutoFit": false,
+        "moveRadius": 0.0,
+        "modelPath": "assets/models/imported/Ch30_nonPBR/Ch30_nonPBR_embedded.mv1",
+        "modelSourcePath": "assets/models/imported/Ch30_nonPBR/Ch30_nonPBR.fbx",
+        "texturePaths": [],
+        "yawOffsetDegrees": 0.0,
+        "pitchOffsetDegrees": 0.0,
+        "rollOffsetDegrees": 0.0,
+        "modelBrightness": 0.8,
+        "deathGroundOffset": -1.5,
+        "downGroundOffset": 0.0,
+        "attackHitTimingRate": 0.95,
+        "attackHalfAngleDegrees": 0.0,
+        "turnSpeed": 0.0,
+        "attackTrailEnabled": true,
+        "attackTrailHasWeapon": false,
+        "attackTrailHand": "rightFoot",
+        "attackTrailReachMeters": 0.35,
+        "attackTrailWidthScale": 1.0,
+        "attackTrailLifetimeSeconds": 0.22,
+        "attackTrailOpacity": 0.55,
+        "attackTrailColor": {
+          "red": 255,
+          "green": 120,
+          "blue": 60
+        },
+        "shieldOpacity": 1.0,
+        "shieldColor": {
+          "red": 128,
+          "green": 0,
+          "blue": 255
+        },
+        "shieldColor2": {
+          "red": 255,
+          "green": 0,
+          "blue": 0
+        },
+        "shieldSizeScale": 1.2,
+        "shieldGlowStrength": 1.5,
+        "shotOriginUseHand": false,
+        "shotOriginOffset": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.0
+        },
+        "animations": {
+          "idle": {
+            "path": "assets/models/imported/enemy_shield_animations/Zombie_Idle_idle.mv1",
+            "durationSeconds": 4.0,
+            "sourcePath": "assets/models/imported/enemy_shield_animations/Zombie_Idle_mixamo.fbx"
+          },
+          "move": {
+            "path": "assets/models/imported/enemy_shield_animations/Walking_move.mv1",
+            "durationSeconds": 1.033,
+            "sourcePath": "assets/models/imported/enemy_shield_animations/Walking_mixamo.fbx"
+          },
+          "attack": {
+            "path": "assets/models/imported/enemy_shield_animations/Zombie_Kicking_attack.mv1",
+            "durationSeconds": 3.367,
+            "sourcePath": "assets/models/imported/enemy_shield_animations/Zombie_Kicking_mixamo.fbx"
+          },
+          "hit": {
+            "path": "assets/models/imported/enemy_shield_animations/Zombie_Reaction_Hit_hit.mv1",
+            "durationSeconds": 2.0,
+            "sourcePath": "assets/models/imported/enemy_shield_animations/Zombie_Reaction_Hit_mixamo.fbx"
+          },
+          "down": {
+            "path": "assets/models/imported/enemy_shield_animations/Stunned_down.mv1",
+            "durationSeconds": 2.133,
+            "sourcePath": "assets/models/imported/enemy_shield_animations/Stunned_mixamo.fbx"
+          },
+          "death": {
+            "path": "assets/models/imported/enemy_shield_animations/Death_From_The_Back_death.mv1",
+            "durationSeconds": 2.967,
+            "sourcePath": "assets/models/imported/enemy_shield_animations/Death_From_The_Back_mixamo.fbx"
+          }
+        },
+        "springBones": {
+          "enabled": true,
+          "unitScale": 100.0,
+          "chains": []
+        }
+      },
+      "boss": {
+        "scale": 0.024,
+        "offset": {
+          "x": 0.0,
+          "y": 3.7,
           "z": 0.0
         },
         "hitPoints": 280.0,
@@ -3677,28 +4059,109 @@
         "attackDamage": 26.0,
         "attackCooldownSeconds": 2.0,
         "capsuleRadius": 1.2,
-        "capsuleHeight": 5.0,
-        "capsuleAutoFit": true
+        "capsuleHeight": 6.0,
+        "capsuleAutoFit": true,
+        "moveRadius": 0.0,
+        "modelPath": "assets/models/imported/Demon T Wiezzorek/Demon T Wiezzorek_embedded.mv1",
+        "modelSourcePath": "assets/models/imported/Demon T Wiezzorek/Demon T Wiezzorek.fbx",
+        "texturePaths": [],
+        "yawOffsetDegrees": 0.0,
+        "pitchOffsetDegrees": 0.0,
+        "rollOffsetDegrees": 0.0,
+        "modelBrightness": 0.8,
+        "deathGroundOffset": -2.0,
+        "downGroundOffset": -2.0,
+        "attackHitTimingRate": 0.95,
+        "attackHalfAngleDegrees": 0.0,
+        "turnSpeed": 0.0,
+        "attackTrailEnabled": true,
+        "attackTrailHasWeapon": false,
+        "attackTrailHand": "auto",
+        "attackTrailReachMeters": 0.35,
+        "attackTrailWidthScale": 1.0,
+        "attackTrailLifetimeSeconds": 0.22,
+        "attackTrailOpacity": 0.55,
+        "attackTrailColor": {
+          "red": 255,
+          "green": 120,
+          "blue": 60
+        },
+        "shieldOpacity": 0.38,
+        "shieldColor": {
+          "red": 64,
+          "green": 224,
+          "blue": 255
+        },
+        "shieldColor2": {
+          "red": 160,
+          "green": 96,
+          "blue": 255
+        },
+        "shieldSizeScale": 1.0,
+        "shieldGlowStrength": 1.5,
+        "shotOriginUseHand": false,
+        "shotOriginOffset": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.0
+        },
+        "animations": {
+          "idle": {
+            "path": "assets/models/imported/enemy_boss_animations/Breathing_Idle_idle.mv1",
+            "durationSeconds": 9.933,
+            "sourcePath": "assets/models/imported/enemy_boss_animations/Breathing_Idle_mixamo.fbx"
+          },
+          "move": {
+            "path": "assets/models/imported/enemy_boss_animations/Walking_move.mv1",
+            "durationSeconds": 1.4,
+            "sourcePath": "assets/models/imported/enemy_boss_animations/Walking_mixamo.fbx"
+          },
+          "attack": {
+            "path": "assets/models/imported/enemy_boss_animations/Roundhouse_Kick_attack.mv1",
+            "durationSeconds": 2.5,
+            "sourcePath": "assets/models/imported/enemy_boss_animations/Roundhouse_Kick_mixamo.fbx"
+          },
+          "hit": {
+            "path": "assets/models/imported/enemy_boss_animations/Stomach_Hit_hit.mv1",
+            "durationSeconds": 1.2,
+            "sourcePath": "assets/models/imported/enemy_boss_animations/Stomach_Hit_mixamo.fbx"
+          },
+          "down": {
+            "path": "assets/models/imported/enemy_boss_animations/Falling_Down_down.mv1",
+            "durationSeconds": 2.267,
+            "sourcePath": "assets/models/imported/enemy_boss_animations/Falling_Down_mixamo.fbx"
+          },
+          "death": {
+            "path": "assets/models/imported/enemy_boss_animations/Dying_death.mv1",
+            "durationSeconds": 4.333,
+            "sourcePath": "assets/models/imported/enemy_boss_animations/Dying_mixamo.fbx"
+          }
+        },
+        "springBones": {
+          "enabled": true,
+          "unitScale": 100.0,
+          "chains": []
+        }
       }
     }
   },
   "gun": {
-    "modelPath": "assets/models/revolver_type零/revolver_type零.mv1",
-    "modelSourcePath": "assets/models/imported/revolver_type零/revolver_type零.fbx",
+    "modelPath": "assets/models/imported/snub-nose-revolver/snub-nose-revolver.mv1",
+    "modelSourcePath": "assets/models/imported/snub-nose-revolver/snub-nose-revolver.glb",
     "texturePaths": [
       "assets/models/imported/gun_textures/revolver_B.png"
     ],
     "offset": {
       "x": 0.0,
       "y": 0.0,
-      "z": 0.0
+      "z": 0.2
     },
     "rotationDegrees": {
-      "x": 0.0,
+      "x": 180,
       "y": 0.0,
       "z": 0.0
     },
-    "scale": 0.01,
+    "scale": 0.025,
     "muzzleOffset": {
       "x": 0.0,
       "y": 0.0,
@@ -3716,10 +4179,35 @@
       "y": 0.0,
       "z": 0.0
     },
+    "handFingertipAxis": {
+      "x": 1.0,
+      "y": 0.0,
+      "z": 0.0
+    },
+    "autoFitToHand": true,
+    "targetLengthMeters": 0.18,
+    "modelMuzzleAxis": {
+      "x": 0.0,
+      "y": 0.0,
+      "z": 1.0
+    },
+    "modelUpAxis": {
+      "x": 0.0,
+      "y": 1.0,
+      "z": 0.0
+    },
+    "gripAnchorRates": {
+      "x": 0.5,
+      "y": 0.35,
+      "z": 0.1
+    },
+    "orientationYawOffsetDegrees": 90.0,
+    "orientationPitchOffsetDegrees": -90.0,
+    "orientationRollOffsetDegrees": 0.0,
     "magazineCapacity": 6,
-    "reloadSeconds": 1.35,
-    "fireIntervalSeconds": 0.12,
-    "damage": 14.0,
+    "reloadSeconds": 1.1,
+    "fireIntervalSeconds": 0.1,
+    "damage": 24.0,
     "hipSpreadDegrees": 3.2,
     "aimInitialSpreadDegrees": 1.6,
     "aimMinimumSpreadDegrees": 0.12,
@@ -3745,13 +4233,14 @@
     "pitchMaximumDegrees": 54.4309905374282,
     "aimDistance": 3.4,
     "aimHeightOffset": 0.0,
-    "aimSideOffset": 0.0,
+    "aimSideOffset": 1.0,
     "aimFieldOfViewDegrees": 50.0,
     "aimSensitivityScale": 0.55,
     "aimMoveSpeedScale": 0.55,
     "aimBlendSeconds": 0.14,
     "aimAutoShoulder": true,
-    "aimShoulderSideScale": 1.0
+    "aimShoulderSideScale": 1.0,
+    "collisionReleaseSpeed": 3.0
   },
   "coin": {
     "maxCount": 5,
@@ -3768,9 +4257,9 @@
     "throwSpreadSpeed": 0.55,
     "throwRandomSpreadSpeed": 0.12,
     "chainDamageScalePerCoin": 0.35,
-    "activeReloadSeconds": 0.9,
+    "activeReloadSeconds": 0.8,
     "activeReloadJustCenter": 0.72,
-    "activeReloadJustHalfWidth": 0.07,
+    "activeReloadJustHalfWidth": 0.085,
     "activeReloadFailRecovery": 1,
     "forwardSpeed": 4.2,
     "upwardSpeed": 7.5,
@@ -3778,9 +4267,26 @@
     "timescale": 0.55,
     "aimSlowTimescaleScale": 0.55,
     "justVerticalSpeedThreshold": 1.2,
-    "autoRecoverySeconds": 2.5,
+    "autoRecoverySeconds": 2.6,
     "autoZoomFieldOfViewDegrees": 10.0,
-    "autoZoomDistance": 1.2
+    "autoZoomDistance": 1.2,
+    "shardCount": 7,
+    "shardJustCount": 12,
+    "shardDamage": 16.0,
+    "shardJustDamageScale": 1.8,
+    "shardRadius": 2.6,
+    "shardDelaySeconds": 0.09,
+    "placedHoldSeconds": 0.35,
+    "placedForwardDistance": 2.6,
+    "placedLifetimeSeconds": 12.0,
+    "placedExplosionRadius": 3.2,
+    "placedExplosionDamage": 45.0,
+    "weakMarkThrowSpeed": 26.0,
+    "weakMarkDurationSeconds": 6.0,
+    "weakMarkCriticalScale": 2.0,
+    "bulletReflectRadius": 0.9,
+    "chainDetonationDelaySeconds": 0.12,
+    "explosionEffectScale": 1.0
   },
   "audio": {
     "bgm": {
@@ -3953,10 +4459,130 @@
       "coinReloadSuccess": {
         "path": "assets/Audio/audio_effects_coinReloadSuccess.mp3",
         "volume": 1.0
+      },
+      "coinShatter": {
+        "path": "",
+        "volume": 1.0
+      },
+      "coinShardImpact": {
+        "path": "",
+        "volume": 1.0
+      },
+      "coinPlace": {
+        "path": "",
+        "volume": 1.0
+      },
+      "coinExplosion": {
+        "path": "",
+        "volume": 1.0
+      },
+      "coinChainExplosion": {
+        "path": "",
+        "volume": 1.0
+      },
+      "weakMark": {
+        "path": "",
+        "volume": 1.0
+      },
+      "bulletReflect": {
+        "path": "",
+        "volume": 1.0
       }
     },
     "slowLowPassStrength": 1.0,
     "omenTempoSyncEnabled": true
+  },
+  "voice": {
+    "enabled": true,
+    "subtitlesEnabled": true,
+    "volume": 1.0,
+    "subtitleScale": 1.0,
+    "subtitleOffsetY": 0.0,
+    "subtitleSecondsScale": 1.0,
+    "minIntervalSeconds": 0.35,
+    "positionalEnabled": true,
+    "panStrength": 1.0,
+    "distanceAttenuation": 1.0,
+    "enemyIntervalSeconds": 2.5,
+    "maxSimultaneousVoices": 1,
+    "pendingSeconds": 2.5,
+    "lines": {
+      "coinThrow": {
+        "enabled": true,
+        "path": "assets/Audio/voice/coin_throw.mp3",
+        "volume": 1.0
+      },
+      "ricochet": {
+        "enabled": true,
+        "path": "assets/Audio/voice/ricochet.mp3",
+        "volume": 1.0
+      },
+      "just": {
+        "enabled": true,
+        "path": "assets/Audio/voice/just.mp3",
+        "volume": 1.0
+      },
+      "placedDetonate": {
+        "enabled": true,
+        "path": "assets/Audio/voice/placed_detonate.mp3",
+        "volume": 1.0
+      },
+      "weakMark": {
+        "enabled": true,
+        "path": "assets/Audio/voice/weak_mark.mp3",
+        "volume": 1.0
+      },
+      "bulletReflect": {
+        "enabled": true,
+        "path": "assets/Audio/voice/bullet_reflect.mp3",
+        "volume": 1.0
+      },
+      "hurt": {
+        "enabled": true,
+        "path": "assets/Audio/voice/hurt.mp3",
+        "volume": 1.0
+      },
+      "enemyDown": {
+        "enabled": true,
+        "path": "assets/Audio/voice/enemy_down.mp3",
+        "volume": 1.0
+      },
+      "meleeCharge": {
+        "enabled": true,
+        "path": "assets/Audio/voice/melee_charge.mp3",
+        "volume": 1.0
+      },
+      "shooterLock": {
+        "enabled": true,
+        "path": "assets/Audio/voice/shooter_lock.mp3",
+        "volume": 1.0
+      },
+      "bruteShockwave": {
+        "enabled": true,
+        "path": "assets/Audio/voice/brute_shockwave.mp3",
+        "volume": 1.0
+      },
+      "shieldBlock": {
+        "enabled": true,
+        "path": "assets/Audio/voice/shield_block.mp3",
+        "volume": 1.0
+      },
+      "shieldBreak": {
+        "enabled": true,
+        "path": "assets/Audio/voice/shield_break.mp3",
+        "volume": 1.0
+      },
+      "bossDown": {
+        "enabled": true,
+        "path": "assets/Audio/voice/boss_down.mp3",
+        "volume": 1.0
+      },
+      "bossRecover": {
+        "enabled": true,
+        "path": "assets/Audio/voice/boss_recover.mp3",
+        "volume": 1.0
+      }
+    }
   },
   "effects": {
     "muzzle": {
@@ -4370,7 +4996,11 @@
     "modelRimLightStrength": 0.8958333333333333,
     "textureFilterEnabled": true,
     "materialSpecularStrength": 0.45,
-    "materialRoughness": 0.55
+    "materialRoughness": 0.55,
+    "shaderLightingEnabled": true,
+    "hemisphereLightStrength": 0.55,
+    "environmentReflectionStrength": 0.45,
+    "materialMetalness": 0.35
   },
   "spawnPoints": [
     {
@@ -4725,50 +5355,119 @@
       }
     },
     "keyIcons": {
-      "psCross": "",
-      "psCircle": "",
-      "psTriangle": "",
-      "psSquare": "",
-      "psL1": "",
-      "psR1": "",
-      "psL1R1": "",
-      "psL2": "",
-      "psR2": "",
-      "psL3": "",
-      "psR3": "",
-      "psOptions": "",
-      "psCreate": "",
-      "psDpad": "",
-      "psDpadLeftRight": "",
-      "psTouchpad": "",
-      "keyEnter": "",
-      "keyEsc": "",
-      "keyArrowsUpDown": "",
-      "keyArrowsLeftRight": "",
-      "keyQE": "",
-      "keySpace": "",
-      "keyShift": "",
-      "keyF": "",
-      "keyR": "",
-      "keyG": "",
-      "keyQ": "",
-      "keyWasd": "",
-      "mouseClick": "",
-      "mouseTabClick": "",
-      "mouseRightClick": "",
-      "mouseHover": "",
-      "mouseWheel": ""
+      "psCross": "assets/ui/key_icons/psCross.png",
+      "psCircle": "assets/ui/key_icons/psCircle.png",
+      "psTriangle": "assets/ui/key_icons/psTriangle.png",
+      "psSquare": "assets/ui/key_icons/psSquare.png",
+      "psL1": "assets/ui/key_icons/psL1.png",
+      "psR1": "assets/ui/key_icons/psR1.png",
+      "psL1R1": "assets/ui/key_icons/psL1R1.png",
+      "psL2": "assets/ui/key_icons/psL2.png",
+      "psR2": "assets/ui/key_icons/psR2.png",
+      "psL3": "assets/ui/key_icons/psL3.png",
+      "psR3": "assets/ui/key_icons/psR3.png",
+      "psLeftStick": "assets/ui/key_icons/psLeftStick.png",
+      "psRightStick": "assets/ui/key_icons/psRightStick.png",
+      "psCircleOptions": "assets/ui/key_icons/psCircleOptions.png",
+      "psCircleL3": "assets/ui/key_icons/psCircleL3.png",
+      "psTriangleR3": "assets/ui/key_icons/psTriangleR3.png",
+      "psOptions": "assets/ui/key_icons/psOptions.png",
+      "psCreate": "assets/ui/key_icons/psCreate.png",
+      "psDpad": "assets/ui/key_icons/psDpad.png",
+      "psDpadLeftRight": "assets/ui/key_icons/psDpadLeftRight.png",
+      "psTouchpad": "assets/ui/key_icons/psTouchpad.png",
+      "keyEnter": "assets/ui/key_icons/keyEnter.png",
+      "keyEsc": "assets/ui/key_icons/keyEsc.png",
+      "keyArrowsUpDown": "assets/ui/key_icons/keyArrowsUpDown.png",
+      "keyArrowsLeftRight": "assets/ui/key_icons/keyArrowsLeftRight.png",
+      "keyQE": "assets/ui/key_icons/keyQE.png",
+      "keySpace": "assets/ui/key_icons/keySpace.png",
+      "keyShift": "assets/ui/key_icons/keyShift.png",
+      "keyF": "assets/ui/key_icons/keyF.png",
+      "keyR": "assets/ui/key_icons/keyR.png",
+      "keyG": "assets/ui/key_icons/keyG.png",
+      "keyQ": "assets/ui/key_icons/keyQ.png",
+      "keyWasd": "assets/ui/key_icons/keyWasd.png",
+      "mouseClick": "assets/ui/key_icons/mouseClick.png",
+      "mouseTabClick": "assets/ui/key_icons/mouseTabClick.png",
+      "mouseRightClick": "assets/ui/key_icons/mouseRightClick.png",
+      "mouseHover": "assets/ui/key_icons/mouseHover.png",
+      "mouseWheel": "assets/ui/key_icons/mouseWheel.png",
+      "mouseMove": "assets/ui/key_icons/mouseMove.png"
     },
-    "keyIconHeightScale": 1.0
+    "keyIconHeightScale": 1.0,
+    "tutorialGuideSeconds": 3.0,
+    "tutorialGuideScale": 1.0,
+    "showCoinThrowCount": true,
+    "coinThrowCountScale": 1.0,
+    "showOccludedOutline": true,
+    "occludedOutlineStrength": 1.0,
+    "occludedEnemyColor": {
+      "red": 255,
+      "green": 72,
+      "blue": 40
+    },
+    "occludedPlayerColor": {
+      "red": 64,
+      "green": 224,
+      "blue": 255
+    },
+    "resultImages": {
+      "player": "assets/ui/result/player_Character.png",
+      "melee": "",
+      "shooter": "",
+      "heavy": "",
+      "shield": "",
+      "boss": ""
+    },
+    "resultImageFraming": {
+      "player": {
+        "offsetX": 0.0,
+        "offsetY": -0.6,
+        "scale": 1.5
+      },
+      "melee": {
+        "offsetX": 0.0,
+        "offsetY": -1.0,
+        "scale": 1.0
+      },
+      "shooter": {
+        "offsetX": 0.0,
+        "offsetY": -1.0,
+        "scale": 1.5
+      },
+      "heavy": {
+        "offsetX": 0.0,
+        "offsetY": -1.0,
+        "scale": 1.5
+      },
+      "shield": {
+        "offsetX": 0.0,
+        "offsetY": -1.0,
+        "scale": 1.5
+      },
+      "boss": {
+        "offsetX": 0.0,
+        "offsetY": -1.0,
+        "scale": 1.5
+      }
+    }
   },
   "title": {
+    "useClassicTitle": false,
+    "accentLightStrength": 1.0,
+    "showSubtitle": false,
+    "subtitleText": "投げた運命を、撃ち抜け。",
     "logoPath": "",
+    "selectionImagePath": "",
     "logoOffsetX": 0.0,
     "logoOffsetY": 0.0,
     "logoScale": 1.0,
     "logoOpacity": 1.0,
     "introSeconds": 2.2,
     "introSkippable": true,
+    "bootLogoEnabled": false,
+    "bootLogoSeconds": 2.0,
     "cameraOrbitSpeed": 0.055,
     "cameraDistanceScale": 1.0,
     "cameraHeightScale": 1.0,
@@ -4818,15 +5517,20 @@
     "scorePerCombo": 100,
     "hitStopScale": 1.0,
     "shakeScale": 1.0,
+    "impactFeedbackScale": 1.25,
+    "knockbackScale": 1.0,
+    "killChainWindowSeconds": 2.5,
     "shootTriggerThreshold": 0.9,
     "footstepVibrationScale": 0,
     "coinThrowVibrationScale": 1.0,
-    "triggerStiffness": 1.4027777777777777,
+    "triggerStiffness": 1.6,
     "vibrationEnabled": true,
     "vibrationGain": 1.0,
     "vibrationPreset": "standard",
     "showDebugHud": false,
-    "showFps": false
+    "showFps": false,
+    "showDebugColliders": true,
+    "enemyTelegraphStrength": 1.0
   },
   "options": {
     "masterVolume": 0.8,
@@ -4854,10 +5558,13 @@
       "attackEnabled": true,
       "moveEnabled": true,
       "dashEnabled": true,
+      "hitEnabled": true,
+      "downEnabled": true,
+      "deathEnabled": true,
       "states": {
         "idle": {
           "blendSeconds": 0.139,
-          "playbackSpeed": 1.0,
+          "playbackSpeed": 0.01,
           "loop": true,
           "rootMotion": false,
           "rootMotionScale": 1.0,
@@ -4934,6 +5641,30 @@
           "rootMotion": false,
           "rootMotionScale": 1.0,
           "rootMotionVertical": false
+        },
+        "hit": {
+          "blendSeconds": 0.08,
+          "playbackSpeed": 1.0,
+          "loop": false,
+          "rootMotion": false,
+          "rootMotionScale": 1.0,
+          "rootMotionVertical": false
+        },
+        "down": {
+          "blendSeconds": 0.18,
+          "playbackSpeed": 1.0,
+          "loop": true,
+          "rootMotion": false,
+          "rootMotionScale": 1.0,
+          "rootMotionVertical": false
+        },
+        "death": {
+          "blendSeconds": 0.12,
+          "playbackSpeed": 1.0,
+          "loop": false,
+          "rootMotion": false,
+          "rootMotionScale": 1.0,
+          "rootMotionVertical": false
         }
       }
     },
@@ -4945,12 +5676,15 @@
       "attackEnabled": true,
       "moveEnabled": true,
       "dashEnabled": true,
+      "hitEnabled": true,
+      "downEnabled": true,
+      "deathEnabled": true,
       "states": {
         "idle": {
           "blendSeconds": 0.0,
           "playbackSpeed": 1.0,
           "loop": true,
-          "rootMotion": false,
+          "rootMotion": true,
           "rootMotionScale": 1.0,
           "rootMotionVertical": false
         },
@@ -4990,7 +5724,7 @@
           "blendSeconds": 0.0,
           "playbackSpeed": 1.0,
           "loop": false,
-          "rootMotion": false,
+          "rootMotion": true,
           "rootMotionScale": 1.0,
           "rootMotionVertical": false
         },
@@ -5025,6 +5759,622 @@
           "rootMotion": true,
           "rootMotionScale": 1.0,
           "rootMotionVertical": false
+        },
+        "hit": {
+          "blendSeconds": 0.0,
+          "playbackSpeed": 1.0,
+          "loop": false,
+          "rootMotion": false,
+          "rootMotionScale": 1.0,
+          "rootMotionVertical": false
+        },
+        "down": {
+          "blendSeconds": 0.0,
+          "playbackSpeed": 1.0,
+          "loop": true,
+          "rootMotion": true,
+          "rootMotionScale": 1.0,
+          "rootMotionVertical": false
+        },
+        "death": {
+          "blendSeconds": 0.0,
+          "playbackSpeed": 1.0,
+          "loop": false,
+          "rootMotion": false,
+          "rootMotionScale": 1.0,
+          "rootMotionVertical": false
+        }
+      }
+    },
+    "enemyTypes": {
+      "melee": {
+        "moveInputThreshold": 0.01,
+        "dodgeEnabled": true,
+        "jumpEnabled": true,
+        "aimEnabled": true,
+        "attackEnabled": true,
+        "moveEnabled": true,
+        "dashEnabled": true,
+        "hitEnabled": true,
+        "downEnabled": true,
+        "deathEnabled": true,
+        "states": {
+          "idle": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": true,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "move": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": true,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "jump": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "dodge": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "aim": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "attack": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "shoot": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "coinThrow": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "reload": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "dash": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": true,
+            "rootMotion": true,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "hit": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "down": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": true,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "death": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          }
+        }
+      },
+      "shooter": {
+        "moveInputThreshold": 0.01,
+        "dodgeEnabled": true,
+        "jumpEnabled": true,
+        "aimEnabled": true,
+        "attackEnabled": true,
+        "moveEnabled": true,
+        "dashEnabled": true,
+        "hitEnabled": true,
+        "downEnabled": true,
+        "deathEnabled": true,
+        "states": {
+          "idle": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": true,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "move": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": true,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "jump": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "dodge": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "aim": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "attack": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "shoot": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "coinThrow": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "reload": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "dash": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": true,
+            "rootMotion": true,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "hit": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "down": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": true,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "death": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          }
+        }
+      },
+      "heavy": {
+        "moveInputThreshold": 0.01,
+        "dodgeEnabled": true,
+        "jumpEnabled": true,
+        "aimEnabled": true,
+        "attackEnabled": true,
+        "moveEnabled": true,
+        "dashEnabled": true,
+        "hitEnabled": true,
+        "downEnabled": true,
+        "deathEnabled": true,
+        "states": {
+          "idle": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": true,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "move": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": true,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "jump": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "dodge": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "aim": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "attack": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "shoot": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "coinThrow": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "reload": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "dash": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": true,
+            "rootMotion": true,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "hit": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "down": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": true,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "death": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          }
+        }
+      },
+      "shield": {
+        "moveInputThreshold": 0.01,
+        "dodgeEnabled": true,
+        "jumpEnabled": true,
+        "aimEnabled": true,
+        "attackEnabled": true,
+        "moveEnabled": true,
+        "dashEnabled": true,
+        "hitEnabled": true,
+        "downEnabled": true,
+        "deathEnabled": true,
+        "states": {
+          "idle": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": true,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "move": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": true,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "jump": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "dodge": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "aim": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "attack": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "shoot": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "coinThrow": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "reload": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "dash": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": true,
+            "rootMotion": true,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "hit": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "down": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": true,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "death": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          }
+        }
+      },
+      "boss": {
+        "moveInputThreshold": 0.01,
+        "dodgeEnabled": true,
+        "jumpEnabled": true,
+        "aimEnabled": true,
+        "attackEnabled": true,
+        "moveEnabled": true,
+        "dashEnabled": true,
+        "hitEnabled": true,
+        "downEnabled": true,
+        "deathEnabled": true,
+        "states": {
+          "idle": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": true,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "move": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": true,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "jump": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "dodge": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "aim": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "attack": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "shoot": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "coinThrow": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "reload": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "dash": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": true,
+            "rootMotion": true,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "hit": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "down": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": true,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          },
+          "death": {
+            "blendSeconds": 0.0,
+            "playbackSpeed": 1.0,
+            "loop": false,
+            "rootMotion": false,
+            "rootMotionScale": 1.0,
+            "rootMotionVertical": false
+          }
         }
       }
     },
