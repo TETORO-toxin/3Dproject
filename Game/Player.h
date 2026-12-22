@@ -269,6 +269,18 @@ public:
     int GetKillChainCount() const { return killChainCount_; }
     /// @brief 連続撃破で得た追加スコアの累計。
     int GetKillChainBonusScore() const { return killChainBonusScore_; }
+    /// @brief コインで倒して得た追加スコアの累計。
+    int GetCoinKillBonusScore() const { return coinKillBonusScore_; }
+    /// @brief コイン撃破の返し表示中か。直近の追加スコアも返す。
+    bool IsCoinKillFeedbackActive(int& bonusScore) const
+    {
+        bonusScore = lastCoinKillBonusScore_;
+        return coinKillFeedbackTimer_ > 0.0f;
+    }
+    /// @brief 反射した敵弾で敵を倒したことを記録する。
+    /// @details 敵弾の更新はSceneManager側のため、撃破の返しだけを
+    ///          ここへ集約し、連続撃破とコイン撃破ボーナスを数える。
+    void RegisterReflectedBulletKill(const VECTOR& hitPosition);
     int GetMaxComboCount() const { return maxComboCount_; }
     int GetJustCount() const { return justCount_; }
     /// @brief 跳弾が敵へ当たった累計回数。チュートリアルの達成判定に使う。
@@ -524,7 +536,9 @@ private:
                Enemy* preferredTarget);
     void ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
                       float weakGain, bool isReflect, bool isJust,
-                      bool isCoinArea = false);
+                      bool isCoinArea = false, bool isCoinAssisted = false);
+    /// @brief 撃破を数え、コイン撃破なら返し（スコア・回復・表示）を付ける。
+    void OnEnemyKilled(bool isCoinKill, const VECTOR& hitPosition);
     /// @brief 連鎖後に砕けるコイン1枚分の予約。
     struct CoinShatter {
         bool isPending = false;
@@ -723,6 +737,9 @@ private:
     int killChainCount_ = 0;      ///< 連続撃破の現在の数。
     float killChainTimer_ = 0.0f; ///< 連続撃破の受付残り時間。
     int killChainBonusScore_ = 0; ///< 連続撃破の追加スコア累計。
+    int coinKillBonusScore_ = 0;  ///< コイン撃破の追加スコア累計。
+    int lastCoinKillBonusScore_ = 0; ///< 直近のコイン撃破の追加スコア。
+    float coinKillFeedbackTimer_ = 0.0f; ///< コイン撃破表示の残り時間。
     float stylePoints_ = 0.0f;
     float maxStylePoints_ = 0.0f;
     float styleDecayTimer_ = 0.0f;

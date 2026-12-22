@@ -4289,7 +4289,13 @@
     "weakMarkCriticalScale": 2.0,
     "bulletReflectRadius": 0.9,
     "chainDetonationDelaySeconds": 0.12,
-    "explosionEffectScale": 1.0
+    "explosionEffectScale": 1.0,
+    "denseWavePackSize": 4,
+    "denseWavePackRadius": 2.2,
+    "coinKillBonusScore": 300,
+    "coinKillHeal": 3.0,
+    "coinKillStylePoints": 40.0,
+    "coinKillRecoveryBoostSeconds": 0.8
   },
   "audio": {
     "bgm": {
