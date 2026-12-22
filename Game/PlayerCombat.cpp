@@ -599,9 +599,68 @@ void Player::SpawnDirectedParticles(const VECTOR& position,
     }
 }
 
+void Player::OnEnemyKilled(bool isCoinKill, const VECTOR& hitPosition)
+{
+    // 連続撃破は受付時間内に倒し続けた数。2体目から追加スコアと
+    // スタイルが跳ね、表示と音程でも勢いが分かるようにする。
+    killChainCount_ = killChainTimer_ > 0.0f ? killChainCount_ + 1 : 1;
+    killChainTimer_ = std::clamp(
+        tuningConfig_->GetValues().gameplay.killChainWindowSeconds, 0.5f,
+        10.0f);
+    if (killChainCount_ >= 2) {
+        killChainBonusScore_ += (killChainCount_ - 1) * 250;
+    }
+    if (!isCoinKill) {
+        return;
+    }
+    // コイン撃破の返し。銃だけでも倒せる前提を崩さないよう、1体分は
+    // 控えめにし、密集した敵をまとめて倒したときに積み上がる形にする。
+    const CoinTuning& coinTuning = tuningConfig_->GetValues().coin;
+    lastCoinKillBonusScore_ =
+        std::clamp(coinTuning.coinKillBonusScore, 0, 5000);
+    coinKillBonusScore_ += lastCoinKillBonusScore_;
+    coinKillFeedbackTimer_ = 1.6f;
+    if (!IsDead()) {
+        hitPoints_ = std::min(
+            maxHitPoints_,
+            hitPoints_ + std::clamp(coinTuning.coinKillHeal, 0.0f, 30.0f));
+    }
+    AddStylePoints(
+        std::clamp(coinTuning.coinKillStylePoints, 0.0f, 300.0f));
+    // 次の1枚までの自動回復を少し早め、切り札を切った後も次へつなげる。
+    // ストックが満ちている間はタイマーが進まないため触らない。
+    if (availableCoinCount_ < GetMaxCoinCount()) {
+        coinAutoRecoveryTimer_ = std::max(
+            0.01f,
+            coinAutoRecoveryTimer_ -
+                std::clamp(coinTuning.coinKillRecoveryBoostSeconds, 0.0f,
+                           3.0f));
+    }
+    // 金色の輪で、銃だけの撃破と見分けが付くようにする。強さは既存の
+    // 返し倍率（impactFeedbackScale）に合わせ、過剰にしない。
+    const float impactScale = std::clamp(
+        tuningConfig_->GetValues().gameplay.impactFeedbackScale, 0.0f,
+        3.0f);
+    SpawnShockwave(hitPosition, GetColor(255, 205, 95),
+                   1.35f * std::clamp(impactScale, 0.5f, 1.5f), 0.34f,
+                   0.0f, 0.06f, true);
+    SpawnHitFlash(hitPosition, GetColor(255, 220, 130), 0.65f, 0.12f, 8);
+}
+
+void Player::RegisterReflectedBulletKill(const VECTOR& hitPosition)
+{
+    // 反射弾の着弾はSceneManager側で判定するため、撃破の数え方と
+    // コイン撃破の返しだけをここへ寄せる。
+    ++comboCount_;
+    maxComboCount_ = std::max(maxComboCount_, comboCount_);
+    comboTimer_ = kComboWindowSeconds;
+    OnEnemyKilled(true, hitPosition);
+    AddStylePoints(100.0f);
+}
+
 void Player::ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
                           float weakGain, bool isReflect, bool isJust,
-                          bool isCoinArea)
+                          bool isCoinArea, bool isCoinAssisted)
 {
     damage *= tuningConfig_->GetValues().gameplay.playerDamageScale;
     if (enemy.IsDown()) {
@@ -623,16 +682,11 @@ void Player::ApplyShotHit(Enemy& enemy, const VECTOR& hitPosition, float damage,
     const float impactScale = std::clamp(
         tuningConfig_->GetValues().gameplay.impactFeedbackScale, 0.0f,
         3.0f);
-    // 連続撃破は受付時間内に倒し続けた数。2体目から追加スコアと
-    // スタイルが跳ね、表示と音程でも勢いが分かるようにする。
     if (wasKilled) {
-        killChainCount_ = killChainTimer_ > 0.0f ? killChainCount_ + 1 : 1;
-        killChainTimer_ = std::clamp(
-            tuningConfig_->GetValues().gameplay.killChainWindowSeconds,
-            0.5f, 10.0f);
-        if (killChainCount_ >= 2) {
-            killChainBonusScore_ += (killChainCount_ - 1) * 250;
-        }
+        // 連鎖跳弾・破片・置きコイン起爆はコイン撃破。弱点マーク中の
+        // 銃撃も、コインで作った好機として同じ返しを付ける。
+        OnEnemyKilled(isReflect || isCoinArea || isCoinAssisted,
+                      hitPosition);
     }
     // 命中方向へ吹き飛ばす。跳弾・ジャスト・撃破ほど強く、
     // 通常射撃は軽く押す程度に留める。
@@ -1994,7 +2048,8 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
                 AddStylePoints(20.0f);
             }
             ApplyShotHit(*hitEnemy, enemyHitPosition, damage,
-                         GameParameters::kWeakGainPerShot, false, false);
+                         GameParameters::kWeakGainPerShot, false, false,
+                         false, isCritical);
         }
         if (magazineAmmo_ <= 0) {
             StartReload();
@@ -2095,6 +2150,8 @@ void Player::UpdateCombat(float rawDeltaTime,
             killChainCount_ = 0;
         }
     }
+    coinKillFeedbackTimer_ =
+        std::max(0.0f, coinKillFeedbackTimer_ - rawDeltaTime);
     if (styleDecayTimer_ > 0.0f) {
         styleDecayTimer_ -= rawDeltaTime;
     } else if (stylePoints_ > 0.0f) {

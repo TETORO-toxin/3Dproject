@@ -420,6 +420,22 @@ struct CoinTuning {
     float weakMarkCriticalScale = 2.0f;   ///< マーク中の銃撃ダメージ倍率。
     /// @brief 飛行中コインが敵弾を跳ね返す距離（m）。
     float bulletReflectRadius = 0.9f;
+    // コインで倒したい場面作りと、コイン撃破の返し。通常敵は銃だけでも
+    // 倒せる前提のまま、固まった敵へコインを切ると少し得になる形にする。
+    /// @brief 密集ウェーブで同じ出現地点へ固める敵の数。0〜1で従来どおり分散。
+    int denseWavePackSize = 4;
+    /// @brief 密集ウェーブで出現地点から敵を散らす半径（m）。
+    /// @details 破片（既定2.6m）と置きコイン起爆（既定3.2m）の範囲へ
+    ///          まとめて入る広さにし、連鎖・破片・誘爆が一気に効く場面を作る。
+    float denseWavePackRadius = 2.2f;
+    /// @brief コインで倒したときの追加スコア（1体分）。
+    int coinKillBonusScore = 300;
+    /// @brief コインで倒したときのHP回復量（1体分）。上限は超えない。
+    float coinKillHeal = 3.0f;
+    /// @brief コインで倒したときの追加スタイルポイント（1体分）。
+    float coinKillStylePoints = 40.0f;
+    /// @brief コインで倒したときに次の1枚までの自動回復を早める秒数。
+    float coinKillRecoveryBoostSeconds = 0.8f;
 };
 
 /// @brief 音声ファイル1つ分の設定。空欄ならコード合成音を使う。
