@@ -627,6 +627,10 @@ struct ArenaTuning {
     float wetness = 0.65f; ///< 濡れた床の反射感の強さ。
     float materialReliefStrength = 1.0f; ///< 材質の凹凸陰影の強さ。
     float materialSpecularStrength = 1.0f; ///< 金属材質の反射光の強さ。
+    /// チュートリアルを専用の練習場で行うか。無効なら本編アリーナ。
+    bool tutorialStageEnabled = true;
+    /// 練習場の境界壁までの半分の大きさ（m）。20〜30。
+    float tutorialStageHalfSize = 24.0f;
 };
 
 /// @brief 環境光・方向光・ネオンの色設定。
