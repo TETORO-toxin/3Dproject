@@ -184,6 +184,18 @@ void BootLogo::Initialize(const TuningConfig& tuningConfig,
     }
 }
 
+void BootLogo::ReloadGraph()
+{
+    if (logoGraphHandle_ == -1) {
+        return;
+    }
+    DeleteGraph(logoGraphHandle_);
+    logoGraphHandle_ = LoadEmbeddedLogoGraph();
+    if (logoGraphHandle_ != -1) {
+        GetGraphSize(logoGraphHandle_, &logoWidth_, &logoHeight_);
+    }
+}
+
 void BootLogo::Update(float deltaTime)
 {
     elapsedSeconds_ += std::max(0.0f, deltaTime);

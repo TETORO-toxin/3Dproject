@@ -2,7 +2,7 @@
   "displayMode": "fullscreen",
   "windowResolution": "1280x720",
   "dxlibArchiveUrl": "https://dxlib.xsrv.jp/DxLib/DxLib_VC3_25a.zip",
-  "modelViewerPath": "C:\\Users\\korok\\Desktop\\DxLib_VC3_25a\\DxLib_VC\\Tool\\DxLibModelViewer\\DxLibModelViewer.exe",
+  "modelViewerPath": "",
   "buildConfiguration": "Release",
   "buildPlatform": "x64"
 }

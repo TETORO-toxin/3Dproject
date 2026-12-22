@@ -438,9 +438,16 @@ COLOR_F ToMonochromeColor(const COLOR_F& color)
 /// @details 明暗は元のテクスチャのまま残るため、影やハイライトの
 ///          階調が消えない。複製は初回だけ作ってキャッシュし、
 ///          演出のたびに作り直さない。失敗したものも覚えて再試行しない。
+std::unordered_map<std::string, int>& MonochromeCache()
+{
+    static std::unordered_map<std::string, int> cache;
+    return cache;
+}
+
 int GetMonochromeTexture(int originalGraphHandle, const char* textureName)
 {
-    static std::unordered_map<std::string, int> monochromeCache;
+    std::unordered_map<std::string, int>& monochromeCache =
+        MonochromeCache();
     int width = 0;
     int height = 0;
     if (originalGraphHandle == -1 ||
@@ -565,6 +572,22 @@ bool IsDynamicLightingActive()
 bool IsShadowActive()
 {
     return g_isShadowActive;
+}
+
+void OnScreenModeChanged()
+{
+    if (g_shadowMapHandle != -1) {
+        DeleteShadowMap(g_shadowMapHandle);
+        g_shadowMapHandle = -1;
+        g_shadowMapResolution = 0;
+    }
+    g_shadowMapFailed = false;
+    for (auto& entry : MonochromeCache()) {
+        if (entry.second != -1) {
+            DeleteGraph(entry.second);
+        }
+    }
+    MonochromeCache().clear();
 }
 
 } // namespace SceneLighting

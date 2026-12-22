@@ -50,6 +50,12 @@ void GameApplication::FollowFullscreenMonitor()
     monitorCheckCounter_ = 0;
 
     const HWND windowHandle = GetMainWindowHandle();
+    if (windowHandle == nullptr || IsIconic(windowHandle) != FALSE ||
+        IsWindowVisible(windowHandle) == FALSE) {
+        // 最小化中は矩形が特殊な値になるため、復帰してから合わせる。
+        pendingMonitorObservations_ = 0;
+        return;
+    }
     RECT monitorRect{};
     if (!GetWindowMonitorRect(windowHandle, monitorRect)) {
         return;
@@ -76,11 +82,53 @@ void GameApplication::FollowFullscreenMonitor()
     const bool isWindowRectWrong =
         !hasWindowRect || !IsSameRect(windowRect, monitorRect);
     if (!isScreenSizeWrong && !isWindowRectWrong) {
+        pendingMonitorObservations_ = 0;
+        appliedMonitorAttempts_ = 0;
         return;
     }
 
-    // Windows+Shift+矢印などで別のモニターへ移った、モニターの
-    // 解像度が変わった、または拡大率でウィンドウがはみ出した。
+    // Windows+Shift+矢印の移動直後は、Windows側のDPI調整と
+    // こちらの合わせ直しが競合しやすい。同じ移動先矩形を2回
+    // 連続で観測してから一度だけ適用し、途中の矩形で画面モードを
+    // 何度も変えて描画リソースを作り直す事態を避ける。
+    if (pendingMonitorLeft_ == monitorRect.left &&
+        pendingMonitorTop_ == monitorRect.top &&
+        pendingMonitorRight_ == monitorRect.right &&
+        pendingMonitorBottom_ == monitorRect.bottom) {
+        ++pendingMonitorObservations_;
+    } else {
+        pendingMonitorLeft_ = monitorRect.left;
+        pendingMonitorTop_ = monitorRect.top;
+        pendingMonitorRight_ = monitorRect.right;
+        pendingMonitorBottom_ = monitorRect.bottom;
+        pendingMonitorObservations_ = 1;
+    }
+    if (pendingMonitorObservations_ < 2) {
+        return;
+    }
+
+    // 合わせても矩形が一致しない機体（表示倍率の仮想化など）で
+    // 0.25秒ごとに画面モード変更を繰り返すと、UIが消えたままに
+    // 見える。同じ移動先への試行は3回で打ち切り、描画サイズが
+    // 合っている状態を維持する。別のモニターへ移れば再開する。
+    const bool isSameAppliedRect =
+        appliedMonitorLeft_ == monitorRect.left &&
+        appliedMonitorTop_ == monitorRect.top &&
+        appliedMonitorRight_ == monitorRect.right &&
+        appliedMonitorBottom_ == monitorRect.bottom;
+    if (!isSameAppliedRect) {
+        appliedMonitorLeft_ = monitorRect.left;
+        appliedMonitorTop_ = monitorRect.top;
+        appliedMonitorRight_ = monitorRect.right;
+        appliedMonitorBottom_ = monitorRect.bottom;
+        appliedMonitorAttempts_ = 0;
+    }
+    if (appliedMonitorAttempts_ >= 3) {
+        return;
+    }
+    ++appliedMonitorAttempts_;
+    pendingMonitorObservations_ = 0;
+
     // 移動先モニター全体を覆うよう表示を合わせ直す。
     // UI・レティクル・カメラは描画先サイズから毎回求めるため、
     // 解像度とアスペクト比の変更にそのまま追従する。
@@ -90,6 +138,14 @@ void GameApplication::FollowFullscreenMonitor()
         // 移動先モニターのリフレッシュレートに引かれないようにする。
         SetWaitVSyncFlag(FALSE);
         SetDrawScreen(DX_SCREEN_BACK);
+        SetDrawArea(0, 0, width, height);
+        SetUseZBuffer3D(TRUE);
+        SetWriteZBuffer3D(TRUE);
+        // メモリから作った画像・フォント・レンダーターゲットは
+        // 画面モード変更で復元されないことがあるため、UI側の
+        // ハンドルを作り直させる（タイトルUI消失の再発防止）。
+        bootLogo_.ReloadGraph();
+        sceneManager_.OnScreenModeChanged();
     }
     // ウィンドウ拡大率は等倍に固定し、ウィンドウ矩形をモニターの
     // 実ピクセル矩形ちょうどへ強制する。描画サイズが合っていても

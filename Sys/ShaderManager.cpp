@@ -169,6 +169,12 @@ void ShaderManager::Initialize(const TuningConfig& tuningConfig)
                     binaryPath.c_str());
 }
 
+void ShaderManager::OnScreenModeChanged()
+{
+    ReleaseResources();
+    hasLoggedFallback_ = false;
+}
+
 void ShaderManager::Reload(const TuningConfig& tuningConfig)
 {
     ReleaseResources();

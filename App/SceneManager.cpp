@@ -160,6 +160,20 @@ void SceneManager::Shutdown()
     audioManager_.StopAll();
 }
 
+void SceneManager::OnScreenModeChanged()
+{
+    // モニター移動で解像度が変わった直後。フォント・キー表示・
+    // タイトル画像・ポストプロセスのバッファは画面モード変更で
+    // 復元されないことがあるため、次に描くときに作り直させる。
+    // 戦闘中でも同じ経路を通るので、HUDとリザルトの文字も守れる。
+    UiDraw::InvalidateCaches();
+    shaderManager_.OnScreenModeChanged();
+    SceneLighting::OnScreenModeChanged();
+    if (titleScene_) {
+        titleScene_->ReloadGraphs();
+    }
+}
+
 int SceneManager::WaveCount() const
 {
     if (gameMode_ == GameMode::Tutorial) {

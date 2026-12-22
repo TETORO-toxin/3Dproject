@@ -60,6 +60,10 @@ void EffectManager::Initialize(const TuningConfig& tuningConfig)
     }
     isInitializeAttempted_ = true;
     resourceHandles_.fill(-1);
+    // 画面モード変更で読み込み済みリソースをリセットさせない。
+    // エフェクト未設定・初期化失敗の機体でも必要なので、
+    // Effekseerの成否より前に無条件で設定する。
+    SetChangeScreenModeGraphicsSystemResetFlag(FALSE);
 
     const EffectsTuning& effects = tuningConfig.GetValues().effects;
     bool hasAnyEffectPath = false;
@@ -93,7 +97,12 @@ void EffectManager::Initialize(const TuningConfig& tuningConfig)
         if (tuning.path.empty()) {
             continue;
         }
-        resourceHandles_[i] = LoadEffekseerEffect(tuning.path.c_str(), 1.0f);
+        // 起動フォルダが配布フォルダと違っても読めるよう、
+        // 他の資産と同じ相対パス解決を通す。
+        const std::string resolvedPath =
+            tuningConfig.ResolveAssetPath(tuning.path);
+        resourceHandles_[i] =
+            LoadEffekseerEffect(resolvedPath.c_str(), 1.0f);
         if (resourceHandles_[i] == -1) {
             DebugLog::Write("EffectManager: 読み込みに失敗 path=%s\n",
                             tuning.path.c_str());
