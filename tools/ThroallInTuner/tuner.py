@@ -509,6 +509,9 @@ def default_config():
             "aimAutoShoulder": True,
             "aimShoulderSideScale": 1.0,
             "collisionReleaseSpeed": 3.0,
+            "collisionClearance": 0.35,
+            "collisionEnemyScale": 0.55,
+            "collisionHoldSeconds": 0.22,
         },
         "coin": {
             "maxCount": 5,
@@ -3474,10 +3477,20 @@ class TunerApp:
                          ("camera", "normalFieldOfViewDegrees"), 20, 140, 0.5)
         self._number_row(normal, "障害物から戻る速さ",
                          ("camera", "collisionReleaseSpeed"), 0.5, 12, 0.1)
-        self._note(normal, "障害物に寄せられたカメラ距離が、離れた後に"
-                           "戻る速さ（m/秒）です。小さいほど障害物の角で"
-                           "寄せと戻しが往復しにくくなります。変更は自動"
-                           "保存され、実行中のゲームへ反映されます。")
+        self._number_row(normal, "壁・柱から空ける距離",
+                         ("camera", "collisionClearance"), 0.1, 0.8, 0.05)
+        self._number_row(normal, "敵判定の倍率",
+                         ("camera", "collisionEnemyScale"), 0, 1, 0.05)
+        self._number_row(normal, "寄せ後の保持時間（秒）",
+                         ("camera", "collisionHoldSeconds"), 0, 0.6, 0.02)
+        self._note(normal, "カメラ判定は壁・柱・大きな構造物だけに反応し、"
+                           "敵・小物・低い遮蔽物・手すりには引っ掛かり"
+                           "ません。壁・柱から空ける距離を大きくすると"
+                           "角で距離が跳びにくくなります。敵判定の倍率は"
+                           "敵の内側へ入ったときの押し出しの強さで、0で"
+                           "敵を無視します。保持時間は寄せた直後に戻しを"
+                           "止める時間です。変更は自動保存され、実行中の"
+                           "ゲームへ反映されます。")
         lock = self._section(parent, "Camera: ロックオン")
         self._number_row(lock, "最小距離",
                          ("camera", "lockOnMinimumDistance"), 1, 40, 0.1)

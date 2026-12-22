@@ -18,7 +18,9 @@ struct AimCameraFrame {
     float coinZoomRate = 0.0f; ///< 空中コインの広がり。画角と距離を広げる。
 };
 
-/// @brief カメラ衝突に使う敵カプセル。壁と敵に挟まれても暴走させない。
+/// @brief カメラが敵の内側へ入ったときの押し出しに使う敵カプセル。
+/// @details カメラ距離の上限は壁・柱の専用判定だけで決め、敵は
+///          距離を跳ばせない。押し出しも縮めた半径で行う。
 struct CameraObstacleCapsule {
     VECTOR bottom = VGet(0.0f, 0.0f, 0.0f);
     VECTOR top = VGet(0.0f, 1.0f, 0.0f);
@@ -99,6 +101,7 @@ public:
     float GetFieldOfView() const { return fieldOfView_; }
 
     /// @brief 次の更新で使う敵カプセル一覧を渡す。毎フレーム差し替える。
+    /// @details 距離の上限には使わず、内側へ入ったときの押し出しだけに使う。
     void SetObstacleCapsules(
         const std::vector<CameraObstacleCapsule>& capsules)
     {
