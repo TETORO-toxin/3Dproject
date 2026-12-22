@@ -3860,6 +3860,99 @@ float RaycastDistance(const VECTOR& origin, const VECTOR& direction,
     return bestDistance;
 }
 
+float CameraRaycastDistance(const VECTOR& origin, const VECTOR& direction,
+                            float maxDistance, float clearance)
+{
+    const float expand = std::clamp(clearance, 0.0f, 1.0f);
+    float bestDistance = -1.0f;
+    const auto consider = [&bestDistance, maxDistance](float distance) {
+        if (distance >= 0.0f && distance <= maxDistance &&
+            (bestDistance < 0.0f || distance < bestDistance)) {
+            bestDistance = distance;
+        }
+    };
+    // 判定形状を水平方向へ膨らませ、カメラを点ではなく小さな球として
+    // 扱う。角をかすめたときに許容距離が急に切り替わりにくくなる。
+    const auto considerBox = [&](const VECTOR& minimum,
+                                 const VECTOR& maximum) {
+        const VECTOR expandedMinimum =
+            VGet(minimum.x - expand, minimum.y - expand * 0.5f,
+                 minimum.z - expand);
+        const VECTOR expandedMaximum =
+            VGet(maximum.x + expand, maximum.y + expand * 0.5f,
+                 maximum.z + expand);
+        // ピボットが既に膨らませた形状の内側にある場合は、その形状を
+        // 無視する。壁に張り付いた状態で距離が0付近へ潰れ、カメラが
+        // プレイヤーへ吸い付いて跳ねるのを避けるためである。
+        if (origin.x > expandedMinimum.x &&
+            origin.x < expandedMaximum.x &&
+            origin.y > expandedMinimum.y &&
+            origin.y < expandedMaximum.y &&
+            origin.z > expandedMinimum.z &&
+            origin.z < expandedMaximum.z) {
+            return;
+        }
+        consider(RayBoxDistance(origin, direction, expandedMinimum,
+                                expandedMaximum));
+    };
+
+    for (const Obstacle& obstacle : Obstacles()) {
+        // 柱は常に判定する。低い遮蔽物は、ピボットがその上端より
+        // 上にある間は見通しを塞がないため判定から外す。遮蔽物の
+        // 上端をかすめるレイで距離が跳ぶのが引っ掛かりの原因だった。
+        if (!obstacle.isPillar && origin.y >= obstacle.height + 0.1f) {
+            continue;
+        }
+        considerBox(
+            VGet(obstacle.centerX - obstacle.halfWidth, 0.0f,
+                 obstacle.centerZ - obstacle.halfDepth),
+            VGet(obstacle.centerX + obstacle.halfWidth, obstacle.height,
+                 obstacle.centerZ + obstacle.halfDepth));
+    }
+    for (const FixedObstacle& obstacle : kFixedObstacles) {
+        // 手すりや網足場の側面のような薄い形状はカメラ判定から外す。
+        // 薄い板の縁でレイが当たったり外れたりして距離が跳ぶためで、
+        // 見た目の遮蔽はシルエット表示側で守る。
+        const float thicknessX = obstacle.maximumX - obstacle.minimumX;
+        const float thicknessZ = obstacle.maximumZ - obstacle.minimumZ;
+        if (std::min(thicknessX, thicknessZ) < 0.45f) {
+            continue;
+        }
+        considerBox(VGet(obstacle.minimumX, obstacle.baseY,
+                         obstacle.minimumZ),
+                    VGet(obstacle.maximumX, obstacle.topY,
+                         obstacle.maximumZ));
+    }
+    for (const Platform& platform : kPlatforms) {
+        // 下を通れるデッキと、ピボットより低い台は判定から外す。
+        // 台の上面は地面高さ側の押し上げで守り、側面の縁で
+        // カメラ距離を跳ばせない。スロープも同じ理由で外す。
+        if (!platform.isSolid || origin.y >= platform.height - 0.05f) {
+            continue;
+        }
+        const float inset = (&platform == &kPlatforms[0]) ? 0.6f : 0.0f;
+        considerBox(
+            VGet(platform.minimumX + inset, 0.0f,
+                 platform.minimumZ + inset),
+            VGet(platform.maximumX - inset, platform.height,
+                 platform.maximumZ - inset));
+    }
+    // 境界壁は箱ではなく内側の平面として判定する。壁に張り付いた
+    // 状態でも距離が連続に決まり、壁の内側へ終わらない。
+    const float limit = kHalfSize - expand;
+    if (direction.x > 1.0e-6f) {
+        consider((limit - origin.x) / direction.x);
+    } else if (direction.x < -1.0e-6f) {
+        consider((-limit - origin.x) / direction.x);
+    }
+    if (direction.z > 1.0e-6f) {
+        consider((limit - origin.z) / direction.z);
+    } else if (direction.z < -1.0e-6f) {
+        consider((-limit - origin.z) / direction.z);
+    }
+    return bestDistance;
+}
+
 bool IsPositionBlocked(float x, float z, float margin)
 {
     return IsPositionBlockedAtHeight(x, z, margin, GroundHeightAt(x, z));
@@ -3896,14 +3989,14 @@ void ResolveCameraCollision(VECTOR& cameraPosition, const VECTOR& targetPosition
     const float distance = VSize(toCamera);
     if (distance >= 0.001f) {
         const VECTOR direction = VScale(toCamera, 1.0f / distance);
-        const float hitDistance =
-            RaycastDistance(targetPosition, direction, distance);
+        const float hitDistance = CameraRaycastDistance(
+            targetPosition, direction, distance, 0.35f);
         if (hitDistance >= 0.0f) {
             // 壁の手前で止め、めり込みと画面の真っ暗化を避ける。
             // 下限を大きくすると近い壁の内側へ入ってしまうため、
             // 実際の距離を超えない範囲で止める。
             const float safeDistance =
-                std::clamp(hitDistance - 0.45f, 0.35f, distance);
+                std::clamp(hitDistance - 0.05f, 0.02f, distance);
             cameraPosition =
                 VAdd(targetPosition, VScale(direction, safeDistance));
         }

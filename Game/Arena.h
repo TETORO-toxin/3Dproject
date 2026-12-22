@@ -67,6 +67,16 @@ void ResolveCollision(VECTOR& position, float radius);
 float RaycastDistance(const VECTOR& origin, const VECTOR& direction,
                       float maxDistance);
 
+/// @brief カメラ専用の簡略判定で、壁・柱へ当たるまでの距離を求める。
+/// @details 射線・遮蔽判定とは分け、カメラが引っ掛かる原因になる
+///          小物・低い遮蔽物・手すり・スロープの段・デッキを除き、
+///          境界壁・柱・大きな構造物だけを、clearance分だけ膨らませた
+///          形状で判定する。敵はここでは扱わない。
+/// @param clearance 壁・柱から空ける距離（m）。
+/// @return 当たらなければ負の値。当たれば始点からの距離。
+float CameraRaycastDistance(const VECTOR& origin, const VECTOR& direction,
+                            float maxDistance, float clearance);
+
 /// @brief カメラから見て体が障害物にどれだけ隠れているか（0〜1）。
 /// @details 体の高さ方向だけでなく、カメラから見た体の幅方向にも
 ///          サンプル点を広げる。中心線だけだと、柱の横に体が半分
