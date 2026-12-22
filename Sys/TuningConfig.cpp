@@ -1419,6 +1419,11 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.arena.materialSpecularStrength = ReadNumber(
         arena, "materialSpecularStrength",
         values.arena.materialSpecularStrength, 0.0f, 2.0f);
+    values.arena.tutorialStageEnabled = ReadBool(
+        arena, "tutorialStageEnabled", values.arena.tutorialStageEnabled);
+    values.arena.tutorialStageHalfSize = ReadNumber(
+        arena, "tutorialStageHalfSize",
+        values.arena.tutorialStageHalfSize, 20.0f, 30.0f);
 
     const JsonValue* lights = FindChild(&root, "lights");
     values.lights.ambientColor =

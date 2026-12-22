@@ -427,7 +427,8 @@ VECTOR FindWalkableSpawnPosition(
     const VECTOR* viewForward = nullptr,
     bool checkCollisionPushOut = false, float avoidDistance = 3.0f)
 {
-    const float limit = Arena::kHalfSize - 2.0f;
+    // 練習場では境界が本編より内側にあるため、現在のステージで収める。
+    const float limit = Arena::ActiveHalfSize() - 2.0f;
     const auto evaluate = [&](float x, float z, float& score) {
         x = std::clamp(x, -limit, limit);
         z = std::clamp(z, -limit, limit);
@@ -759,7 +760,17 @@ void SceneManager::SpawnWave(int wave, bool playStartSound)
 void SceneManager::ResetBattle()
 {
     DebugLog::Write("Battle: ResetBattle開始 mode=%s\n",
-                    gameMode_ == GameMode::Rush ? "RUSH" : "NORMAL");
+                    gameMode_ == GameMode::Rush
+                        ? "RUSH"
+                        : (IsTutorialMode() ? "TUTORIAL" : "NORMAL"));
+    // ステージ配置は敵を湧かせる前に決める。チュートリアルだけ
+    // 専用の練習場にし、本編は必ず本編アリーナへ戻す。設定で
+    // 練習場を切った場合は、従来どおり本編アリーナで練習する。
+    Arena::SetStageLayout(
+        IsTutorialMode() &&
+                tuningConfig_.GetValues().arena.tutorialStageEnabled
+            ? Arena::StageLayout::TutorialYard
+            : Arena::StageLayout::MainArena);
     // 敵の出現時に読み込みと検証で固まらないよう、ロード中の
     // ここで全種類分を一度だけ済ませる。2回目以降はキャッシュが
     // 効くため繰り返さない。
@@ -1256,6 +1267,11 @@ void SceneManager::UpdateTitle(const InputState& input, float deltaTime)
     // する。旧表示では従来どおり中央基壇の前に置く。影パスでも同じ
     // 位置で描けるよう、描画前に姿勢を決める。
     const bool useClassicTitle = tuning.title.useClassicTitle;
+    // ロード中にチュートリアルの練習場を用意済みでも、タイトル背景は
+    // 本編アリーナのままにする。実際のステージと合わせるためであり、
+    // 練習場へ切り替わるのは戦闘へ入ってからである。
+    const Arena::StageLayout preparedLayout = Arena::GetStageLayout();
+    Arena::SetStageLayout(Arena::StageLayout::MainArena);
     const VECTOR titlePlayerPosition =
         useClassicTitle
             ? VGet(0.0f, 1.2f, -5.0f)
@@ -1285,6 +1301,7 @@ void SceneManager::UpdateTitle(const InputState& input, float deltaTime)
                                       titleScene_->GetCameraTarget());
     Arena::Draw(titleElapsedSeconds_);
     Arena::DrawContactShadow(titlePlayerPosition, 0.55f);
+    Arena::SetStageLayout(preparedLayout);
     player_->UpdatePreviewAnimation(deltaTime);
     SceneLighting::SetReceiverEnabled(true);
     player_->Draw();
@@ -1793,6 +1810,8 @@ void SceneManager::ReturnToTitle()
     isBattleTransition_ = false;
     asyncLoadItems_.clear();
     ClearBattleObjects();
+    // タイトル背景と次回の本編が練習場のままにならないよう戻す。
+    Arena::SetStageLayout(Arena::StageLayout::MainArena);
     if (titleScene_ != nullptr) {
         titleScene_->Reset(false);
     }
@@ -1816,6 +1835,8 @@ void SceneManager::ReturnToTitleFromOptions()
 // 置きコイン→弾反射→止まった的を全部倒す。コインの使い分けは
 // 全部実際に試してから締めの実戦へ入る。
 // 表示は下部の細い帯に1行とキー表示だけとし、段階表示は出さない。
+// 場所は本編アリーナではなく、平坦で密度の低い専用の練習場とし、
+// 的の配置が中央基壇やスロープに引きずられないようにする。
 // オプションの開き方は本編と同じで、クリア時はWIPEOUT演出を出す。
 // スコアとハイスコアには影響しない（EnterResult側で保存を止める）。
 // ---------------------------------------------------------------------------
@@ -1844,7 +1865,7 @@ void SceneManager::SpawnTutorialEnemy(int enemyTypeIndex, float lateralOffset,
                          forward.z / forwardLength)
                   : VGet(0.0f, 0.0f, 1.0f);
     const VECTOR playerPosition = player_->GetPosition();
-    const float limit = Arena::kHalfSize - 3.0f;
+    const float limit = Arena::ActiveHalfSize() - 3.0f;
     // 実戦で複数体を並べられるよう、正面方向と直交する横ずれを受ける。
     const VECTOR side = VGet(forward.z, 0.0f, -forward.x);
     const VECTOR desiredPosition = VGet(
@@ -1855,8 +1876,8 @@ void SceneManager::SpawnTutorialEnemy(int enemyTypeIndex, float lateralOffset,
         std::clamp(playerPosition.z + forward.z * forwardDistance +
                        side.z * lateralOffset,
                    -limit, limit));
-    // 正面14m先は中央基壇・反応炉に重なることがあるため、
-    // 建築物の中へ湧かないよう歩行可能な場所へ寄せる。
+    // 練習場は平坦だが、壁際や標識柱の近くでは希望位置が境界の
+    // 外へ出ることがある。歩行可能で見える場所へ寄せてから置く。
     std::vector<VECTOR> existingPositions;
     for (const std::unique_ptr<Enemy>& existing : enemies_) {
         existingPositions.push_back(existing->GetPosition());
@@ -5270,6 +5291,7 @@ void SceneManager::SaveHighScores() const
 
 void SceneManager::ResetPreview()
 {
+    Arena::SetStageLayout(Arena::StageLayout::MainArena);
     // モデル・アニメーション・銃モデルの差し替えを反映するため作り直す。
     player_ = std::make_unique<Player>(assetManager_, tuningConfig_);
     player_->SetCamera(camera_.get());
@@ -5517,6 +5539,7 @@ void SceneManager::UpdatePreview(const InputState& input, float rawDeltaTime)
 
 void SceneManager::ResetAnimationPreview()
 {
+    Arena::SetStageLayout(Arena::StageLayout::MainArena);
     // モデル・アニメーションの差し替えを反映するため作り直す。
     player_ = std::make_unique<Player>(assetManager_, tuningConfig_);
     player_->SetCamera(camera_.get());

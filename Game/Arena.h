@@ -16,11 +16,31 @@ class TuningConfig;
 ///          見通しと移動の自由を残す。
 namespace Arena {
 
-/// @brief 戦闘エリアの半分の大きさ（m）。境界壁はこの位置に立つ。
+/// @brief 本編アリーナの半分の大きさ（m）。境界壁はこの位置に立つ。
 inline constexpr float kHalfSize = 34.0f;
+
+/// @brief 現在使うステージ配置。
+enum class StageLayout {
+    MainArena,    ///< 本編アリーナ。タイトル背景もこちらを使う。
+    TutorialYard, ///< チュートリアル専用の平坦で広い練習場。
+};
 
 /// @brief 外部設定を借用する。配置と色は設定変更に追従する。
 void SetTuningConfig(const TuningConfig* tuningConfig);
+
+/// @brief ステージ配置を切り替える。
+/// @details 描画だけでなく、地面高さ・衝突・射線・カメラ判定・
+///          通行可否も同じ配置を見る。タイトルへ戻るときと本編開始時は
+///          MainArenaへ戻し、チュートリアル開始時だけTutorialYardにする。
+void SetStageLayout(StageLayout layout);
+
+/// @brief 現在のステージ配置。
+StageLayout GetStageLayout();
+
+/// @brief 現在の境界壁までの半分の大きさ（m）。
+/// @details 本編はkHalfSize、チュートリアル練習場は設定値。
+///          出現位置や置きコインの収め先は、固定値ではなくこちらを使う。
+float ActiveHalfSize();
 
 /// @brief 足元の材質。足音振動などの演出判定に使う。
 enum class GroundMaterial {
