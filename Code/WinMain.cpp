@@ -29,7 +29,42 @@ void EnablePerMonitorDpiAwareness()
         return;
     }
     // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 の値。
-    setAwareness(reinterpret_cast<HANDLE>(static_cast<INT_PTR>(-4)));
+    if (setAwareness(reinterpret_cast<HANDLE>(
+            static_cast<INT_PTR>(-4))) != FALSE) {
+        return;
+    }
+    // マニフェスト等で既にDPI認識が決まっている場合は失敗する。
+    // その場合でもシステムDPI認識だけは試み、表示倍率の仮想化で
+    // ウィンドウ矩形と描画サイズがずれる状態を避ける。
+    SetProcessDPIAware();
+}
+
+/// @brief 作業フォルダを実行ファイルのあるフォルダへ合わせる。
+/// @details ショートカットや別の作業フォルダから起動されても、
+///          config・assets・shaders の相対パスが配布フォルダ基準で
+///          解決できるようにする。絶対パスへ変換して開く経路では、
+///          インストール先に日本語が含まれると文字コード変換で
+///          失敗することがあるため、相対パスのまま開ける形を保つ。
+void AlignCurrentDirectoryWithExecutable()
+{
+    wchar_t buffer[32768]{};
+    const DWORD length = GetModuleFileNameW(
+        nullptr, buffer, static_cast<DWORD>(sizeof(buffer) /
+                                             sizeof(buffer[0])));
+    if (length == 0 || length >= sizeof(buffer) / sizeof(buffer[0])) {
+        return;
+    }
+    wchar_t* separator = nullptr;
+    for (wchar_t* cursor = buffer; *cursor != L'\0'; ++cursor) {
+        if (*cursor == L'\\' || *cursor == L'/') {
+            separator = cursor;
+        }
+    }
+    if (separator == nullptr || separator == buffer) {
+        return;
+    }
+    *separator = L'\0';
+    SetCurrentDirectoryW(buffer);
 }
 
 /// @brief カーソルがあるモニター全体を覆うフルスクリーン表示にする。
@@ -121,10 +156,14 @@ bool InitializeDxLib(bool isModelPreview = false,
         EnablePerMonitorDpiAwareness();
         ConfigureFullscreenDisplay();
     } else {
+        EnablePerMonitorDpiAwareness();
         // ChangeWindowMode を先に呼ぶ。後から呼ぶと解像度設定が
         // 巻き戻り、ウィンドウモードにならないことがある。
         ChangeWindowMode(TRUE);
         SetGraphMode(display.width, display.height, 32);
+        // 表示倍率の高い機体でウィンドウだけが描画サイズより
+        // 大きくなり、画面からはみ出さないよう等倍に固定する。
+        SetWindowSizeExtendRate(1.0);
     }
     // フレームレートはFrameLimiterが60fpsでそろえる。垂直同期を
     // 待つと、ScreenFlipの待ち時間がモニターのリフレッシュレート
@@ -139,6 +178,13 @@ bool InitializeDxLib(bool isModelPreview = false,
     if (DxLib_Init() == -1) {
         return false;
     }
+    // 画面モード変更（モニター移動時の解像度合わせ直し）で、
+    // 読み込み済みの画像・フォント・モデルをリセットさせない。
+    // 以前はEffekseer初期化の成功時にだけ設定していたため、
+    // エフェクト未設定の配布構成では一度も効かず、解像度の違う
+    // モニターへ移した瞬間にタイトルUI等のハンドルが無効になって
+    // 消えていた。初期化直後、リソースを読む前に無条件で設定する。
+    SetChangeScreenModeGraphicsSystemResetFlag(FALSE);
     if (isModelPreview) {
         const HWND windowHandle = GetMainWindowHandle();
         if (windowHandle != nullptr) {
@@ -162,6 +208,10 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR commandLine, int)
     const bool isModelMeshExport =
         ParseModelMeshExportRequest(commandLine, meshExportRequest);
     const DisplayOptions displayOptions = ParseDisplayOptions(commandLine);
+    if (!isModelPreview && !isModelMeshExport) {
+        // プレビュー生成は呼び出し側が渡すパスを基準にするため除く。
+        AlignCurrentDirectoryWithExecutable();
+    }
     if (!InitializeDxLib(isModelPreview || isModelMeshExport,
                          displayOptions)) {
         if (isModelPreview) {

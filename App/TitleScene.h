@@ -48,6 +48,11 @@ public:
     /// @brief ロゴ画像と描画リソースを読み込み、起動アニメーションから始める。
     void Initialize();
 
+    /// @brief 画面モード変更後にロゴと選択表示の画像を作り直す。
+    /// @details メモリから作った埋め込み画像は画面モード変更で
+    ///          復元されないことがあるため、読み直して表示を守る。
+    void ReloadGraphs();
+
     /// @brief 外部設定を借用する。タイトル文字の見た目に使う。
     void SetTuningConfig(const TuningConfig* tuningConfig)
     {
@@ -160,6 +165,7 @@ private:
                        int selectedIndex, MenuItemRect* rects) const;
     /// @brief 選択表示画像を設定に合わせて読み直す。付け替えを反映する。
     void EnsureSelectionGraph();
+    void LoadLogoGraph();
     int HitTestMenuItem(const MenuItemRect* rects, int itemCount,
                         int mouseX, int mouseY) const;
 

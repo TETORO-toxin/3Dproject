@@ -4240,7 +4240,10 @@
     "aimBlendSeconds": 0.14,
     "aimAutoShoulder": true,
     "aimShoulderSideScale": 1.0,
-    "collisionReleaseSpeed": 3.0
+    "collisionReleaseSpeed": 3.0,
+    "collisionClearance": 0.35,
+    "collisionEnemyScale": 0.55,
+    "collisionHoldSeconds": 0.22
   },
   "coin": {
     "maxCount": 5,

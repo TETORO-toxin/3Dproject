@@ -262,6 +262,20 @@ inline std::string ResolveFontFamily(FontRole role)
     return "Meiryo UI";
 }
 
+/// @brief フォントキャッシュ本体。画面モード変更時の作り直しと共有する。
+inline std::array<FontCacheEntry, 48>& FontCache()
+{
+    static std::array<FontCacheEntry, 48> cache{};
+    return cache;
+}
+
+/// @brief フォントキャッシュの保持数。
+inline size_t& FontCacheCount()
+{
+    static size_t count = 0;
+    return count;
+}
+
 /// @brief 役割とスケールからフォントハンドルを取得する。
 /// @details 解像度が変わるたびに作り直すと毎フレーム確保になるため、
 ///          サイズと太さをキーにキャッシュする。保持数は上限で抑え、
@@ -299,8 +313,8 @@ inline int GetFontHandle(FontRole role, float scale,
         1, static_cast<int>(std::round(baseThickness * scale *
                                        thicknessScale)));
 
-    static std::array<FontCacheEntry, 48> cache{};
-    static size_t cacheCount = 0;
+    std::array<FontCacheEntry, 48>& cache = FontCache();
+    size_t& cacheCount = FontCacheCount();
     for (size_t i = 0; i < cacheCount; ++i) {
         if (cache[i].size == size && cache[i].thickness == thickness &&
             cache[i].family == family) {
@@ -992,6 +1006,29 @@ inline std::map<std::string, KeyIconGraph>& KeyIconCache()
     return cache;
 }
 } // namespace detail
+
+/// @brief 画面モード変更後にフォントとキー表示画像を作り直させる。
+/// @details フォントハンドルとメモリから作ったキー表示画像は、
+///          画面モード変更で復元されないことがある。キャッシュを
+///          空にし、次に描くときに現在の画面で作り直す。
+inline void InvalidateCaches()
+{
+    std::array<detail::FontCacheEntry, 48>& fonts = detail::FontCache();
+    size_t& fontCount = detail::FontCacheCount();
+    for (size_t i = 0; i < fontCount; ++i) {
+        if (fonts[i].handle != -1) {
+            DeleteFontToHandle(fonts[i].handle);
+        }
+        fonts[i] = detail::FontCacheEntry{};
+    }
+    fontCount = 0;
+    for (auto& entry : detail::KeyIconCache()) {
+        if (entry.second.handle != -1) {
+            DeleteGraph(entry.second.handle);
+        }
+    }
+    detail::KeyIconCache().clear();
+}
 
 namespace detail {
 /// @brief Base64文字列をバイト列へ戻す。不正な文字があれば空を返す。

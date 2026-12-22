@@ -1055,6 +1055,15 @@ TuningValues ValuesFromJson(const JsonValue& root)
     cameraValues.collisionReleaseSpeed = ReadNumber(
         camera, "collisionReleaseSpeed",
         cameraValues.collisionReleaseSpeed, 0.5f, 12.0f);
+    cameraValues.collisionClearance = ReadNumber(
+        camera, "collisionClearance", cameraValues.collisionClearance,
+        0.1f, 0.8f);
+    cameraValues.collisionEnemyScale = ReadNumber(
+        camera, "collisionEnemyScale", cameraValues.collisionEnemyScale,
+        0.0f, 1.0f);
+    cameraValues.collisionHoldSeconds = ReadNumber(
+        camera, "collisionHoldSeconds", cameraValues.collisionHoldSeconds,
+        0.0f, 0.6f);
 
     const JsonValue* coin = FindChild(&root, "coin");
     values.coin.maxCount = static_cast<int>(ReadNumber(

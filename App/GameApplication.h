@@ -34,4 +34,17 @@ private:
     FrameLimiter frameLimiter_{60};
     bool isFullscreen_ = false;
     int monitorCheckCounter_ = 0; ///< モニター確認の間引き用。
+    // モニター移動の途中経過で何度も画面モードを変えないための状態。
+    // 同じ移動先矩形を連続で観測してから一度だけ合わせ、合わせても
+    // 矩形が一致しない機体では試行回数を打ち切って往復を止める。
+    long pendingMonitorLeft_ = 0;
+    long pendingMonitorTop_ = 0;
+    long pendingMonitorRight_ = 0;
+    long pendingMonitorBottom_ = 0;
+    int pendingMonitorObservations_ = 0;
+    long appliedMonitorLeft_ = 0;
+    long appliedMonitorTop_ = 0;
+    long appliedMonitorRight_ = 0;
+    long appliedMonitorBottom_ = 0;
+    int appliedMonitorAttempts_ = 0;
 };
