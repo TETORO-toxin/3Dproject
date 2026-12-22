@@ -122,6 +122,9 @@ void Player::ResetForBattle()
     killChainCount_ = 0;
     killChainTimer_ = 0.0f;
     killChainBonusScore_ = 0;
+    coinKillBonusScore_ = 0;
+    lastCoinKillBonusScore_ = 0;
+    coinKillFeedbackTimer_ = 0.0f;
     stylePoints_ = 0.0f;
     maxStylePoints_ = 0.0f;
     styleDecayTimer_ = 0.0f;

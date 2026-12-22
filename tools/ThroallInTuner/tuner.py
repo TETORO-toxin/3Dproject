@@ -554,6 +554,12 @@ def default_config():
             "bulletReflectRadius": 0.9,
             "chainDetonationDelaySeconds": 0.12,
             "explosionEffectScale": 1.0,
+            "denseWavePackSize": 4,
+            "denseWavePackRadius": 2.2,
+            "coinKillBonusScore": 300,
+            "coinKillHeal": 3.0,
+            "coinKillStylePoints": 40.0,
+            "coinKillRecoveryBoostSeconds": 0.8,
         },
         "audio": {
             "bgm": {"title": _audio(), "battle": _audio()},
@@ -3636,6 +3642,26 @@ class TunerApp:
                          "空中にあるときに構えるとスローになります。"
                          "ストックは自動回復し、G／RBの"
                          "アクティブリロード成功で全回復します。")
+        self._note(body, "コインで倒したい場面作り: ウェーブの敵を"
+                         "同じ出現地点へ固めて出し、連鎖跳弾と破片、"
+                         "置きコイン起爆・誘爆がまとめて効く瞬間を作ります。"
+                         "通常敵は銃だけでも倒せます。固める数の変更は"
+                         "次のウェーブから、返しの数値は実行中に反映されます。")
+        self._number_row(body, "密集ウェーブで固める数（0〜1で分散）",
+                         ("coin", "denseWavePackSize"), 0, 8, 1)
+        self._number_row(body, "密集ウェーブの広がり半径（m）",
+                         ("coin", "denseWavePackRadius"), 0, 6, 0.1)
+        self._note(body, "コイン撃破の返し: 連鎖跳弾・破片・置きコイン"
+                         "起爆・敵弾反射・弱点マーク中の銃撃で倒すと、"
+                         "銃だけの撃破より少し得になります。")
+        self._number_row(body, "コイン撃破の追加スコア（1体）",
+                         ("coin", "coinKillBonusScore"), 0, 5000, 50)
+        self._number_row(body, "コイン撃破のHP回復（1体）",
+                         ("coin", "coinKillHeal"), 0, 30, 0.5)
+        self._number_row(body, "コイン撃破の追加スタイル（1体）",
+                         ("coin", "coinKillStylePoints"), 0, 300, 5)
+        self._number_row(body, "コイン撃破で回復を早める秒数",
+                         ("coin", "coinKillRecoveryBoostSeconds"), 0, 3, 0.1)
 
     def _obstacle_editor(self, parent, title, key):
         body = self._section(parent, title)

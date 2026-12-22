@@ -120,17 +120,38 @@ constexpr Platform kPlatforms[] = {
     {-12.0f, 12.0f, -34.0f, -28.0f, 0.45f, true}, // 南搬入口の段
 };
 
+// スロープは入口まわりで敵とカメラが詰まらないよう、主戦場側の
+// 開口を広く取る。地面高さ・描画・経路探索はこの表を共有する。
 constexpr Ramp kRamps[] = {
-    {-3.5f, 3.5f, -14.0f, -8.0f, 0.0f, 1.2f, 0},   // 基壇・南
-    {-3.5f, 3.5f, 12.0f, 18.0f, 1.2f, 0.0f, 0},    // 基壇・北
-    {-15.0f, -9.0f, 0.0f, 6.0f, 0.0f, 1.2f, 1},    // 基壇・西
-    {9.0f, 15.0f, -4.0f, 2.0f, 1.2f, 0.0f, 1},     // 基壇・東
-    {22.0f, 29.0f, -25.0f, -18.0f, 0.0f, 2.4f, 0}, // 東通路・南
-    {22.0f, 29.0f, 18.0f, 25.0f, 2.4f, 0.0f, 0},   // 東通路・北
-    {-29.0f, -23.0f, -9.0f, -2.0f, 0.0f, 1.6f, 0}, // 西ドック・南
-    {-21.0f, -15.0f, 8.0f, 14.0f, 1.6f, 0.0f, 1},  // 西ドック・東
-    {-5.0f, 5.0f, 18.0f, 24.0f, 0.0f, 0.8f, 0},    // 北炉前広場
-    {-5.0f, 5.0f, -28.0f, -24.0f, 0.45f, 0.0f, 0}, // 南搬入口
+    {-4.5f, 4.5f, -14.0f, -8.0f, 0.0f, 1.2f, 0},   // 基壇・南
+    {-4.5f, 4.5f, 12.0f, 18.0f, 1.2f, 0.0f, 0},    // 基壇・北
+    {-15.0f, -9.0f, -1.0f, 7.0f, 0.0f, 1.2f, 1},   // 基壇・西
+    {9.0f, 15.0f, -5.0f, 3.0f, 1.2f, 0.0f, 1},     // 基壇・東
+    {21.0f, 30.0f, -25.0f, -18.0f, 0.0f, 2.4f, 0}, // 東通路・南
+    {21.0f, 30.0f, 18.0f, 25.0f, 2.4f, 0.0f, 0},   // 東通路・北
+    {-30.0f, -22.0f, -9.0f, -2.0f, 0.0f, 1.6f, 0}, // 西ドック・南
+    {-21.0f, -15.0f, 7.0f, 15.0f, 1.6f, 0.0f, 1},  // 西ドック・東
+    {-6.0f, 6.0f, 18.0f, 24.0f, 0.0f, 0.8f, 0},    // 北炉前広場
+    {-6.0f, 6.0f, -28.0f, -24.0f, 0.45f, 0.0f, 0}, // 南搬入口
+};
+
+/// @brief コンテナと設備1つ分の配置。判定・描画・材質で共有する。
+/// @details 主戦場の中央と外周動線を空けるため、四つとも壁際へ寄せる。
+///          判定だけ・見た目だけが古い位置に残らないよう、座標は
+///          ここ1か所で決める。
+struct ContainerSpec {
+    float centerX;
+    float centerZ;
+    float halfWidth;
+    float halfDepth;
+    float height;
+};
+
+constexpr ContainerSpec kContainerSpecs[] = {
+    {-29.5f, -20.0f, 2.5f, 1.75f, 2.6f}, // 南西コンテナ（西壁際）
+    {24.0f, -31.5f, 2.5f, 1.75f, 2.6f},  // 南東コンテナ（南壁際）
+    {-29.5f, 23.0f, 2.5f, 1.75f, 2.8f},  // 北西設備（西壁際）
+    {23.0f, 31.5f, 2.5f, 1.75f, 2.8f},   // 北東設備（北壁際）
 };
 
 constexpr FixedObstacle kFixedObstacles[] = {
@@ -140,23 +161,48 @@ constexpr FixedObstacle kFixedObstacles[] = {
     {-28.6f, -24.2f, 11.8f, 16.2f, 1.6f, 5.2f},   // 西ドックのタンク
     {-8.0f, -5.0f, 29.0f, 34.0f, 0.8f, 7.0f},     // 炉門・西柱
     {5.0f, 8.0f, 29.0f, 34.0f, 0.8f, 7.0f},       // 炉門・東柱
-    {-14.0f, -12.8f, 1.8f, 3.4f, 0.0f, 6.4f},     // 配管橋・西支柱
-    {12.8f, 14.0f, 1.8f, 3.4f, 0.0f, 6.4f},       // 配管橋・東支柱
-    {-14.0f, 14.0f, 1.8f, 3.4f, 5.8f, 6.5f},      // 配管橋の床
-    {-20.0f, -15.0f, -20.0f, -16.5f, 0.0f, 2.6f}, // 南西コンテナ
-    {13.0f, 18.0f, -23.0f, -19.5f, 0.0f, 2.6f},   // 南東コンテナ
-    {-18.0f, -13.0f, 20.0f, 23.5f, 0.0f, 2.8f},   // 北西設備
-    {13.0f, 18.0f, 20.0f, 23.5f, 0.0f, 2.8f},     // 北東設備
+    // 配管橋の支柱は基壇東西スロープの上から外し、橋を長くして
+    // 外周側へ寄せる。スロープの登り口を支柱で割らないためである。
+    {-17.6f, -16.4f, 1.8f, 3.4f, 0.0f, 6.4f},     // 配管橋・西支柱
+    {16.4f, 17.6f, 1.8f, 3.4f, 0.0f, 6.4f},       // 配管橋・東支柱
+    {-17.6f, 17.6f, 1.8f, 3.4f, 5.8f, 6.5f},      // 配管橋の床
+    {kContainerSpecs[0].centerX - kContainerSpecs[0].halfWidth,
+     kContainerSpecs[0].centerX + kContainerSpecs[0].halfWidth,
+     kContainerSpecs[0].centerZ - kContainerSpecs[0].halfDepth,
+     kContainerSpecs[0].centerZ + kContainerSpecs[0].halfDepth, 0.0f,
+     kContainerSpecs[0].height},
+    {kContainerSpecs[1].centerX - kContainerSpecs[1].halfWidth,
+     kContainerSpecs[1].centerX + kContainerSpecs[1].halfWidth,
+     kContainerSpecs[1].centerZ - kContainerSpecs[1].halfDepth,
+     kContainerSpecs[1].centerZ + kContainerSpecs[1].halfDepth, 0.0f,
+     kContainerSpecs[1].height},
+    {kContainerSpecs[2].centerX - kContainerSpecs[2].halfWidth,
+     kContainerSpecs[2].centerX + kContainerSpecs[2].halfWidth,
+     kContainerSpecs[2].centerZ - kContainerSpecs[2].halfDepth,
+     kContainerSpecs[2].centerZ + kContainerSpecs[2].halfDepth, 0.0f,
+     kContainerSpecs[2].height},
+    {kContainerSpecs[3].centerX - kContainerSpecs[3].halfWidth,
+     kContainerSpecs[3].centerX + kContainerSpecs[3].halfWidth,
+     kContainerSpecs[3].centerZ - kContainerSpecs[3].halfDepth,
+     kContainerSpecs[3].centerZ + kContainerSpecs[3].halfDepth, 0.0f,
+     kContainerSpecs[3].height},
+    // 壁際の小物も見た目と判定を合わせ、すり抜けを残さない。
+    {-9.35f, -7.65f, -27.75f, -26.65f, 0.0f, 1.25f},  // 南搬入口・西キオスク
+    {7.65f, 9.35f, -27.75f, -26.65f, 0.0f, 1.25f},    // 南搬入口・東キオスク
+    {-7.0f, -5.4f, -33.2f, -31.6f, 0.45f, 5.6f},      // 南搬入口・西柱
+    {5.4f, 7.0f, -33.2f, -31.6f, 0.45f, 5.6f},        // 南搬入口・東柱
+    {-11.75f, -10.25f, 31.75f, 33.25f, 0.8f, 9.5f},   // 炉門・西排気管
+    {10.25f, 11.75f, 31.75f, 33.25f, 0.8f, 9.5f},     // 炉門・東排気管
     // 東通路の網足場の側面。横からデッキ下へ潜り込めないよう、
     // 西・東の側面と、スロープ幅の外側になる南北の端に
     // 当たり判定だけを追加する（見た目のモデルは足さない）。
-    // スロープ（x 22〜29）からの登り降りは塞がない。
+    // スロープ（x 21〜30）からの登り降りは塞がない。
     {19.85f, 20.15f, -18.0f, 18.0f, 0.0f, 2.12f},
     {30.85f, 31.15f, -18.0f, 18.0f, 0.0f, 2.12f},
-    {20.0f, 22.0f, -18.15f, -17.85f, 0.0f, 2.12f},
-    {29.0f, 31.0f, -18.15f, -17.85f, 0.0f, 2.12f},
-    {20.0f, 22.0f, 17.85f, 18.15f, 0.0f, 2.12f},
-    {29.0f, 31.0f, 17.85f, 18.15f, 0.0f, 2.12f},
+    {20.0f, 21.0f, -18.15f, -17.85f, 0.0f, 2.12f},
+    {30.0f, 31.0f, -18.15f, -17.85f, 0.0f, 2.12f},
+    {20.0f, 21.0f, 17.85f, 18.15f, 0.0f, 2.12f},
+    {30.0f, 31.0f, 17.85f, 18.15f, 0.0f, 2.12f},
     // 東通路の手すり。中央に飛び降り口を残す。
     {19.85f, 20.15f, -18.0f, -4.0f, 2.4f, 3.5f},
     {19.85f, 20.15f, 4.0f, 18.0f, 2.4f, 3.5f},
@@ -1741,8 +1787,18 @@ void BuildLevel(float elapsedSeconds, const Palette& palette,
         const COLOR_U8 stripe = (static_cast<int>((z + 27.0f) / 1.4f) % 2 == 0)
                                     ? ScaleColor(palette.gold, 0.34f)
                                     : ScaleColor(palette.metalDark, 1.2f);
-        AddFlatQuad(opaque, -4.4f, z, 0.28f, 0.62f, 0.018f, stripe);
-        AddFlatQuad(opaque, 4.4f, z, 0.28f, 0.62f, 0.018f, stripe);
+        AddFlatQuad(opaque, -5.4f, z, 0.28f, 0.62f, 0.018f, stripe);
+        AddFlatQuad(opaque, 5.4f, z, 0.28f, 0.62f, 0.018f, stripe);
+    }
+    // 基壇北スロープから炉前広場へ続く誘導レーン。広げた入口の
+    // 幅を床の表示でも読み取れるようにし、空けた動線の質感を保つ。
+    for (float z = 18.6f; z <= 23.4f; z += 1.4f) {
+        const COLOR_U8 stripe =
+            (static_cast<int>((z - 18.6f) / 1.4f) % 2 == 0)
+                ? ScaleColor(palette.gold, 0.30f)
+                : ScaleColor(palette.metalDark, 1.2f);
+        AddFlatQuad(opaque, -6.9f, z, 0.28f, 0.62f, 0.018f, stripe);
+        AddFlatQuad(opaque, 6.9f, z, 0.28f, 0.62f, 0.018f, stripe);
     }
     // 汚れ・油だまり・擦れ跡。
     for (int i = 0; i < 46; ++i) {
@@ -1949,10 +2005,10 @@ void BuildLevel(float elapsedSeconds, const Palette& palette,
                     VGet(1.0f, 0.0f, 0.0f), VGet(0.0f, 1.0f, 0.0f), 0.5f,
                     0.08f, ScaleColor(palette.cyan, 0.85f * pulse));
         // 端末キオスク。斜めの画面でサイバーパンク側の記号にする。
-        AddChamferedPrism(opaque, side * 8.5f, -20.0f, 0.85f, 0.55f, 0.0f,
+        AddChamferedPrism(opaque, side * 8.5f, -27.2f, 0.85f, 0.55f, 0.0f,
                           1.25f, 0.22f, palette.metalDark);
-        AddSegmentQuad(glow, VGet(side * 8.5f - 0.62f, 1.32f, -20.35f),
-                       VGet(side * 8.5f + 0.62f, 1.32f, -20.35f),
+        AddSegmentQuad(glow, VGet(side * 8.5f - 0.62f, 1.32f, -27.55f),
+                       VGet(side * 8.5f + 0.62f, 1.32f, -27.55f),
                        VGet(0.0f, 0.55f, -0.45f), 0.42f,
                        ScaleColor(palette.cyan, 0.55f * flicker),
                        ScaleColor(palette.cyan, 0.30f * flicker));
@@ -1965,42 +2021,30 @@ void BuildLevel(float elapsedSeconds, const Palette& palette,
 
     // ---- 配管橋 ----
     for (float side : {-1.0f, 1.0f}) {
-        AddChamferedPrism(opaque, side * 13.4f, 2.6f, 0.6f, 0.8f, 0.0f, 6.4f,
+        AddChamferedPrism(opaque, side * 17.0f, 2.6f, 0.6f, 0.8f, 0.0f, 6.4f,
                           0.25f, palette.concrete);
-        AddSegmentQuad(opaque, VGet(side * 13.4f, 0.4f, 2.6f),
-                       VGet(side * 10.5f, 5.8f, 2.6f), VGet(0.0f, 0.0f, 1.0f),
+        AddSegmentQuad(opaque, VGet(side * 17.0f, 0.4f, 2.6f),
+                       VGet(side * 13.5f, 5.8f, 2.6f), VGet(0.0f, 0.0f, 1.0f),
                        0.12f, ScaleColor(palette.metalDark, 1.7f),
                        ScaleColor(palette.metalDark, 1.7f));
-        AddCable(opaque, VGet(side * 13.4f, 6.4f, 2.6f),
+        AddCable(opaque, VGet(side * 17.0f, 6.4f, 2.6f),
                  VGet(side * 2.0f, 7.6f, 3.0f), 0.55f, 0.04f,
                  MakeColor(18, 15, 13));
     }
-    AddBox(opaque, VGet(-14.0f, 5.8f, 1.8f), VGet(14.0f, 6.05f, 3.4f),
+    AddBox(opaque, VGet(-17.6f, 5.8f, 1.8f), VGet(17.6f, 6.05f, 3.4f),
            palette.metalDark);
-    for (float x = -13.5f; x <= 13.5f; x += 1.1f) {
+    for (float x = -17.1f; x <= 17.1f; x += 1.1f) {
         AddFlatQuad(opaque, x, 2.6f, 0.34f, 0.78f, 6.06f,
                     ScaleColor(palette.metalDark, 1.65f));
     }
-    AddPipe(opaque, VGet(-14.0f, 6.45f, 2.05f), VGet(14.0f, 6.45f, 2.05f),
+    AddPipe(opaque, VGet(-17.6f, 6.45f, 2.05f), VGet(17.6f, 6.45f, 2.05f),
             0.30f, ScaleColor(palette.metalDark, 1.5f));
-    AddPipe(opaque, VGet(-14.0f, 6.35f, 3.15f), VGet(14.0f, 6.35f, 3.15f),
+    AddPipe(opaque, VGet(-17.6f, 6.35f, 3.15f), VGet(17.6f, 6.35f, 3.15f),
             0.22f, ScaleColor(palette.concrete, 0.9f));
-    AddRailing(-14.0f, 1.85f, 14.0f, 1.85f, 6.05f, palette, opaque, glow);
+    AddRailing(-17.6f, 1.85f, 17.6f, 1.85f, 6.05f, palette, opaque, glow);
 
     // ---- コンテナと設備。リブと扉の継ぎ目で箱らしさを消す ----
-    const struct {
-        float centerX;
-        float centerZ;
-        float halfWidth;
-        float halfDepth;
-        float height;
-    } kContainers[] = {
-        {-17.5f, -18.25f, 2.5f, 1.75f, 2.6f},
-        {15.5f, -21.25f, 2.5f, 1.75f, 2.6f},
-        {-15.5f, 21.75f, 2.5f, 1.75f, 2.8f},
-        {15.5f, 21.75f, 2.5f, 1.75f, 2.8f},
-    };
-    for (const auto& container : kContainers) {
+    for (const ContainerSpec& container : kContainerSpecs) {
         AddChamferedPrism(opaque, container.centerX, container.centerZ,
                           container.halfWidth, container.halfDepth, 0.0f,
                           container.height, 0.18f,
@@ -3276,36 +3320,24 @@ void BuildMaterialSurfaces(MaterialContext& context)
                        VGet(side * 6.2f - 0.62f, 0.45f, -33.0f),
                        VGet(side * 6.2f + 0.62f, 5.6f, -31.8f), 1.4f);
         AddTexturedBox(context, MaterialKind::Concrete, MaterialKind::DarkMetal,
-                       VGet(side * 13.4f - 0.45f, 0.0f, 1.95f),
-                       VGet(side * 13.4f + 0.45f, 6.4f, 3.25f), 1.4f);
+                       VGet(side * 17.0f - 0.45f, 0.0f, 1.95f),
+                       VGet(side * 17.0f + 0.45f, 6.4f, 3.25f), 1.4f);
         AddTexturedCylinder(context, MaterialKind::RustMetal,
                             VGet(side * 11.0f, 0.8f, 32.5f),
                             VGet(side * 11.0f, 9.5f, 32.5f), 0.77f);
     }
-    AddTexturedFloor(context, MaterialKind::Grate, -14.0f, 14.0f, 1.85f, 3.35f,
+    AddTexturedFloor(context, MaterialKind::Grate, -17.6f, 17.6f, 1.85f, 3.35f,
                      6.07f, 1.4f, false);
     AddTexturedCylinder(context, MaterialKind::DarkMetal,
-                        VGet(-14.0f, 6.45f, 2.05f), VGet(14.0f, 6.45f, 2.05f),
+                        VGet(-17.6f, 6.45f, 2.05f), VGet(17.6f, 6.45f, 2.05f),
                         0.31f);
     AddTexturedCylinder(context, MaterialKind::RustMetal,
-                        VGet(-14.0f, 6.35f, 3.15f), VGet(14.0f, 6.35f, 3.15f),
+                        VGet(-17.6f, 6.35f, 3.15f), VGet(17.6f, 6.35f, 3.15f),
                         0.23f);
     AddTexturedCylinder(context, MaterialKind::DarkMetal,
                         VGet(-26.4f, 4.6f, 14.0f), VGet(-21.5f, 2.2f, 14.0f),
                         0.25f);
-    const struct {
-        float centerX;
-        float centerZ;
-        float halfWidth;
-        float halfDepth;
-        float height;
-    } kContainers[] = {
-        {-17.5f, -18.25f, 2.5f, 1.75f, 2.6f},
-        {15.5f, -21.25f, 2.5f, 1.75f, 2.6f},
-        {-15.5f, 21.75f, 2.5f, 1.75f, 2.8f},
-        {15.5f, 21.75f, 2.5f, 1.75f, 2.8f},
-    };
-    for (const auto& container : kContainers) {
+    for (const ContainerSpec& container : kContainerSpecs) {
         AddTexturedBox(context, MaterialKind::RustMetal,
                        MaterialKind::DarkMetal,
                        VGet(container.centerX - container.halfWidth * 0.92f, 0.0f,

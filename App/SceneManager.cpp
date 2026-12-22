@@ -425,7 +425,7 @@ VECTOR FindWalkableSpawnPosition(
     const std::vector<VECTOR>* avoidPositions = nullptr,
     const VECTOR* viewOrigin = nullptr,
     const VECTOR* viewForward = nullptr,
-    bool checkCollisionPushOut = false)
+    bool checkCollisionPushOut = false, float avoidDistance = 3.0f)
 {
     const float limit = Arena::kHalfSize - 2.0f;
     const auto evaluate = [&](float x, float z, float& score) {
@@ -476,7 +476,8 @@ VECTOR FindWalkableSpawnPosition(
             for (const VECTOR& avoid : *avoidPositions) {
                 const float avoidX = x - avoid.x;
                 const float avoidZ = z - avoid.z;
-                if (avoidX * avoidX + avoidZ * avoidZ < 3.0f * 3.0f) {
+                if (avoidX * avoidX + avoidZ * avoidZ <
+                    avoidDistance * avoidDistance) {
                     return false;
                 }
             }
@@ -618,25 +619,136 @@ void SceneManager::SpawnWave(int wave, bool playStartSound)
                   return VDot(toLeft, toLeft) > VDot(toRight, toRight);
               });
 
+    // 密集ウェーブ: 敵を出現地点ごとに固めて出し、連鎖跳弾と破片、
+    // 置きコイン起爆・誘爆がまとめて効く瞬間を作る。固める数を0〜1に
+    // すると従来どおり全出現地点へ分散する。ボスだけは固めず単独で出す。
+    const int packSize = std::clamp(tuning.coin.denseWavePackSize, 0, 8);
+    const float packRadius =
+        std::clamp(tuning.coin.denseWavePackRadius, 0.0f, 6.0f);
+    const bool useDensePacks =
+        packSize >= 2 && packRadius > 0.1f && composition.size() >= 2;
+    std::vector<VECTOR> desiredPositions(composition.size());
+    std::vector<float> avoidDistances(composition.size(), 3.0f);
+    if (!useDensePacks) {
+        for (size_t i = 0; i < composition.size(); ++i) {
+            // 同じ出現地点へ重なって湧かないよう、周回ごとに少しずらす。
+            const size_t lap = i / order.size();
+            VECTOR desired = spawnPoints[order[i % order.size()]];
+            if (lap > 0) {
+                const float angle = static_cast<float>(lap) * 2.4f;
+                desired.x +=
+                    std::cos(angle) * 1.8f * static_cast<float>(lap);
+                desired.z +=
+                    std::sin(angle) * 1.8f * static_cast<float>(lap);
+            }
+            desiredPositions[i] = desired;
+        }
+    } else {
+        // 固まりの中心は、プレイヤーから遠く、互いに離れた出現地点から
+        // 順に選ぶ。離れた候補が足りなければ遠い順で補う。
+        std::vector<size_t> anchorIndices;
+        for (const size_t index : order) {
+            bool isSeparated = true;
+            for (const size_t anchorIndex : anchorIndices) {
+                const VECTOR delta =
+                    VSub(spawnPoints[index], spawnPoints[anchorIndex]);
+                if (delta.x * delta.x + delta.z * delta.z < 14.0f * 14.0f) {
+                    isSeparated = false;
+                    break;
+                }
+            }
+            if (isSeparated) {
+                anchorIndices.push_back(index);
+            }
+        }
+        for (const size_t index : order) {
+            if (anchorIndices.size() >= order.size()) {
+                break;
+            }
+            if (std::find(anchorIndices.begin(), anchorIndices.end(),
+                          index) == anchorIndices.end()) {
+                anchorIndices.push_back(index);
+            }
+        }
+        // ボス以外を編成順に固める。近接・盾・大型・射撃の順なので、
+        // 盾持ちと近接が同じ固まりに入り、コインの使いどころになる。
+        std::vector<size_t> packableIndices;
+        for (size_t i = 0; i < composition.size(); ++i) {
+            if (composition[i] != EnemyType::Boss) {
+                packableIndices.push_back(i);
+            }
+        }
+        const size_t packCount =
+            (packableIndices.size() + static_cast<size_t>(packSize) - 1) /
+            static_cast<size_t>(packSize);
+        for (size_t position = 0; position < packableIndices.size();
+             ++position) {
+            const size_t packIndex =
+                position / static_cast<size_t>(packSize);
+            const size_t memberIndex =
+                position % static_cast<size_t>(packSize);
+            const size_t packMemberCount = std::min(
+                static_cast<size_t>(packSize),
+                packableIndices.size() -
+                    packIndex * static_cast<size_t>(packSize));
+            VECTOR anchor =
+                spawnPoints[anchorIndices[packIndex %
+                                          anchorIndices.size()]];
+            const size_t lap = packIndex / anchorIndices.size();
+            if (lap > 0) {
+                const float lapAngle = static_cast<float>(lap) * 2.4f;
+                anchor.x +=
+                    std::cos(lapAngle) * 1.8f * static_cast<float>(lap);
+                anchor.z +=
+                    std::sin(lapAngle) * 1.8f * static_cast<float>(lap);
+            }
+            // 黄金角で散らし、破片と起爆の範囲へまとめて入る広さにする。
+            const float memberRadius =
+                packMemberCount <= 1
+                    ? 0.0f
+                    : packRadius *
+                          std::sqrt((static_cast<float>(memberIndex) +
+                                     0.5f) /
+                                    static_cast<float>(packMemberCount));
+            const float memberAngle =
+                static_cast<float>(memberIndex) * 2.399963f +
+                static_cast<float>(packIndex) * 0.7f;
+            VECTOR desired = anchor;
+            desired.x += std::cos(memberAngle) * memberRadius;
+            desired.z += std::sin(memberAngle) * memberRadius;
+            desiredPositions[packableIndices[position]] = desired;
+            // 固まりの中では従来の3m間隔だと散ってしまうため、重ならない
+            // 程度の間隔だけを守る。
+            avoidDistances[packableIndices[position]] = 1.4f;
+        }
+        size_t bossOrdinal = 0;
+        for (size_t i = 0; i < composition.size(); ++i) {
+            if (composition[i] != EnemyType::Boss) {
+                continue;
+            }
+            // ボスは固まりとは別の出現地点へ単独で出す。
+            desiredPositions[i] = spawnPoints[anchorIndices[
+                (packCount + bossOrdinal) % anchorIndices.size()]];
+            ++bossOrdinal;
+        }
+        DebugLog::Write(
+            "Battle: 密集ウェーブ packSize=%d packRadius=%.1f packs=%d\n",
+            packSize, packRadius, static_cast<int>(packCount));
+    }
+
     enemies_.reserve(composition.size());
     for (size_t i = 0; i < composition.size(); ++i) {
-        // 同じ出現地点へ重なって湧かないよう、周回ごとに少しずらし、
-        // 建築物の中なら歩行可能な場所へ寄せる。
-        const size_t lap = i / order.size();
-        VECTOR desired = spawnPoints[order[i % order.size()]];
-        if (lap > 0) {
-            const float angle = static_cast<float>(lap) * 2.4f;
-            desired.x += std::cos(angle) * 1.8f * static_cast<float>(lap);
-            desired.z += std::sin(angle) * 1.8f * static_cast<float>(lap);
-        }
+        const VECTOR desired = desiredPositions[i];
         std::vector<VECTOR> spawnedPositions;
         for (const std::unique_ptr<Enemy>& spawned : enemies_) {
             spawnedPositions.push_back(spawned->GetPosition());
         }
+        // 建築物の中へ湧かないよう歩行可能な場所へ寄せる。敵の先読みは
+        // ロード中に済んでいるため、ここで読み込みは発生しない。
         const VECTOR spawnPosition = FindWalkableSpawnPosition(
             desired, SpawnMarginForType(composition[i]), desired.y,
             &spawnedPositions, nullptr, nullptr,
-            composition[i] == EnemyType::Boss);
+            composition[i] == EnemyType::Boss, avoidDistances[i]);
         auto enemy = std::make_unique<Enemy>(assetManager_, spawnPosition,
                                              composition[i], tuningConfig_);
         enemy->SetNavMesh(&navMesh_);
@@ -3699,7 +3811,13 @@ void SceneManager::UpdateEnemyProjectiles(float deltaTime)
                 const float hitRadius =
                     enemy->GetCapsuleRadius() + kEnemyProjectileRadius;
                 if (VDot(toChest, toChest) <= hitRadius * hitRadius) {
-                    enemy->ApplyHit(projectile.damage, 20.0f);
+                    const bool wasKilled =
+                        enemy->ApplyHit(projectile.damage, 20.0f);
+                    if (wasKilled) {
+                        // 敵弾反射での撃破もコイン撃破として数える。
+                        player_->RegisterReflectedBulletKill(
+                            enemy->GetChestPosition());
+                    }
                     audioManager_.Play(SoundEffect::EnemyHit);
                     hitsEnemy = true;
                     break;
@@ -4314,11 +4432,16 @@ void SceneManager::DrawBattleHud() const
 
     // コンボはスタイルパネルの下へ、攻めが続いている間だけ出す。
     // 連続撃破中は同じパネルへ撃破数を重ね、勢いを見せる。
+    // コイン撃破の直後は追加スコアも同じパネルへ出し、返しを見せる。
+    int coinKillBonusScore = 0;
+    const bool isCoinKillFeedback =
+        player_->IsCoinKillFeedbackActive(coinKillBonusScore);
     if (player_->GetComboCount() >= 2 ||
-        player_->GetKillChainCount() >= 2) {
+        player_->GetKillChainCount() >= 2 || isCoinKillFeedback) {
         const int panelWidth = layout.Scale(182.0f);
-        const int panelHeight =
-            layout.Scale(player_->GetKillChainCount() >= 2 ? 84.0f : 58.0f);
+        const int panelHeight = layout.Scale(
+            (player_->GetKillChainCount() >= 2 ? 84.0f : 58.0f) +
+            (isCoinKillFeedback ? 26.0f : 0.0f));
         const int panelX = layout.screenWidth - margin - panelWidth;
         const int panelY = margin + layout.Scale(120.0f);
         const unsigned int comboColor = player_->GetComboCount() >= 10
@@ -4345,6 +4468,16 @@ void SceneManager::DrawBattleHud() const
                 UiDraw::TextAlign::Left, "%d KILL CHAIN  +%d",
                 player_->GetKillChainCount(),
                 (player_->GetKillChainCount() - 1) * 250);
+        }
+        if (isCoinKillFeedback) {
+            UiDraw::DrawTextFormat(
+                panelX + layout.Scale(16.0f),
+                panelY + layout.Scale(
+                             player_->GetKillChainCount() >= 2 ? 82.0f
+                                                                : 56.0f),
+                UiDraw::ColorGold(), UiDraw::FontRole::Body, scale, 255,
+                UiDraw::TextAlign::Left, "COIN KILL  +%d",
+                coinKillBonusScore);
         }
         }
         UiDraw::EndElement();
@@ -5028,7 +5161,8 @@ int SceneManager::CurrentScore() const
         (defeatedCount_ * gameplay.scorePerDefeat +
          player_->GetJustCount() * gameplay.scorePerJust +
          player_->GetMaxComboCount() * gameplay.scorePerCombo +
-         player_->GetKillChainBonusScore()) *
+         player_->GetKillChainBonusScore() +
+         player_->GetCoinKillBonusScore()) *
         scoreMultiplier * player_->GetStyleScoreMultiplier());
 }
 

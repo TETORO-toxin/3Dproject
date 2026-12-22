@@ -4289,7 +4289,13 @@
     "weakMarkCriticalScale": 2.0,
     "bulletReflectRadius": 0.9,
     "chainDetonationDelaySeconds": 0.12,
-    "explosionEffectScale": 1.0
+    "explosionEffectScale": 1.0,
+    "denseWavePackSize": 4,
+    "denseWavePackRadius": 2.2,
+    "coinKillBonusScore": 300,
+    "coinKillHeal": 3.0,
+    "coinKillStylePoints": 40.0,
+    "coinKillRecoveryBoostSeconds": 0.8
   },
   "audio": {
     "bgm": {
@@ -4832,45 +4838,45 @@
   "arena": {
     "pillars": [
       {
-        "x": -12.0,
-        "z": -20.0,
+        "x": -17.0,
+        "z": -25.0,
         "halfWidth": 1.1,
         "halfDepth": 1.1,
         "height": 7.0
       },
       {
-        "x": 12.0,
-        "z": -20.0,
+        "x": 17.0,
+        "z": -25.0,
         "halfWidth": 1.1,
         "halfDepth": 1.1,
         "height": 7.0
       },
       {
-        "x": -12.0,
-        "z": 16.0,
+        "x": -16.0,
+        "z": 17.0,
         "halfWidth": 1.1,
         "halfDepth": 1.1,
         "height": 7.0
       },
       {
-        "x": 12.0,
-        "z": 16.0,
+        "x": 16.0,
+        "z": 17.0,
         "halfWidth": 1.1,
         "halfDepth": 1.1,
         "height": 7.0
       },
       {
-        "x": -18.0,
+        "x": -16.5,
         "z": -12.0,
-        "halfWidth": 1.0,
-        "halfDepth": 1.0,
+        "halfWidth": 0.85,
+        "halfDepth": 0.85,
         "height": 6.0
       },
       {
-        "x": 18.0,
+        "x": 16.5,
         "z": -12.0,
-        "halfWidth": 1.0,
-        "halfDepth": 1.0,
+        "halfWidth": 0.85,
+        "halfDepth": 0.85,
         "height": 6.0
       },
       {
@@ -4890,44 +4896,44 @@
     ],
     "covers": [
       {
-        "x": -7.0,
-        "z": -16.0,
+        "x": -10.5,
+        "z": -17.0,
         "halfWidth": 0.7,
-        "halfDepth": 3.0,
+        "halfDepth": 2.2,
         "height": 1.15
       },
       {
-        "x": 7.0,
-        "z": -16.0,
+        "x": 10.5,
+        "z": -17.0,
         "halfWidth": 0.7,
-        "halfDepth": 3.0,
+        "halfDepth": 2.2,
         "height": 1.15
       },
       {
-        "x": -15.0,
-        "z": -18.0,
+        "x": -24.0,
+        "z": -26.0,
         "halfWidth": 3.0,
         "halfDepth": 0.7,
         "height": 1.1
       },
       {
         "x": 16.0,
-        "z": 6.0,
+        "z": 11.0,
         "halfWidth": 0.7,
-        "halfDepth": 3.0,
+        "halfDepth": 2.2,
         "height": 1.1
       },
       {
-        "x": -10.0,
-        "z": 20.0,
-        "halfWidth": 2.5,
+        "x": -11.0,
+        "z": 21.5,
+        "halfWidth": 2.0,
         "halfDepth": 0.7,
         "height": 1.1
       },
       {
-        "x": 10.0,
-        "z": 20.0,
-        "halfWidth": 2.5,
+        "x": 11.0,
+        "z": 21.5,
+        "halfWidth": 2.0,
         "halfDepth": 0.7,
         "height": 1.1
       }

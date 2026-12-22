@@ -1176,6 +1176,24 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.coin.explosionEffectScale = ReadNumber(
         coin, "explosionEffectScale", values.coin.explosionEffectScale,
         0.0f, 3.0f);
+    values.coin.denseWavePackSize = static_cast<int>(ReadNumber(
+        coin, "denseWavePackSize",
+        static_cast<float>(values.coin.denseWavePackSize), 0.0f, 8.0f));
+    values.coin.denseWavePackRadius = ReadNumber(
+        coin, "denseWavePackRadius", values.coin.denseWavePackRadius,
+        0.0f, 6.0f);
+    values.coin.coinKillBonusScore = static_cast<int>(ReadNumber(
+        coin, "coinKillBonusScore",
+        static_cast<float>(values.coin.coinKillBonusScore), 0.0f,
+        5000.0f));
+    values.coin.coinKillHeal = ReadNumber(
+        coin, "coinKillHeal", values.coin.coinKillHeal, 0.0f, 30.0f);
+    values.coin.coinKillStylePoints = ReadNumber(
+        coin, "coinKillStylePoints", values.coin.coinKillStylePoints,
+        0.0f, 300.0f);
+    values.coin.coinKillRecoveryBoostSeconds = ReadNumber(
+        coin, "coinKillRecoveryBoostSeconds",
+        values.coin.coinKillRecoveryBoostSeconds, 0.0f, 3.0f);
 
     const JsonValue* audio = FindChild(&root, "audio");
     const JsonValue* bgm = FindChild(audio, "bgm");
