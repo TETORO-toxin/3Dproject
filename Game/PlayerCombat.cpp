@@ -442,7 +442,7 @@ void Player::AddStylePoints(float points)
 }
 
 void Player::AddTracer(const VECTOR& from, const VECTOR& to, unsigned int color,
-                       float duration, float width)
+                       float duration, float width, float delaySeconds)
 {
     Tracer& tracer = tracers_[nextTracerIndex_];
     nextTracerIndex_ = (nextTracerIndex_ + 1) % tracers_.size();
@@ -452,6 +452,7 @@ void Player::AddTracer(const VECTOR& from, const VECTOR& to, unsigned int color,
     tracer.timer = duration;
     tracer.duration = duration;
     tracer.width = width;
+    tracer.delaySeconds = std::max(0.0f, delaySeconds);
 }
 
 float Player::GetVfxAmount() const
@@ -499,7 +500,8 @@ void Player::SpawnShockwave(const VECTOR& position, unsigned int color,
 }
 
 void Player::SpawnHitFlash(const VECTOR& position, unsigned int color,
-                           float radius, float duration, int spikeCount)
+                           float radius, float duration, int spikeCount,
+                           float delaySeconds)
 {
     const float vfxAmount = GetVfxAmount();
     if (vfxAmount <= 0.01f) {
@@ -516,6 +518,7 @@ void Player::SpawnHitFlash(const VECTOR& position, unsigned int color,
     flash.radius = radius * (0.65f + 0.35f * std::min(vfxAmount, 1.5f));
     flash.seed = RandomUnit(seed) * DX_PI_F * 2.0f;
     flash.spikeCount = std::clamp(spikeCount, 0, 12);
+    flash.delaySeconds = std::max(0.0f, delaySeconds);
 }
 
 void Player::SpawnParticles(const VECTOR& position, unsigned int color, int count,
@@ -1811,8 +1814,19 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
         const float chainTracerSeconds =
             (isJust ? 0.26f : 0.20f) *
             std::clamp(impactScale, 0.6f, 1.4f);
+        // 弾道は区間ごとに少しずつ現れ、目で追えるようにする。
+        // ダメージとジャスト判定は即時のまま、見え方だけをずらす。
+        // ジャスト時は少し短くし、爽快感を落とさない。
+        const float chainStepDelay =
+            std::clamp(tuningConfig_->GetValues()
+                           .coin.chainTracerDelaySeconds,
+                       0.0f, 0.15f) *
+            (isJust ? 0.8f : 1.0f);
+        const float chainTotalDelay =
+            chainStepDelay * static_cast<float>(chainCount);
         AddTracer(muzzle, firstCoinPosition, GetColor(255, 225, 130),
-                  chainTracerSeconds * 0.8f, chainWidth);
+                  chainTracerSeconds * 0.8f + chainTotalDelay, chainWidth,
+                  0.0f);
         for (int i = 0; i < chainCount; ++i) {
             const VECTOR& from = chainPositions[static_cast<size_t>(i)];
             // 連鎖が進むほど閃光と輪を大きくし、勢いが増していく形にする。
@@ -1823,7 +1837,8 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
                     : 1.0f;
             SpawnHitFlash(from, chainColor,
                           (isJust ? 0.85f : 0.60f) + 0.35f * chainRate,
-                          isJust ? 0.15f : 0.11f, isJust ? 10 : 7);
+                          isJust ? 0.15f : 0.11f, isJust ? 10 : 7,
+                          chainStepDelay * static_cast<float>(i));
             SpawnDirectedParticles(from, GetColor(255, 226, 140),
                                    (isJust ? 16 : 10) + i * 2, 7.0f, 0.050f,
                                    ParticleKind::Streak,
@@ -1833,15 +1848,23 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
                               ParticleKind::Spark);
             SpawnShockwave(from, chainColor,
                            (isJust ? 1.55f : 1.05f) + 0.45f * chainRate,
-                           isJust ? 0.36f : 0.28f, 0.0f, 0.09f, true);
+                           isJust ? 0.36f : 0.28f,
+                           chainStepDelay * static_cast<float>(i), 0.09f,
+                           true);
             if (isJust) {
                 SpawnShockwave(from, GetColor(255, 246, 205),
-                               1.05f + 0.35f * chainRate, 0.30f, 0.06f,
+                               1.05f + 0.35f * chainRate, 0.30f,
+                               0.06f + chainStepDelay *
+                                           static_cast<float>(i),
                                0.055f, true);
             }
             if (i + 1 < chainCount) {
                 AddTracer(from, chainPositions[static_cast<size_t>(i + 1)],
-                          chainColor, chainTracerSeconds, chainWidth);
+                          chainColor,
+                          chainTracerSeconds + chainTotalDelay -
+                              chainStepDelay * static_cast<float>(i + 1),
+                          chainWidth,
+                          chainStepDelay * static_cast<float>(i + 1));
             }
         }
         const VECTOR lastCoinPosition =
@@ -1863,7 +1886,7 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
                         : GameParameters::kWeakGainPerCoin) *
                 chainScale;
             AddTracer(lastCoinPosition, targetPosition, chainColor,
-                      chainTracerSeconds, chainWidth);
+                      chainTracerSeconds, chainWidth, chainTotalDelay);
             // ボスの攻撃準備中にジャストを叩き込むと大ダウンする。
             const bool isBossDownJust =
                 targetEnemy->GetType() == EnemyType::Boss && isJust &&
@@ -1918,7 +1941,7 @@ void Player::Shoot(const std::vector<std::unique_ptr<Enemy>>& enemies,
             const VECTOR missEnd =
                 VAdd(lastCoinPosition, VScale(direction, 18.0f));
             AddTracer(lastCoinPosition, missEnd, GetColor(255, 130, 110),
-                      0.12f, chainWidth);
+                      0.12f, chainWidth, chainTotalDelay);
         }
         // 連鎖したコインの近くにある敵弾を相殺・反射する。反射した弾は
         // 連鎖の反射先（無ければ最も近い敵）へ向かい、敵へダメージを与える。
@@ -2215,9 +2238,19 @@ void Player::UpdateCombat(float rawDeltaTime,
     }
 
     for (Tracer& tracer : tracers_) {
+        if (tracer.delaySeconds > 0.0f) {
+            tracer.delaySeconds =
+                std::max(0.0f, tracer.delaySeconds - vfxDeltaTime);
+            continue;
+        }
         tracer.timer = std::max(0.0f, tracer.timer - vfxDeltaTime);
     }
     for (HitFlash& flash : hitFlashes_) {
+        if (flash.delaySeconds > 0.0f) {
+            flash.delaySeconds =
+                std::max(0.0f, flash.delaySeconds - vfxDeltaTime);
+            continue;
+        }
         flash.timer = std::max(0.0f, flash.timer - vfxDeltaTime);
     }
     for (Particle& particle : particles_) {

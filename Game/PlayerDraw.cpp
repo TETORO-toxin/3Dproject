@@ -1961,7 +1961,8 @@ void Player::DrawCombatEffects(bool isMonochrome) const
         const float tracerTrailStrength = std::clamp(
             tuningConfig_->GetValues().shader.vfxTrailStrength, 0.0f, 2.0f);
         for (const Tracer& tracer : tracers_) {
-            if (tracer.timer <= 0.0f || tracer.width <= 0.0f) {
+            if (tracer.timer <= 0.0f || tracer.width <= 0.0f ||
+                tracer.delaySeconds > 0.0f) {
                 continue;
             }
             const float rate = tracer.duration > 0.0f
@@ -2018,7 +2019,8 @@ void Player::DrawCombatEffects(bool isMonochrome) const
         SetUseBackCulling(TRUE);
     }
     for (const Tracer& tracer : tracers_) {
-        if (tracer.timer <= 0.0f || tracer.width > 0.0f) {
+        if (tracer.timer <= 0.0f || tracer.width > 0.0f ||
+            tracer.delaySeconds > 0.0f) {
             continue;
         }
         const float rate = tracer.duration > 0.0f
@@ -2075,7 +2077,8 @@ void Player::DrawCombatEffects(bool isMonochrome) const
 
         // 命中点の閃光。中心の円盤と棘で一瞬だけ弾ける。
         for (const HitFlash& flash : hitFlashes_) {
-            if (flash.timer <= 0.0f || flash.duration <= 0.0f) {
+            if (flash.timer <= 0.0f || flash.duration <= 0.0f ||
+                flash.delaySeconds > 0.0f) {
                 continue;
             }
             const float rate = flash.timer / flash.duration;

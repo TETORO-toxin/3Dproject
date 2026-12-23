@@ -4260,6 +4260,7 @@
     "throwSpreadSpeed": 0.55,
     "throwRandomSpreadSpeed": 0.12,
     "chainDamageScalePerCoin": 0.35,
+    "chainTracerDelaySeconds": 0.045,
     "activeReloadSeconds": 0.8,
     "activeReloadJustCenter": 0.72,
     "activeReloadJustHalfWidth": 0.085,

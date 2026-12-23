@@ -460,6 +460,7 @@ private:
         float timer = 0.0f;
         float duration = 0.1f;
         float width = 0.0f; ///< 0なら細線、正なら太い光の帯として描く。
+        float delaySeconds = 0.0f; ///< 表示を始めるまでの待ち時間。
     };
 
     /// @brief 自前VFXの粒の種類。描画と物理を分ける。
@@ -506,6 +507,7 @@ private:
         float radius = 0.6f;
         float seed = 0.0f; ///< 棘の向きを決める種。
         int spikeCount = 6;
+        float delaySeconds = 0.0f; ///< 表示を始めるまでの待ち時間。
     };
 
     /// @brief 敵の頭上へ出すダメージ表示1つ。
@@ -591,10 +593,12 @@ private:
                         bool isFacingCamera = false);
     /// @brief 命中点へ短い閃光を出す。VFX量が0なら出さない。
     void SpawnHitFlash(const VECTOR& position, unsigned int color,
-                       float radius, float duration, int spikeCount = 6);
+                       float radius, float duration, int spikeCount = 6,
+                       float delaySeconds = 0.0f);
     float GetVfxAmount() const;
     void AddTracer(const VECTOR& from, const VECTOR& to, unsigned int color,
-                   float duration, float width = 0.0f);
+                   float duration, float width = 0.0f,
+                   float delaySeconds = 0.0f);
     VECTOR GetMuzzlePosition() const;
     VECTOR GetCameraForwardXZ() const;
     /// @brief 銃の原点と軸。右手ボーンがあれば手へ追従する。
