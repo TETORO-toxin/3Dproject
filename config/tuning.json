@@ -34,6 +34,8 @@
     "springBones": {
       "enabled": true,
       "unitScale": 100.0,
+      "motionSmoothness": 0.35,
+      "tipFollow": 0.4,
       "chains": [
         {
           "name": "Bust",
@@ -3628,6 +3630,8 @@
     "springBones": {
       "enabled": true,
       "unitScale": 100.0,
+      "motionSmoothness": 0.35,
+      "tipFollow": 0.4,
       "chains": []
     },
     "animations": {
@@ -3756,6 +3760,8 @@
         "springBones": {
           "enabled": true,
           "unitScale": 100.0,
+      "motionSmoothness": 0.35,
+      "tipFollow": 0.4,
           "chains": []
         }
       },
@@ -3852,6 +3858,8 @@
         "springBones": {
           "enabled": true,
           "unitScale": 100.0,
+      "motionSmoothness": 0.35,
+      "tipFollow": 0.4,
           "chains": []
         }
       },
@@ -3948,6 +3956,8 @@
         "springBones": {
           "enabled": true,
           "unitScale": 100.0,
+      "motionSmoothness": 0.35,
+      "tipFollow": 0.4,
           "chains": []
         }
       },
@@ -4044,6 +4054,8 @@
         "springBones": {
           "enabled": true,
           "unitScale": 100.0,
+      "motionSmoothness": 0.35,
+      "tipFollow": 0.4,
           "chains": []
         }
       },
@@ -4140,6 +4152,8 @@
         "springBones": {
           "enabled": true,
           "unitScale": 100.0,
+      "motionSmoothness": 0.35,
+      "tipFollow": 0.4,
           "chains": []
         }
       }
@@ -5028,7 +5042,9 @@
     "toonShaderEnabled": true,
     "toonShadeBrightness": 0.55,
     "toonMaxBrightness": 0.92,
-    "toonShadowSoftness": 0.08
+    "toonShadowSoftness": 0.08,
+    "hairHighlightStrength": 0.5,
+    "clothSoftness": 0.5
   },
   "spawnPoints": [
     {

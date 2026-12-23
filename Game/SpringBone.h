@@ -55,6 +55,7 @@ struct SpringJointParameters {
     SpringVector3 gravityDirection{0.0f, -1.0f, 0.0f};
     float hitRadius = 0.02f;   ///< 衝突判定の半径（ワールド単位）。
     float angleLimitRadians = 1.2f; ///< 元の向きからの最大角度。
+    float motionSmoothness = 0.35f; ///< 速度の急な変化を均す割合。
 };
 
 /// @brief 衝突球1つ分。
@@ -70,12 +71,14 @@ struct SpringJointSimulation {
     SpringVector3 current;  ///< 現在のテール位置。
     SpringVector3 previous; ///< 前ステップのテール位置。
     float restLength = 0.1f; ///< 関節からテールまでの長さ。
+    SpringVector3 smoothedVelocity; ///< 均した前ステップ速度。
     bool isInitialized = false;
 
     void Reset(const SpringVector3& tailPosition)
     {
         current = tailPosition;
         previous = tailPosition;
+        smoothedVelocity = SpringVector3{};
         isInitialized = true;
     }
 
@@ -98,7 +101,14 @@ struct SpringJointSimulation {
             return;
         }
         const float drag = std::fmin(0.95f, std::fmax(0.0f, parameters.dragPower));
-        const SpringVector3 velocity = (current - previous) * (1.0f - drag);
+        // 速度を前ステップと混ぜ、髪や服の揺れがカクつかないようにする。
+        const float smoothness = std::fmin(
+            0.9f, std::fmax(0.0f, parameters.motionSmoothness));
+        const SpringVector3 rawVelocity =
+            (current - previous) * (1.0f - drag);
+        smoothedVelocity = smoothedVelocity * smoothness +
+                           rawVelocity * (1.0f - smoothness);
+        const SpringVector3 velocity = smoothedVelocity;
         previous = current;
         // 硬さは元の位置へのバネ、重力は一定加速度として加える。
         const SpringVector3 springForce =
