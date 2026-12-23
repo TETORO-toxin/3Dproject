@@ -524,6 +524,7 @@ def default_config():
             "throwSpreadSpeed": 0.55,
             "throwRandomSpreadSpeed": 0.12,
             "chainDamageScalePerCoin": 0.35,
+            "chainTracerDelaySeconds": 0.045,
             "activeReloadSeconds": 0.8,
             "activeReloadJustCenter": 0.72,
             "activeReloadJustHalfWidth": 0.085,
@@ -3596,6 +3597,11 @@ class TunerApp:
                          ("coin", "autoZoomFieldOfViewDegrees"), 0, 30, 0.5)
         self._number_row(body, "自動ズームアウト距離上限（m）",
                          ("coin", "autoZoomDistance"), 0, 5, 0.1)
+        self._number_row(body, "連鎖跳弾の弾道ディレイ（秒／区間）",
+                         ("coin", "chainTracerDelaySeconds"), 0, 0.15, 0.005)
+        self._note(body, "弾道がコインからコイン、最後に敵へ順に"
+                         "現れる間隔です。ダメージは遅れません。"
+                         "0で従来どおり全区間を同時表示します。")
         self._note(body, "連鎖後の破片: 空中コインを撃つと連鎖の順に"
                          "1枚ずつ砕け、破片が真下へ扇状に降り注ぎます。"
                          "ジャストで破片の数と威力が増えます。")

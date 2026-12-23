@@ -371,6 +371,9 @@ struct CoinTuning {
     float throwRandomSpreadSpeed = 0.12f;
     /// @brief 連鎖1枚ごとに増えるダメージ倍率の加算分。
     float chainDamageScalePerCoin = 0.35f;
+    /// @brief 連鎖跳弾の弾道が次のコイン・敵へ移るまでの間隔（秒）。
+    /// @details 0で全区間を同時表示。ダメージ判定は遅らせず、見え方だけずらす。
+    float chainTracerDelaySeconds = 0.045f;
     /// @brief アクティブリロードのバーが片道を進む時間（秒）。
     float activeReloadSeconds = 0.80f;
     /// @brief アクティブリロードのジャストエリア中心（0.0〜1.0）。

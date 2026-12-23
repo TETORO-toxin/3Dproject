@@ -1090,6 +1090,9 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.coin.chainDamageScalePerCoin = ReadNumber(
         coin, "chainDamageScalePerCoin",
         values.coin.chainDamageScalePerCoin, 0.0f, 2.0f);
+    values.coin.chainTracerDelaySeconds = ReadNumber(
+        coin, "chainTracerDelaySeconds",
+        values.coin.chainTracerDelaySeconds, 0.0f, 0.15f);
     values.coin.activeReloadSeconds = ReadNumber(
         coin, "activeReloadSeconds", values.coin.activeReloadSeconds,
         0.2f, 3.0f);
