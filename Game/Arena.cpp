@@ -3891,6 +3891,12 @@ void DrawGeometry(std::vector<VERTEX3D>& geometry)
             SceneLighting::DrawSoftShadowCasterGeometry(
                 geometry.data() + offset,
                 static_cast<int>(chunkVertices / 3));
+        } else if (SceneLighting::IsInVolumetricDepthPass()) {
+            // ボリュメトリックの深度パスでは、カメラからの実距離を
+            // 書くシェーダーで同じ三角形を描く。
+            SceneLighting::DrawVolumetricCasterGeometry(
+                geometry.data() + offset,
+                static_cast<int>(chunkVertices / 3));
         } else {
             DrawPolygon3D(geometry.data() + offset,
                           static_cast<int>(chunkVertices / 3),
@@ -4273,7 +4279,10 @@ void Draw(float elapsedSeconds)
     SetWriteZBuffer3D(TRUE);
 
     // 霧は遠景だけを沈める範囲にし、アリーナ内の敵の視認性を落とさない。
-    SetFogEnable(TRUE);
+    // ボリュメトリックが使えるフレームでは、指数霧の透過率が距離の
+    // 減衰を担うため従来の距離霧を切り、二重に霧を掛けない。
+    // 反射テクスチャ側は従来どおり距離霧で遠景を沈める。
+    SetFogEnable(SceneLighting::IsVolumetricReady() ? FALSE : TRUE);
     SetFogColor(arenaTuning.fogColor.red, arenaTuning.fogColor.green,
                 arenaTuning.fogColor.blue);
     SetFogStartEnd(arenaTuning.fogStart, arenaTuning.fogEnd);
@@ -4299,7 +4308,7 @@ void Draw(float elapsedSeconds)
     DrawReflectionOverlays(materialGeometry, opaqueGeometry);
     SceneLighting::SetReceiverEnabled(false);
     SetDrawBlendMode(DX_BLENDMODE_ALPHA, 255);
-    SetFogEnable(TRUE);
+    SetFogEnable(SceneLighting::IsVolumetricReady() ? FALSE : TRUE);
     SetWriteZBuffer3D(FALSE);
     DrawGeometry(shadowGeometry);
     SetWriteZBuffer3D(TRUE);
@@ -4364,6 +4373,24 @@ void DrawReflection()
     SetUseZBuffer3D(TRUE);
     SetFogEnable(FALSE);
     SetDrawBright(255, 255, 255);
+    SetUseBackCulling(TRUE);
+}
+
+void DrawVolumetricDepth()
+{
+    // 前フレームの形状が無い初回は、深度が最遠のままになる。
+    if (g_shadowCasterGeometry.empty()) {
+        return;
+    }
+    SetUseBackCulling(FALSE);
+    SetUseZBuffer3D(TRUE);
+    SetWriteZBuffer3D(TRUE);
+    SetFogEnable(FALSE);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    // 不透明形状だけを深度へ描く。空・発光・光だまり・暗がりは
+    // 霧の手前にある物ではないため含めない。床も含めることで、
+    // 床面でレイが止まり、床下へ霧が積もらない。
+    DrawGeometry(g_shadowCasterGeometry);
     SetUseBackCulling(TRUE);
 }
 

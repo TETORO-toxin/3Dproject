@@ -1517,6 +1517,33 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.lights.reflectionResolutionScale = ReadNumber(
         lights, "reflectionResolutionScale",
         values.lights.reflectionResolutionScale, 0.25f, 1.0f);
+    values.lights.volumetricEnabled = ReadBool(
+        lights, "volumetricEnabled", values.lights.volumetricEnabled);
+    values.lights.volumetricDensity = ReadNumber(
+        lights, "volumetricDensity", values.lights.volumetricDensity,
+        0.0f, 0.06f);
+    values.lights.volumetricScatteringStrength = ReadNumber(
+        lights, "volumetricScatteringStrength",
+        values.lights.volumetricScatteringStrength, 0.0f, 2.0f);
+    values.lights.volumetricAmbientStrength = ReadNumber(
+        lights, "volumetricAmbientStrength",
+        values.lights.volumetricAmbientStrength, 0.0f, 2.0f);
+    values.lights.volumetricAnisotropy = ReadNumber(
+        lights, "volumetricAnisotropy",
+        values.lights.volumetricAnisotropy, -0.8f, 0.8f);
+    values.lights.volumetricHeightScale = ReadNumber(
+        lights, "volumetricHeightScale",
+        values.lights.volumetricHeightScale, 1.0f, 40.0f);
+    values.lights.volumetricMaxDistance = ReadNumber(
+        lights, "volumetricMaxDistance",
+        values.lights.volumetricMaxDistance, 20.0f, 250.0f);
+    values.lights.volumetricStepCount = static_cast<int>(ReadNumber(
+        lights, "volumetricStepCount",
+        static_cast<float>(values.lights.volumetricStepCount),
+        8.0f, 64.0f));
+    values.lights.volumetricResolutionScale = ReadNumber(
+        lights, "volumetricResolutionScale",
+        values.lights.volumetricResolutionScale, 0.25f, 1.0f);
     values.lights.modelRimLightStrength = ReadNumber(
         lights, "modelRimLightStrength",
         values.lights.modelRimLightStrength, 0.0f, 1.5f);

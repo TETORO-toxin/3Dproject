@@ -85,6 +85,13 @@ void Draw(float elapsedSeconds);
 ///          形状が無いため何も描かない。
 void DrawReflection();
 
+/// @brief カメラ深度へ映すステージ形状を描く。
+/// @details ボリュメトリックの深度パス中に呼ぶ。前フレームに
+///          組み立てた不透明形状（床・壁・設備・遠景）をそのまま描き、
+///          発光・光だまり・空は含めない。初回フレームは形状が
+///          無いため何も描かない。
+void DrawVolumetricDepth();
+
 /// @brief 円柱状のキャラクターを柱・遮蔽物・境界壁の外へ押し出す。
 /// @param position キャラクターの足元位置。必要に応じて書き換える。
 /// @param radius キャラクターの水平方向の半径。

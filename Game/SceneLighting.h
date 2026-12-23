@@ -101,6 +101,53 @@ bool IsReflectionReady();
 ///          反射が残らないようにするために呼ぶ。
 void InvalidateReflection();
 
+/// @brief ボリュメトリック用に、カメラから見た深度の描画を開始する。
+/// @details 呼び出し側はこの間にステージ不透明形状とモデル本体だけを
+///          描き、EndVolumetricDepthPass を呼ぶこと（影パスと同じ描き方）。
+///          深度はカメラからの実距離として浮動小数点テクスチャへ書く。
+///          無効・シェーダー未コンパイル・描画先を作れない場合は false
+///          で、従来の距離霧のままになる。描画先とカメラが切り替わる
+///          ため、終了後は描画先を戻し、カメラを設定し直すこと。
+/// @param cameraPosition 本描画のカメラ位置。
+/// @param cameraTarget 本描画の注視点。
+/// @param fieldOfViewRadians 本描画の画角（ラジアン）。
+bool BeginVolumetricDepthPass(const TuningValues& tuning,
+                              const VECTOR& cameraPosition,
+                              const VECTOR& cameraTarget,
+                              float fieldOfViewRadians);
+
+/// @brief カメラ深度の描画を終了し、積分に使える状態にする。
+void EndVolumetricDepthPass();
+
+/// @brief カメラ深度パス中か。
+/// @details 発光や線などの描画を止める判定に使う。モデル本体は
+///          DrawShadowCasterModel 経由で深度として描かれる。
+bool IsInVolumetricDepthPass();
+
+/// @brief 今フレームのカメラ深度が使えるか。
+/// @details 使える間は指数霧が距離の減衰を担うため、ステージ側は
+///          従来の距離霧を切って二重に霧を掛けない。
+bool IsVolumetricReady();
+
+/// @brief ボリュメトリックを無効にする。
+/// @details 深度パスを描かない画面（プレビュー等）で、前の画面の
+///          深度が残って霧が消えたままにならないように呼ぶ。
+void InvalidateVolumetric();
+
+/// @brief ステージ等の頂点列をカメラ深度へ描く。深度パス中だけ呼ぶ。
+void DrawVolumetricCasterGeometry(const VERTEX3D* vertices,
+                                  int triangleCount);
+
+/// @brief 霧と光の滲みを現在の描画先（世界像）へ合成する。
+/// @details 視線方向へレイマーチして散乱を積分し、指数霧の透過率で
+///          世界像を減衰させてから散乱光を加える。方向光の遮蔽は
+///          ソフトシャドウの深度で判定し、光の筋を作る。ポストプロセス
+///          合成の前に呼ぶこと。UIは合成の後に描くため影響を受けない。
+/// @param densityScale 濃さの倍率。WIPEOUT中など演出で薄める場合に使う。
+/// @param isMonochrome 散乱光をモノクロにするか（WIPEOUT用）。
+void DrawVolumetricOverlay(const TuningValues& tuning,
+                           float densityScale, bool isMonochrome);
+
 /// @brief ステージ等の頂点列へ反射を重ねる。
 /// @param isMetal false は床の平面反射（投影サンプリング）、
 ///        true は金属の環境反射（法線と視線の反射方向でサンプリング）。
