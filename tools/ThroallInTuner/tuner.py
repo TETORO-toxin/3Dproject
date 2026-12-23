@@ -648,6 +648,10 @@ def default_config():
             "toonStrength": 0.75,
             "toonOutlineWidth": 1.0,
             "toonOutlineColor": _color(18, 16, 24),
+            "toonShaderEnabled": True,
+            "toonShadeBrightness": 0.55,
+            "toonMaxBrightness": 0.92,
+            "toonShadowSoftness": 0.08,
         },
         "spawnPoints": [
             _vec(0, 0.8, 31), _vec(25.5, 2.4, 14),
@@ -3871,9 +3875,26 @@ class TunerApp:
         self._number_row(toon, "輪郭線の太さ（0でなし）",
                          ("lights", "toonOutlineWidth"), 0, 3, 0.1)
         self._color_row(toon, "輪郭線の色", ("lights", "toonOutlineColor"))
+        self._checkbox_row(toon,
+                           "段階シェーディング用シェーダーを使う",
+                           ("lights", "toonShaderEnabled"))
+        self._number_row(toon, "影側の明るさ（素材色に対する割合）",
+                         ("lights", "toonShadeBrightness"), 0.05, 1, 0.05)
+        self._number_row(toon, "明るさの上限（白飛び防止）",
+                         ("lights", "toonMaxBrightness"), 0.5, 1.2, 0.02)
+        self._number_row(toon, "明暗の境目の柔らかさ",
+                         ("lights", "toonShadowSoftness"), 0, 0.5, 0.01)
+        ttk.Button(toon, text="段階シェーディング用シェーダーをコンパイル",
+                   command=self.compile_toon_shaders).pack(
+                       anchor=tk.W, pady=3)
         self._note(toon, "自動保存され、実行中のゲームへ約0.5秒で"
-                         "反映されます。チェックを外すと従来表示へ"
-                         "戻ります。ステージの見た目は変わりません。")
+                         "反映されます。輪郭線の太さは0で消え、"
+                         "3で太くなります。服が白く飛ぶ場合は"
+                         "明るさの上限を下げてください。チェックを"
+                         "外すと従来表示へ戻ります。ステージの見た目は"
+                         "変わりません。コンパイル済みシェーダーが"
+                         "無い間は近似表示で、コンパイル後はゲームの"
+                         "再起動で段階シェーディングになります。")
         self._note(shadow, "明るさと影の濃さは自動保存され、実行中の"
                            "ゲームへ約0.5秒で反映されます。")
         self._note(shadow, "重い場合は影の解像度を下げるか、影を切って"
@@ -8803,6 +8824,46 @@ class TunerApp:
                        record_history=False)
         self.log(f"シェーダーをコンパイルしました: {relative}。"
                  "ゲーム再起動かプレビューのRキーで反映されます。", "ok")
+
+    def compile_toon_shaders(self):
+        """段階シェーディング用シェーダー4種を fxc で変換する。"""
+        fxc = self._find_fxc()
+        if fxc is None:
+            self.log("fxc.exe が見つかりません。Windows SDKを入れるか、"
+                     "近似表示のまま使えます。", "warning")
+            return
+        shaders_dir = self.repository_root / "shaders"
+        jobs = [
+            (["/T", "vs_5_0", "/E", "main",
+              "/Fo", str(shaders_dir / "toon_vs_rigid.vso"),
+              str(shaders_dir / "toon_vs.hlsl")], "toon_vs_rigid.vso"),
+            (["/T", "vs_5_0", "/E", "main", "/D", "SKIN4=1",
+              "/Fo", str(shaders_dir / "toon_vs_skin4.vso"),
+              str(shaders_dir / "toon_vs.hlsl")], "toon_vs_skin4.vso"),
+            (["/T", "vs_5_0", "/E", "main", "/D", "SKIN8=1",
+              "/Fo", str(shaders_dir / "toon_vs_skin8.vso"),
+              str(shaders_dir / "toon_vs.hlsl")], "toon_vs_skin8.vso"),
+            (["/T", "ps_5_0", "/E", "main",
+              "/Fo", str(shaders_dir / "toon_ps.pso"),
+              str(shaders_dir / "toon_ps.hlsl")], "toon_ps.pso"),
+        ]
+        for arguments, name in jobs:
+            try:
+                result = subprocess.run(
+                    [str(fxc)] + arguments, capture_output=True,
+                    text=True, timeout=60,
+                    **self._hidden_subprocess_kwargs())
+            except (OSError, subprocess.TimeoutExpired) as error:
+                self.log(f"{name} のコンパイルに失敗しました: {error}",
+                         "error")
+                return
+            if result.returncode != 0:
+                detail = (result.stdout or result.stderr or "").strip()
+                self.log(f"{name} のコンパイルに失敗しました: {detail}",
+                         "error")
+                return
+        self.log("段階シェーディング用シェーダーをコンパイルしました。"
+                 "ゲームを再起動すると反映されます。", "ok")
 
     def log_shader_compile_steps(self):
         self.log("DxLibは .hlsl を直接読めません。Windows SDKの fxc で "

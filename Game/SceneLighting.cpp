@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <unordered_map>
 
@@ -453,9 +454,18 @@ void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning,
                                                2, 5))
             : 0.0f;
     if (toonFlatten > 0.01f) {
-        // ハイライトは広くぼかさず、小さく硬く出す。
-        specularPower += (240.0f - specularPower) * toonFlatten;
+        // ハイライトは広くぼかさず、小さく硬く出す。ただし明るい服で
+        // 白く飛ぶ原因にもなるため、鋭さと強さには上限を付ける。
+        specularPower += (160.0f - specularPower) * toonFlatten;
     }
+    const float toonBlend =
+        tuning.lights.toonEnabled
+            ? std::clamp(tuning.lights.toonStrength, 0.0f, 1.0f)
+            : 0.0f;
+    const float toonShadeBrightness = std::clamp(
+        tuning.lights.toonShadeBrightness, 0.05f, 1.0f);
+    const float toonMaxBrightness = std::clamp(
+        tuning.lights.toonMaxBrightness, 0.5f, 1.2f);
     const auto scaled = [brightness](const COLOR_F& color) {
         return GetColorF(std::clamp(color.r * brightness, 0.0f, 1.0f),
                          std::clamp(color.g * brightness, 0.0f, 1.0f),
@@ -516,42 +526,74 @@ void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning,
         const float diffuseScale = brightness * (1.0f - 0.38f * metalness) *
                                    (1.0f - 0.55f * toonFlatten);
         // 彩度を少し上げ、平たい面でも色が沈まないようにする。
+        // 明るい素材では彩度上げが各チャンネルを上限へ押し付けて
+        // 白く飛ばすため、明るいほど彩度上げを弱める。
         const float diffuseLuminance = 0.2126f * original.diffuse.r +
                                        0.7152f * original.diffuse.g +
                                        0.0722f * original.diffuse.b;
         const auto toonDiffuse = [&](float channel) {
             const float saturated =
                 channel + (channel - diffuseLuminance) * 0.35f *
-                              toonFlatten;
+                              toonFlatten *
+                              (1.0f - std::clamp(diffuseLuminance,
+                                                 0.0f, 1.0f));
             return std::clamp(saturated * diffuseScale, 0.0f, 1.0f);
         };
+        const float diffuseRed = toonDiffuse(original.diffuse.r);
+        const float diffuseGreen = toonDiffuse(original.diffuse.g);
+        const float diffuseBlue = toonDiffuse(original.diffuse.b);
+        const float ambientFloor = floorValue * brightness;
+        // 影側は素材色を落とした1色にする。以前は影の下限が素材に
+        // よらない灰色で、明るい服では環境光だけで白く飛び、暗い髪は
+        // 灰色に持ち上がって明暗の境目が潰れていた。下限にも素材色を
+        // 掛け、影側の明るさはエディタの値で決める。環境光の合計が
+        // およそ1.35倍になる分を割り引いて、見た目の割合へそろえる。
+        const auto ambientChannel = [&](float ambient, float diffuse) {
+            const float legacy = std::max(
+                ambient * brightness,
+                ambientFloor *
+                    (0.25f + 0.75f * std::clamp(diffuse, 0.0f, 1.0f)));
+            const float toonAmbient =
+                diffuse * toonShadeBrightness * brightness / 1.35f;
+            return std::clamp(legacy * (1.0f - toonBlend) +
+                                  toonAmbient * toonBlend,
+                              0.0f, 1.0f);
+        };
+        const float ambientRed =
+            ambientChannel(original.ambient.r, original.diffuse.r);
+        const float ambientGreen =
+            ambientChannel(original.ambient.g, original.diffuse.g);
+        const float ambientBlue =
+            ambientChannel(original.ambient.b, original.diffuse.b);
+        // 明るさの上限。環境光の寄与と拡散光の寄与の見積もりが上限を
+        // 超える素材だけ、拡散・環境・反射を同じ割合で落とす。
+        // 明るい服の質感を残したまま白飛びだけを止めるための処理で、
+        // 暗い素材には効かない。
+        const float ambientLuminance = 0.2126f * ambientRed +
+                                       0.7152f * ambientGreen +
+                                       0.0722f * ambientBlue;
+        const float diffuseMaterialLuminance =
+            0.2126f * diffuseRed + 0.7152f * diffuseGreen +
+            0.0722f * diffuseBlue;
+        const float estimatedPeak =
+            ambientLuminance * 1.35f + diffuseMaterialLuminance * 0.85f;
+        const float capScale =
+            estimatedPeak > toonMaxBrightness && toonBlend > 0.01f
+                ? 1.0f - toonBlend *
+                             (1.0f - toonMaxBrightness / estimatedPeak)
+                : 1.0f;
         MV1SetMaterialDifColor(
             modelHandle, index,
-            GetColorF(toonDiffuse(original.diffuse.r),
-                      toonDiffuse(original.diffuse.g),
-                      toonDiffuse(original.diffuse.b),
-                      original.diffuse.a));
-        const float ambientFloor = floorValue * brightness;
-        // 影側の色は素材色を落とした1色にし、明暗の境目を立てる。
-        const float toonAmbientScale = brightness * 0.85f;
-        const auto ambientChannel = [&](float ambient, float diffuse) {
-            return std::clamp(
-                std::max({ambient * brightness, ambientFloor,
-                          diffuse * toonAmbientScale * toonFlatten}),
-                0.0f, 1.0f);
-        };
+            GetColorF(diffuseRed * capScale, diffuseGreen * capScale,
+                      diffuseBlue * capScale, original.diffuse.a));
         MV1SetMaterialAmbColor(
             modelHandle, index,
-            GetColorF(ambientChannel(original.ambient.r,
-                                     original.diffuse.r),
-                      ambientChannel(original.ambient.g,
-                                     original.diffuse.g),
-                      ambientChannel(original.ambient.b,
-                                     original.diffuse.b),
-                      original.ambient.a));
+            GetColorF(ambientRed * capScale, ambientGreen * capScale,
+                      ambientBlue * capScale, original.ambient.a));
         const float reflectionScale =
             brightness * specularStrength *
-            (0.35f + 0.65f * environmentReflection);
+            (0.35f + 0.65f * environmentReflection) * capScale *
+            (1.0f - 0.55f * toonFlatten);
         const auto reflectionChannel = [&](float specular,
                                            float diffuse) {
             const float dielectric = specular * 0.55f + 0.08f;
@@ -720,9 +762,10 @@ float ToonOutlineScaleFactor(const TuningValues& tuning)
     if (width <= 0.01f || strength <= 0.01f) {
         return 1.0f;
     }
-    // 既定の太さ1で約1.2%拡大。輪郭光の拡大（1.8%）より内側に収め、
-    // 線が太くぼやけないようにする。
-    return 1.0f + 0.012f * width;
+    // 既定の太さ1で約2.4%拡大する。以前の1.2%は輪郭光の拡大
+    // （1.8%）より内側で、加算された輪郭光に覆われてほぼ見えなかった。
+    // 太さ3で約6%まで太くなり、0で消える。
+    return 1.0f + 0.024f * std::pow(width, 0.85f);
 }
 
 void BeginToonOutline(const TuningValues& tuning, int alpha)
@@ -744,6 +787,270 @@ void EndToonOutline()
     SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
     SetDrawBright(255, 255, 255);
     SetReceiverEnabled(true);
+}
+
+
+namespace {
+
+/// @brief 段階シェーディング用定数。shaders/toon_vs.hlsl と
+///        shaders/toon_ps.hlsl の register(b4) と並びを合わせる。
+/// @details DxLibが頂点シェーダーへ渡す定数は b0〜b3（共通・基本・
+///          その他行列・ボーン行列）を使うため、自前分は b4 に置く。
+struct ToonShaderParameters {
+    float steps;
+    float strength;
+    float shadeBrightness;
+    float maxBrightness;
+    float shadowSoftness;
+    float rimStrength;
+    float alpha;
+    float brightnessScale;
+    float lightDirectionX;
+    float lightDirectionY;
+    float lightDirectionZ;
+    float directionalIntensity;
+    float lightRed;
+    float lightGreen;
+    float lightBlue;
+    float ambientIntensity;
+    float ambientRed;
+    float ambientGreen;
+    float ambientBlue;
+    float outlineMode; ///< 0で本体、1で輪郭線。
+    float outlineRed;
+    float outlineGreen;
+    float outlineBlue;
+    float outlineWidth;
+    float cameraX;
+    float cameraY;
+    float cameraZ;
+    float specularStrength;
+};
+
+int g_toonVertexShaders[3] = {-1, -1, -1}; ///< 剛体・4ボーン・8ボーン。
+int g_toonPixelShader = -1;
+int g_toonConstantBuffer = -1;
+bool g_toonShaderLoadTried = false;
+bool g_toonShaderLoggedFallback = false;
+ToonShaderParameters g_lastToonParameters{};
+bool g_hasLastToonParameters = false;
+
+/// @brief モデルごとの頂点形式の分類。-1は混在・未対応で近似表示。
+std::unordered_map<int, int> g_toonVertexCategories;
+std::unordered_map<int, ModelFingerprint> g_toonFingerprints;
+
+void LoadToonShaders()
+{
+    if (g_toonShaderLoadTried) {
+        return;
+    }
+    g_toonShaderLoadTried = true;
+    // コンパイル済みバイナリが無い環境では読み込みが失敗し、
+    // 近似表示へ戻る。エディタの「トゥーンレンダリング」から
+    // fxc でコンパイルできる。
+    g_toonVertexShaders[0] =
+        LoadVertexShader("shaders/toon_vs_rigid.vso");
+    g_toonVertexShaders[1] =
+        LoadVertexShader("shaders/toon_vs_skin4.vso");
+    g_toonVertexShaders[2] =
+        LoadVertexShader("shaders/toon_vs_skin8.vso");
+    g_toonPixelShader = LoadPixelShader("shaders/toon_ps.pso");
+    if (g_toonPixelShader != -1) {
+        g_toonConstantBuffer =
+            CreateShaderConstantBuffer(sizeof(ToonShaderParameters));
+    }
+    if (g_toonPixelShader == -1 || g_toonConstantBuffer == -1) {
+        if (!g_toonShaderLoggedFallback) {
+            g_toonShaderLoggedFallback = true;
+            DebugLog::Write(
+                "Toon: 段階シェーディング用シェーダーを読み込めないため"
+                "近似表示で進みます\n");
+        }
+    }
+}
+
+int ToonVertexCategory(int modelHandle)
+{
+    ModelFingerprint fingerprint;
+    fingerprint.materialCount = MV1GetMaterialNum(modelHandle);
+    fingerprint.textureCount = MV1GetTextureNum(modelHandle);
+    fingerprint.firstTextureName =
+        fingerprint.textureCount > 0
+            ? MV1GetTextureName(modelHandle, 0)
+            : nullptr;
+    const auto foundFingerprint = g_toonFingerprints.find(modelHandle);
+    if (foundFingerprint != g_toonFingerprints.end() &&
+        foundFingerprint->second.materialCount ==
+            fingerprint.materialCount &&
+        foundFingerprint->second.textureCount ==
+            fingerprint.textureCount &&
+        foundFingerprint->second.firstTextureName ==
+            fingerprint.firstTextureName) {
+        const auto found = g_toonVertexCategories.find(modelHandle);
+        if (found != g_toonVertexCategories.end()) {
+            return found->second;
+        }
+    }
+    g_toonFingerprints[modelHandle] = fingerprint;
+    // モデル内の頂点形式が1種類にそろう場合だけオリジナルシェーダーで
+    // 描く。混在モデルを1つの頂点シェーダーで描くと形式の違う部分が
+    // 壊れるため、その場合は近似表示へ戻す（表示・非表示や半透明の
+    // 扱いも MV1DrawModel のまま保てる）。
+    int category = -1;
+    const int triangleListCount = MV1GetTriangleListNum(modelHandle);
+    for (int index = 0; index < triangleListCount; ++index) {
+        const int vertexType =
+            MV1GetTriangleListVertexType(modelHandle, index);
+        int listCategory = -1;
+        if (vertexType == DX_MV1_VERTEX_TYPE_1FRAME ||
+            vertexType == DX_MV1_VERTEX_TYPE_NMAP_1FRAME) {
+            listCategory = 0;
+        } else if (vertexType == DX_MV1_VERTEX_TYPE_4FRAME ||
+                   vertexType == DX_MV1_VERTEX_TYPE_NMAP_4FRAME) {
+            listCategory = 1;
+        } else if (vertexType == DX_MV1_VERTEX_TYPE_8FRAME ||
+                   vertexType == DX_MV1_VERTEX_TYPE_NMAP_8FRAME) {
+            listCategory = 2;
+        }
+        if (listCategory == -1 ||
+            (category != -1 && category != listCategory)) {
+            category = -1;
+            break;
+        }
+        category = listCategory;
+    }
+    g_toonVertexCategories[modelHandle] = category;
+    return category;
+}
+
+bool PrepareToonShader(int modelHandle, const TuningValues& tuning,
+                       float brightnessScale, int alpha, bool isOutline)
+{
+    if (!tuning.lights.toonEnabled || !tuning.lights.toonShaderEnabled ||
+        tuning.lights.toonStrength <= 0.01f || modelHandle == -1 ||
+        g_isInShadowPass) {
+        return false;
+    }
+    LoadToonShaders();
+    const int category = ToonVertexCategory(modelHandle);
+    if (category < 0 || category > 2 ||
+        g_toonVertexShaders[category] == -1 ||
+        g_toonPixelShader == -1 || g_toonConstantBuffer == -1) {
+        return false;
+    }
+    const LightsTuning& lights = tuning.lights;
+    const VECTOR toLight = DirectionToLight(lights);
+    const VECTOR cameraPosition = GetCameraPosition();
+    ToonShaderParameters parameters{};
+    parameters.steps =
+        static_cast<float>(std::clamp(lights.toonSteps, 2, 5));
+    parameters.strength = std::clamp(lights.toonStrength, 0.0f, 1.0f);
+    parameters.shadeBrightness =
+        std::clamp(lights.toonShadeBrightness, 0.05f, 1.0f);
+    parameters.maxBrightness =
+        std::clamp(lights.toonMaxBrightness, 0.5f, 1.2f);
+    parameters.shadowSoftness =
+        std::clamp(lights.toonShadowSoftness, 0.0f, 0.5f);
+    parameters.rimStrength =
+        std::clamp(lights.modelRimLightStrength, 0.0f, 1.5f);
+    parameters.alpha = std::clamp(alpha, 0, 255) / 255.0f;
+    parameters.brightnessScale =
+        std::clamp(brightnessScale, 0.05f, 2.0f);
+    parameters.lightDirectionX = toLight.x;
+    parameters.lightDirectionY = toLight.y;
+    parameters.lightDirectionZ = toLight.z;
+    parameters.directionalIntensity =
+        lights.directionalIntensity *
+        std::clamp(lights.brightness, 0.2f, 3.0f);
+    parameters.lightRed = lights.directionalColor.red / 255.0f;
+    parameters.lightGreen = lights.directionalColor.green / 255.0f;
+    parameters.lightBlue = lights.directionalColor.blue / 255.0f;
+    parameters.ambientIntensity = lights.ambientIntensity;
+    parameters.ambientRed = lights.ambientColor.red / 255.0f;
+    parameters.ambientGreen = lights.ambientColor.green / 255.0f;
+    parameters.ambientBlue = lights.ambientColor.blue / 255.0f;
+    parameters.outlineMode = isOutline ? 1.0f : 0.0f;
+    parameters.outlineRed = lights.toonOutlineColor.red / 255.0f;
+    parameters.outlineGreen = lights.toonOutlineColor.green / 255.0f;
+    parameters.outlineBlue = lights.toonOutlineColor.blue / 255.0f;
+    parameters.outlineWidth =
+        std::clamp(lights.toonOutlineWidth, 0.0f, 3.0f);
+    parameters.cameraX = cameraPosition.x;
+    parameters.cameraY = cameraPosition.y;
+    parameters.cameraZ = cameraPosition.z;
+    parameters.specularStrength =
+        std::clamp(lights.materialSpecularStrength, 0.0f, 2.0f);
+    if (!g_hasLastToonParameters ||
+        std::memcmp(&parameters, &g_lastToonParameters,
+                    sizeof(parameters)) != 0) {
+        auto* buffer = static_cast<ToonShaderParameters*>(
+            GetBufferShaderConstantBuffer(g_toonConstantBuffer));
+        if (buffer == nullptr) {
+            return false;
+        }
+        *buffer = parameters;
+        UpdateShaderConstantBuffer(g_toonConstantBuffer);
+        g_lastToonParameters = parameters;
+        g_hasLastToonParameters = true;
+    }
+    SetShaderConstantBuffer(g_toonConstantBuffer, DX_SHADERTYPE_VERTEX, 4);
+    SetShaderConstantBuffer(g_toonConstantBuffer, DX_SHADERTYPE_PIXEL, 4);
+    SetUseVertexShader(g_toonVertexShaders[category]);
+    SetUsePixelShader(g_toonPixelShader);
+    MV1SetUseOrigShader(TRUE);
+    return true;
+}
+
+void EndToonShader()
+{
+    MV1SetUseOrigShader(FALSE);
+    SetUseVertexShader(-1);
+    SetUsePixelShader(-1);
+    // 後続の描画が影・ライティングを受ける状態へ必ず戻す。
+    SetReceiverEnabled(true);
+}
+
+} // namespace
+
+bool IsToonShaderAvailable(int modelHandle, const TuningValues& tuning)
+{
+    if (!tuning.lights.toonEnabled || !tuning.lights.toonShaderEnabled ||
+        tuning.lights.toonStrength <= 0.01f || modelHandle == -1 ||
+        g_isInShadowPass) {
+        return false;
+    }
+    LoadToonShaders();
+    const int category = ToonVertexCategory(modelHandle);
+    return category >= 0 && category <= 2 &&
+           g_toonVertexShaders[category] != -1 &&
+           g_toonPixelShader != -1 && g_toonConstantBuffer != -1;
+}
+
+void DrawToonModel(int modelHandle, const TuningValues& tuning,
+                   float brightnessScale, int alpha)
+{
+    if (PrepareToonShader(modelHandle, tuning, brightnessScale, alpha,
+                          false)) {
+        MV1DrawModel(modelHandle);
+        EndToonShader();
+        return;
+    }
+    MV1DrawModel(modelHandle);
+}
+
+bool DrawToonOutlineModel(int modelHandle, const TuningValues& tuning,
+                          int alpha)
+{
+    if (tuning.lights.toonOutlineWidth <= 0.01f ||
+        !PrepareToonShader(modelHandle, tuning, 1.0f, alpha, true)) {
+        return false;
+    }
+    // 深度は書かない。後から描く本体が内側を覆い、縁だけが残る。
+    SetWriteZBuffer3D(FALSE);
+    MV1DrawModel(modelHandle);
+    SetWriteZBuffer3D(TRUE);
+    EndToonShader();
+    return true;
 }
 
 void SetReceiverEnabled(bool isEnabled)
@@ -777,6 +1084,22 @@ void OnScreenModeChanged()
         g_shadowMapResolution = 0;
     }
     g_shadowMapFailed = false;
+    for (int& handle : g_toonVertexShaders) {
+        if (handle != -1) {
+            DeleteShader(handle);
+            handle = -1;
+        }
+    }
+    if (g_toonPixelShader != -1) {
+        DeleteShader(g_toonPixelShader);
+        g_toonPixelShader = -1;
+    }
+    if (g_toonConstantBuffer != -1) {
+        DeleteShaderConstantBuffer(g_toonConstantBuffer);
+        g_toonConstantBuffer = -1;
+    }
+    g_toonShaderLoadTried = false;
+    g_hasLastToonParameters = false;
     for (auto& entry : MonochromeCache()) {
         if (entry.second != -1) {
             DeleteGraph(entry.second);

@@ -785,25 +785,16 @@ void Player::Draw(bool isMonochrome) const
         // トゥーンの輪郭線。本体よりわずかに拡大した像を輪郭色で
         // 先に描き、本体で内側を覆って縁だけを残す。WIPEOUT中と
         // 影パスでは描かない（モノクロの階調と影の形を保つため）。
-        const float toonOutlineFactor =
-            isMonochrome || SceneLighting::IsInShadowPass()
-                ? 1.0f
-                : SceneLighting::ToonOutlineScaleFactor(
-                      tuningConfig_->GetValues());
-        if (toonOutlineFactor > 1.0f) {
-            const float outlineScale = modelScale * toonOutlineFactor;
-            MV1SetScale(baseModelHandle_,
-                        VGet(outlineScale, outlineScale, outlineScale));
-            SceneLighting::BeginToonOutline(tuningConfig_->GetValues(),
-                                            drawAlpha);
-            MV1DrawModel(baseModelHandle_);
-            SceneLighting::EndToonOutline();
-            MV1SetScale(baseModelHandle_,
-                        VGet(modelScale, modelScale, modelScale));
-            SetDrawBlendMode(DX_BLENDMODE_ALPHA, drawAlpha);
-        }
+        const bool toonShaderAvailable =
+            !isMonochrome && !SceneLighting::IsInShadowPass() &&
+            SceneLighting::IsToonShaderAvailable(
+                baseModelHandle_, tuningConfig_->GetValues());
+        // 輪郭光は輪郭線より先に描く。後に描くと加算された像が
+        // 輪郭線を覆って消してしまう。段階シェーディングが使える
+        // 場合は輪郭光もシェーダー側で出すため、拡大像は省く。
         const float rimStrength =
-            isMonochrome || SceneLighting::IsInShadowPass()
+            isMonochrome || SceneLighting::IsInShadowPass() ||
+                    toonShaderAvailable
                 ? 0.0f
                 : std::clamp(tuningConfig_->GetValues()
                                  .lights.modelRimLightStrength,
@@ -820,7 +811,33 @@ void Player::Draw(bool isMonochrome) const
                         VGet(modelScale, modelScale, modelScale));
             SetDrawBlendMode(DX_BLENDMODE_ALPHA, drawAlpha);
         }
-        MV1DrawModel(baseModelHandle_);
+        const float toonOutlineFactor =
+            isMonochrome || SceneLighting::IsInShadowPass()
+                ? 1.0f
+                : SceneLighting::ToonOutlineScaleFactor(
+                      tuningConfig_->GetValues());
+        if (toonOutlineFactor > 1.0f &&
+            !SceneLighting::DrawToonOutlineModel(
+                baseModelHandle_, tuningConfig_->GetValues(), drawAlpha)) {
+            const float outlineScale = modelScale * toonOutlineFactor;
+            MV1SetScale(baseModelHandle_,
+                        VGet(outlineScale, outlineScale, outlineScale));
+            SceneLighting::BeginToonOutline(tuningConfig_->GetValues(),
+                                            drawAlpha);
+            MV1DrawModel(baseModelHandle_);
+            SceneLighting::EndToonOutline();
+            MV1SetScale(baseModelHandle_,
+                        VGet(modelScale, modelScale, modelScale));
+            SetDrawBlendMode(DX_BLENDMODE_ALPHA, drawAlpha);
+        }
+        if (isMonochrome || SceneLighting::IsInShadowPass()) {
+            MV1DrawModel(baseModelHandle_);
+        } else {
+            SceneLighting::DrawToonModel(baseModelHandle_,
+                                         tuningConfig_->GetValues(),
+                                         1.0f, drawAlpha);
+            SetDrawBlendMode(DX_BLENDMODE_ALPHA, drawAlpha);
+        }
         // 障害物に隠れているときだけ、壁越しにシルエットを出して
         // 自分の位置が分かるようにする。WIPEOUT中は出さない。
         // カメラがモデルへ寄ってフェードしている間は、障害物の

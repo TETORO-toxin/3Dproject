@@ -5024,7 +5024,11 @@
       "red": 18,
       "green": 16,
       "blue": 24
-    }
+    },
+    "toonShaderEnabled": true,
+    "toonShadeBrightness": 0.55,
+    "toonMaxBrightness": 0.92,
+    "toonShadowSoftness": 0.08
   },
   "spawnPoints": [
     {

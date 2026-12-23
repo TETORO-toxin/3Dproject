@@ -104,6 +104,27 @@ void BeginToonOutline(const TuningValues& tuning, int alpha);
 /// @brief 輪郭線描画の終了。明るさ・ブレンド・深度・受け側を戻す。
 void EndToonOutline();
 
+/// @brief 段階シェーディングのオリジナルシェーダーがこのモデルで使えるか。
+/// @details コンパイル済みシェーダーが無い、モデル内の頂点形式が
+///          混在する、設定で切っている場合は false で、近似表示になる。
+bool IsToonShaderAvailable(int modelHandle, const TuningValues& tuning);
+
+/// @brief プレイヤー・敵の本体を描く。使えれば段階シェーディング、
+///        使えなければ従来のマテリアル近似トゥーンで描く。
+/// @param brightnessScale 種類別明るさ等の倍率。シェーダー側へも渡す。
+/// @param alpha 本体の不透明度（0〜255）。カメラ接近フェードに合わせる。
+/// @details 影パス・WIPEOUT中は呼び出し側で使わず、従来描画にすること。
+///          描画後はシェーダー・ブレンド・深度・受け側を必ず戻す。
+void DrawToonModel(int modelHandle, const TuningValues& tuning,
+                   float brightnessScale, int alpha);
+
+/// @brief 法線方向へ広げた輪郭線をオリジナルシェーダーで描く。
+/// @return 描けたら true。false の場合は呼び出し側が拡大像で描く。
+/// @details 現在のモデル変換のまま描くため、呼び出し側で倍率を
+///          変える必要はない。深度は書かず、本体が内側を覆う。
+bool DrawToonOutlineModel(int modelHandle, const TuningValues& tuning,
+                          int alpha);
+
 /// @brief 影を受ける描画の開始・終了。モデルとステージ不透明面で使う。
 /// @details 有効時はライティング計算とシャドウマップ適用を入れ、
 ///          無効時はどちらも切って従来の頂点色描画へ戻す。
