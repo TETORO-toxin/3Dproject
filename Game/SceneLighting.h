@@ -35,6 +35,41 @@ bool BeginShadowPass(const TuningValues& tuning,
 /// @brief シャドウマップへの描画を終了する。
 void EndShadowPass();
 
+/// @brief ソフトシャドウ（自前深度＋PCF）が現在有効か。
+/// @details 有効時は影パスで深度テクスチャへ描き、受影は
+///          DrawSoftShadowOverlay 系の乗算描画で行う。無効時は
+///          DxLib標準シャドウマップの従来描画になる。
+bool IsSoftShadowActive();
+
+/// @brief ソフトシャドウの深度パス中か。
+/// @details 深度テクスチャへは影を落とす物だけを描くため、
+///          発光や線などの描画を止める判定に使う。
+bool IsInSoftShadowDepthPass();
+
+/// @brief ステージ等の頂点列をソフトシャドウの深度へ描く。
+/// @details 深度パス中だけ呼ぶこと。頂点形式の変換と分割は
+///          内部で行う。
+void DrawSoftShadowCasterGeometry(const VERTEX3D* vertices,
+                                  int triangleCount);
+
+/// @brief モデル本体を影パスへ描く。
+/// @details ソフトシャドウ時は深度シェーダーで描き、頂点形式が
+///          混在するモデルは影を落とさない（色を深度へ書くと
+///          影が壊れるため）。従来時はそのまま MV1DrawModel する。
+void DrawShadowCasterModel(int modelHandle);
+
+/// @brief ステージ不透明面へソフトシャドウの乗算描画を重ねる。
+/// @details 本体を描いた直後、同じ頂点列で呼ぶ。ソフトシャドウが
+///          無効なときは何もしない。ブレンドと深度書き込みは戻す。
+void DrawSoftShadowOverlayGeometry(const VERTEX3D* vertices,
+                                   int triangleCount);
+
+/// @brief モデル本体へソフトシャドウの乗算描画を重ねる。
+/// @param alpha 本体の不透明度（0〜255）。フェード中は影も薄くする。
+/// @details 本体を描いた直後に呼ぶ。頂点形式が混在するモデルと
+///          ソフトシャドウ無効時は何もしない。
+void DrawSoftShadowOverlayModel(int modelHandle, int alpha);
+
 /// @brief モデルのマテリアル環境光へ下限を付け、影の中でも質感を残す。
 /// @details VRM等から変換したモデルはマテリアルの環境光が黒いことが
 ///          多く、そのままだと影で拡散光が消えた部分が真っ黒になって

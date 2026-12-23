@@ -831,13 +831,20 @@ void Player::Draw(bool isMonochrome) const
             SetDrawBlendMode(DX_BLENDMODE_ALPHA, drawAlpha);
         }
         if (isMonochrome || SceneLighting::IsInShadowPass()) {
-            MV1DrawModel(baseModelHandle_);
+            // ソフトシャドウの深度パスでは深度シェーダーで描く。
+            // それ以外は通常のモデル描画になる。
+            SceneLighting::DrawShadowCasterModel(baseModelHandle_);
         } else {
             SceneLighting::DrawToonModel(baseModelHandle_,
                                          tuningConfig_->GetValues(),
                                          1.0f, drawAlpha);
             SetDrawBlendMode(DX_BLENDMODE_ALPHA, drawAlpha);
         }
+        // 本体の上へソフトシャドウを乗算で重ねる。影パス中や
+        // ソフトシャドウ無効時は中で何もしない。
+        SceneLighting::DrawSoftShadowOverlayModel(baseModelHandle_,
+                                                  drawAlpha);
+        SetDrawBlendMode(DX_BLENDMODE_ALPHA, drawAlpha);
         // 障害物に隠れているときだけ、壁越しにシルエットを出して
         // 自分の位置が分かるようにする。WIPEOUT中は出さない。
         // カメラがモデルへ寄ってフェードしている間は、障害物の
@@ -890,12 +897,15 @@ void Player::Draw(bool isMonochrome) const
             }
         }
         SetUseBackCulling(TRUE);
-    } else {
+    } else if (!SceneLighting::IsInShadowPass()) {
+        // 代替の線描画を深度テクスチャへ書くと影が壊れるため、
+        // 影パスでは描かない。
         DrawPlaceholder(position_);
     }
 #ifdef _DEBUG
-    {
+    if (!SceneLighting::IsInShadowPass()) {
         // 当たり判定カプセルを線で表示する。Releaseでは表示しない。
+        // 影パスでは深度テクスチャへ線を書かない。
         const float radius = GetCapsuleRadius();
         const VECTOR bottom =
             VAdd(position_, VGet(0.0f, radius, 0.0f));

@@ -144,6 +144,19 @@ void DisablePointLights()
 
 namespace SceneLighting {
 
+namespace {
+
+// ソフトシャドウの内部処理。実装はファイル後半にある。
+bool TryBeginSoftShadowPass(const TuningValues& tuning,
+                            const VECTOR& focusPosition);
+void EndSoftShadowPass();
+bool SoftShadowIsActive();
+bool SoftShadowInDepthPass();
+void ResetSoftShadowFrameState();
+void ReleaseSoftShadowResources();
+
+} // namespace
+
 void Apply(const TuningValues& tuning, const VECTOR& focusPosition,
            float elapsedSeconds)
 {
@@ -356,8 +369,16 @@ bool BeginShadowPass(const TuningValues& tuning,
     const LightsTuning& lights = tuning.lights;
     g_isShadowActive = false;
     g_isInShadowPass = false;
+    ResetSoftShadowFrameState();
     if (!lights.dynamicLightingEnabled || !lights.shadowEnabled) {
         return false;
+    }
+    // ソフトシャドウが使える環境では自前の深度テクスチャへ描く。
+    // シェーダーや描画先が用意できない場合は下の従来方式へ戻る。
+    if (TryBeginSoftShadowPass(tuning, focusPosition)) {
+        g_isShadowActive = true;
+        g_isInShadowPass = true;
+        return true;
     }
     const int resolution = NormalizeResolution(lights.shadowResolution);
     if (g_shadowMapHandle != -1 && resolution != g_shadowMapResolution) {
@@ -413,7 +434,9 @@ bool BeginShadowPass(const TuningValues& tuning,
 
 void EndShadowPass()
 {
-    if (g_isShadowActive) {
+    if (SoftShadowInDepthPass()) {
+        EndSoftShadowPass();
+    } else if (g_isShadowActive) {
         ShadowMap_DrawEnd();
     }
     g_isInShadowPass = false;
@@ -1115,6 +1138,513 @@ void EndToonShader()
 
 } // namespace
 
+namespace {
+
+/// @brief ソフトシャドウ用定数。shaders/soft_shadow_depth_ps.hlsl と
+///        shaders/soft_shadow_receiver_ps.hlsl の register(b5) と
+///        並びを合わせる。トゥーン用 b4 と重ならないよう b5 に置く。
+struct SoftShadowParameters {
+    float rightX;
+    float rightY;
+    float rightZ;
+    float halfArea;
+    float upX;
+    float upY;
+    float upZ;
+    float depthHalf;
+    float forwardX;
+    float forwardY;
+    float forwardZ;
+    float texelSize;
+    float centerX;
+    float centerY;
+    float centerZ;
+    float radiusTexels;
+    float sampleCount;
+    float darkness;
+    float biasTexels;
+    float useAlphaTexture;
+    float alpha;
+    float fogStart;
+    float fogEnd;
+    float resolution;
+    float cameraX;
+    float cameraY;
+    float cameraZ;
+    float reserved;
+};
+
+/// @brief 頂点シェーダー。0はステージ用、1〜3はモデル用
+///        （剛体・4ボーン・8ボーン）。
+int g_softVertexShaders[4] = {-1, -1, -1, -1};
+int g_softDepthPixelShader = -1;
+int g_softReceiverPixelShader = -1;
+int g_softConstantBuffer = -1;
+bool g_softShaderLoadTried = false;
+bool g_softLoggedFallback = false;
+bool g_softLoggedMixedModel = false;
+int g_softDepthTextureHandle = -1;
+int g_softDepthResolution = 0;
+bool g_softDepthTextureFailed = false;
+bool g_softShadowActive = false;
+bool g_inSoftDepthPass = false;
+SoftShadowParameters g_softParameters{};
+SoftShadowParameters g_lastSoftParameters{};
+bool g_hasLastSoftParameters = false;
+std::vector<VERTEX3DSHADER> g_softConvertedVertices;
+
+void LoadSoftShadowShaders()
+{
+    if (g_softShaderLoadTried) {
+        return;
+    }
+    g_softShaderLoadTried = true;
+    // コンパイル済みバイナリが無い環境では読み込みが失敗し、
+    // 従来シャドウマップへ戻る。エディタ「Lights」→
+    // 「影と点光源」から fxc でコンパイルできる。
+    g_softVertexShaders[0] =
+        LoadVertexShader("shaders/soft_shadow_vs_polygon.vso");
+    g_softVertexShaders[1] =
+        LoadVertexShader("shaders/soft_shadow_vs_rigid.vso");
+    g_softVertexShaders[2] =
+        LoadVertexShader("shaders/soft_shadow_vs_skin4.vso");
+    g_softVertexShaders[3] =
+        LoadVertexShader("shaders/soft_shadow_vs_skin8.vso");
+    g_softDepthPixelShader =
+        LoadPixelShader("shaders/soft_shadow_depth_ps.pso");
+    g_softReceiverPixelShader =
+        LoadPixelShader("shaders/soft_shadow_receiver_ps.pso");
+    if (g_softDepthPixelShader != -1 &&
+        g_softReceiverPixelShader != -1) {
+        g_softConstantBuffer =
+            CreateShaderConstantBuffer(sizeof(SoftShadowParameters));
+    }
+}
+
+bool IsSoftShadowShaderReady()
+{
+    LoadSoftShadowShaders();
+    const bool isReady = g_softVertexShaders[0] != -1 &&
+                         g_softDepthPixelShader != -1 &&
+                         g_softReceiverPixelShader != -1 &&
+                         g_softConstantBuffer != -1;
+    if (!isReady && !g_softLoggedFallback) {
+        g_softLoggedFallback = true;
+        DebugLog::Write(
+            "SoftShadow: シェーダーを読み込めないため"
+            "従来シャドウマップで進みます\n");
+    }
+    return isReady;
+}
+
+/// @brief 深度テクスチャを用意する。浮動小数点の描画先にし、
+///        深度の精度を保つ。解像度はメモリを守るため2048まで。
+bool EnsureSoftDepthTexture(int resolution)
+{
+    resolution = std::min(resolution, 2048);
+    if (g_softDepthTextureHandle != -1 &&
+        resolution != g_softDepthResolution) {
+        DeleteGraph(g_softDepthTextureHandle);
+        g_softDepthTextureHandle = -1;
+        g_softDepthTextureFailed = false;
+    }
+    if (g_softDepthTextureHandle != -1) {
+        return true;
+    }
+    if (g_softDepthTextureFailed) {
+        return false;
+    }
+    SetCreateDrawValidGraphMultiSample(0, 0);
+    SetDrawValidFloatTypeGraphCreateFlag(TRUE);
+    g_softDepthTextureHandle = MakeScreen(resolution, resolution, FALSE);
+    SetDrawValidFloatTypeGraphCreateFlag(FALSE);
+    if (g_softDepthTextureHandle == -1) {
+        g_softDepthTextureFailed = true;
+        DebugLog::Write(
+            "SoftShadow: 深度テクスチャ作成に失敗したため"
+            "従来シャドウマップで進みます\n");
+        return false;
+    }
+    g_softDepthResolution = resolution;
+    return true;
+}
+
+/// @brief 定数をシェーダーへ渡す。変わっていない場合は送り直さない。
+bool UploadSoftShadowParameters()
+{
+    if (!g_hasLastSoftParameters ||
+        std::memcmp(&g_softParameters, &g_lastSoftParameters,
+                    sizeof(g_softParameters)) != 0) {
+        auto* buffer = static_cast<SoftShadowParameters*>(
+            GetBufferShaderConstantBuffer(g_softConstantBuffer));
+        if (buffer == nullptr) {
+            return false;
+        }
+        *buffer = g_softParameters;
+        UpdateShaderConstantBuffer(g_softConstantBuffer);
+        g_lastSoftParameters = g_softParameters;
+        g_hasLastSoftParameters = true;
+    }
+    SetShaderConstantBuffer(g_softConstantBuffer, DX_SHADERTYPE_PIXEL, 5);
+    return true;
+}
+
+/// @brief PCFサンプル数を4／9／16／25へ丸め、品質で上限を付ける。
+int SoftShadowSampleCount(const TuningValues& tuning)
+{
+    const int requested = tuning.lights.softShadowSampleCount;
+    int snapped = requested <= 4 ? 4
+                  : requested <= 9 ? 9
+                  : requested <= 16 ? 16
+                                    : 25;
+    const int qualityCap = tuning.shader.quality <= 0 ? 4
+                           : tuning.shader.quality == 1 ? 16
+                                                        : 25;
+    snapped = std::min(snapped, qualityCap);
+    // 半径0では全サンプルが同じ点になるため1回で済ませる。
+    if (tuning.lights.softShadowRadiusTexels < 0.01f) {
+        snapped = 1;
+    }
+    return snapped;
+}
+
+bool TryBeginSoftShadowPass(const TuningValues& tuning,
+                            const VECTOR& focusPosition)
+{
+    const LightsTuning& lights = tuning.lights;
+    if (!lights.softShadowEnabled || !IsSoftShadowShaderReady()) {
+        return false;
+    }
+    const int resolution = NormalizeResolution(lights.shadowResolution);
+    if (!EnsureSoftDepthTexture(resolution)) {
+        return false;
+    }
+
+    const VECTOR toLight = DirectionToLight(lights);
+    const VECTOR forward = VScale(toLight, -1.0f);
+    const VECTOR upHint = std::abs(forward.y) > 0.95f
+                              ? VGet(0.0f, 0.0f, 1.0f)
+                              : VGet(0.0f, 1.0f, 0.0f);
+    const VECTOR right = VNorm(VCross(upHint, forward));
+    const VECTOR up = VCross(forward, right);
+    const float halfArea =
+        std::clamp(lights.shadowAreaSize, 16.0f, 90.0f) * 0.5f;
+    const float texelSize =
+        (halfArea * 2.0f) / static_cast<float>(g_softDepthResolution);
+    // 中心を光源空間のテクセル単位へそろえ、移動のたびに
+    // 影の境界が跳んで点滅して見えるのを防ぐ。
+    VECTOR center = VGet(
+        std::clamp(focusPosition.x, -34.0f, 34.0f), 0.0f,
+        std::clamp(focusPosition.z, -34.0f, 34.0f));
+    const auto snapToTexel = [&center, texelSize](const VECTOR& axis) {
+        const float distance = VDot(center, axis);
+        const float snapped = std::floor(distance / texelSize) * texelSize;
+        center = VAdd(center, VScale(axis, snapped - distance));
+    };
+    snapToTexel(right);
+    snapToTexel(up);
+    const float depthHalf = halfArea * 1.6f + 30.0f;
+
+    g_softParameters = SoftShadowParameters{};
+    g_softParameters.rightX = right.x;
+    g_softParameters.rightY = right.y;
+    g_softParameters.rightZ = right.z;
+    g_softParameters.halfArea = halfArea;
+    g_softParameters.upX = up.x;
+    g_softParameters.upY = up.y;
+    g_softParameters.upZ = up.z;
+    g_softParameters.depthHalf = depthHalf;
+    g_softParameters.forwardX = forward.x;
+    g_softParameters.forwardY = forward.y;
+    g_softParameters.forwardZ = forward.z;
+    g_softParameters.texelSize = texelSize;
+    g_softParameters.centerX = center.x;
+    g_softParameters.centerY = center.y;
+    g_softParameters.centerZ = center.z;
+    g_softParameters.radiusTexels =
+        std::clamp(lights.softShadowRadiusTexels, 0.0f, 4.0f);
+    g_softParameters.sampleCount =
+        static_cast<float>(SoftShadowSampleCount(tuning));
+    g_softParameters.darkness =
+        std::clamp(lights.softShadowDarkness, 0.0f, 0.9f);
+    g_softParameters.biasTexels =
+        std::clamp(lights.softShadowBiasTexels, 0.0f, 4.0f);
+    g_softParameters.useAlphaTexture = 0.0f;
+    g_softParameters.alpha = 1.0f;
+    g_softParameters.fogStart = tuning.arena.fogStart;
+    g_softParameters.fogEnd =
+        std::max(tuning.arena.fogEnd, tuning.arena.fogStart + 1.0f);
+    g_softParameters.resolution =
+        static_cast<float>(g_softDepthResolution);
+    g_softParameters.cameraX = focusPosition.x;
+    g_softParameters.cameraY = focusPosition.y;
+    g_softParameters.cameraZ = focusPosition.z;
+    if (!UploadSoftShadowParameters()) {
+        return false;
+    }
+
+    if (SetDrawScreen(g_softDepthTextureHandle) != 0) {
+        return false;
+    }
+    // 深度の初期値は最遠（1）。背景色は元へ戻す。
+    SetBackgroundColor(255, 255, 255);
+    ClearDrawScreen();
+    SetBackgroundColor(0, 0, 0);
+    // 光源位置から影範囲を見る正射影カメラ。
+    SetCameraNearFar(0.1f, depthHalf * 2.0f);
+    // 深度テクスチャは正方形なので、垂直範囲と水平範囲は等しい。
+    SetupCamera_Ortho(halfArea * 2.0f);
+    SetCameraPositionAndTargetAndUpVec(
+        VAdd(center, VScale(toLight, depthHalf)), center, up);
+    SetFogEnable(FALSE);
+    SetUseLighting(FALSE);
+    SetUseShadowMap(0, -1);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    SetUseZBuffer3D(TRUE);
+    SetWriteZBuffer3D(TRUE);
+    SetUseBackCulling(FALSE);
+    g_softShadowActive = true;
+    g_inSoftDepthPass = true;
+    return true;
+}
+
+void EndSoftShadowPass()
+{
+    MV1SetUseOrigShader(FALSE);
+    SetUseVertexShader(-1);
+    SetUsePixelShader(-1);
+    SetUseTextureToShader(0, -1);
+    SetUseTextureToShader(1, -1);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    // 描画先とカメラは呼び出し側が戻す（従来方式と同じ約束）。
+    g_inSoftDepthPass = false;
+}
+
+bool SoftShadowIsActive()
+{
+    return g_softShadowActive;
+}
+
+bool SoftShadowInDepthPass()
+{
+    return g_inSoftDepthPass;
+}
+
+void ResetSoftShadowFrameState()
+{
+    g_softShadowActive = false;
+    g_inSoftDepthPass = false;
+}
+
+void ReleaseSoftShadowResources()
+{
+    ResetSoftShadowFrameState();
+    for (int& handle : g_softVertexShaders) {
+        if (handle != -1) {
+            DeleteShader(handle);
+            handle = -1;
+        }
+    }
+    if (g_softDepthPixelShader != -1) {
+        DeleteShader(g_softDepthPixelShader);
+        g_softDepthPixelShader = -1;
+    }
+    if (g_softReceiverPixelShader != -1) {
+        DeleteShader(g_softReceiverPixelShader);
+        g_softReceiverPixelShader = -1;
+    }
+    if (g_softConstantBuffer != -1) {
+        DeleteShaderConstantBuffer(g_softConstantBuffer);
+        g_softConstantBuffer = -1;
+    }
+    if (g_softDepthTextureHandle != -1) {
+        DeleteGraph(g_softDepthTextureHandle);
+        g_softDepthTextureHandle = -1;
+        g_softDepthResolution = 0;
+    }
+    g_softDepthTextureFailed = false;
+    g_softShaderLoadTried = false;
+    g_hasLastSoftParameters = false;
+}
+
+/// @brief VERTEX3D をシェーダー用頂点へ変換して描く。
+/// @details 大量のポリゴンを1回で送ると内部バッファ上限を超える
+///          ことがあるため、従来描画と同じ大きさへ分割する。
+void DrawSoftShadowGeometry(const VERTEX3D* vertices, int triangleCount,
+                            int pixelShaderHandle)
+{
+    constexpr int kMaxTrianglesPerDraw = 4096;
+    for (int offset = 0; offset < triangleCount;
+         offset += kMaxTrianglesPerDraw) {
+        const int chunkTriangles =
+            std::min(triangleCount - offset, kMaxTrianglesPerDraw);
+        const int chunkVertices = chunkTriangles * 3;
+        g_softConvertedVertices.resize(
+            static_cast<size_t>(chunkVertices));
+        for (int index = 0; index < chunkVertices; ++index) {
+            const VERTEX3D& source =
+                vertices[static_cast<size_t>(offset * 3 + index)];
+            VERTEX3DSHADER& destination =
+                g_softConvertedVertices[static_cast<size_t>(index)];
+            destination = VERTEX3DSHADER{};
+            destination.pos = source.pos;
+            destination.norm = source.norm;
+            destination.dif = source.dif;
+            destination.spc = source.spc;
+            destination.uv.x = source.u;
+            destination.uv.y = source.v;
+            destination.suv.x = source.su;
+            destination.suv.y = source.sv;
+        }
+        SetUseVertexShader(g_softVertexShaders[0]);
+        SetUsePixelShader(pixelShaderHandle);
+        DrawPolygon3DToShader(g_softConvertedVertices.data(),
+                              chunkTriangles);
+    }
+    SetUseVertexShader(-1);
+    SetUsePixelShader(-1);
+}
+
+} // namespace
+
+bool IsSoftShadowActive()
+{
+    return g_softShadowActive;
+}
+
+bool IsInSoftShadowDepthPass()
+{
+    return g_inSoftDepthPass;
+}
+
+void DrawSoftShadowCasterGeometry(const VERTEX3D* vertices,
+                                  int triangleCount)
+{
+    if (!g_inSoftDepthPass || vertices == nullptr ||
+        triangleCount <= 0) {
+        return;
+    }
+    g_softParameters.useAlphaTexture = 0.0f;
+    if (!UploadSoftShadowParameters()) {
+        return;
+    }
+    SetUseTextureToShader(0, -1);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    DrawSoftShadowGeometry(vertices, triangleCount,
+                           g_softDepthPixelShader);
+}
+
+void DrawShadowCasterModel(int modelHandle)
+{
+    if (!g_inSoftDepthPass) {
+        MV1DrawModel(modelHandle);
+        return;
+    }
+    if (modelHandle == -1) {
+        return;
+    }
+    const int category = ToonVertexCategory(modelHandle);
+    if (category < 0 || category > 2 ||
+        g_softVertexShaders[category + 1] == -1) {
+        // 頂点形式が混在するモデルは1つの頂点シェーダーで
+        // 描けない。色を深度へ書くと影が壊れるため、
+        // このモデルは影を落とさない。
+        if (!g_softLoggedMixedModel) {
+            g_softLoggedMixedModel = true;
+            DebugLog::Write(
+                "SoftShadow: 頂点形式が混在するモデルは"
+                "影を落としません\n");
+        }
+        return;
+    }
+    g_softParameters.useAlphaTexture = 1.0f;
+    if (!UploadSoftShadowParameters()) {
+        return;
+    }
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    SetUseVertexShader(g_softVertexShaders[category + 1]);
+    SetUsePixelShader(g_softDepthPixelShader);
+    MV1SetUseOrigShader(TRUE);
+    MV1DrawModel(modelHandle);
+    MV1SetUseOrigShader(FALSE);
+    SetUseVertexShader(-1);
+    SetUsePixelShader(-1);
+    SetUseTextureToShader(0, -1);
+}
+
+void DrawSoftShadowOverlayGeometry(const VERTEX3D* vertices,
+                                   int triangleCount)
+{
+    if (!g_softShadowActive || g_inSoftDepthPass ||
+        vertices == nullptr || triangleCount <= 0) {
+        return;
+    }
+    const VECTOR cameraPosition = GetCameraPosition();
+    g_softParameters.useAlphaTexture = 0.0f;
+    g_softParameters.alpha = 1.0f;
+    g_softParameters.cameraX = cameraPosition.x;
+    g_softParameters.cameraY = cameraPosition.y;
+    g_softParameters.cameraZ = cameraPosition.z;
+    if (!UploadSoftShadowParameters()) {
+        return;
+    }
+    // 本体と同じ深度で重ねる。深度は書かず、後続の描画を
+    // 切り抜かない。材質面の重ね描きと同じく、等しい深度は通る。
+    SetUseZBuffer3D(TRUE);
+    SetWriteZBuffer3D(FALSE);
+    SetFogEnable(FALSE);
+    SetDrawBlendMode(DX_BLENDMODE_MUL, 255);
+    SetUseTextureToShader(0, -1);
+    SetUseTextureToShader(1, g_softDepthTextureHandle);
+    DrawSoftShadowGeometry(vertices, triangleCount,
+                           g_softReceiverPixelShader);
+    SetUseTextureToShader(1, -1);
+    // 呼び出し側（ステージ描画）の状態へ戻す。
+    SetDrawBlendMode(DX_BLENDMODE_ALPHA, 255);
+    SetWriteZBuffer3D(TRUE);
+    SetFogEnable(TRUE);
+}
+
+void DrawSoftShadowOverlayModel(int modelHandle, int alpha)
+{
+    if (!g_softShadowActive || g_inSoftDepthPass ||
+        modelHandle == -1 || alpha <= 0) {
+        return;
+    }
+    const int category = ToonVertexCategory(modelHandle);
+    if (category < 0 || category > 2 ||
+        g_softVertexShaders[category + 1] == -1) {
+        return;
+    }
+    const VECTOR cameraPosition = GetCameraPosition();
+    g_softParameters.useAlphaTexture = 1.0f;
+    g_softParameters.alpha = std::clamp(alpha, 0, 255) / 255.0f;
+    g_softParameters.cameraX = cameraPosition.x;
+    g_softParameters.cameraY = cameraPosition.y;
+    g_softParameters.cameraZ = cameraPosition.z;
+    if (!UploadSoftShadowParameters()) {
+        return;
+    }
+    SetUseZBuffer3D(TRUE);
+    SetWriteZBuffer3D(FALSE);
+    SetFogEnable(FALSE);
+    SetDrawBlendMode(DX_BLENDMODE_MUL, 255);
+    SetUseTextureToShader(1, g_softDepthTextureHandle);
+    SetUseVertexShader(g_softVertexShaders[category + 1]);
+    SetUsePixelShader(g_softReceiverPixelShader);
+    MV1SetUseOrigShader(TRUE);
+    MV1DrawModel(modelHandle);
+    MV1SetUseOrigShader(FALSE);
+    SetUseVertexShader(-1);
+    SetUsePixelShader(-1);
+    SetUseTextureToShader(0, -1);
+    SetUseTextureToShader(1, -1);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    SetWriteZBuffer3D(TRUE);
+    // 後続のモデル・演出描画が影・ライティングを受ける状態へ戻す。
+    SetReceiverEnabled(true);
+}
+
 bool IsToonShaderAvailable(int modelHandle, const TuningValues& tuning)
 {
     if (!tuning.lights.toonEnabled || !tuning.lights.toonShaderEnabled ||
@@ -1160,7 +1690,11 @@ void SetReceiverEnabled(bool isEnabled)
 {
     if (isEnabled && g_isDynamicLightingActive) {
         SetUseLighting(TRUE);
-        SetUseShadowMap(0, g_isShadowActive ? g_shadowMapHandle : -1);
+        // ソフトシャドウ時は乗算描画で影を重ねるため、
+        // DxLib標準シャドウマップは使わない（二重の影を防ぐ）。
+        SetUseShadowMap(0, !SoftShadowIsActive() && g_isShadowActive
+                               ? g_shadowMapHandle
+                               : -1);
     } else {
         SetUseShadowMap(0, -1);
         SetUseLighting(FALSE);
@@ -1187,6 +1721,7 @@ void OnScreenModeChanged()
         g_shadowMapResolution = 0;
     }
     g_shadowMapFailed = false;
+    ReleaseSoftShadowResources();
     for (int& handle : g_toonVertexShaders) {
         if (handle != -1) {
             DeleteShader(handle);
