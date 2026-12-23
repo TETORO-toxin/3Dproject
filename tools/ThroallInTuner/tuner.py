@@ -654,6 +654,8 @@ def default_config():
             "toonShadowSoftness": 0.08,
             "hairHighlightStrength": 0.5,
             "clothSoftness": 0.5,
+            "eyeGlowStrength": 0.35,
+            "skinWarmth": 0.3,
         },
         "spawnPoints": [
             _vec(0, 0.8, 31), _vec(25.5, 2.4, 14),
@@ -3897,6 +3899,13 @@ class TunerApp:
                          ("lights", "hairHighlightStrength"), 0, 1.5, 0.05)
         self._number_row(toon, "布の柔らかさ",
                          ("lights", "clothSoftness"), 0, 1, 0.05)
+        self._number_row(toon, "目の発光（0でなし）",
+                         ("lights", "eyeGlowStrength"), 0, 1.5, 0.05)
+        self._number_row(toon, "肌の暖かさ（頬の色寄せ）",
+                         ("lights", "skinWarmth"), 0, 1, 0.05)
+        self._note(toon, "目・肌はマテリアル名（eye / skin / face 等）で"
+                         "見分けます。目の描き込みや頬の赤みの形は"
+                         "モデル側テクスチャで決まります。")
         ttk.Button(toon, text="段階シェーディング用シェーダーをコンパイル",
                    command=self.compile_toon_shaders).pack(
                        anchor=tk.W, pady=3)

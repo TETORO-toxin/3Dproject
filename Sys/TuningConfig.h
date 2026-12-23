@@ -684,6 +684,8 @@ struct LightsTuning {
     float toonShadowSoftness = 0.08f; ///< 明暗の境目の柔らかさ。0で硬い境目。
     float hairHighlightStrength = 0.5f; ///< 髪マテリアルのハイライト帯。
     float clothSoftness = 0.5f; ///< 布マテリアルの柔らかさ。
+    float eyeGlowStrength = 0.35f; ///< 目マテリアルの発光。0で無効。
+    float skinWarmth = 0.3f; ///< 肌・顔マテリアルの暖かさ（頬の色寄せ）。
 };
 
 /// @brief ウェーブ1つ分の敵編成。
