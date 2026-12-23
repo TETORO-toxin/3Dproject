@@ -663,6 +663,13 @@ struct LightsTuning {
     float brightness = 1.15f; ///< 方向光・環境光・点光源へ掛ける全体の明るさ。
     float shadowStrength = 0.30f; ///< 影の濃さ。0で薄く、1で濃い。
     float shadowFloor = 0.45f; ///< 影の中でも残す最小の明るさ。テクスチャを塗りつぶさない下限。
+    /// 自前の深度テクスチャ＋PCFによるソフトシャドウを使うか。
+    /// コンパイル済みシェーダーが無い環境では従来シャドウマップへ戻る。
+    bool softShadowEnabled = true;
+    float softShadowRadiusTexels = 1.5f; ///< PCFカーネル半径（テクセル）。0で硬い影。
+    int softShadowSampleCount = 9; ///< PCFサンプル数。4／9／16／25へ丸める。
+    float softShadowDarkness = 0.5f; ///< ソフトシャドウの濃さ。0で影なし、0.9で最も濃い。
+    float softShadowBiasTexels = 1.0f; ///< 縞と浮きの補正（テクセル）。大きいほど浮く。
     float modelRimLightStrength = 0.35f; ///< モデル輪郭光の強さ。0で無効。
     bool textureFilterEnabled = true; ///< バイリニア補間で質感を滑らかにする。
     float materialSpecularStrength = 0.45f; ///< 金属感の鏡面反射の強さ（PBR寄り近似）。

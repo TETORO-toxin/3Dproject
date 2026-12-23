@@ -1472,7 +1472,7 @@ TuningValues ValuesFromJson(const JsonValue& root)
         ReadBool(lights, "shadowEnabled", values.lights.shadowEnabled);
     values.lights.shadowResolution = static_cast<int>(ReadNumber(
         lights, "shadowResolution",
-        static_cast<float>(values.lights.shadowResolution), 512.0f, 2048.0f));
+        static_cast<float>(values.lights.shadowResolution), 512.0f, 4096.0f));
     values.lights.shadowAreaSize = ReadNumber(
         lights, "shadowAreaSize", values.lights.shadowAreaSize, 16.0f, 90.0f);
     values.lights.pointLightIntensity = ReadNumber(
@@ -1486,6 +1486,23 @@ TuningValues ValuesFromJson(const JsonValue& root)
         lights, "shadowStrength", values.lights.shadowStrength, 0.0f, 1.0f);
     values.lights.shadowFloor = ReadNumber(
         lights, "shadowFloor", values.lights.shadowFloor, 0.0f, 1.0f);
+    // ソフトシャドウ設定の正は tuning.json の lights だけに置く。
+    // options.json 側では上書きしないため、エディタの値がそのまま効く。
+    values.lights.softShadowEnabled = ReadBool(
+        lights, "softShadowEnabled", values.lights.softShadowEnabled);
+    values.lights.softShadowRadiusTexels = ReadNumber(
+        lights, "softShadowRadiusTexels",
+        values.lights.softShadowRadiusTexels, 0.0f, 4.0f);
+    values.lights.softShadowSampleCount = static_cast<int>(ReadNumber(
+        lights, "softShadowSampleCount",
+        static_cast<float>(values.lights.softShadowSampleCount),
+        4.0f, 25.0f));
+    values.lights.softShadowDarkness = ReadNumber(
+        lights, "softShadowDarkness", values.lights.softShadowDarkness,
+        0.0f, 0.9f);
+    values.lights.softShadowBiasTexels = ReadNumber(
+        lights, "softShadowBiasTexels",
+        values.lights.softShadowBiasTexels, 0.0f, 4.0f);
     values.lights.modelRimLightStrength = ReadNumber(
         lights, "modelRimLightStrength",
         values.lights.modelRimLightStrength, 0.0f, 1.5f);

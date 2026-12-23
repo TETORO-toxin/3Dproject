@@ -3873,9 +3873,17 @@ void DrawGeometry(std::vector<VERTEX3D>& geometry)
         const std::size_t remaining = geometry.size() - offset;
         const std::size_t chunkVertices =
             std::min(remaining, kMaxTrianglesPerDraw * 3);
-        DrawPolygon3D(geometry.data() + offset,
-                      static_cast<int>(chunkVertices / 3), DX_NONE_GRAPH,
-                      FALSE);
+        if (SceneLighting::IsInSoftShadowDepthPass()) {
+            // ソフトシャドウの深度パスでは、色ではなく光源からの
+            // 深度を書くシェーダーで同じ三角形を描く。
+            SceneLighting::DrawSoftShadowCasterGeometry(
+                geometry.data() + offset,
+                static_cast<int>(chunkVertices / 3));
+        } else {
+            DrawPolygon3D(geometry.data() + offset,
+                          static_cast<int>(chunkVertices / 3),
+                          DX_NONE_GRAPH, FALSE);
+        }
     }
 }
 
@@ -4124,6 +4132,11 @@ void Draw(float elapsedSeconds)
                             arenaTuning.materialReliefStrength,
                             arenaTuning.materialTextureSize,
                             arenaTuning.roughnessVariationStrength);
+    // ソフトシャドウは材質面まで描いた上へ乗算で重ねる。
+    // 不透明面と同じ形を1回だけ重ね、材質面と二重に暗くしない。
+    SceneLighting::DrawSoftShadowOverlayGeometry(
+        opaqueGeometry.data(),
+        static_cast<int>(opaqueGeometry.size() / 3));
     SceneLighting::SetReceiverEnabled(false);
     SetWriteZBuffer3D(FALSE);
     DrawGeometry(shadowGeometry);

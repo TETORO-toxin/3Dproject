@@ -1849,13 +1849,18 @@ void Enemy::Draw(bool isMonochrome) const
             setModelMatrix(modelScale);
         }
         if (isMonochrome || SceneLighting::IsInShadowPass()) {
-            MV1DrawModel(handle);
+            // ソフトシャドウの深度パスでは深度シェーダーで描く。
+            // それ以外は通常のモデル描画になる。
+            SceneLighting::DrawShadowCasterModel(handle);
         } else {
             SceneLighting::DrawToonModel(handle,
                                          tuningConfig_->GetValues(),
                                          modelBrightness, 255);
             SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
         }
+        // 本体の上へソフトシャドウを乗算で重ねる。盾のもやと
+        // 攻撃軌跡はこの後で従来どおり描く。
+        SceneLighting::DrawSoftShadowOverlayModel(handle, 255);
         // 遮蔽率は9点サンプルの離散値のため、閾値で二値に切り替える
         // と境界付近でシルエットが点滅して見える。遮蔽率に応じて
         // 滑らかに濃くし、境界でも明るさが跳ねないようにする。
@@ -1943,8 +1948,12 @@ void Enemy::Draw(bool isMonochrome) const
     constexpr int kEdges[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0},
                                    {4, 5}, {5, 6}, {6, 7}, {7, 4},
                                    {0, 4}, {1, 5}, {2, 6}, {3, 7}};
-    for (const auto& edge : kEdges) {
-        DrawLine3D(corners[edge[0]], corners[edge[1]], color);
+    // 代替の線描画を深度テクスチャへ書くと影が壊れるため、
+    // 影パスでは描かない。
+    if (!SceneLighting::IsInShadowPass()) {
+        for (const auto& edge : kEdges) {
+            DrawLine3D(corners[edge[0]], corners[edge[1]], color);
+        }
     }
     if (!SceneLighting::IsInShadowPass()) {
         drawShield();
