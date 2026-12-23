@@ -2749,7 +2749,9 @@ enum class MaterialKind {
 };
 
 constexpr int kMaterialCount = static_cast<int>(MaterialKind::Count);
-constexpr int kTextureSize = 256;
+constexpr int kDefaultTextureSize = 512;
+int g_materialTextureSize = kDefaultTextureSize;
+float g_materialRoughnessVariation = 1.0f;
 
 /// @brief 周期を持つ値ノイズ。境界で値が一致するためタイル可能。
 float PeriodicNoise(float u, float v, int period, std::uint32_t seed)
@@ -2988,7 +2990,7 @@ MaterialColor MaterialPixel(MaterialKind kind, float u, float v)
     }
     // 高さ勾配を斜め光で陰影化し、凹凸が読めるようにする。
     // 金属は勾配の峰へ白い反射を足し、コンクリートは matte のままにする。
-    constexpr float kStep = 1.0f / 256.0f;
+    const float kStep = 1.0f / static_cast<float>(g_materialTextureSize);
     const float heightHere = MaterialHeight(kind, u, v);
     const float gradU =
         MaterialHeight(kind, std::fmod(u + kStep, 1.0f), v) - heightHere;
@@ -2996,11 +2998,19 @@ MaterialColor MaterialPixel(MaterialKind kind, float u, float v)
         MaterialHeight(kind, u, std::fmod(v + kStep, 1.0f)) - heightHere;
     const float relief =
         -(gradU * 0.8f + gradV * 0.6f) * 2.4f * g_materialReliefScale;
-    const float roughness = MaterialRoughness(kind);
+    // 粗さは材質ごとに均一にせず、斑と細かい粒でむらを作る。
+    // つやのある部分と matte な部分が混ざり、反射の読みが増える。
+    const float roughness = std::clamp(
+        MaterialRoughness(kind) +
+            (blotch - 0.5f) * 0.45f * g_materialRoughnessVariation +
+            (fine - 0.5f) * 0.20f * g_materialRoughnessVariation,
+        0.05f, 1.0f);
     const float specular =
         std::max(0.0f, relief) * (1.0f - roughness) * 90.0f;
-    const float shade =
-        std::clamp(0.92f + 0.16f * fine + relief * 0.55f, 0.45f, 1.45f);
+    const float shade = std::clamp(
+        0.92f + 0.16f * fine + relief * 0.55f +
+            (0.5f - roughness) * 0.08f * g_materialRoughnessVariation,
+        0.45f, 1.45f);
     return {color.red * shade + specular,
             color.green * shade + specular,
             color.blue * shade + specular * 1.05f};
@@ -3009,17 +3019,29 @@ MaterialColor MaterialPixel(MaterialKind kind, float u, float v)
 /// @brief 材質テクスチャをBMPとしてメモリ上で組み立て、画像ハンドルにする。
 /// @details 画像ファイルを置かなくても動くよう、起動時に一度だけ生成する。
 ///          失敗した材質があれば全体を無効にし、頂点色描画へ戻す。
-const std::array<int, kMaterialCount>& MaterialTextures(float reliefScale)
+const std::array<int, kMaterialCount>& MaterialTextures(
+    float reliefScale, int textureSize, float roughnessVariation)
 {
     static std::array<int, kMaterialCount> handles{};
     static bool attempted = false;
     static float generatedReliefScale = -1.0f;
+    static int generatedTextureSize = 0;
+    static float generatedRoughnessVariation = -1.0f;
     const float clampedRelief = std::clamp(reliefScale, 0.0f, 2.0f);
+    const int normalizedTextureSize = textureSize >= 1024 ? 1024
+                                      : textureSize >= 512 ? 512
+                                                           : 256;
+    const float clampedRoughnessVariation =
+        std::clamp(roughnessVariation, 0.0f, 2.0f);
     if (attempted &&
-        std::abs(clampedRelief - generatedReliefScale) < 0.05f) {
+        std::abs(clampedRelief - generatedReliefScale) < 0.05f &&
+        normalizedTextureSize == generatedTextureSize &&
+        std::abs(clampedRoughnessVariation -
+                 generatedRoughnessVariation) < 0.05f) {
         return handles;
     }
-    // 凹凸の強さが変わったら作り直す。生成は6材質256pxで一度きり。
+    // 凹凸・解像度・粗さのむらが変わったら作り直す。生成は一度きりで、
+    // 既定512pxでも6材質分だけのため、毎フレームの負荷にはならない。
     for (int& handle : handles) {
         if (handle != -1) {
             DeleteGraph(handle);
@@ -3028,10 +3050,15 @@ const std::array<int, kMaterialCount>& MaterialTextures(float reliefScale)
     }
     attempted = true;
     generatedReliefScale = clampedRelief;
+    generatedTextureSize = normalizedTextureSize;
+    generatedRoughnessVariation = clampedRoughnessVariation;
     g_materialReliefScale = clampedRelief;
+    g_materialTextureSize = normalizedTextureSize;
+    g_materialRoughnessVariation = clampedRoughnessVariation;
+    const int kTextureSize = normalizedTextureSize;
     handles.fill(-1);
     constexpr int kHeaderSize = 54;
-    constexpr int kRowBytes = kTextureSize * 3;
+    const int kRowBytes = kTextureSize * 3;
     std::vector<unsigned char> bmp(
         static_cast<std::size_t>(kHeaderSize + kRowBytes * kTextureSize), 0);
     const auto write16 = [&bmp](int offset, int value) {
@@ -3812,10 +3839,10 @@ void BuildMaterialSurfaces(MaterialContext& context)
 /// @brief 材質バッファを分割して描く。失敗した材質は描かず頂点色へ戻す。
 void DrawMaterialSurfaces(
     std::array<std::vector<VERTEX3D>, kMaterialCount>& surfaces,
-    float reliefScale)
+    float reliefScale, int textureSize, float roughnessVariation)
 {
     const std::array<int, kMaterialCount>& textures =
-        MaterialTextures(reliefScale);
+        MaterialTextures(reliefScale, textureSize, roughnessVariation);
     constexpr std::size_t kMaxTrianglesPerDraw = 4096;
     for (int material = 0; material < kMaterialCount; ++material) {
         const int handle = textures[static_cast<std::size_t>(material)];
@@ -4094,7 +4121,9 @@ void Draw(float elapsedSeconds)
     // 生成に失敗した場合は何も描かず、従来の頂点色描画のままになる。
     SetDrawBlendMode(DX_BLENDMODE_ALPHA, 255);
     DrawMaterialSurfaces(materialGeometry,
-                            arenaTuning.materialReliefStrength);
+                            arenaTuning.materialReliefStrength,
+                            arenaTuning.materialTextureSize,
+                            arenaTuning.roughnessVariationStrength);
     SceneLighting::SetReceiverEnabled(false);
     SetWriteZBuffer3D(FALSE);
     DrawGeometry(shadowGeometry);

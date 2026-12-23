@@ -608,6 +608,8 @@ def default_config():
             "textureStrength": 0.88,
             "wetness": 0.65,
             "materialReliefStrength": 1.0,
+            "materialTextureSize": 512,
+            "roughnessVariationStrength": 1.0,
             "materialSpecularStrength": 1.0,
             "tutorialStageEnabled": True,
             "tutorialStageHalfSize": 24.0,
@@ -3771,6 +3773,10 @@ class TunerApp:
                          ("arena", "materialReliefStrength"), 0, 2, 0.05)
         self._number_row(material, "金属の反射光",
                          ("arena", "materialSpecularStrength"), 0, 2, 0.05)
+        self._number_row(material, "材質テクスチャ解像度（256／512／1024）",
+                         ("arena", "materialTextureSize"), 256, 1024, 256)
+        self._number_row(material, "粗さのむら",
+                         ("arena", "roughnessVariationStrength"), 0, 2, 0.05)
         self._note(material, "テクスチャは起動時に生成されます。"
                              "無効にすると頂点色だけの描画へ戻ります。")
         self._note(colors, "配置の変更は保存後、実行中にも反映されます。"
