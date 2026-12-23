@@ -641,6 +641,10 @@ SpringBonesTuning ReadSpringBones(const JsonValue* parent)
         return result;
     }
     result.enabled = ReadBool(child, "enabled", result.enabled);
+    result.motionSmoothness = ReadNumber(
+        child, "motionSmoothness", result.motionSmoothness, 0.0f, 1.0f);
+    result.tipFollow =
+        ReadNumber(child, "tipFollow", result.tipFollow, 0.0f, 1.0f);
     result.unitScale =
         ReadNumber(child, "unitScale", result.unitScale, 0.001f, 10000.0f);
     const JsonValue* chains = FindChild(child, "chains");
@@ -1524,6 +1528,11 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.lights.toonMaxBrightness = ReadNumber(
         lights, "toonMaxBrightness", values.lights.toonMaxBrightness,
         0.5f, 1.2f);
+    values.lights.hairHighlightStrength = ReadNumber(
+        lights, "hairHighlightStrength",
+        values.lights.hairHighlightStrength, 0.0f, 1.5f);
+    values.lights.clothSoftness = ReadNumber(
+        lights, "clothSoftness", values.lights.clothSoftness, 0.0f, 1.0f);
     values.lights.toonShadowSoftness = ReadNumber(
         lights, "toonShadowSoftness", values.lights.toonShadowSoftness,
         0.0f, 0.5f);
