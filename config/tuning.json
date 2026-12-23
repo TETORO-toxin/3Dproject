@@ -4969,6 +4969,8 @@
     "textureStrength": 0.88,
     "wetness": 0.65,
     "materialReliefStrength": 1.0,
+    "materialTextureSize": 512,
+    "roughnessVariationStrength": 1.0,
     "materialSpecularStrength": 1.0,
     "tutorialStageEnabled": true,
     "tutorialStageHalfSize": 24.0

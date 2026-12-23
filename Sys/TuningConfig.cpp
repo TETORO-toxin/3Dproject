@@ -1416,6 +1416,13 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.arena.materialReliefStrength = ReadNumber(
         arena, "materialReliefStrength",
         values.arena.materialReliefStrength, 0.0f, 2.0f);
+    values.arena.materialTextureSize = static_cast<int>(ReadNumber(
+        arena, "materialTextureSize",
+        static_cast<float>(values.arena.materialTextureSize), 256.0f,
+        1024.0f));
+    values.arena.roughnessVariationStrength = ReadNumber(
+        arena, "roughnessVariationStrength",
+        values.arena.roughnessVariationStrength, 0.0f, 2.0f);
     values.arena.materialSpecularStrength = ReadNumber(
         arena, "materialSpecularStrength",
         values.arena.materialSpecularStrength, 0.0f, 2.0f);
