@@ -714,7 +714,7 @@ private:
 
     std::array<Tracer, 24> tracers_{};
     size_t nextTracerIndex_ = 0;
-    std::array<Particle, 448> particles_{};
+    std::array<Particle, 768> particles_{};
     size_t nextParticleIndex_ = 0;
     std::array<ShockwaveRing, 20> shockwaves_{};
     size_t nextShockwaveIndex_ = 0;

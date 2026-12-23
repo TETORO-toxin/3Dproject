@@ -754,6 +754,7 @@ def default_config():
             "styleEffectStrength": 1.0,
             "titleEffectStrength": 1.0,
             "vfxAmount": 1.0,
+            "vfxTrailStrength": 1.0,
             "wipeoutStrength": 1.0,
             "wipeoutTextColor": _color(255, 196, 24),
             "wipeoutOutlineColor": _color(24, 30, 30),
@@ -5297,6 +5298,8 @@ class TunerApp:
                          ("shader", "titleEffectStrength"), 0, 2, 0.05)
         self._number_row(events, "VFXの量（火花・煙・衝撃波）",
                          ("shader", "vfxAmount"), 0, 2, 0.05)
+        self._number_row(events, "VFXの軌跡（火花・跳弾光）",
+                         ("shader", "vfxTrailStrength"), 0, 2, 0.05)
         self._number_row(events, "WIPEOUT演出の強さ（0で無効・最後のボスのみ）",
                          ("shader", "wipeoutStrength"), 0, 2, 0.05)
         self._color_row(events, "WIPEOUT文字の色",
