@@ -1810,23 +1810,14 @@ void Enemy::Draw(bool isMonochrome) const
             isMonochrome ? handle : -1);
         (void)monochrome; // 破棄時に元の色へ戻すための保持。
         SetUseBackCulling(FALSE);
-        // トゥーンの輪郭線。本体よりわずかに拡大した像を輪郭色で
-        // 先に描き、本体で内側を覆って縁だけを残す。WIPEOUT中と
-        // 影パスでは描かない。盾のもやはこの後で従来どおり描く。
-        const float toonOutlineFactor =
-            isMonochrome || SceneLighting::IsInShadowPass()
-                ? 1.0f
-                : SceneLighting::ToonOutlineScaleFactor(
-                      tuningConfig_->GetValues());
-        if (toonOutlineFactor > 1.0f) {
-            setModelMatrix(modelScale * toonOutlineFactor);
-            SceneLighting::BeginToonOutline(tuningConfig_->GetValues(),
-                                            255);
-            MV1DrawModel(handle);
-            SceneLighting::EndToonOutline();
-            setModelMatrix(modelScale);
-        }
-        if (rimStrength > 0.01f) {
+        const bool toonShaderAvailable =
+            !isMonochrome && !SceneLighting::IsInShadowPass() &&
+            SceneLighting::IsToonShaderAvailable(
+                handle, tuningConfig_->GetValues());
+        // 輪郭光は輪郭線より先に描く。後に描くと加算された像が
+        // 輪郭線を覆って消してしまう。段階シェーディングが使える
+        // 場合は輪郭光もシェーダー側で出すため、拡大像は省く。
+        if (rimStrength > 0.01f && !toonShaderAvailable) {
             setModelMatrix(modelScale * 1.018f);
             SetDrawBlendMode(DX_BLENDMODE_ADD,
                              static_cast<int>(rimStrength *
@@ -1839,7 +1830,32 @@ void Enemy::Draw(bool isMonochrome) const
             setModelMatrix(modelScale);
             SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
         }
-        MV1DrawModel(handle);
+        // トゥーンの輪郭線。本体よりわずかに拡大した像を輪郭色で
+        // 先に描き、本体で内側を覆って縁だけを残す。WIPEOUT中と
+        // 影パスでは描かない。盾のもやはこの後で従来どおり描く。
+        const float toonOutlineFactor =
+            isMonochrome || SceneLighting::IsInShadowPass()
+                ? 1.0f
+                : SceneLighting::ToonOutlineScaleFactor(
+                      tuningConfig_->GetValues());
+        if (toonOutlineFactor > 1.0f &&
+            !SceneLighting::DrawToonOutlineModel(
+                handle, tuningConfig_->GetValues(), 255)) {
+            setModelMatrix(modelScale * toonOutlineFactor);
+            SceneLighting::BeginToonOutline(tuningConfig_->GetValues(),
+                                            255);
+            MV1DrawModel(handle);
+            SceneLighting::EndToonOutline();
+            setModelMatrix(modelScale);
+        }
+        if (isMonochrome || SceneLighting::IsInShadowPass()) {
+            MV1DrawModel(handle);
+        } else {
+            SceneLighting::DrawToonModel(handle,
+                                         tuningConfig_->GetValues(),
+                                         modelBrightness, 255);
+            SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+        }
         // 遮蔽率は9点サンプルの離散値のため、閾値で二値に切り替える
         // と境界付近でシルエットが点滅して見える。遮蔽率に応じて
         // 滑らかに濃くし、境界でも明るさが跳ねないようにする。

@@ -1514,6 +1514,19 @@ TuningValues ValuesFromJson(const JsonValue& root)
         0.0f, 3.0f);
     values.lights.toonOutlineColor =
         ReadColor(lights, "toonOutlineColor", values.lights.toonOutlineColor);
+    // トゥーン設定の正は tuning.json の lights だけに置く。
+    // options.json 側では上書きしないため、エディタの値がそのまま効く。
+    values.lights.toonShaderEnabled = ReadBool(
+        lights, "toonShaderEnabled", values.lights.toonShaderEnabled);
+    values.lights.toonShadeBrightness = ReadNumber(
+        lights, "toonShadeBrightness",
+        values.lights.toonShadeBrightness, 0.05f, 1.0f);
+    values.lights.toonMaxBrightness = ReadNumber(
+        lights, "toonMaxBrightness", values.lights.toonMaxBrightness,
+        0.5f, 1.2f);
+    values.lights.toonShadowSoftness = ReadNumber(
+        lights, "toonShadowSoftness", values.lights.toonShadowSoftness,
+        0.0f, 0.5f);
     values.lights.materialMetalness = ReadNumber(
         lights, "materialMetalness", values.lights.materialMetalness,
         0.0f, 1.0f);

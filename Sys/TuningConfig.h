@@ -670,8 +670,14 @@ struct LightsTuning {
     bool toonEnabled = true; ///< プレイヤーと敵をトゥーン表示にするか。切ると従来表示。
     int toonSteps = 3; ///< 明暗の段階数。2で一番平たく、増えるほど滑らかへ寄る。
     float toonStrength = 0.75f; ///< トゥーンの強さ。0で従来表示。
-    float toonOutlineWidth = 1.0f; ///< 輪郭線の太さ。0で輪郭線なし。
+    float toonOutlineWidth = 1.0f; ///< 輪郭線の太さ。0で輪郭線なし、3で太く。
     TuningColor toonOutlineColor{18, 16, 24}; ///< 輪郭線の色。
+    /// 段階シェーディング用オリジナルシェーダーを使うか。
+    /// コンパイル済み .vso / .pso が無い環境では自動で近似表示へ戻る。
+    bool toonShaderEnabled = true;
+    float toonShadeBrightness = 0.55f; ///< 影側の明るさ。素材色に対する割合。
+    float toonMaxBrightness = 0.92f; ///< 明るい服が白く飛ばないための上限。
+    float toonShadowSoftness = 0.08f; ///< 明暗の境目の柔らかさ。0で硬い境目。
 };
 
 /// @brief ウェーブ1つ分の敵編成。
