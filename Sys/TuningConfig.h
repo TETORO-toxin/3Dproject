@@ -667,6 +667,11 @@ struct LightsTuning {
     float hemisphereLightStrength = 0.55f; ///< 空と地面から回り込む環境光の強さ。
     float environmentReflectionStrength = 0.45f; ///< 環境反射の強さ。
     float materialMetalness = 0.35f; ///< 金属感。反射色へ素材色を混ぜる割合。
+    bool toonEnabled = true; ///< プレイヤーと敵をトゥーン表示にするか。切ると従来表示。
+    int toonSteps = 3; ///< 明暗の段階数。2で一番平たく、増えるほど滑らかへ寄る。
+    float toonStrength = 0.75f; ///< トゥーンの強さ。0で従来表示。
+    float toonOutlineWidth = 1.0f; ///< 輪郭線の太さ。0で輪郭線なし。
+    TuningColor toonOutlineColor{18, 16, 24}; ///< 輪郭線の色。
 };
 
 /// @brief ウェーブ1つ分の敵編成。

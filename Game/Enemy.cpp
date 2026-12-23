@@ -1810,6 +1810,22 @@ void Enemy::Draw(bool isMonochrome) const
             isMonochrome ? handle : -1);
         (void)monochrome; // 破棄時に元の色へ戻すための保持。
         SetUseBackCulling(FALSE);
+        // トゥーンの輪郭線。本体よりわずかに拡大した像を輪郭色で
+        // 先に描き、本体で内側を覆って縁だけを残す。WIPEOUT中と
+        // 影パスでは描かない。盾のもやはこの後で従来どおり描く。
+        const float toonOutlineFactor =
+            isMonochrome || SceneLighting::IsInShadowPass()
+                ? 1.0f
+                : SceneLighting::ToonOutlineScaleFactor(
+                      tuningConfig_->GetValues());
+        if (toonOutlineFactor > 1.0f) {
+            setModelMatrix(modelScale * toonOutlineFactor);
+            SceneLighting::BeginToonOutline(tuningConfig_->GetValues(),
+                                            255);
+            MV1DrawModel(handle);
+            SceneLighting::EndToonOutline();
+            setModelMatrix(modelScale);
+        }
         if (rimStrength > 0.01f) {
             setModelMatrix(modelScale * 1.018f);
             SetDrawBlendMode(DX_BLENDMODE_ADD,

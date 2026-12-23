@@ -441,8 +441,21 @@ void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning,
     const float specularStrength = std::clamp(
         tuning.lights.materialSpecularStrength, 0.0f, 2.0f);
     // 粗さが低いほど鋭く、高いほど広く弱いハイライトにする。
-    const float specularPower =
+    float specularPower =
         4.0f + 124.0f * (1.0f - roughness) * (1.0f - roughness);
+    // トゥーン表示。明暗の滑らかな階調を、素材色そのままの平たい面と
+    // 光の当たる面の2色寄りへ寄せる。段階数が少ないほど平たく、
+    // 多いほど従来の滑らかな階調へ近づく。切るか強さ0で従来どおり。
+    const float toonFlatten =
+        tuning.lights.toonEnabled
+            ? std::clamp(tuning.lights.toonStrength, 0.0f, 1.0f) *
+                  (1.15f - 0.17f * std::clamp(tuning.lights.toonSteps,
+                                               2, 5))
+            : 0.0f;
+    if (toonFlatten > 0.01f) {
+        // ハイライトは広くぼかさず、小さく硬く出す。
+        specularPower += (240.0f - specularPower) * toonFlatten;
+    }
     const auto scaled = [brightness](const COLOR_F& color) {
         return GetColorF(std::clamp(color.r * brightness, 0.0f, 1.0f),
                          std::clamp(color.g * brightness, 0.0f, 1.0f),
@@ -498,25 +511,43 @@ void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning,
         // 下限（倍率ぶん暗くした値）を付ける。自己発光の強い素材でも
         // 倍率で落とせるため、モデルだけ浮いて明るくならない。
         // 金属ほど拡散光を抑え、反射へ素材色を回す。
-        const float diffuseScale = brightness * (1.0f - 0.38f * metalness);
+        // トゥーン時は拡散光の階調を抑え、その分を素材色の平たい
+        // 環境光へ回すことで、影側が素材色の1色に寄る。
+        const float diffuseScale = brightness * (1.0f - 0.38f * metalness) *
+                                   (1.0f - 0.55f * toonFlatten);
+        // 彩度を少し上げ、平たい面でも色が沈まないようにする。
+        const float diffuseLuminance = 0.2126f * original.diffuse.r +
+                                       0.7152f * original.diffuse.g +
+                                       0.0722f * original.diffuse.b;
+        const auto toonDiffuse = [&](float channel) {
+            const float saturated =
+                channel + (channel - diffuseLuminance) * 0.35f *
+                              toonFlatten;
+            return std::clamp(saturated * diffuseScale, 0.0f, 1.0f);
+        };
         MV1SetMaterialDifColor(
             modelHandle, index,
-            GetColorF(std::clamp(original.diffuse.r * diffuseScale,
-                                 0.0f, 1.0f),
-                      std::clamp(original.diffuse.g * diffuseScale,
-                                 0.0f, 1.0f),
-                      std::clamp(original.diffuse.b * diffuseScale,
-                                 0.0f, 1.0f),
+            GetColorF(toonDiffuse(original.diffuse.r),
+                      toonDiffuse(original.diffuse.g),
+                      toonDiffuse(original.diffuse.b),
                       original.diffuse.a));
         const float ambientFloor = floorValue * brightness;
+        // 影側の色は素材色を落とした1色にし、明暗の境目を立てる。
+        const float toonAmbientScale = brightness * 0.85f;
+        const auto ambientChannel = [&](float ambient, float diffuse) {
+            return std::clamp(
+                std::max({ambient * brightness, ambientFloor,
+                          diffuse * toonAmbientScale * toonFlatten}),
+                0.0f, 1.0f);
+        };
         MV1SetMaterialAmbColor(
             modelHandle, index,
-            GetColorF(std::max(original.ambient.r * brightness,
-                               ambientFloor),
-                      std::max(original.ambient.g * brightness,
-                               ambientFloor),
-                      std::max(original.ambient.b * brightness,
-                               ambientFloor),
+            GetColorF(ambientChannel(original.ambient.r,
+                                     original.diffuse.r),
+                      ambientChannel(original.ambient.g,
+                                     original.diffuse.g),
+                      ambientChannel(original.ambient.b,
+                                     original.diffuse.b),
                       original.ambient.a));
         const float reflectionScale =
             brightness * specularStrength *
@@ -675,6 +706,44 @@ ScopedModelMonochrome::~ScopedModelMonochrome()
         MV1SetMaterialSpcColor(modelHandle_, materialIndex, original.specular);
         MV1SetMaterialEmiColor(modelHandle_, materialIndex, original.emissive);
     }
+}
+
+float ToonOutlineScaleFactor(const TuningValues& tuning)
+{
+    if (!tuning.lights.toonEnabled) {
+        return 1.0f;
+    }
+    const float width =
+        std::clamp(tuning.lights.toonOutlineWidth, 0.0f, 3.0f);
+    const float strength =
+        std::clamp(tuning.lights.toonStrength, 0.0f, 1.0f);
+    if (width <= 0.01f || strength <= 0.01f) {
+        return 1.0f;
+    }
+    // 既定の太さ1で約1.2%拡大。輪郭光の拡大（1.8%）より内側に収め、
+    // 線が太くぼやけないようにする。
+    return 1.0f + 0.012f * width;
+}
+
+void BeginToonOutline(const TuningValues& tuning, int alpha)
+{
+    const TuningColor& color = tuning.lights.toonOutlineColor;
+    // 輪郭色そのままで描く。ライティングと影を受けると暗い側で
+    // 線が消えたり、明るい側で色が変わったりするため切る。
+    SetReceiverEnabled(false);
+    SetDrawBright(color.red, color.green, color.blue);
+    SetDrawBlendMode(DX_BLENDMODE_ALPHA,
+                     std::clamp(alpha, 0, 255));
+    // 深度は書かない。後から描く本体が内側を覆い、縁だけが残る。
+    SetWriteZBuffer3D(FALSE);
+}
+
+void EndToonOutline()
+{
+    SetWriteZBuffer3D(TRUE);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    SetDrawBright(255, 255, 255);
+    SetReceiverEnabled(true);
 }
 
 void SetReceiverEnabled(bool isEnabled)
