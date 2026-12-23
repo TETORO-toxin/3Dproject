@@ -4998,7 +4998,7 @@
     "dynamicLightingEnabled": true,
     "shadowEnabled": true,
     "shadowResolution": 2048,
-    "shadowAreaSize": 64.0,
+    "shadowAreaSize": 44.0,
     "pointLightIntensity": 1.4583333333333333,
     "pointLightRange": 30.0,
     "brightness": 1.15,
@@ -6452,6 +6452,7 @@
     "motionBlurEnabled": true,
     "motionBlurStrength": 0.5,
     "sharpenStrength": 0.35,
-    "splitToneStrength": 0.35
+    "splitToneStrength": 0.35,
+    "antiAliasingSamples": 4
   }
 }

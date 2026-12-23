@@ -1914,6 +1914,9 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.shader.splitToneStrength = ReadNumber(
         shader, "splitToneStrength", values.shader.splitToneStrength,
         0.0f, 2.0f);
+    values.shader.antiAliasingSamples = static_cast<int>(ReadNumber(
+        shader, "antiAliasingSamples",
+        static_cast<float>(values.shader.antiAliasingSamples), 0.0f, 8.0f));
 
     const JsonValue* animator = FindChild(&root, "animator");
     values.animator.player = ReadCharacterAnimator(

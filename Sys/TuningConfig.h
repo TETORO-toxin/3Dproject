@@ -646,8 +646,8 @@ struct LightsTuning {
     float contactShadowStrength = 0.72f; ///< 接地影と壁際の暗がりの強さ。
     bool dynamicLightingEnabled = true; ///< 方向光・点光源・影を使うか。
     bool shadowEnabled = true; ///< シャドウマップによる影を使うか。
-    int shadowResolution = 2048; ///< シャドウマップ解像度。512〜2048。
-    float shadowAreaSize = 64.0f; ///< 影を描く範囲の一辺（m）。
+    int shadowResolution = 2048; ///< シャドウマップ解像度。512〜4096。
+    float shadowAreaSize = 44.0f; ///< 影を描く範囲の一辺（m）。注視点まわりへ絞り解像度を有効に使う。
     float pointLightIntensity = 0.85f; ///< 非常灯・端末・反応炉の点光源の強さ。
     float pointLightRange = 30.0f; ///< 点光源の有効距離（m）。
     float brightness = 1.15f; ///< 方向光・環境光・点光源へ掛ける全体の明るさ。
@@ -719,6 +719,7 @@ struct ShaderTuning {
     float motionBlurStrength = 0.5f; ///< 残像の強さ。0で無効。
     float sharpenStrength = 0.35f; ///< 輪郭の締まり（アンシャープ）。0で無効。
     float splitToneStrength = 0.35f; ///< 暗部を寒色・明部を暖色へ寄せる量。0で無効。
+    int antiAliasingSamples = 4; ///< 世界描画先のマルチサンプル数。0で無効、2／4／8。
 };
 
 /// @brief UI要素1つ分の表示設定。位置は基準解像度でのピクセルオフセット。

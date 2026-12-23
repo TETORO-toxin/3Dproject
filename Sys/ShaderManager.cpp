@@ -325,14 +325,36 @@ bool ShaderManager::EnsureBuffers(int width, int height)
         std::max(64, static_cast<int>(width * scale));
     const int bloomHeight =
         std::max(64, static_cast<int>(height * scale));
+    // 世界は描画先画像へ描くため、裏画面ではなく描画先画像側へ
+    // マルチサンプルを設定する。軽量品質では切って負荷を守る。
+    int antiAliasingSamples = shader.quality <= 0
+                                  ? 0
+                                  : std::clamp(shader.antiAliasingSamples,
+                                               0, 8);
+    antiAliasingSamples = antiAliasingSamples >= 8 ? 8
+                          : antiAliasingSamples >= 4 ? 4
+                          : antiAliasingSamples >= 2 ? 2
+                                                     : 0;
     if (screenHandle_ != -1 && width == screenWidth_ &&
         height == screenHeight_ && bloomWidth == bloomWidth_ &&
-        bloomHeight == bloomHeight_) {
+        bloomHeight == bloomHeight_ &&
+        antiAliasingSamples == antiAliasingSamples_) {
         return true;
     }
     ReleaseResources();
+    antiAliasingSamples_ = antiAliasingSamples;
     // MakeScreenで作る画面は描画先にできるため、そのまま使う。
+    SetCreateDrawValidGraphMultiSample(
+        antiAliasingSamples, antiAliasingSamples >= 4 ? 2 : 0);
     screenHandle_ = MakeScreen(width, height, FALSE);
+    if (screenHandle_ == -1 && antiAliasingSamples > 0) {
+        // 対応していない機体では、AAなしで作り直して従来描画へ戻す。
+        antiAliasingSamples_ = 0;
+        SetCreateDrawValidGraphMultiSample(0, 0);
+        screenHandle_ = MakeScreen(width, height, FALSE);
+    }
+    // ブルーム等の縮小バッファへは掛けず、負荷とぼけを増やさない。
+    SetCreateDrawValidGraphMultiSample(0, 0);
     bloomHandle_ = MakeScreen(bloomWidth, bloomHeight, FALSE);
     bloomSmallHandle_ =
         MakeScreen(std::max(32, bloomWidth / 2),

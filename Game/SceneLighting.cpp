@@ -108,7 +108,10 @@ int NormalizeResolution(int resolution)
     if (resolution <= 1024) {
         return 1024;
     }
-    return 2048;
+    if (resolution <= 2048) {
+        return 2048;
+    }
+    return 4096;
 }
 
 /// @brief 点光源ハンドルを用意する。失敗しても方向光だけで続行する。
