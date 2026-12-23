@@ -3378,7 +3378,13 @@ void BuildMaterialSurfaces(MaterialContext& context)
     const float emergency = context.tuning.lights.emergencyLightIntensity;
     const float shadowStrength = context.tuning.lights.contactShadowStrength;
     const float wetness = context.tuning.arena.wetness;
-    const int aoAlpha = static_cast<int>(105.0f * shadowStrength);
+    const float bakedOcclusion = std::clamp(
+        context.tuning.lights.bakedOcclusionStrength, 0.0f, 2.0f);
+    const int aoAlpha = static_cast<int>(
+        105.0f * shadowStrength * bakedOcclusion);
+    // 壁際の帯は濃さに合わせて少し広げ、隅へ向けて二段で沈める。
+    const float aoWidth = 1.5f * (0.65f + 0.35f * bakedOcclusion);
+    const int aoInnerAlpha = static_cast<int>(aoAlpha * 0.75f);
 
     if (IsTutorialYard()) {
         // 練習場の材質面。床と境界壁だけに絞り、本編の台・スロープ・
@@ -3440,25 +3446,53 @@ void BuildMaterialSurfaces(MaterialContext& context)
                      post.centerZ + kTutorialPostHalfSize * 0.82f),
                 1.2f);
             AddShadowDisc(context.shadow, post.centerX, 0.035f, post.centerZ,
-                          0.85f, aoAlpha);
+                          0.7f + 0.3f * bakedOcclusion, aoAlpha);
         }
         // 壁際の暗がり。
         AddShadowQuad(context.shadow, VGet(-halfSize, 0.04f, halfSize),
                       VGet(halfSize, 0.04f, halfSize),
-                      VGet(halfSize, 0.04f, halfSize - 1.5f),
-                      VGet(-halfSize, 0.04f, halfSize - 1.5f), aoAlpha, 0);
+                      VGet(halfSize, 0.04f, halfSize - aoWidth),
+                      VGet(-halfSize, 0.04f, halfSize - aoWidth), aoAlpha, 0);
         AddShadowQuad(context.shadow, VGet(halfSize, 0.04f, -halfSize),
                       VGet(-halfSize, 0.04f, -halfSize),
-                      VGet(-halfSize, 0.04f, -halfSize + 1.5f),
-                      VGet(halfSize, 0.04f, -halfSize + 1.5f), aoAlpha, 0);
+                      VGet(-halfSize, 0.04f, -halfSize + aoWidth),
+                      VGet(halfSize, 0.04f, -halfSize + aoWidth), aoAlpha, 0);
         AddShadowQuad(context.shadow, VGet(halfSize, 0.04f, halfSize),
                       VGet(halfSize, 0.04f, -halfSize),
-                      VGet(halfSize - 1.5f, 0.04f, -halfSize),
-                      VGet(halfSize - 1.5f, 0.04f, halfSize), aoAlpha, 0);
+                      VGet(halfSize - aoWidth, 0.04f, -halfSize),
+                      VGet(halfSize - aoWidth, 0.04f, halfSize), aoAlpha, 0);
         AddShadowQuad(context.shadow, VGet(-halfSize, 0.04f, -halfSize),
                       VGet(-halfSize, 0.04f, halfSize),
-                      VGet(-halfSize + 1.5f, 0.04f, halfSize),
-                      VGet(-halfSize + 1.5f, 0.04f, -halfSize), aoAlpha, 0);
+                      VGet(-halfSize + aoWidth, 0.04f, halfSize),
+                      VGet(-halfSize + aoWidth, 0.04f, -halfSize), aoAlpha, 0);
+        // 内側にもう一段狭く濃い帯を重ね、壁際から床へ滑らかに抜ける。
+        AddShadowQuad(context.shadow, VGet(-halfSize, 0.042f, halfSize),
+                      VGet(halfSize, 0.042f, halfSize),
+                      VGet(halfSize, 0.042f, halfSize - aoWidth * 0.45f),
+                      VGet(-halfSize, 0.042f, halfSize - aoWidth * 0.45f),
+                      aoInnerAlpha, 0);
+        AddShadowQuad(context.shadow, VGet(halfSize, 0.042f, -halfSize),
+                      VGet(-halfSize, 0.042f, -halfSize),
+                      VGet(-halfSize, 0.042f, -halfSize + aoWidth * 0.45f),
+                      VGet(halfSize, 0.042f, -halfSize + aoWidth * 0.45f),
+                      aoInnerAlpha, 0);
+        AddShadowQuad(context.shadow, VGet(halfSize, 0.042f, halfSize),
+                      VGet(halfSize, 0.042f, -halfSize),
+                      VGet(halfSize - aoWidth * 0.45f, 0.042f, -halfSize),
+                      VGet(halfSize - aoWidth * 0.45f, 0.042f, halfSize),
+                      aoInnerAlpha, 0);
+        AddShadowQuad(context.shadow, VGet(-halfSize, 0.042f, -halfSize),
+                      VGet(-halfSize, 0.042f, halfSize),
+                      VGet(-halfSize + aoWidth * 0.45f, 0.042f, halfSize),
+                      VGet(-halfSize + aoWidth * 0.45f, 0.042f, -halfSize),
+                      aoInnerAlpha, 0);
+        // 四隅は両側の壁から遮蔽を受けるため、円盤でさらに沈める。
+        for (float cornerX : {-halfSize + 0.6f, halfSize - 0.6f}) {
+            for (float cornerZ : {-halfSize + 0.6f, halfSize - 0.6f}) {
+                AddShadowDisc(context.shadow, cornerX, 0.044f, cornerZ,
+                              aoWidth * 1.15f, aoInnerAlpha);
+            }
+        }
         // 的の輪と開始位置の光だまり。濡れた床の反射も本編と同じ強さ。
         const struct {
             float x;
@@ -3612,7 +3646,8 @@ void BuildMaterialSurfaces(MaterialContext& context)
                        MaterialKind::DarkMetal, minimum, maximum, 1.4f);
         AddShadowDisc(context.shadow, obstacle.centerX, ground + 0.035f,
                       obstacle.centerZ,
-                      std::max(obstacle.halfWidth, obstacle.halfDepth) * 1.65f,
+                      std::max(obstacle.halfWidth, obstacle.halfDepth) *
+                          (1.45f + 0.35f * bakedOcclusion),
                       aoAlpha);
     }
 
@@ -3662,26 +3697,55 @@ void BuildMaterialSurfaces(MaterialContext& context)
                             container.centerZ + container.halfDepth * 0.92f),
                        1.6f);
         AddShadowDisc(context.shadow, container.centerX, 0.035f,
-                      container.centerZ, container.halfWidth * 1.35f, aoAlpha);
+                      container.centerZ,
+                      container.halfWidth * (1.2f + 0.3f * bakedOcclusion),
+                      aoAlpha);
     }
 
     // 壁際と台の足元の暗がり、通路下の影。
     AddShadowQuad(context.shadow, VGet(-halfSize, 0.04f, halfSize),
                   VGet(halfSize, 0.04f, halfSize),
-                  VGet(halfSize, 0.04f, halfSize - 1.5f),
-                  VGet(-halfSize, 0.04f, halfSize - 1.5f), aoAlpha, 0);
+                  VGet(halfSize, 0.04f, halfSize - aoWidth),
+                  VGet(-halfSize, 0.04f, halfSize - aoWidth), aoAlpha, 0);
     AddShadowQuad(context.shadow, VGet(halfSize, 0.04f, -halfSize),
                   VGet(-halfSize, 0.04f, -halfSize),
-                  VGet(-halfSize, 0.04f, -halfSize + 1.5f),
-                  VGet(halfSize, 0.04f, -halfSize + 1.5f), aoAlpha, 0);
+                  VGet(-halfSize, 0.04f, -halfSize + aoWidth),
+                  VGet(halfSize, 0.04f, -halfSize + aoWidth), aoAlpha, 0);
     AddShadowQuad(context.shadow, VGet(halfSize, 0.04f, halfSize),
                   VGet(halfSize, 0.04f, -halfSize),
-                  VGet(halfSize - 1.5f, 0.04f, -halfSize),
-                  VGet(halfSize - 1.5f, 0.04f, halfSize), aoAlpha, 0);
+                  VGet(halfSize - aoWidth, 0.04f, -halfSize),
+                  VGet(halfSize - aoWidth, 0.04f, halfSize), aoAlpha, 0);
     AddShadowQuad(context.shadow, VGet(-halfSize, 0.04f, -halfSize),
                   VGet(-halfSize, 0.04f, halfSize),
-                  VGet(-halfSize + 1.5f, 0.04f, halfSize),
-                  VGet(-halfSize + 1.5f, 0.04f, -halfSize), aoAlpha, 0);
+                  VGet(-halfSize + aoWidth, 0.04f, halfSize),
+                  VGet(-halfSize + aoWidth, 0.04f, -halfSize), aoAlpha, 0);
+    // 内側にもう一段狭く濃い帯と四隅の円盤を重ねる（練習場と同じ形）。
+    AddShadowQuad(context.shadow, VGet(-halfSize, 0.042f, halfSize),
+                  VGet(halfSize, 0.042f, halfSize),
+                  VGet(halfSize, 0.042f, halfSize - aoWidth * 0.45f),
+                  VGet(-halfSize, 0.042f, halfSize - aoWidth * 0.45f),
+                  aoInnerAlpha, 0);
+    AddShadowQuad(context.shadow, VGet(halfSize, 0.042f, -halfSize),
+                  VGet(-halfSize, 0.042f, -halfSize),
+                  VGet(-halfSize, 0.042f, -halfSize + aoWidth * 0.45f),
+                  VGet(halfSize, 0.042f, -halfSize + aoWidth * 0.45f),
+                  aoInnerAlpha, 0);
+    AddShadowQuad(context.shadow, VGet(halfSize, 0.042f, halfSize),
+                  VGet(halfSize, 0.042f, -halfSize),
+                  VGet(halfSize - aoWidth * 0.45f, 0.042f, -halfSize),
+                  VGet(halfSize - aoWidth * 0.45f, 0.042f, halfSize),
+                  aoInnerAlpha, 0);
+    AddShadowQuad(context.shadow, VGet(-halfSize, 0.042f, -halfSize),
+                  VGet(-halfSize, 0.042f, halfSize),
+                  VGet(-halfSize + aoWidth * 0.45f, 0.042f, halfSize),
+                  VGet(-halfSize + aoWidth * 0.45f, 0.042f, -halfSize),
+                  aoInnerAlpha, 0);
+    for (float cornerX : {-halfSize + 0.6f, halfSize - 0.6f}) {
+        for (float cornerZ : {-halfSize + 0.6f, halfSize - 0.6f}) {
+            AddShadowDisc(context.shadow, cornerX, 0.044f, cornerZ,
+                          aoWidth * 1.15f, aoInnerAlpha);
+        }
+    }
     AddShadowQuad(context.shadow, VGet(20.0f, 0.045f, -18.0f),
                   VGet(31.0f, 0.045f, -18.0f), VGet(31.0f, 0.045f, 18.0f),
                   VGet(20.0f, 0.045f, 18.0f), aoAlpha, aoAlpha);

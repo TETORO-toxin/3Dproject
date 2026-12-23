@@ -4995,6 +4995,7 @@
     },
     "emergencyLightIntensity": 1.0,
     "contactShadowStrength": 0.72,
+    "bakedOcclusionStrength": 1.3,
     "dynamicLightingEnabled": true,
     "shadowEnabled": true,
     "shadowResolution": 2048,

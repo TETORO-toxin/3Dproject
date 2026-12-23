@@ -644,6 +644,7 @@ struct LightsTuning {
     TuningColor neonColor{255, 235, 220};
     float emergencyLightIntensity = 1.0f; ///< 非常灯・端末光の光だまりの強さ。
     float contactShadowStrength = 0.72f; ///< 接地影と壁際の暗がりの強さ。
+    float bakedOcclusionStrength = 1.3f; ///< 壁際・隅・構造物の足元へ焼き込んだ遮蔽の濃さ。0で無効。
     bool dynamicLightingEnabled = true; ///< 方向光・点光源・影を使うか。
     bool shadowEnabled = true; ///< シャドウマップによる影を使うか。
     int shadowResolution = 2048; ///< シャドウマップ解像度。512〜4096。
