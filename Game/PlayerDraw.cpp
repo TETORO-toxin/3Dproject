@@ -782,6 +782,26 @@ void Player::Draw(bool isMonochrome) const
         // 輪郭光の近似。わずかに拡大した像を薄く加算し、
         // 暗い背景でもシルエットが読めるようにする。
         // WIPEOUT中は拡大した像の加算描画を省いて軽くする。
+        // トゥーンの輪郭線。本体よりわずかに拡大した像を輪郭色で
+        // 先に描き、本体で内側を覆って縁だけを残す。WIPEOUT中と
+        // 影パスでは描かない（モノクロの階調と影の形を保つため）。
+        const float toonOutlineFactor =
+            isMonochrome || SceneLighting::IsInShadowPass()
+                ? 1.0f
+                : SceneLighting::ToonOutlineScaleFactor(
+                      tuningConfig_->GetValues());
+        if (toonOutlineFactor > 1.0f) {
+            const float outlineScale = modelScale * toonOutlineFactor;
+            MV1SetScale(baseModelHandle_,
+                        VGet(outlineScale, outlineScale, outlineScale));
+            SceneLighting::BeginToonOutline(tuningConfig_->GetValues(),
+                                            drawAlpha);
+            MV1DrawModel(baseModelHandle_);
+            SceneLighting::EndToonOutline();
+            MV1SetScale(baseModelHandle_,
+                        VGet(modelScale, modelScale, modelScale));
+            SetDrawBlendMode(DX_BLENDMODE_ALPHA, drawAlpha);
+        }
         const float rimStrength =
             isMonochrome || SceneLighting::IsInShadowPass()
                 ? 0.0f

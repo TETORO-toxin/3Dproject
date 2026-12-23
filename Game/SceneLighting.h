@@ -89,6 +89,21 @@ private:
     std::vector<std::pair<int, int>> originalTextures_;
 };
 
+/// @brief トゥーン表示の輪郭線を描く拡大倍率。1なら輪郭線なし。
+/// @details 本体よりわずかに拡大した像を輪郭色で先に描き、本体で
+///          内側を覆うことでシルエットの縁だけを残す。拡大は呼び出し側が
+///          モデルの倍率へ掛ける（プレイヤーと敵で倍率の付け方が違うため）。
+float ToonOutlineScaleFactor(const TuningValues& tuning);
+
+/// @brief 輪郭線描画の開始。輪郭色・不透明度・深度書き込み無効を設定する。
+/// @param alpha 輪郭線の不透明度（0〜255）。本体のフェードに合わせる。
+/// @details 深度を書かないため、後から描く本体が内側を覆える。
+///          ライティングも切って輪郭色そのままで描く。
+void BeginToonOutline(const TuningValues& tuning, int alpha);
+
+/// @brief 輪郭線描画の終了。明るさ・ブレンド・深度・受け側を戻す。
+void EndToonOutline();
+
 /// @brief 影を受ける描画の開始・終了。モデルとステージ不透明面で使う。
 /// @details 有効時はライティング計算とシャドウマップ適用を入れ、
 ///          無効時はどちらも切って従来の頂点色描画へ戻す。

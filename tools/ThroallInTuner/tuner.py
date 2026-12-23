@@ -643,6 +643,11 @@ def default_config():
             "hemisphereLightStrength": 0.55,
             "environmentReflectionStrength": 0.45,
             "materialMetalness": 0.35,
+            "toonEnabled": True,
+            "toonSteps": 3,
+            "toonStrength": 0.75,
+            "toonOutlineWidth": 1.0,
+            "toonOutlineColor": _color(18, 16, 24),
         },
         "spawnPoints": [
             _vec(0, 0.8, 31), _vec(25.5, 2.4, 14),
@@ -3856,6 +3861,19 @@ class TunerApp:
                    "自動保存され、実行中のゲームへ約0.5秒で反映されます。"
                    "重い場合はこのチェックを外すか、シェーダー品質を"
                    "軽量にしてください。")
+        toon = self._section(parent, "トゥーンレンダリング")
+        self._checkbox_row(toon, "プレイヤーと敵をトゥーン表示にする",
+                           ("lights", "toonEnabled"))
+        self._number_row(toon, "明暗の段階数（2で一番平たい）",
+                         ("lights", "toonSteps"), 2, 5, 1)
+        self._number_row(toon, "トゥーンの強さ（0で従来表示）",
+                         ("lights", "toonStrength"), 0, 1, 0.05)
+        self._number_row(toon, "輪郭線の太さ（0でなし）",
+                         ("lights", "toonOutlineWidth"), 0, 3, 0.1)
+        self._color_row(toon, "輪郭線の色", ("lights", "toonOutlineColor"))
+        self._note(toon, "自動保存され、実行中のゲームへ約0.5秒で"
+                         "反映されます。チェックを外すと従来表示へ"
+                         "戻ります。ステージの見た目は変わりません。")
         self._note(shadow, "明るさと影の濃さは自動保存され、実行中の"
                            "ゲームへ約0.5秒で反映されます。")
         self._note(shadow, "重い場合は影の解像度を下げるか、影を切って"

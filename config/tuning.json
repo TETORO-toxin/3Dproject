@@ -5015,7 +5015,16 @@
     "shaderLightingEnabled": true,
     "hemisphereLightStrength": 0.55,
     "environmentReflectionStrength": 0.45,
-    "materialMetalness": 0.35
+    "materialMetalness": 0.35,
+    "toonEnabled": true,
+    "toonSteps": 3,
+    "toonStrength": 0.75,
+    "toonOutlineWidth": 1.0,
+    "toonOutlineColor": {
+      "red": 18,
+      "green": 16,
+      "blue": 24
+    }
   },
   "spawnPoints": [
     {

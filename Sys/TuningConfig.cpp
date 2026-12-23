@@ -1502,6 +1502,18 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.lights.environmentReflectionStrength = ReadNumber(
         lights, "environmentReflectionStrength",
         values.lights.environmentReflectionStrength, 0.0f, 2.0f);
+    values.lights.toonEnabled =
+        ReadBool(lights, "toonEnabled", values.lights.toonEnabled);
+    values.lights.toonSteps = static_cast<int>(ReadNumber(
+        lights, "toonSteps",
+        static_cast<float>(values.lights.toonSteps), 2.0f, 5.0f));
+    values.lights.toonStrength = ReadNumber(
+        lights, "toonStrength", values.lights.toonStrength, 0.0f, 1.0f);
+    values.lights.toonOutlineWidth = ReadNumber(
+        lights, "toonOutlineWidth", values.lights.toonOutlineWidth,
+        0.0f, 3.0f);
+    values.lights.toonOutlineColor =
+        ReadColor(lights, "toonOutlineColor", values.lights.toonOutlineColor);
     values.lights.materialMetalness = ReadNumber(
         lights, "materialMetalness", values.lights.materialMetalness,
         0.0f, 1.0f);
