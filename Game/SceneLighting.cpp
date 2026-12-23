@@ -424,6 +424,53 @@ bool IsInShadowPass()
     return g_isInShadowPass;
 }
 
+
+namespace {
+
+/// @brief マテリアル名から髪・布・目・肌を見分ける。
+/// @details 名前で見分けられないモデルでは従来どおりの質感になる。
+///          目の描き込みや頬の赤みの形そのものはテクスチャ側の
+///          仕事で、ここでは色と発光だけを寄せる。
+enum class MaterialKind { Other, Hair, Cloth, Eye, Skin };
+
+MaterialKind ClassifyMaterial(const char* name)
+{
+    if (name == nullptr) {
+        return MaterialKind::Other;
+    }
+    std::string lowered(name);
+    for (char& character : lowered) {
+        if (character >= 'A' && character <= 'Z') {
+            character = static_cast<char>(character - 'A' + 'a');
+        }
+    }
+    const auto contains = [&lowered](const char* keyword) {
+        return lowered.find(keyword) != std::string::npos;
+    };
+    if (contains("eye") || contains("iris") || contains("pupil") ||
+        contains("目") || contains("瞳")) {
+        return MaterialKind::Eye;
+    }
+    if (contains("hair") || contains("ahoge") || contains("ponytail") ||
+        contains("twin") || contains("braid") || contains("bang") ||
+        contains("髪")) {
+        return MaterialKind::Hair;
+    }
+    if (contains("skin") || contains("face") || contains("cheek") ||
+        contains("肌") || contains("顔") || contains("頬")) {
+        return MaterialKind::Skin;
+    }
+    if (contains("cloth") || contains("skirt") || contains("dress") ||
+        contains("sleeve") || contains("coat") || contains("cape") ||
+        contains("frill") || contains("apron") || contains("服") ||
+        contains("スカート") || contains("袖")) {
+        return MaterialKind::Cloth;
+    }
+    return MaterialKind::Other;
+}
+
+} // namespace
+
 void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning,
                            float brightnessScale)
 {
@@ -517,6 +564,12 @@ void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning,
         } else {
             original = found->second;
         }
+        const MaterialKind materialKind =
+            ClassifyMaterial(MV1GetMaterialName(modelHandle, index));
+        const float hairHighlight = std::clamp(
+            tuning.lights.hairHighlightStrength, 0.0f, 1.5f);
+        const float clothSoftness =
+            std::clamp(tuning.lights.clothSoftness, 0.0f, 1.0f);
         // 元の色味は残しつつ明るさ倍率を掛け、環境光には影の中の
         // 下限（倍率ぶん暗くした値）を付ける。自己発光の強い素材でも
         // 倍率で落とせるため、モデルだけ浮いて明るくならない。
@@ -539,9 +592,20 @@ void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning,
                                                  0.0f, 1.0f));
             return std::clamp(saturated * diffuseScale, 0.0f, 1.0f);
         };
-        const float diffuseRed = toonDiffuse(original.diffuse.r);
-        const float diffuseGreen = toonDiffuse(original.diffuse.g);
-        const float diffuseBlue = toonDiffuse(original.diffuse.b);
+        float diffuseRed = toonDiffuse(original.diffuse.r);
+        float diffuseGreen = toonDiffuse(original.diffuse.g);
+        float diffuseBlue = toonDiffuse(original.diffuse.b);
+        if (materialKind == MaterialKind::Skin) {
+            // 肌・顔は赤みを少し足して頬の色味へ寄せる。頬の赤みの
+            // 位置や形そのものはテクスチャ側の仕事で、ここでは
+            // 全体の色味だけを暖かくする。
+            const float warmth =
+                std::clamp(tuning.lights.skinWarmth, 0.0f, 1.0f);
+            diffuseRed = std::clamp(diffuseRed * (1.0f + 0.12f * warmth),
+                                    0.0f, 1.0f);
+            diffuseBlue = std::clamp(diffuseBlue * (1.0f - 0.10f * warmth),
+                                     0.0f, 1.0f);
+        }
         const float ambientFloor = floorValue * brightness;
         // 影側は素材色を落とした1色にする。以前は影の下限が素材に
         // よらない灰色で、明るい服では環境光だけで白く飛び、暗い髪は
@@ -553,8 +617,16 @@ void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning,
                 ambient * brightness,
                 ambientFloor *
                     (0.25f + 0.75f * std::clamp(diffuse, 0.0f, 1.0f)));
+            float shadeScale = toonShadeBrightness;
+            if (materialKind == MaterialKind::Hair) {
+                // 髪は影側を少し落として束感を出す。
+                shadeScale *= 1.0f - 0.25f * hairHighlight;
+            } else if (materialKind == MaterialKind::Cloth) {
+                // 布は影側を少し持ち上げ、硬い質感を減らす。
+                shadeScale *= 1.0f + 0.3f * clothSoftness;
+            }
             const float toonAmbient =
-                diffuse * toonShadeBrightness * brightness / 1.35f;
+                diffuse * shadeScale * brightness / 1.35f;
             return std::clamp(legacy * (1.0f - toonBlend) +
                                   toonAmbient * toonBlend,
                               0.0f, 1.0f);
@@ -590,8 +662,19 @@ void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning,
             modelHandle, index,
             GetColorF(ambientRed * capScale, ambientGreen * capScale,
                       ambientBlue * capScale, original.ambient.a));
+        float materialSpecularScale = 1.0f;
+        float materialSpecularPower = specularPower;
+        if (materialKind == MaterialKind::Hair) {
+            // 髪のハイライト帯。小さく鋭く、影との差で束が読める。
+            materialSpecularScale = 1.0f + 1.2f * hairHighlight;
+            materialSpecularPower = specularPower * 1.8f + 40.0f;
+        } else if (materialKind == MaterialKind::Cloth) {
+            // 布は広く弱い反射にして、プラスチック感を減らす。
+            materialSpecularScale = 1.0f - 0.6f * clothSoftness;
+            materialSpecularPower = specularPower * 0.35f + 4.0f;
+        }
         const float reflectionScale =
-            brightness * specularStrength *
+            brightness * specularStrength * materialSpecularScale *
             (0.35f + 0.65f * environmentReflection) * capScale *
             (1.0f - 0.55f * toonFlatten);
         const auto reflectionChannel = [&](float specular,
@@ -612,9 +695,29 @@ void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning,
                       reflectionChannel(original.specular.b,
                                         original.diffuse.b),
                       original.specular.a));
-        MV1SetMaterialSpcPower(modelHandle, index, specularPower);
-        MV1SetMaterialEmiColor(modelHandle, index,
-                               scaled(original.emissive));
+        MV1SetMaterialSpcPower(modelHandle, index, materialSpecularPower);
+        if (materialKind == MaterialKind::Eye) {
+            // 目の発光。素材色をそのまま自己発光へ足し、暗い場面でも
+            // 瞳が読めるようにする。虹彩の描き込み自体はテクスチャ側。
+            const float glow =
+                std::clamp(tuning.lights.eyeGlowStrength, 0.0f, 1.5f) *
+                brightness * capScale;
+            MV1SetMaterialEmiColor(
+                modelHandle, index,
+                GetColorF(std::clamp(original.emissive.r * brightness +
+                                         original.diffuse.r * glow,
+                                     0.0f, 1.0f),
+                          std::clamp(original.emissive.g * brightness +
+                                         original.diffuse.g * glow,
+                                     0.0f, 1.0f),
+                          std::clamp(original.emissive.b * brightness +
+                                         original.diffuse.b * glow,
+                                     0.0f, 1.0f),
+                          original.emissive.a));
+        } else {
+            MV1SetMaterialEmiColor(modelHandle, index,
+                                   scaled(original.emissive));
+        }
     }
 }
 

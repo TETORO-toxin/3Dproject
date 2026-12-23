@@ -652,6 +652,10 @@ def default_config():
             "toonShadeBrightness": 0.55,
             "toonMaxBrightness": 0.92,
             "toonShadowSoftness": 0.08,
+            "hairHighlightStrength": 0.5,
+            "clothSoftness": 0.5,
+            "eyeGlowStrength": 0.35,
+            "skinWarmth": 0.3,
         },
         "spawnPoints": [
             _vec(0, 0.8, 31), _vec(25.5, 2.4, 14),
@@ -2486,6 +2490,13 @@ class TunerApp:
         base = base or (kind, "springBones")
         spring = self.get_value(base) or {}
         chains = spring.get("chains", []) if isinstance(spring, dict) else []
+        self._number_row(body, "揺れの滑らかさ",
+                         base + ("motionSmoothness",), 0, 1, 0.05)
+        self._number_row(body, "先端の遅れ（髪・服の追従）",
+                         base + ("tipFollow",), 0, 1, 0.05)
+        self._note(body, "滑らかさと先端の遅れは全体へ効きます。"
+                         "チェーンごとの一括・グループ調整は"
+                         "従来どおり使えます。")
         if not chains:
             self._note(body, "チェーンがありません。VRoid（.vrm）を"
                              "取り込むと、髪やスカート等の揺れもの設定が"
@@ -3884,6 +3895,17 @@ class TunerApp:
                          ("lights", "toonMaxBrightness"), 0.5, 1.2, 0.02)
         self._number_row(toon, "明暗の境目の柔らかさ",
                          ("lights", "toonShadowSoftness"), 0, 0.5, 0.01)
+        self._number_row(toon, "髪のハイライト帯の強さ",
+                         ("lights", "hairHighlightStrength"), 0, 1.5, 0.05)
+        self._number_row(toon, "布の柔らかさ",
+                         ("lights", "clothSoftness"), 0, 1, 0.05)
+        self._number_row(toon, "目の発光（0でなし）",
+                         ("lights", "eyeGlowStrength"), 0, 1.5, 0.05)
+        self._number_row(toon, "肌の暖かさ（頬の色寄せ）",
+                         ("lights", "skinWarmth"), 0, 1, 0.05)
+        self._note(toon, "目・肌はマテリアル名（eye / skin / face 等）で"
+                         "見分けます。目の描き込みや頬の赤みの形は"
+                         "モデル側テクスチャで決まります。")
         ttk.Button(toon, text="段階シェーディング用シェーダーをコンパイル",
                    command=self.compile_toon_shaders).pack(
                        anchor=tk.W, pady=3)

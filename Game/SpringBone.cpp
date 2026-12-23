@@ -181,6 +181,11 @@ unsigned long long SignatureOf(const SpringBonesTuning& tuning)
         hash *= 1099511628211ull;
     };
     mix(tuning.enabled ? 1ull : 0ull);
+    for (const float value : {tuning.motionSmoothness, tuning.tipFollow}) {
+        unsigned int bits = 0;
+        std::memcpy(&bits, &value, sizeof(bits));
+        mix(bits);
+    }
     mix(tuning.chains.size());
     for (const SpringBoneChainTuning& chain : tuning.chains) {
         for (const std::string& bone : chain.bones) {
@@ -263,8 +268,19 @@ void SpringBoneSystem::Initialize(int modelHandle,
             collider.radius = colliderTuning.radius;
             chain.colliders.push_back(collider);
         }
-        chain.parameters.stiffness = chainTuning.stiffness;
-        chain.parameters.dragPower = chainTuning.dragPower;
+        // 先端の遅れ: 長いチェーンほど全体を少し柔らかくし、
+        // 先端が遅れてついてくる見た目にする。個別チェーンの
+        // 一括・グループ調整値はそのまま土台にする。
+        const float tipSoftening =
+            1.0f - 0.35f * std::clamp(tuning.tipFollow, 0.0f, 1.0f) *
+                       std::min(1.0f, static_cast<float>(
+                                          chain.joints.size()) / 6.0f);
+        chain.parameters.stiffness = chainTuning.stiffness * tipSoftening;
+        chain.parameters.dragPower = std::min(
+            0.95f, chainTuning.dragPower +
+                       0.15f * std::clamp(tuning.tipFollow, 0.0f, 1.0f));
+        chain.parameters.motionSmoothness =
+            std::clamp(tuning.motionSmoothness, 0.0f, 1.0f);
         chain.parameters.gravityPower = chainTuning.gravityPower;
         chain.parameters.gravityDirection = {
             chainTuning.gravityDirection.x, chainTuning.gravityDirection.y,

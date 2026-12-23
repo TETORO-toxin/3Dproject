@@ -58,6 +58,10 @@ struct SpringBonesTuning {
     /// @brief VRMのメートルをモデル単位へ換算する倍率。
     /// @details FBX変換でセンチメートル単位になったモデルでは100。
     float unitScale = 100.0f;
+    /// @brief 揺れの滑らかさ。速度の急な変化を均す割合。
+    float motionSmoothness = 0.35f;
+    /// @brief 先端の遅れ。先端ほど柔らかく遅れてついてくる割合。
+    float tipFollow = 0.4f;
     std::vector<SpringBoneChainTuning> chains;
 };
 
@@ -678,6 +682,10 @@ struct LightsTuning {
     float toonShadeBrightness = 0.55f; ///< 影側の明るさ。素材色に対する割合。
     float toonMaxBrightness = 0.92f; ///< 明るい服が白く飛ばないための上限。
     float toonShadowSoftness = 0.08f; ///< 明暗の境目の柔らかさ。0で硬い境目。
+    float hairHighlightStrength = 0.5f; ///< 髪マテリアルのハイライト帯。
+    float clothSoftness = 0.5f; ///< 布マテリアルの柔らかさ。
+    float eyeGlowStrength = 0.35f; ///< 目マテリアルの発光。0で無効。
+    float skinWarmth = 0.3f; ///< 肌・顔マテリアルの暖かさ（頬の色寄せ）。
 };
 
 /// @brief ウェーブ1つ分の敵編成。
