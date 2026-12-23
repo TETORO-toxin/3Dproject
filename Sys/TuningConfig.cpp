@@ -1895,6 +1895,9 @@ TuningValues ValuesFromJson(const JsonValue& root)
         ReadNumber(shader, "titleEffectStrength", values.shader.titleEffectStrength, 0.0f, 2.0f);
     values.shader.vfxAmount =
         ReadNumber(shader, "vfxAmount", values.shader.vfxAmount, 0.0f, 2.0f);
+    values.shader.vfxTrailStrength = ReadNumber(
+        shader, "vfxTrailStrength", values.shader.vfxTrailStrength, 0.0f,
+        2.0f);
     values.shader.wipeoutStrength = ReadNumber(
         shader, "wipeoutStrength", values.shader.wipeoutStrength, 0.0f, 2.0f);
     values.shader.wipeoutTextColor =

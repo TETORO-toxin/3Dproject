@@ -6436,6 +6436,7 @@
     "styleEffectStrength": 1.0,
     "titleEffectStrength": 1.0,
     "vfxAmount": 1.0,
+    "vfxTrailStrength": 1.0,
     "wipeoutStrength": 1.0,
     "wipeoutTextColor": {
       "red": 255,

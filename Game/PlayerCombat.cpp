@@ -460,8 +460,8 @@ float Player::GetVfxAmount() const
     // 品質を上げたときは少しだけ増やすが、上限は固定長バッファで守る。
     const auto& shader = tuningConfig_->GetValues().shader;
     const float qualityScale = shader.quality <= 0 ? 0.55f
-                               : shader.quality >= 2 ? 1.20f
-                                                     : 1.0f;
+                               : shader.quality >= 2 ? 1.45f
+                                                     : 1.15f;
     return std::clamp(shader.vfxAmount, 0.0f, 2.0f) * qualityScale;
 }
 

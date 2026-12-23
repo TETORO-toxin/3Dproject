@@ -1958,6 +1958,8 @@ void Player::DrawCombatEffects(bool isMonochrome) const
         tracerBuffer.Clear();
         const VECTOR tracerCameraPosition =
             camera_ != nullptr ? camera_->GetPosition() : position_;
+        const float tracerTrailStrength = std::clamp(
+            tuningConfig_->GetValues().shader.vfxTrailStrength, 0.0f, 2.0f);
         for (const Tracer& tracer : tracers_) {
             if (tracer.timer <= 0.0f || tracer.width <= 0.0f) {
                 continue;
@@ -1985,7 +1987,8 @@ void Player::DrawCombatEffects(bool isMonochrome) const
                              ScaleColor(MakeColor(255, 252, 238), fade));
             // 流れる光点。発生直後は始点側、消える頃には終点側へ寄る。
             const float pulseRate = 1.0f - rate;
-            for (int i = 0; i < 3; ++i) {
+            const int pulseCount = tracerTrailStrength <= 0.05f ? 1 : 4;
+            for (int i = 0; i < pulseCount; ++i) {
                 const float centerRate =
                     pulseRate * 0.85f + static_cast<float>(i) * 0.07f;
                 if (centerRate > 1.0f) {
@@ -2035,7 +2038,11 @@ void Player::DrawCombatEffects(bool isMonochrome) const
         const VECTOR vfxCameraPosition =
             camera_ != nullptr ? camera_->GetPosition() : position_;
         const int ringSegments =
-            tuningConfig_->GetValues().shader.quality <= 0 ? 24 : 40;
+            tuningConfig_->GetValues().shader.quality <= 0 ? 24
+            : tuningConfig_->GetValues().shader.quality >= 2 ? 56
+                                                              : 40;
+        const float trailStrength = std::clamp(
+            tuningConfig_->GetValues().shader.vfxTrailStrength, 0.0f, 2.0f);
 
         // 衝撃波リング。線ではなく帯で描き、広がりながら薄くする。
         for (const ShockwaveRing& ring : shockwaves_) {
@@ -2090,7 +2097,8 @@ void Player::DrawCombatEffects(bool isMonochrome) const
             if (particle.kind == ParticleKind::Streak) {
                 const float speed = VSize(particle.velocity);
                 const float tailLength =
-                    std::clamp(speed * 0.045f, 0.08f, 0.55f) * rate;
+                    std::clamp(speed * 0.045f, 0.08f, 0.55f) * rate *
+                    (0.55f + 0.65f * trailStrength);
                 const VECTOR tail = speed > 0.001f
                                         ? VSub(particle.position,
                                                VScale(particle.velocity,
@@ -2098,8 +2106,10 @@ void Player::DrawCombatEffects(bool isMonochrome) const
                                         : particle.position;
                 AddRibbonSegment(
                     vfxBuffer, tail, particle.position, particle.size * 0.25f,
-                    particle.size, vfxCameraPosition,
-                    ScaleColor(particleColor, 0.05f * rate),
+                    particle.size * (0.8f + 0.35f * trailStrength),
+                    vfxCameraPosition,
+                    ScaleColor(particleColor,
+                               0.05f * rate * (0.6f + 0.6f * trailStrength)),
                     ScaleColor(MixColor(particleColor,
                                         MakeColor(255, 252, 240), 0.45f),
                                0.90f * rate));
