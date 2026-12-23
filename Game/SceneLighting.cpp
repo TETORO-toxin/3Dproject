@@ -592,9 +592,20 @@ void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning,
                                                  0.0f, 1.0f));
             return std::clamp(saturated * diffuseScale, 0.0f, 1.0f);
         };
-        const float diffuseRed = toonDiffuse(original.diffuse.r);
-        const float diffuseGreen = toonDiffuse(original.diffuse.g);
-        const float diffuseBlue = toonDiffuse(original.diffuse.b);
+        float diffuseRed = toonDiffuse(original.diffuse.r);
+        float diffuseGreen = toonDiffuse(original.diffuse.g);
+        float diffuseBlue = toonDiffuse(original.diffuse.b);
+        if (materialKind == MaterialKind::Skin) {
+            // 肌・顔は赤みを少し足して頬の色味へ寄せる。頬の赤みの
+            // 位置や形そのものはテクスチャ側の仕事で、ここでは
+            // 全体の色味だけを暖かくする。
+            const float warmth =
+                std::clamp(tuning.lights.skinWarmth, 0.0f, 1.0f);
+            diffuseRed = std::clamp(diffuseRed * (1.0f + 0.12f * warmth),
+                                    0.0f, 1.0f);
+            diffuseBlue = std::clamp(diffuseBlue * (1.0f - 0.10f * warmth),
+                                     0.0f, 1.0f);
+        }
         const float ambientFloor = floorValue * brightness;
         // 影側は素材色を落とした1色にする。以前は影の下限が素材に
         // よらない灰色で、明るい服では環境光だけで白く飛び、暗い髪は
@@ -685,8 +696,28 @@ void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning,
                                         original.diffuse.b),
                       original.specular.a));
         MV1SetMaterialSpcPower(modelHandle, index, materialSpecularPower);
-        MV1SetMaterialEmiColor(modelHandle, index,
-                               scaled(original.emissive));
+        if (materialKind == MaterialKind::Eye) {
+            // 目の発光。素材色をそのまま自己発光へ足し、暗い場面でも
+            // 瞳が読めるようにする。虹彩の描き込み自体はテクスチャ側。
+            const float glow =
+                std::clamp(tuning.lights.eyeGlowStrength, 0.0f, 1.5f) *
+                brightness * capScale;
+            MV1SetMaterialEmiColor(
+                modelHandle, index,
+                GetColorF(std::clamp(original.emissive.r * brightness +
+                                         original.diffuse.r * glow,
+                                     0.0f, 1.0f),
+                          std::clamp(original.emissive.g * brightness +
+                                         original.diffuse.g * glow,
+                                     0.0f, 1.0f),
+                          std::clamp(original.emissive.b * brightness +
+                                         original.diffuse.b * glow,
+                                     0.0f, 1.0f),
+                          original.emissive.a));
+        } else {
+            MV1SetMaterialEmiColor(modelHandle, index,
+                                   scaled(original.emissive));
+        }
     }
 }
 

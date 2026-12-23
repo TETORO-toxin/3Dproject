@@ -1531,6 +1531,11 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.lights.hairHighlightStrength = ReadNumber(
         lights, "hairHighlightStrength",
         values.lights.hairHighlightStrength, 0.0f, 1.5f);
+    values.lights.eyeGlowStrength = ReadNumber(
+        lights, "eyeGlowStrength", values.lights.eyeGlowStrength,
+        0.0f, 1.5f);
+    values.lights.skinWarmth = ReadNumber(
+        lights, "skinWarmth", values.lights.skinWarmth, 0.0f, 1.0f);
     values.lights.clothSoftness = ReadNumber(
         lights, "clothSoftness", values.lights.clothSoftness, 0.0f, 1.0f);
     values.lights.toonShadowSoftness = ReadNumber(

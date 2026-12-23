@@ -5044,7 +5044,9 @@
     "toonMaxBrightness": 0.92,
     "toonShadowSoftness": 0.08,
     "hairHighlightStrength": 0.5,
-    "clothSoftness": 0.5
+    "clothSoftness": 0.5,
+    "eyeGlowStrength": 0.35,
+    "skinWarmth": 0.3
   },
   "spawnPoints": [
     {
