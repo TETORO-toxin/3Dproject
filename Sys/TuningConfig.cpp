@@ -1449,6 +1449,9 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.lights.contactShadowStrength = ReadNumber(
         lights, "contactShadowStrength",
         values.lights.contactShadowStrength, 0.0f, 1.0f);
+    values.lights.bakedOcclusionStrength = ReadNumber(
+        lights, "bakedOcclusionStrength",
+        values.lights.bakedOcclusionStrength, 0.0f, 2.0f);
     values.lights.dynamicLightingEnabled = ReadBool(
         lights, "dynamicLightingEnabled", values.lights.dynamicLightingEnabled);
     values.lights.shadowEnabled =

@@ -622,6 +622,7 @@ def default_config():
             "neonColor": _color(255, 235, 220),
             "emergencyLightIntensity": 1.0,
             "contactShadowStrength": 0.72,
+            "bakedOcclusionStrength": 1.3,
             "dynamicLightingEnabled": True,
             "shadowEnabled": True,
             "shadowResolution": 2048,
@@ -3794,6 +3795,8 @@ class TunerApp:
                          ("lights", "emergencyLightIntensity"), 0, 3, 0.05)
         self._number_row(neon, "接地影と壁際の暗がり",
                          ("lights", "contactShadowStrength"), 0, 1, 0.01)
+        self._number_row(neon, "焼き込み遮蔽（壁際・隅・足元）",
+                         ("lights", "bakedOcclusionStrength"), 0, 2, 0.05)
         shadow = self._section(parent, "影と点光源")
         self._checkbox_row(shadow, "方向光・点光源・影を使う",
                            ("lights", "dynamicLightingEnabled"))
