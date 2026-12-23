@@ -100,4 +100,9 @@ bool IsDynamicLightingActive();
 /// @brief シャドウマップが作成でき、影が実際に使える状態か。
 bool IsShadowActive();
 
+/// @brief シャドウマップへの描画中か。
+/// @details 影パスではモデル本体だけを描き、輪郭光・盾・予兆・
+///          軌跡などの発光や半透明を描かないために使う。
+bool IsInShadowPass();
+
 } // namespace SceneLighting

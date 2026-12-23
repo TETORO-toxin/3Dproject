@@ -764,6 +764,8 @@ def default_config():
             "depthOfFieldStrength": 0.35,
             "motionBlurEnabled": True,
             "motionBlurStrength": 0.5,
+            "sharpenStrength": 0.35,
+            "splitToneStrength": 0.35,
         },
     }
 
@@ -5177,19 +5179,25 @@ class TunerApp:
                        "vignette": 0.3, "saturation": 1.05,
                        "contrast": 1.03, "temperature": 0.03,
                        "grainStrength": 0.015, "distortionStrength": 0.2,
-                       "eventStrength": 0.7, "quality": 1},
+                       "eventStrength": 0.7, "quality": 1,
+                       "sharpenStrength": 0.2,
+                       "splitToneStrength": 0.2},
             "standard": {"strength": 1.0, "bloomStrength": 0.65,
                          "threshold": 0.58, "chromaticStrength": 0.35,
                          "vignette": 0.34, "saturation": 1.05,
                          "contrast": 1.04, "temperature": 0.14,
                          "grainStrength": 0.05, "distortionStrength": 0.35,
-                         "eventStrength": 1.0, "quality": 1},
+                         "eventStrength": 1.0, "quality": 1,
+                         "sharpenStrength": 0.35,
+                         "splitToneStrength": 0.35},
             "vivid": {"strength": 1.25, "bloomStrength": 0.95,
                       "threshold": 0.5, "chromaticStrength": 0.8,
                       "vignette": 0.65, "saturation": 1.28,
                       "contrast": 1.14, "temperature": 0.1,
                       "grainStrength": 0.06, "distortionStrength": 0.7,
-                      "eventStrength": 1.4, "quality": 2},
+                      "eventStrength": 1.4, "quality": 2,
+                      "sharpenStrength": 0.5,
+                      "splitToneStrength": 0.55},
         }
         values = presets.get(name)
         if not values:
@@ -5267,6 +5275,10 @@ class TunerApp:
                          ("shader", "grainStrength"), 0, 0.5, 0.005)
         self._number_row(effects, "歪みの強さ",
                          ("shader", "distortionStrength"), 0, 2, 0.05)
+        self._number_row(effects, "輪郭の締まり（シャープ）",
+                         ("shader", "sharpenStrength"), 0, 2, 0.05)
+        self._number_row(effects, "暗部寒色・明部暖色（分割色調）",
+                         ("shader", "splitToneStrength"), 0, 2, 0.05)
         self._color_row(effects, "色補正の色", ("shader", "tintColor"))
 
         events = self._section(parent, "演出連動")
