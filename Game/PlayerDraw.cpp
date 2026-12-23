@@ -852,7 +852,7 @@ void Player::Draw(bool isMonochrome) const
         // 濃く見えている間だけに限ると、隠れたときほど出なかった。
         const auto& uiTuning = tuningConfig_->GetValues().ui;
         if (!isMonochrome && !SceneLighting::IsInShadowPass() &&
-            drawAlpha >= 40 &&
+            !SceneLighting::IsInReflectionPass() && drawAlpha >= 40 &&
             uiTuning.showOccludedOutline &&
             uiTuning.occludedOutlineStrength > 0.01f) {
             const VECTOR cameraPosition =
@@ -903,7 +903,8 @@ void Player::Draw(bool isMonochrome) const
         DrawPlaceholder(position_);
     }
 #ifdef _DEBUG
-    if (!SceneLighting::IsInShadowPass()) {
+    if (!SceneLighting::IsInShadowPass() &&
+        !SceneLighting::IsInReflectionPass()) {
         // 当たり判定カプセルを線で表示する。Releaseでは表示しない。
         // 影パスでは深度テクスチャへ線を書かない。
         const float radius = GetCapsuleRadius();
@@ -1891,6 +1892,11 @@ void Player::DrawCombatEffects(bool isMonochrome) const
             isMonochrome ? gunModelHandle_ : -1);
         (void)monochrome; // 破棄時に元の色へ戻すための保持。
         MV1DrawModel(gunModelHandle_);
+        // 金属の環境反射。WIPEOUT中はモノクロの階調を保つため重ねない。
+        if (!isMonochrome) {
+            SceneLighting::DrawReflectionOverlayModel(gunModelHandle_,
+                                                      255);
+        }
     } else {
 
     static PolygonBuffer gunBuffer;
@@ -1969,6 +1975,12 @@ void Player::DrawCombatEffects(bool isMonochrome) const
     SetUseBackCulling(FALSE);
     gunBuffer.Draw();
     SetUseBackCulling(TRUE);
+    // 金属の環境反射。WIPEOUT中はモノクロの階調を保つため重ねない。
+    if (!isMonochrome) {
+        SceneLighting::DrawReflectionOverlayGeometry(
+            gunBuffer.vertices.data(), gunBuffer.vertexCount / 3, true,
+            1.0f, 0.6f);
+    }
     }
 
     if (muzzleFlashTimer_ > 0.0f) {

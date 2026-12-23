@@ -1503,6 +1503,20 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.lights.softShadowBiasTexels = ReadNumber(
         lights, "softShadowBiasTexels",
         values.lights.softShadowBiasTexels, 0.0f, 4.0f);
+    values.lights.reflectionEnabled = ReadBool(
+        lights, "reflectionEnabled", values.lights.reflectionEnabled);
+    values.lights.reflectionStrength = ReadNumber(
+        lights, "reflectionStrength", values.lights.reflectionStrength,
+        0.0f, 1.5f);
+    values.lights.reflectionMetalStrength = ReadNumber(
+        lights, "reflectionMetalStrength",
+        values.lights.reflectionMetalStrength, 0.0f, 1.5f);
+    values.lights.reflectionRoughness = ReadNumber(
+        lights, "reflectionRoughness", values.lights.reflectionRoughness,
+        0.0f, 1.0f);
+    values.lights.reflectionResolutionScale = ReadNumber(
+        lights, "reflectionResolutionScale",
+        values.lights.reflectionResolutionScale, 0.25f, 1.0f);
     values.lights.modelRimLightStrength = ReadNumber(
         lights, "modelRimLightStrength",
         values.lights.modelRimLightStrength, 0.0f, 1.5f);

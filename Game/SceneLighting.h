@@ -70,6 +70,55 @@ void DrawSoftShadowOverlayGeometry(const VERTEX3D* vertices,
 ///          ソフトシャドウ無効時は何もしない。
 void DrawSoftShadowOverlayModel(int modelHandle, int alpha);
 
+/// @brief 床の平面反射用に、鏡像カメラでの描画を開始する。
+/// @details 床面（y=0）でカメラを鏡像化し、ステージ・プレイヤー・
+///          敵を反射テクスチャへ描く。呼び出し側はこの間に反射へ
+///          映す物だけを描き、EndReflectionPass を呼ぶこと。描画先と
+///          カメラが切り替わるため、終了後は描画先を戻し、カメラを
+///          設定し直すこと。無効・シェーダー未コンパイル・描画先を
+///          作れない場合は false で、従来表示のままになる。
+/// @param cameraPosition 本描画のカメラ位置。
+/// @param cameraTarget 本描画の注視点。
+/// @param fieldOfViewRadians 本描画の画角（ラジアン）。
+bool BeginReflectionPass(const TuningValues& tuning,
+                         const VECTOR& cameraPosition,
+                         const VECTOR& cameraTarget,
+                         float fieldOfViewRadians);
+
+/// @brief 鏡像カメラでの描画を終了し、反射テクスチャを使える状態にする。
+void EndReflectionPass();
+
+/// @brief 鏡像カメラでの描画中か。
+/// @details 反射へ映さない物（遮蔽シルエット・攻撃軌跡・足元リング・
+///          デバッグ表示など）を止める判定に使う。
+bool IsInReflectionPass();
+
+/// @brief 今フレームの反射テクスチャが使えるか。
+bool IsReflectionReady();
+
+/// @brief 反射テクスチャを無効にする。
+/// @details 反射パスを描かない画面（プレビュー等）で、前の画面の
+///          反射が残らないようにするために呼ぶ。
+void InvalidateReflection();
+
+/// @brief ステージ等の頂点列へ反射を重ねる。
+/// @param isMetal false は床の平面反射（投影サンプリング）、
+///        true は金属の環境反射（法線と視線の反射方向でサンプリング）。
+/// @param strengthScale 材質ごとの強さ倍率。
+/// @param roughnessScale 材質ごとの粗さ倍率。
+/// @details 本体を描いた直後、同じ頂点列で呼ぶ。反射が使えない
+///          ときは何もしない。ブレンドと深度書き込みは戻す。
+void DrawReflectionOverlayGeometry(const VERTEX3D* vertices,
+                                   int triangleCount, bool isMetal,
+                                   float strengthScale,
+                                   float roughnessScale);
+
+/// @brief 金属モデル（銃等）へ環境反射を重ねる。
+/// @param alpha 本体の不透明度（0〜255）。
+/// @details 本体を描いた直後に呼ぶ。頂点形式が混在するモデルと
+///          反射が使えないときは何もしない。
+void DrawReflectionOverlayModel(int modelHandle, int alpha);
+
 /// @brief モデルのマテリアル環境光へ下限を付け、影の中でも質感を残す。
 /// @details VRM等から変換したモデルはマテリアルの環境光が黒いことが
 ///          多く、そのままだと影で拡散光が消えた部分が真っ黒になって

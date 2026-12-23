@@ -670,6 +670,14 @@ struct LightsTuning {
     int softShadowSampleCount = 9; ///< PCFサンプル数。4／9／16／25へ丸める。
     float softShadowDarkness = 0.5f; ///< ソフトシャドウの濃さ。0で影なし、0.9で最も濃い。
     float softShadowBiasTexels = 1.0f; ///< 縞と浮きの補正（テクセル）。大きいほど浮く。
+    /// 床の平面反射と金属の環境反射を使うか。鏡像カメラで描いた
+    /// 反射テクスチャを実際にサンプリングする。コンパイル済み
+    /// シェーダーが無い環境では従来表示へ戻る。
+    bool reflectionEnabled = true;
+    float reflectionStrength = 0.85f; ///< 床の平面反射の強さ。濡れ具合（arena.wetness）と掛け合う。
+    float reflectionMetalStrength = 0.35f; ///< 金属面・銃の環境反射の強さ。
+    float reflectionRoughness = 0.35f; ///< 反射の粗さ。大きいほどぼける。
+    float reflectionResolutionScale = 0.5f; ///< 反射テクスチャの解像度倍率。品質で上限が付く。
     float modelRimLightStrength = 0.35f; ///< モデル輪郭光の強さ。0で無効。
     bool textureFilterEnabled = true; ///< バイリニア補間で質感を滑らかにする。
     float materialSpecularStrength = 0.45f; ///< 金属感の鏡面反射の強さ（PBR寄り近似）。
