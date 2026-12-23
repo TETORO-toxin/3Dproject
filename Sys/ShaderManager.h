@@ -83,6 +83,7 @@ private:
     void DrawGrain(int width, int height, float strength);
     void DrawDepthOfField(int width, int height, float strength);
     void DrawMotionAfterimage(int width, int height, float strength);
+    void DrawSharpenFallback(int width, int height, float strength);
 
     const TuningConfig* tuningConfig_ = nullptr; ///< 借用。所有者はSceneManager。
     int pixelShaderHandle_ = -1;
@@ -117,4 +118,5 @@ private:
     int previousScreenHandle_ = -1; ///< 残像用の前フレーム像。
     float smoothedFrameRate_ = 0.0f;
     int autoQualityLevel_ = 2; ///< 自動軽量化で落とす段数。2が上限。
+    float autoQualityCooldown_ = 0.0f; ///< 段数変更後の再判定待ち秒。往復を防ぐ。
 };

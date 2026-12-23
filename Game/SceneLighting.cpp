@@ -43,6 +43,21 @@ int g_shadowMapResolution = 0;
 bool g_shadowMapFailed = false;
 bool g_isShadowActive = false;
 bool g_isDynamicLightingActive = false;
+bool g_isInShadowPass = false;
+
+/// @brief 点光源1枠分の現在の割り当てと切り替えの進み具合。
+/// @details 近い2つへの割り当てが入れ替わる瞬間に位置と色が跳ぶと
+///          明るさが点滅して見えるため、短時間で移し替える。
+struct PointLightState {
+    int candidateIndex = -1;
+    VECTOR fromPosition = VGet(0.0f, 5.0f, 0.0f);
+    float fromRed = 0.0f;
+    float fromGreen = 0.0f;
+    float fromBlue = 0.0f;
+    float blend = 1.0f; ///< 切り替えの進み具合。1で完了。
+};
+std::array<PointLightState, kPointLightCount> g_pointLightStates{};
+float g_lastApplyElapsedSeconds = -1.0f;
 std::array<int, kPointLightCount> g_pointLightHandles{{-1, -1}};
 
 /// @brief マテリアルの元の色。影の下限と明るさ倍率を付け直すときに使う。
@@ -55,6 +70,16 @@ struct OriginalMaterialColors {
 };
 std::unordered_map<std::int64_t, OriginalMaterialColors>
     g_originalMaterialColors;
+
+/// @brief モデルハンドルが別のモデルへ使い回されたかを見分ける目印。
+/// @details ハンドル番号だけで元の色を覚えると、モデルを差し替えて
+///          同じ番号が再利用されたときに前のモデルの色が残る。
+struct ModelFingerprint {
+    int materialCount = -1;
+    int textureCount = -1;
+    const char* firstTextureName = nullptr;
+};
+std::unordered_map<int, ModelFingerprint> g_modelFingerprints;
 
 /// @brief 設定のヨー・ピッチから光源へ向かう単位ベクトルを求める。
 /// @details Arena の頂点色シェーディングと同じ向きの定義にそろえる。
@@ -225,13 +250,72 @@ void Apply(const TuningValues& tuning, const VECTOR& focusPosition,
                VDot(rightDifference, rightDifference);
     });
     const float pulse = 0.82f + 0.18f * std::sin(elapsedSeconds * 2.4f);
+    // 経過秒の差から切り替えを進める。画面が切り替わって秒が
+    // 巻き戻った場合は、その場で新しい割り当てへ合わせる。
+    float applyDelta = elapsedSeconds - g_lastApplyElapsedSeconds;
+    g_lastApplyElapsedSeconds = elapsedSeconds;
+    const bool shouldSnap = applyDelta < 0.0f || applyDelta > 0.25f;
+    if (shouldSnap) {
+        applyDelta = 0.0f;
+    }
     for (int slot = 0; slot < kPointLightCount; ++slot) {
+        const int candidateIndex = order[static_cast<size_t>(slot)];
         const PointLightCandidate& candidate =
-            kPointLights[static_cast<size_t>(order[static_cast<size_t>(slot)])];
+            kPointLights[static_cast<size_t>(candidateIndex)];
         const int handle = g_pointLightHandles[static_cast<size_t>(slot)];
+        PointLightState& state =
+            g_pointLightStates[static_cast<size_t>(slot)];
+        if (state.candidateIndex != candidateIndex) {
+            // 現在の見え方を起点にして、新しい光源へ移し替える。
+            const float rate = state.blend * state.blend *
+                               (3.0f - 2.0f * state.blend);
+            const PointLightCandidate* previous =
+                state.candidateIndex >= 0
+                    ? &kPointLights[static_cast<size_t>(
+                          state.candidateIndex)]
+                    : nullptr;
+            state.fromPosition =
+                previous != nullptr
+                    ? VAdd(VScale(state.fromPosition, 1.0f - rate),
+                           VScale(previous->position, rate))
+                    : candidate.position;
+            state.fromRed =
+                previous != nullptr
+                    ? state.fromRed * (1.0f - rate) + previous->red * rate
+                    : candidate.red;
+            state.fromGreen =
+                previous != nullptr
+                    ? state.fromGreen * (1.0f - rate) +
+                          previous->green * rate
+                    : candidate.green;
+            state.fromBlue =
+                previous != nullptr
+                    ? state.fromBlue * (1.0f - rate) +
+                          previous->blue * rate
+                    : candidate.blue;
+            state.candidateIndex = candidateIndex;
+            state.blend = shouldSnap || previous == nullptr ? 1.0f : 0.0f;
+        }
+        state.blend = std::clamp(state.blend + applyDelta / 0.35f,
+                                 0.0f, 1.0f);
+        const float blendRate = state.blend * state.blend *
+                                (3.0f - 2.0f * state.blend);
+        const VECTOR lightPosition =
+            VAdd(VScale(state.fromPosition, 1.0f - blendRate),
+                 VScale(candidate.position, blendRate));
+        const float lightRed =
+            state.fromRed * (1.0f - blendRate) + candidate.red * blendRate;
+        const float lightGreen = state.fromGreen * (1.0f - blendRate) +
+                                 candidate.green * blendRate;
+        const float lightBlue =
+            state.fromBlue * (1.0f - blendRate) + candidate.blue * blendRate;
+        // 移し替えの途中は少し落とし、光が移動して見えないようにする。
+        const float transitionDip =
+            0.72f + 0.28f * std::abs(state.blend * 2.0f - 1.0f);
         const float intensity = lights.pointLightIntensity * brightness *
-                                (candidate.isPulsing ? pulse : 1.0f);
-        SetLightPositionHandle(handle, candidate.position);
+                                (candidate.isPulsing ? pulse : 1.0f) *
+                                transitionDip;
+        SetLightPositionHandle(handle, lightPosition);
         // 距離の二乗に近い減衰にして、光源の近くは明るく、
         // 離れるにつれて自然に弱まるようにする。
         const float range = std::max(lights.pointLightRange, 1.0f);
@@ -239,24 +323,24 @@ void Apply(const TuningValues& tuning, const VECTOR& focusPosition,
                                  2.2f / range,
                                  2.6f / (range * range));
         SetLightDifColorHandle(
-            handle, GetColorF(std::clamp(candidate.red * intensity, 0.0f, 1.0f),
-                              std::clamp(candidate.green * intensity, 0.0f, 1.0f),
-                              std::clamp(candidate.blue * intensity, 0.0f, 1.0f),
+            handle, GetColorF(std::clamp(lightRed * intensity, 0.0f, 1.0f),
+                              std::clamp(lightGreen * intensity, 0.0f, 1.0f),
+                              std::clamp(lightBlue * intensity, 0.0f, 1.0f),
                               1.0f));
         SetLightSpcColorHandle(
             handle,
-            GetColorF(std::clamp(candidate.red * intensity * 0.4f *
+            GetColorF(std::clamp(lightRed * intensity * 0.4f *
                                      specularScale, 0.0f, 1.0f),
-                      std::clamp(candidate.green * intensity * 0.4f *
+                      std::clamp(lightGreen * intensity * 0.4f *
                                      specularScale, 0.0f, 1.0f),
-                      std::clamp(candidate.blue * intensity * 0.4f *
+                      std::clamp(lightBlue * intensity * 0.4f *
                                      specularScale, 0.0f, 1.0f),
                       1.0f));
         SetLightAmbColorHandle(
             handle,
-            GetColorF(std::clamp(candidate.red * intensity * 0.18f, 0.0f, 1.0f),
-                      std::clamp(candidate.green * intensity * 0.18f, 0.0f, 1.0f),
-                      std::clamp(candidate.blue * intensity * 0.18f, 0.0f, 1.0f),
+            GetColorF(std::clamp(lightRed * intensity * 0.18f, 0.0f, 1.0f),
+                      std::clamp(lightGreen * intensity * 0.18f, 0.0f, 1.0f),
+                      std::clamp(lightBlue * intensity * 0.18f, 0.0f, 1.0f),
                       1.0f));
         SetLightEnableHandle(handle, TRUE);
     }
@@ -267,6 +351,7 @@ bool BeginShadowPass(const TuningValues& tuning,
 {
     const LightsTuning& lights = tuning.lights;
     g_isShadowActive = false;
+    g_isInShadowPass = false;
     if (!lights.dynamicLightingEnabled || !lights.shadowEnabled) {
         return false;
     }
@@ -318,6 +403,7 @@ bool BeginShadowPass(const TuningValues& tuning,
         return false;
     }
     g_isShadowActive = true;
+    g_isInShadowPass = true;
     return true;
 }
 
@@ -326,6 +412,12 @@ void EndShadowPass()
     if (g_isShadowActive) {
         ShadowMap_DrawEnd();
     }
+    g_isInShadowPass = false;
+}
+
+bool IsInShadowPass()
+{
+    return g_isInShadowPass;
 }
 
 void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning,
@@ -355,6 +447,35 @@ void ApplyModelShadowFloor(int modelHandle, const TuningValues& tuning,
                          color.a);
     };
     const int materialCount = MV1GetMaterialNum(modelHandle);
+    {
+        // 同じハンドル番号が別のモデルへ使い回されていたら、
+        // 前のモデルの元の色を捨てて読み直す。
+        ModelFingerprint fingerprint;
+        fingerprint.materialCount = materialCount;
+        fingerprint.textureCount = MV1GetTextureNum(modelHandle);
+        fingerprint.firstTextureName =
+            fingerprint.textureCount > 0
+                ? MV1GetTextureName(modelHandle, 0)
+                : nullptr;
+        const auto foundFingerprint =
+            g_modelFingerprints.find(modelHandle);
+        if (foundFingerprint != g_modelFingerprints.end() &&
+            (foundFingerprint->second.materialCount !=
+                 fingerprint.materialCount ||
+             foundFingerprint->second.textureCount !=
+                 fingerprint.textureCount ||
+             foundFingerprint->second.firstTextureName !=
+                 fingerprint.firstTextureName)) {
+            for (int index = 0;
+                 index < foundFingerprint->second.materialCount; ++index) {
+                const std::int64_t key =
+                    (static_cast<std::int64_t>(modelHandle) << 32) |
+                    static_cast<std::uint32_t>(index);
+                g_originalMaterialColors.erase(key);
+            }
+        }
+        g_modelFingerprints[modelHandle] = fingerprint;
+    }
     for (int index = 0; index < materialCount; ++index) {
         const std::int64_t key =
             (static_cast<std::int64_t>(modelHandle) << 32) |
@@ -576,6 +697,8 @@ bool IsShadowActive()
 
 void OnScreenModeChanged()
 {
+    g_isInShadowPass = false;
+    g_lastApplyElapsedSeconds = -1.0f;
     if (g_shadowMapHandle != -1) {
         DeleteShadowMap(g_shadowMapHandle);
         g_shadowMapHandle = -1;

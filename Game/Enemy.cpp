@@ -1116,6 +1116,9 @@ void Enemy::Update(float deltaTime,
 void Enemy::Draw(bool isMonochrome) const
 {
     const EnemyStats stats = CurrentStats();
+    // 影パスではモデル本体だけを描く。輪郭光・盾・予兆・軌跡・
+    // 足元の輪まで描くと、影に余分な形が入るうえ描画も二重になる。
+    const bool isShadowCaster = SceneLighting::IsInShadowPass();
     // 足元の色リングで役割を判別できるようにする。
     const unsigned int typeColor =
         isMonochrome ? GetColor(190, 190, 190)
@@ -1130,7 +1133,7 @@ void Enemy::Draw(bool isMonochrome) const
                                  : GetColor(255, 58, 38))));
     constexpr int kRingSegments = 28;
     const float ringRadius = stats.capsuleRadius + 0.4f;
-    for (int i = 0; i < kRingSegments; ++i) {
+    for (int i = 0; !isShadowCaster && i < kRingSegments; ++i) {
         const float angle0 = DX_PI_F * 2.0f * i / kRingSegments;
         const float angle1 = DX_PI_F * 2.0f * (i + 1) / kRingSegments;
         DrawLine3D(VAdd(position_, VGet(std::cos(angle0) * ringRadius, 0.06f,
@@ -1145,7 +1148,7 @@ void Enemy::Draw(bool isMonochrome) const
         // 動作の進行に合わせて内側から満ちて濃くなる形にする。
         // 判定そのもの（発生タイミング・範囲）はここでは変えない。
         const float telegraphStrength = GetTelegraphStrength();
-        if (!isDead_ && attackWindupTimer_ > 0.0f &&
+        if (!isShadowCaster && !isDead_ && attackWindupTimer_ > 0.0f &&
             telegraphStrength > 0.01f) {
             const float progress =
                 std::clamp(GetAttackWindupProgress(), 0.0f, 1.0f);
@@ -1552,7 +1555,8 @@ void Enemy::Draw(bool isMonochrome) const
         // VFX量が0のときは出さない（役割リングと頭上表示は残る）。
         const float vfxAmount = std::clamp(
             tuningConfig_->GetValues().shader.vfxAmount, 0.0f, 2.0f);
-        if (vfxAmount > 0.01f && (isWeak_ || downTimer_ > 0.0f)) {
+        if (!isShadowCaster && vfxAmount > 0.01f &&
+            (isWeak_ || downTimer_ > 0.0f)) {
             const bool isDown = downTimer_ > 0.0f;
             const unsigned int stateColor =
                 isMonochrome ? GetColor(235, 235, 235)
@@ -1765,7 +1769,7 @@ void Enemy::Draw(bool isMonochrome) const
     // WIPEOUT中は拡大した像の加算描画を省く。モノクロの階調で
     // 十分読めるため、モデル描画を1回分減らして軽くする。
     const float rimStrength =
-        isMonochrome
+        isMonochrome || SceneLighting::IsInShadowPass()
             ? 0.0f
             : std::clamp(
                   tuningConfig_->GetValues().lights.modelRimLightStrength,
@@ -1778,7 +1782,8 @@ void Enemy::Draw(bool isMonochrome) const
     // 出なかった。WIPEOUT中と死亡時は出さない。
     const auto& uiTuning = tuningConfig_->GetValues().ui;
     const float occludedRate =
-        (!isMonochrome && !isDead_ && uiTuning.showOccludedOutline &&
+        (!isMonochrome && !SceneLighting::IsInShadowPass() && !isDead_ &&
+         uiTuning.showOccludedOutline &&
          uiTuning.occludedOutlineStrength > 0.01f)
             ? Arena::OccludedRateFromCamera(GetCameraPosition(),
                                             position_,
@@ -1859,8 +1864,10 @@ void Enemy::Draw(bool isMonochrome) const
     };
     if (directAnimationModelHandle_ != -1) {
         drawWithRim(directAnimationModelHandle_, 0.0f);
-        drawShield();
-        DrawAttackTrail(directAnimationModelHandle_, isMonochrome);
+        if (!SceneLighting::IsInShadowPass()) {
+            drawShield();
+            DrawAttackTrail(directAnimationModelHandle_, isMonochrome);
+        }
         return;
     }
     if (modelHandle_ != -1) {
@@ -1878,8 +1885,10 @@ void Enemy::Draw(bool isMonochrome) const
         }
         // 薄い板ポリゴンの両面表示のため裏面カリングを切る。
         drawWithRim(modelHandle_, pitch);
-        drawShield();
-        DrawAttackTrail(modelHandle_, isMonochrome);
+        if (!SceneLighting::IsInShadowPass()) {
+            drawShield();
+            DrawAttackTrail(modelHandle_, isMonochrome);
+        }
         return;
     }
 
@@ -1905,8 +1914,10 @@ void Enemy::Draw(bool isMonochrome) const
     for (const auto& edge : kEdges) {
         DrawLine3D(corners[edge[0]], corners[edge[1]], color);
     }
-    drawShield();
-    DrawAttackTrail(-1, isMonochrome);
+    if (!SceneLighting::IsInShadowPass()) {
+        drawShield();
+        DrawAttackTrail(-1, isMonochrome);
+    }
 }
 
 void Enemy::DrawAttackTrail(int modelHandle, bool isMonochrome) const

@@ -717,6 +717,8 @@ struct ShaderTuning {
     float depthOfFieldStrength = 0.35f; ///< 背景ぼかしの強さ。0で無効。
     bool motionBlurEnabled = true; ///< 回避・高速移動時の残像。
     float motionBlurStrength = 0.5f; ///< 残像の強さ。0で無効。
+    float sharpenStrength = 0.35f; ///< 輪郭の締まり（アンシャープ）。0で無効。
+    float splitToneStrength = 0.35f; ///< 暗部を寒色・明部を暖色へ寄せる量。0で無効。
 };
 
 /// @brief UI要素1つ分の表示設定。位置は基準解像度でのピクセルオフセット。

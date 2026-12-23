@@ -1908,6 +1908,12 @@ TuningValues ValuesFromJson(const JsonValue& root)
     values.shader.justInvertStrength = ReadNumber(
         shader, "justInvertStrength", values.shader.justInvertStrength,
         0.0f, 2.0f);
+    values.shader.sharpenStrength = ReadNumber(
+        shader, "sharpenStrength", values.shader.sharpenStrength,
+        0.0f, 2.0f);
+    values.shader.splitToneStrength = ReadNumber(
+        shader, "splitToneStrength", values.shader.splitToneStrength,
+        0.0f, 2.0f);
 
     const JsonValue* animator = FindChild(&root, "animator");
     values.animator.player = ReadCharacterAnimator(

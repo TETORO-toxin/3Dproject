@@ -724,8 +724,13 @@ void AddForwardPrism(PolygonBuffer& buffer, const VECTOR& startCenter,
 void Player::Draw(bool isMonochrome) const
 {
     const PlayerTuning& tuning = tuningConfig_->GetValues().player;
-    const int drawAlpha = CalculateDrawAlpha(
-        position_, camera_, GetCapsuleRadius(), GetCapsuleHeight());
+    // 影パスではカメラ接近で薄くする透明度を掛けない。
+    // 薄くなった分だけ影まで薄くなったり消えたりするため。
+    const int drawAlpha =
+        SceneLighting::IsInShadowPass()
+            ? 255
+            : CalculateDrawAlpha(position_, camera_,
+                                 GetCapsuleRadius(), GetCapsuleHeight());
     SetDrawBlendMode(DX_BLENDMODE_ALPHA, drawAlpha);
     if (baseModelHandle_ != -1) {
         const VECTOR forward =
@@ -778,7 +783,7 @@ void Player::Draw(bool isMonochrome) const
         // 暗い背景でもシルエットが読めるようにする。
         // WIPEOUT中は拡大した像の加算描画を省いて軽くする。
         const float rimStrength =
-            isMonochrome
+            isMonochrome || SceneLighting::IsInShadowPass()
                 ? 0.0f
                 : std::clamp(tuningConfig_->GetValues()
                                  .lights.modelRimLightStrength,
@@ -802,7 +807,8 @@ void Player::Draw(bool isMonochrome) const
         // 向こうにいる場合が多いため、完全には消さず薄く出す。
         // 濃く見えている間だけに限ると、隠れたときほど出なかった。
         const auto& uiTuning = tuningConfig_->GetValues().ui;
-        if (!isMonochrome && drawAlpha >= 40 &&
+        if (!isMonochrome && !SceneLighting::IsInShadowPass() &&
+            drawAlpha >= 40 &&
             uiTuning.showOccludedOutline &&
             uiTuning.occludedOutlineStrength > 0.01f) {
             const VECTOR cameraPosition =

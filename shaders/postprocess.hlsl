@@ -22,6 +22,7 @@ cbuffer PostProcessParameters : register(b0)
     float4 g_flashColor; // フラッシュの色（RGB）と色反転量（A）
     float4 g_resolution; // 幅, 高さ, 1/幅, 1/高さ
     float4 g_grade2;     // 露出, トーンマッピング有効量, 被写界深度, 残像
+    float4 g_grade3;     // 輪郭の締まり, 分割色調, 予約, 予約
 };
 
 struct PixelInput
@@ -104,6 +105,38 @@ float4 main(PixelInput input) : SV_TARGET
             (exposed * (2.51f * exposed + 0.03f)) /
             (exposed * (2.43f * exposed + 0.59f) + 0.14f));
         color = lerp(color, mapped, saturate(g_grade2.y));
+    }
+
+    // 輪郭の締まり。上下左右との差だけを強めるアンシャープで、
+    // 平坦な面の明るさは変えずに質感の境界だけを立てる。
+    float sharpen = saturate(g_grade3.x);
+    if (sharpen > 0.001f)
+    {
+        float3 neighbours =
+            g_texture.Sample(g_sampler,
+                             distortedUv + float2(g_resolution.z, 0.0f)).rgb +
+            g_texture.Sample(g_sampler,
+                             distortedUv - float2(g_resolution.z, 0.0f)).rgb +
+            g_texture.Sample(g_sampler,
+                             distortedUv + float2(0.0f, g_resolution.w)).rgb +
+            g_texture.Sample(g_sampler,
+                             distortedUv - float2(0.0f, g_resolution.w)).rgb;
+        color += (color - neighbours * 0.25f) * sharpen * 0.55f;
+    }
+
+    // 分割色調。暗部へ寒色、明部へ暖色を薄く寄せ、影と光の
+    // 色の分離で立体感を出す。明るさ自体は変えない。
+    float splitTone = saturate(g_grade3.y);
+    if (splitTone > 0.001f)
+    {
+        float splitLuminance =
+            dot(saturate(color), float3(0.299f, 0.587f, 0.114f));
+        float shadowWeight = (1.0f - splitLuminance) *
+                             (1.0f - splitLuminance);
+        float highlightWeight = splitLuminance * splitLuminance;
+        color += (float3(0.02f, 0.10f, 0.13f) * shadowWeight +
+                  float3(0.13f, 0.07f, 0.01f) * highlightWeight) *
+                 splitTone * 0.35f;
     }
 
     // 色調補正。彩度、コントラスト、色温度、色味。

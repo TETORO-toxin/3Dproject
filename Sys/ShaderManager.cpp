@@ -51,6 +51,10 @@ struct PostProcessParameters {
     float toneMapping;   ///< トーンマッピングの有効量。
     float depthOfField;  ///< 被写界深度の強さ。
     float motionBlur;    ///< 残像の強さ（シェーダー側は放射ブラー近似）。
+    float sharpen;       ///< 輪郭の締まり（アンシャープ）。
+    float splitTone;     ///< 暗部寒色・明部暖色の分割色調。
+    float reserved0;
+    float reserved1;
 };
 
 bool HasExtension(const std::string& path, const char* extension)
@@ -217,15 +221,21 @@ void ShaderManager::UpdateEffects(float deltaTime, float slowMotionAmount,
                                  ? frameRate
                                  : smoothedFrameRate_ * 0.95f +
                                        frameRate * 0.05f;
+        autoQualityCooldown_ =
+            std::max(0.0f, autoQualityCooldown_ - deltaTime);
         if (tuningConfig_ != nullptr &&
             tuningConfig_->GetValues().shader.autoQuality) {
-            if (smoothedFrameRate_ < 45.0f && autoQualityLevel_ > 0) {
+            // 段数を変えた直後は再判定しない。平滑FPSを書き換えて
+            // すぐ戻すと、ブルームの段数が往復して明るさが点滅する。
+            if (autoQualityCooldown_ <= 0.0f &&
+                smoothedFrameRate_ < 45.0f && autoQualityLevel_ > 0) {
                 --autoQualityLevel_;
-                smoothedFrameRate_ = 60.0f;
-            } else if (smoothedFrameRate_ > 58.0f &&
+                autoQualityCooldown_ = 2.5f;
+            } else if (autoQualityCooldown_ <= 0.0f &&
+                       smoothedFrameRate_ > 57.0f &&
                        autoQualityLevel_ < 2) {
                 ++autoQualityLevel_;
-                smoothedFrameRate_ = 50.0f;
+                autoQualityCooldown_ = 2.5f;
             }
         } else {
             autoQualityLevel_ = 2;
@@ -567,8 +577,10 @@ void ShaderManager::DrawGrain(int width, int height, float strength)
         return;
     }
     // 固定配列の疑似乱数で点を打ち、確保も乱数初期化もしない。
+    // 点を1つずつ描くため、数がそのまま描画回数になる。
+    // 見た目を保てる範囲で上限を抑え、FPSを削らない。
     const int count = std::min(
-        700, static_cast<int>(strength * 9000.0f));
+        320, static_cast<int>(strength * 6400.0f));
     std::uint32_t seed =
         static_cast<std::uint32_t>(elapsedSeconds_ * 60.0f) * 2654435761u + 1u;
     SetDrawBlendMode(DX_BLENDMODE_ALPHA, ToAlpha(strength * 2.2f));
@@ -669,6 +681,16 @@ void ShaderManager::CompositeWorld()
                         std::min(shader.quality, autoQualityLevel_) >= 1
                     ? motionAmount_ * shader.motionBlurStrength
                     : 0.0f;
+            parameters->sharpen =
+                std::min(shader.quality, autoQualityLevel_) >= 1
+                    ? shader.sharpenStrength * shader.strength
+                    : 0.0f;
+            parameters->splitTone =
+                shader.gradeEnabled
+                    ? shader.splitToneStrength * shader.strength
+                    : 0.0f;
+            parameters->reserved0 = 0.0f;
+            parameters->reserved1 = 0.0f;
             UpdateShaderConstantBuffer(constantBufferHandle_);
             SetShaderConstantBuffer(constantBufferHandle_,
                                     DX_SHADERTYPE_PIXEL, 0);
@@ -702,6 +724,13 @@ void ShaderManager::CompositeWorld()
         SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
     }
 
+    // 輪郭の締まりはシェーダーが無いときも近似で出す。
+    // 被写界深度でぼかす前に効かせ、ぼけを輪郭として拾わない。
+    if (pixelShaderHandle_ == -1 &&
+        std::min(shader.quality, autoQualityLevel_) >= 1) {
+        DrawSharpenFallback(width, height,
+                            shader.sharpenStrength * shader.strength);
+    }
     // 被写界深度の近似描画はシェーダーが無いときだけ出す。
     // シェーダー側でもぼかすため、両方重ねると二重に効いてしまう。
     if (shader.depthOfFieldEnabled && pixelShaderHandle_ == -1) {
@@ -710,8 +739,14 @@ void ShaderManager::CompositeWorld()
     }
     if (shader.motionBlurEnabled &&
         std::min(shader.quality, autoQualityLevel_) >= 1) {
-        DrawMotionAfterimage(width, height,
-                             motionAmount_ * shader.motionBlurStrength);
+        // シェーダー側の放射ブラーと残像を重ねると二重にぼける。
+        // .pso がある間は残像の描画だけ止め、前フレーム像の
+        // 保存は続けて、切り替わった瞬間に古い像が出ないようにする。
+        DrawMotionAfterimage(
+            width, height,
+            pixelShaderHandle_ == -1
+                ? motionAmount_ * shader.motionBlurStrength
+                : 0.0f);
     }
     if (pixelShaderHandle_ == -1 && shader.toneMappingEnabled &&
         std::abs(shader.exposure - 1.0f) > 0.01f) {
@@ -744,6 +779,30 @@ void ShaderManager::CompositeWorld()
     SetUseBackCulling(TRUE);
     SetUseZBuffer3D(TRUE);
     SetWriteZBuffer3D(TRUE);
+}
+
+void ShaderManager::DrawSharpenFallback(int width, int height,
+                                        float strength)
+{
+    // アンシャープの近似。縮小してぼかした像を引いてから元の像を
+    // 足し直し、輪郭の差だけを強める。縮小バッファは残像用を
+    // 借りる（この直後に残像側が現在の像で上書きする）。
+    if (strength <= 0.01f || previousScreenHandle_ == -1 ||
+        bloomWidth_ <= 0 || bloomHeight_ <= 0) {
+        return;
+    }
+    const float amount = std::clamp(strength, 0.0f, 1.0f) * 0.22f;
+    SetDrawScreen(previousScreenHandle_);
+    ClearDrawScreen();
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    DrawExtendGraph(0, 0, bloomWidth_, bloomHeight_, screenHandle_, FALSE);
+    SetDrawScreen(DX_SCREEN_BACK);
+    GraphFilter(previousScreenHandle_, DX_GRAPH_FILTER_GAUSS, 8, 100);
+    SetDrawBlendMode(DX_BLENDMODE_SUB, ToAlpha(amount));
+    DrawExtendGraph(0, 0, width, height, previousScreenHandle_, FALSE);
+    SetDrawBlendMode(DX_BLENDMODE_ADD, ToAlpha(amount));
+    DrawGraph(0, 0, screenHandle_, FALSE);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
 }
 
 void ShaderManager::DrawDepthOfField(int width, int height, float strength)

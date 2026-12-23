@@ -6450,6 +6450,8 @@
     "depthOfFieldEnabled": true,
     "depthOfFieldStrength": 0.35,
     "motionBlurEnabled": true,
-    "motionBlurStrength": 0.5
+    "motionBlurStrength": 0.5,
+    "sharpenStrength": 0.35,
+    "splitToneStrength": 0.35
   }
 }
