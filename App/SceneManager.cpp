@@ -1294,6 +1294,21 @@ void SceneManager::UpdateTitle(const InputState& input, float deltaTime)
         SceneLighting::EndShadowPass();
         shaderManager_.RestoreWorldDrawScreen();
     }
+    // 床の平面反射用に、鏡像カメラでステージとプレイヤーを描く。
+    // 反射パスは描画先とカメラを切り替えるため、終了後に描画先を
+    // 戻し、この後のカメラ設定で上書きする。開始に失敗した場合も
+    // 描画先を戻すため、復帰は無条件に行う。
+    if (SceneLighting::BeginReflectionPass(
+            tuning, titleScene_->GetCameraPosition(),
+            titleScene_->GetCameraTarget(),
+            tuning.camera.normalFieldOfViewDegrees * DX_PI_F / 180.0f)) {
+        Arena::DrawReflection();
+        SceneLighting::SetReceiverEnabled(true);
+        player_->Draw();
+        SceneLighting::SetReceiverEnabled(false);
+        SceneLighting::EndReflectionPass();
+    }
+    shaderManager_.RestoreWorldDrawScreen();
     SetCameraNearFar(0.1f, 400.0f);
     SetupCamera_Perspective(
         tuning.camera.normalFieldOfViewDegrees * DX_PI_F / 180.0f);
@@ -3558,6 +3573,35 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
                         false, input, rawDeltaTime, aimFrame);
     }
 
+    // 床の平面反射用に、鏡像カメラでステージ・敵・プレイヤーを描く。
+    // 敵の姿勢は前フレーム分になるが、影パスと同じく1フレームの
+    // 遅れは見えない。WIPEOUT中はモデルをモノクロで映す。
+    {
+        const TuningValues& tuning = tuningConfig_.GetValues();
+        const bool isMonochrome = currentScene_ == Scene::Wipeout;
+        const VECTOR reflectionCameraPosition =
+            camera_->GetDrawPosition();
+        if (SceneLighting::BeginReflectionPass(
+                tuning, reflectionCameraPosition,
+                VAdd(reflectionCameraPosition,
+                     camera_->GetForwardVector()),
+                camera_->GetFieldOfView())) {
+            Arena::DrawReflection();
+            SceneLighting::SetReceiverEnabled(true);
+            for (const std::unique_ptr<Enemy>& enemy : enemies_) {
+                enemy->Draw(isMonochrome);
+            }
+            player_->Draw(isMonochrome);
+            SceneLighting::SetReceiverEnabled(false);
+            player_->DrawCoins();
+            player_->DrawCombatEffects(isMonochrome);
+            SceneLighting::EndReflectionPass();
+        }
+        // 開始に失敗した場合も描画先を戻す。カメラは直後に反映し直す。
+        shaderManager_.RestoreWorldDrawScreen();
+        camera_->ApplyCamera();
+    }
+
     // カメラを確定してからステージを描く。更新前に描くと前フレームや
     // タイトルのカメラで描かれ、戦闘でステージだけ消えたように見える。
     Arena::Draw(battleTimeSeconds_);
@@ -5484,6 +5528,8 @@ void SceneManager::UpdatePreview(const InputState& input, float rawDeltaTime)
         tuning.camera.normalFieldOfViewDegrees * DX_PI_F / 180.0f);
     SetCameraPositionAndTarget_UpVecY(cameraPosition, target);
 
+    // プレビューでは反射パスを描かないため、前の画面の反射を消す。
+    SceneLighting::InvalidateReflection();
     Arena::Draw(battleTimeSeconds_);
     for (const std::unique_ptr<Enemy>& enemy : enemies_) {
         enemy->Draw();
@@ -5832,6 +5878,8 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
         tuning.camera.normalFieldOfViewDegrees * DX_PI_F / 180.0f);
     SetCameraPositionAndTarget_UpVecY(cameraPosition, cameraTarget);
 
+    // プレビューでは反射パスを描かないため、前の画面の反射を消す。
+    SceneLighting::InvalidateReflection();
     Arena::Draw(battleTimeSeconds_);
     for (const std::unique_ptr<Enemy>& enemy : enemies_) {
         enemy->Draw();

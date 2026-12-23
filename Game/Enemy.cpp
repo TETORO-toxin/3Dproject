@@ -1118,7 +1118,10 @@ void Enemy::Draw(bool isMonochrome) const
     const EnemyStats stats = CurrentStats();
     // 影パスではモデル本体だけを描く。輪郭光・盾・予兆・軌跡・
     // 足元の輪まで描くと、影に余分な形が入るうえ描画も二重になる。
-    const bool isShadowCaster = SceneLighting::IsInShadowPass();
+    // 反射パスでも、足元の輪・予兆・状態表示はゲーム用マーカーの
+    // ため映さない（本体・輪郭線は映す）。
+    const bool isShadowCaster = SceneLighting::IsInShadowPass() ||
+                                SceneLighting::IsInReflectionPass();
     // 足元の色リングで役割を判別できるようにする。
     const unsigned int typeColor =
         isMonochrome ? GetColor(190, 190, 190)
@@ -1782,7 +1785,8 @@ void Enemy::Draw(bool isMonochrome) const
     // 出なかった。WIPEOUT中と死亡時は出さない。
     const auto& uiTuning = tuningConfig_->GetValues().ui;
     const float occludedRate =
-        (!isMonochrome && !SceneLighting::IsInShadowPass() && !isDead_ &&
+        (!isMonochrome && !SceneLighting::IsInShadowPass() &&
+         !SceneLighting::IsInReflectionPass() && !isDead_ &&
          uiTuning.showOccludedOutline &&
          uiTuning.occludedOutlineStrength > 0.01f)
             ? Arena::OccludedRateFromCamera(GetCameraPosition(),
@@ -1901,7 +1905,8 @@ void Enemy::Draw(bool isMonochrome) const
     };
     if (directAnimationModelHandle_ != -1) {
         drawWithRim(directAnimationModelHandle_, 0.0f);
-        if (!SceneLighting::IsInShadowPass()) {
+        if (!SceneLighting::IsInShadowPass() &&
+            !SceneLighting::IsInReflectionPass()) {
             drawShield();
             DrawAttackTrail(directAnimationModelHandle_, isMonochrome);
         }
@@ -1922,7 +1927,8 @@ void Enemy::Draw(bool isMonochrome) const
         }
         // 薄い板ポリゴンの両面表示のため裏面カリングを切る。
         drawWithRim(modelHandle_, pitch);
-        if (!SceneLighting::IsInShadowPass()) {
+        if (!SceneLighting::IsInShadowPass() &&
+            !SceneLighting::IsInReflectionPass()) {
             drawShield();
             DrawAttackTrail(modelHandle_, isMonochrome);
         }
@@ -1955,7 +1961,8 @@ void Enemy::Draw(bool isMonochrome) const
             DrawLine3D(corners[edge[0]], corners[edge[1]], color);
         }
     }
-    if (!SceneLighting::IsInShadowPass()) {
+    if (!SceneLighting::IsInShadowPass() &&
+        !SceneLighting::IsInReflectionPass()) {
         drawShield();
         DrawAttackTrail(-1, isMonochrome);
     }

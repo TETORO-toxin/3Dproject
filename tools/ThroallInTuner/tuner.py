@@ -635,6 +635,11 @@ def default_config():
             "softShadowSampleCount": 9,
             "softShadowDarkness": 0.5,
             "softShadowBiasTexels": 1.0,
+            "reflectionEnabled": True,
+            "reflectionStrength": 0.85,
+            "reflectionMetalStrength": 0.35,
+            "reflectionRoughness": 0.35,
+            "reflectionResolutionScale": 0.5,
             "pointLightIntensity": 0.85,
             "pointLightRange": 30.0,
             "brightness": 1.15,
@@ -3887,6 +3892,35 @@ class TunerApp:
                          ("lights", "modelRimLightStrength"), 0, 1.5, 0.05)
         self._checkbox_row(shadow, "テクスチャ補間を滑らかにする",
                            ("lights", "textureFilterEnabled"))
+        reflection = self._section(parent, "反射")
+        self._checkbox_row(reflection, "床と金属の反射を使う",
+                           ("lights", "reflectionEnabled"))
+        self._number_row(reflection, "床の反射の強さ",
+                         ("lights", "reflectionStrength"), 0, 1.5, 0.05)
+        self._number_row(reflection, "金属・銃の反射の強さ",
+                         ("lights", "reflectionMetalStrength"),
+                         0, 1.5, 0.05)
+        self._number_row(reflection, "反射の粗さ（ぼけ）",
+                         ("lights", "reflectionRoughness"), 0, 1, 0.05)
+        self._number_row(reflection, "反射の解像度倍率",
+                         ("lights", "reflectionResolutionScale"),
+                         0.25, 1, 0.05)
+        ttk.Button(reflection, text="反射用シェーダーをコンパイル",
+                   command=self.compile_reflection_shaders).pack(
+                       anchor=tk.W, pady=3)
+        self._note(reflection, "床は鏡像カメラで描いた反射テクスチャ"
+                               "を投影して映す平面反射、金属面と銃は"
+                               "法線と視線の反射方向で読む環境反射"
+                               "です。数値は自動保存され、実行中の"
+                               "ゲームへ約0.5秒で反映されます。床の"
+                               "強さは Arena の「濡れた床の反射」と"
+                               "掛け合います。粗さを上げるほどぼけ、"
+                               "解像度倍率を下げるほど軽くなります"
+                               "（シェーダー品質でも上限が付きます）。"
+                               "コンパイル済みシェーダーが無い間は"
+                               "従来表示で描き、コンパイル後はゲーム"
+                               "の再起動で反射になります。チェックを"
+                               "外すと従来表示へ戻ります。")
         shader_lighting = self._section(parent, "シェーダーライティング")
         self._checkbox_row(shader_lighting,
                            "ピクセル単位のライティングを使う",
@@ -8967,6 +9001,54 @@ class TunerApp:
                          "error")
                 return
         self.log("ソフトシャドウ用シェーダーをコンパイルしました。"
+                 "ゲームを再起動すると反映されます。", "ok")
+
+    def compile_reflection_shaders(self):
+        """反射用シェーダー5種を fxc で変換する。"""
+        fxc = self._find_fxc()
+        if fxc is None:
+            self.log("fxc.exe が見つかりません。Windows SDKを入れるか、"
+                     "従来表示のまま使えます。", "warning")
+            return
+        shaders_dir = self.repository_root / "shaders"
+        jobs = [
+            (["/T", "vs_5_0", "/E", "main", "/D", "POLYGON=1",
+              "/Fo", str(shaders_dir / "reflection_vs_polygon.vso"),
+              str(shaders_dir / "reflection_vs.hlsl")],
+             "reflection_vs_polygon.vso"),
+            (["/T", "vs_5_0", "/E", "main",
+              "/Fo", str(shaders_dir / "reflection_vs_rigid.vso"),
+              str(shaders_dir / "reflection_vs.hlsl")],
+             "reflection_vs_rigid.vso"),
+            (["/T", "vs_5_0", "/E", "main", "/D", "SKIN4=1",
+              "/Fo", str(shaders_dir / "reflection_vs_skin4.vso"),
+              str(shaders_dir / "reflection_vs.hlsl")],
+             "reflection_vs_skin4.vso"),
+            (["/T", "vs_5_0", "/E", "main", "/D", "SKIN8=1",
+              "/Fo", str(shaders_dir / "reflection_vs_skin8.vso"),
+              str(shaders_dir / "reflection_vs.hlsl")],
+             "reflection_vs_skin8.vso"),
+            (["/T", "ps_5_0", "/E", "main",
+              "/Fo", str(shaders_dir / "reflection_ps.pso"),
+              str(shaders_dir / "reflection_ps.hlsl")],
+             "reflection_ps.pso"),
+        ]
+        for arguments, name in jobs:
+            try:
+                result = subprocess.run(
+                    [str(fxc)] + arguments, capture_output=True,
+                    text=True, timeout=60,
+                    **self._hidden_subprocess_kwargs())
+            except (OSError, subprocess.TimeoutExpired) as error:
+                self.log(f"{name} のコンパイルに失敗しました: {error}",
+                         "error")
+                return
+            if result.returncode != 0:
+                detail = (result.stdout or result.stderr or "").strip()
+                self.log(f"{name} のコンパイルに失敗しました: {detail}",
+                         "error")
+                return
+        self.log("反射用シェーダーをコンパイルしました。"
                  "ゲームを再起動すると反映されます。", "ok")
 
     def log_shader_compile_steps(self):

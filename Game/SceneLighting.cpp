@@ -1645,6 +1645,502 @@ void DrawSoftShadowOverlayModel(int modelHandle, int alpha)
     SetReceiverEnabled(true);
 }
 
+namespace {
+
+/// @brief 反射用定数。shaders/reflection_ps.hlsl の register(b6) と
+///        並びを合わせる。トゥーン用 b4、ソフトシャドウ用 b5 と
+///        重ならないよう b6 に置く。
+struct ReflectionParameters {
+    float mirrorRightX;
+    float mirrorRightY;
+    float mirrorRightZ;
+    float projectionScaleX;
+    float mirrorUpX;
+    float mirrorUpY;
+    float mirrorUpZ;
+    float projectionScaleY;
+    float mirrorForwardX;
+    float mirrorForwardY;
+    float mirrorForwardZ;
+    float projectionCenterU;
+    float mirrorCameraX;
+    float mirrorCameraY;
+    float mirrorCameraZ;
+    float projectionCenterV;
+    float realCameraX;
+    float realCameraY;
+    float realCameraZ;
+    float strength;
+    float roughness;
+    float mode; ///< 0=床の平面反射、1=金属の環境反射。
+    float alpha;
+    float useAlphaTexture;
+    float texelWidth;
+    float texelHeight;
+    float sampleCount;
+    float fogEnd;
+};
+
+/// @brief 頂点シェーダー。0はステージ用、1〜3はモデル用
+///        （剛体・4ボーン・8ボーン）。
+int g_reflectionVertexShaders[4] = {-1, -1, -1, -1};
+int g_reflectionPixelShader = -1;
+int g_reflectionConstantBuffer = -1;
+bool g_reflectionShaderLoadTried = false;
+bool g_reflectionLoggedFallback = false;
+bool g_reflectionLoggedMixedModel = false;
+int g_reflectionTextureHandle = -1;
+int g_reflectionTextureWidth = 0;
+int g_reflectionTextureHeight = 0;
+bool g_reflectionTextureFailed = false;
+bool g_inReflectionPass = false;
+bool g_reflectionReady = false;
+ReflectionParameters g_reflectionParameters{};
+ReflectionParameters g_lastReflectionParameters{};
+bool g_hasLastReflectionParameters = false;
+float g_reflectionFloorStrength = 0.0f;
+float g_reflectionMetalStrength = 0.0f;
+float g_reflectionBaseRoughness = 0.0f;
+std::vector<VERTEX3DSHADER> g_reflectionConvertedVertices;
+
+void LoadReflectionShaders()
+{
+    if (g_reflectionShaderLoadTried) {
+        return;
+    }
+    g_reflectionShaderLoadTried = true;
+    // コンパイル済みバイナリが無い環境では読み込みが失敗し、
+    // 従来表示へ戻る。エディタ「Lights」→「反射」から
+    // fxc でコンパイルできる。
+    g_reflectionVertexShaders[0] =
+        LoadVertexShader("shaders/reflection_vs_polygon.vso");
+    g_reflectionVertexShaders[1] =
+        LoadVertexShader("shaders/reflection_vs_rigid.vso");
+    g_reflectionVertexShaders[2] =
+        LoadVertexShader("shaders/reflection_vs_skin4.vso");
+    g_reflectionVertexShaders[3] =
+        LoadVertexShader("shaders/reflection_vs_skin8.vso");
+    g_reflectionPixelShader =
+        LoadPixelShader("shaders/reflection_ps.pso");
+    if (g_reflectionPixelShader != -1) {
+        g_reflectionConstantBuffer =
+            CreateShaderConstantBuffer(sizeof(ReflectionParameters));
+    }
+}
+
+bool IsReflectionShaderReady()
+{
+    LoadReflectionShaders();
+    const bool isReady = g_reflectionVertexShaders[0] != -1 &&
+                         g_reflectionPixelShader != -1 &&
+                         g_reflectionConstantBuffer != -1;
+    if (!isReady && !g_reflectionLoggedFallback) {
+        g_reflectionLoggedFallback = true;
+        DebugLog::Write(
+            "Reflection: シェーダーを読み込めないため"
+            "従来表示で進みます\n");
+    }
+    return isReady;
+}
+
+/// @brief 反射テクスチャを用意する。解像度が変わったら作り直す。
+bool EnsureReflectionTexture(int width, int height)
+{
+    if (g_reflectionTextureHandle != -1 &&
+        (width != g_reflectionTextureWidth ||
+         height != g_reflectionTextureHeight)) {
+        DeleteGraph(g_reflectionTextureHandle);
+        g_reflectionTextureHandle = -1;
+        g_reflectionTextureFailed = false;
+    }
+    if (g_reflectionTextureHandle != -1) {
+        return true;
+    }
+    if (g_reflectionTextureFailed) {
+        return false;
+    }
+    SetCreateDrawValidGraphMultiSample(0, 0);
+    SetDrawValidFloatTypeGraphCreateFlag(FALSE);
+    g_reflectionTextureHandle = MakeScreen(width, height, FALSE);
+    if (g_reflectionTextureHandle == -1) {
+        g_reflectionTextureFailed = true;
+        DebugLog::Write(
+            "Reflection: 反射テクスチャ作成に失敗したため"
+            "従来表示で進みます\n");
+        return false;
+    }
+    g_reflectionTextureWidth = width;
+    g_reflectionTextureHeight = height;
+    return true;
+}
+
+/// @brief 定数をシェーダーへ渡す。変わっていない場合は送り直さない。
+bool UploadReflectionParameters()
+{
+    if (!g_hasLastReflectionParameters ||
+        std::memcmp(&g_reflectionParameters,
+                    &g_lastReflectionParameters,
+                    sizeof(g_reflectionParameters)) != 0) {
+        auto* buffer = static_cast<ReflectionParameters*>(
+            GetBufferShaderConstantBuffer(g_reflectionConstantBuffer));
+        if (buffer == nullptr) {
+            return false;
+        }
+        *buffer = g_reflectionParameters;
+        UpdateShaderConstantBuffer(g_reflectionConstantBuffer);
+        g_lastReflectionParameters = g_reflectionParameters;
+        g_hasLastReflectionParameters = true;
+    }
+    SetShaderConstantBuffer(g_reflectionConstantBuffer,
+                            DX_SHADERTYPE_PIXEL, 6);
+    return true;
+}
+
+void ReleaseReflectionResources()
+{
+    g_inReflectionPass = false;
+    g_reflectionReady = false;
+    for (int& handle : g_reflectionVertexShaders) {
+        if (handle != -1) {
+            DeleteShader(handle);
+            handle = -1;
+        }
+    }
+    if (g_reflectionPixelShader != -1) {
+        DeleteShader(g_reflectionPixelShader);
+        g_reflectionPixelShader = -1;
+    }
+    if (g_reflectionConstantBuffer != -1) {
+        DeleteShaderConstantBuffer(g_reflectionConstantBuffer);
+        g_reflectionConstantBuffer = -1;
+    }
+    if (g_reflectionTextureHandle != -1) {
+        DeleteGraph(g_reflectionTextureHandle);
+        g_reflectionTextureHandle = -1;
+        g_reflectionTextureWidth = 0;
+        g_reflectionTextureHeight = 0;
+    }
+    g_reflectionTextureFailed = false;
+    g_reflectionShaderLoadTried = false;
+    g_hasLastReflectionParameters = false;
+}
+
+} // namespace
+
+bool BeginReflectionPass(const TuningValues& tuning,
+                         const VECTOR& cameraPosition,
+                         const VECTOR& cameraTarget,
+                         float fieldOfViewRadians)
+{
+    // 前フレームの反射を今フレームの物として使わない。
+    g_reflectionReady = false;
+    g_inReflectionPass = false;
+    const LightsTuning& lights = tuning.lights;
+    g_reflectionFloorStrength =
+        std::clamp(lights.reflectionStrength, 0.0f, 1.5f) *
+        std::clamp(tuning.arena.wetness, 0.0f, 1.0f);
+    g_reflectionMetalStrength =
+        std::clamp(lights.reflectionMetalStrength, 0.0f, 1.5f);
+    g_reflectionBaseRoughness =
+        std::clamp(lights.reflectionRoughness, 0.0f, 1.0f);
+    if (!lights.reflectionEnabled ||
+        (g_reflectionFloorStrength <= 0.01f &&
+         g_reflectionMetalStrength <= 0.01f) ||
+        !IsReflectionShaderReady()) {
+        return false;
+    }
+    int screenWidth = 0;
+    int screenHeight = 0;
+    GetDrawScreenSize(&screenWidth, &screenHeight);
+    if (screenWidth <= 0 || screenHeight <= 0) {
+        return false;
+    }
+    // 解像度倍率はエディタ設定とシェーダー品質の両方で上限を付ける。
+    // 反射は粗さでぼけるため、落としても破綻しにくい。
+    const float qualityCap = tuning.shader.quality <= 0 ? 0.35f
+                             : tuning.shader.quality == 1 ? 0.65f
+                                                          : 1.0f;
+    const float resolutionScale =
+        std::min(std::clamp(lights.reflectionResolutionScale, 0.25f,
+                            1.0f),
+                 qualityCap);
+    const int textureWidth = std::clamp(
+        static_cast<int>(screenWidth * resolutionScale), 64, 1920);
+    const int textureHeight = std::clamp(
+        static_cast<int>(screenHeight * resolutionScale), 64, 1080);
+    if (!EnsureReflectionTexture(textureWidth, textureHeight)) {
+        return false;
+    }
+
+    // 本カメラの基底を求め、床面 y=0 で鏡像化する。鏡像カメラは
+    // 床の下から上向きにシーンを見るため、反射した光線が当たる物が
+    // そのまま反射テクスチャへ映る。
+    VECTOR forward = VSub(cameraTarget, cameraPosition);
+    const float forwardLength = VSize(forward);
+    if (forwardLength <= 0.0001f ||
+        !std::isfinite(fieldOfViewRadians)) {
+        return false;
+    }
+    forward = VScale(forward, 1.0f / forwardLength);
+    const VECTOR upHint = std::abs(forward.y) > 0.95f
+                              ? VGet(0.0f, 0.0f, 1.0f)
+                              : VGet(0.0f, 1.0f, 0.0f);
+    const VECTOR right = VNorm(VCross(upHint, forward));
+    const VECTOR up = VCross(forward, right);
+    const VECTOR mirrorCamera =
+        VGet(cameraPosition.x, -cameraPosition.y, cameraPosition.z);
+    const VECTOR mirrorTarget =
+        VGet(cameraTarget.x, -cameraTarget.y, cameraTarget.z);
+    const VECTOR mirrorForward =
+        VGet(forward.x, -forward.y, forward.z);
+    const VECTOR mirrorRight = VGet(right.x, -right.y, right.z);
+    // 鏡像化で左右が反転しないよう、上方向は鏡像化した上方向の
+    // 逆向きにする。これで投影サンプリングの左右が一致する。
+    const VECTOR mirrorUp = VGet(-up.x, up.y, -up.z);
+
+    if (SetDrawScreen(g_reflectionTextureHandle) != 0) {
+        return false;
+    }
+    // 反射の背景は霧の色にし、遠景が浮かないようにする。
+    SetBackgroundColor(tuning.arena.fogColor.red,
+                       tuning.arena.fogColor.green,
+                       tuning.arena.fogColor.blue);
+    ClearDrawScreen();
+    SetBackgroundColor(5, 8, 18);
+    SetCameraNearFar(0.1f, 600.0f);
+    SetupCamera_Perspective(
+        std::clamp(fieldOfViewRadians, 0.2f, 2.4f));
+    SetCameraPositionAndTargetAndUpVec(mirrorCamera, mirrorTarget,
+                                       mirrorUp);
+    // 投影倍率と中心は、鏡像カメラで実際に投影して測る。画角が
+    // 縦横どちら基準かや画面中心のずれに依存しないためである。
+    const VECTOR centerPoint =
+        VAdd(mirrorCamera, VScale(mirrorForward, 10.0f));
+    const VECTOR rightPoint =
+        VAdd(centerPoint, VScale(mirrorRight, 10.0f));
+    const VECTOR upPoint = VAdd(centerPoint, VScale(mirrorUp, 10.0f));
+    const VECTOR centerScreen = ConvWorldPosToScreenPos(centerPoint);
+    const VECTOR rightScreen = ConvWorldPosToScreenPos(rightPoint);
+    const VECTOR upScreen = ConvWorldPosToScreenPos(upPoint);
+    const float centerU =
+        centerScreen.x / static_cast<float>(textureWidth);
+    const float centerV =
+        centerScreen.y / static_cast<float>(textureHeight);
+    const float scaleX =
+        2.0f * (rightScreen.x / static_cast<float>(textureWidth) -
+                centerU);
+    const float scaleY =
+        2.0f * (centerV -
+                upScreen.y / static_cast<float>(textureHeight));
+    if (!std::isfinite(scaleX) || !std::isfinite(scaleY) ||
+        scaleX <= 0.1f || scaleX >= 10.0f || scaleY <= 0.1f ||
+        scaleY >= 10.0f) {
+        // 描画先は呼び出し側が戻す約束のため、ここでは触らない。
+        return false;
+    }
+
+    g_reflectionParameters = ReflectionParameters{};
+    g_reflectionParameters.mirrorRightX = mirrorRight.x;
+    g_reflectionParameters.mirrorRightY = mirrorRight.y;
+    g_reflectionParameters.mirrorRightZ = mirrorRight.z;
+    g_reflectionParameters.projectionScaleX = scaleX;
+    g_reflectionParameters.mirrorUpX = mirrorUp.x;
+    g_reflectionParameters.mirrorUpY = mirrorUp.y;
+    g_reflectionParameters.mirrorUpZ = mirrorUp.z;
+    g_reflectionParameters.projectionScaleY = scaleY;
+    g_reflectionParameters.mirrorForwardX = mirrorForward.x;
+    g_reflectionParameters.mirrorForwardY = mirrorForward.y;
+    g_reflectionParameters.mirrorForwardZ = mirrorForward.z;
+    g_reflectionParameters.projectionCenterU = centerU;
+    g_reflectionParameters.mirrorCameraX = mirrorCamera.x;
+    g_reflectionParameters.mirrorCameraY = mirrorCamera.y;
+    g_reflectionParameters.mirrorCameraZ = mirrorCamera.z;
+    g_reflectionParameters.projectionCenterV = centerV;
+    g_reflectionParameters.realCameraX = cameraPosition.x;
+    g_reflectionParameters.realCameraY = cameraPosition.y;
+    g_reflectionParameters.realCameraZ = cameraPosition.z;
+    g_reflectionParameters.texelWidth =
+        1.0f / static_cast<float>(textureWidth);
+    g_reflectionParameters.texelHeight =
+        1.0f / static_cast<float>(textureHeight);
+    g_reflectionParameters.sampleCount =
+        tuning.shader.quality <= 0 ? 4.0f
+        : tuning.shader.quality == 1 ? 9.0f
+                                     : 13.0f;
+    g_reflectionParameters.fogEnd =
+        std::max(tuning.arena.fogEnd, tuning.arena.fogStart + 1.0f);
+
+    SetFogEnable(FALSE);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    SetUseZBuffer3D(TRUE);
+    SetWriteZBuffer3D(TRUE);
+    // 床の下から見るため、面の裏側も描く。床自体は呼び出し側の
+    // ステージ描画で除くため、視界を塞ぐことはない。
+    SetUseBackCulling(FALSE);
+    SetDrawBright(255, 255, 255);
+    SetReceiverEnabled(false);
+    g_inReflectionPass = true;
+    return true;
+}
+
+void EndReflectionPass()
+{
+    MV1SetUseOrigShader(FALSE);
+    SetUseVertexShader(-1);
+    SetUsePixelShader(-1);
+    SetUseTextureToShader(0, -1);
+    SetUseTextureToShader(1, -1);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    SetFogEnable(FALSE);
+    SetUseZBuffer3D(TRUE);
+    SetWriteZBuffer3D(TRUE);
+    SetUseBackCulling(TRUE);
+    SetDrawBright(255, 255, 255);
+    SetReceiverEnabled(false);
+    // 描画先とカメラは呼び出し側が戻す（影パスと同じ約束）。
+    g_inReflectionPass = false;
+    g_reflectionReady = g_reflectionTextureHandle != -1;
+}
+
+bool IsInReflectionPass()
+{
+    return g_inReflectionPass;
+}
+
+bool IsReflectionReady()
+{
+    return g_reflectionReady && !g_inReflectionPass;
+}
+
+void InvalidateReflection()
+{
+    g_reflectionReady = false;
+}
+
+void DrawReflectionOverlayGeometry(const VERTEX3D* vertices,
+                                   int triangleCount, bool isMetal,
+                                   float strengthScale,
+                                   float roughnessScale)
+{
+    if (!IsReflectionReady() || vertices == nullptr ||
+        triangleCount <= 0) {
+        return;
+    }
+    const float strength =
+        (isMetal ? g_reflectionMetalStrength
+                 : g_reflectionFloorStrength) *
+        std::clamp(strengthScale, 0.0f, 2.0f);
+    if (strength <= 0.005f) {
+        return;
+    }
+    g_reflectionParameters.strength = std::min(strength, 1.0f);
+    g_reflectionParameters.roughness = std::clamp(
+        g_reflectionBaseRoughness *
+            std::clamp(roughnessScale, 0.0f, 3.0f),
+        0.0f, 1.0f);
+    g_reflectionParameters.mode = isMetal ? 1.0f : 0.0f;
+    g_reflectionParameters.alpha = 1.0f;
+    g_reflectionParameters.useAlphaTexture = 0.0f;
+    if (!UploadReflectionParameters()) {
+        return;
+    }
+    // 本体と同じ深度で重ねる。深度は書かず、後続の描画を
+    // 切り抜かない。
+    SetUseZBuffer3D(TRUE);
+    SetWriteZBuffer3D(FALSE);
+    SetFogEnable(FALSE);
+    SetUseBackCulling(FALSE);
+    SetDrawBlendMode(DX_BLENDMODE_ALPHA, 255);
+    SetUseTextureToShader(0, -1);
+    SetUseTextureToShader(1, g_reflectionTextureHandle);
+    constexpr int kMaxTrianglesPerDraw = 4096;
+    for (int offset = 0; offset < triangleCount;
+         offset += kMaxTrianglesPerDraw) {
+        const int chunkTriangles =
+            std::min(triangleCount - offset, kMaxTrianglesPerDraw);
+        const int chunkVertices = chunkTriangles * 3;
+        g_reflectionConvertedVertices.resize(
+            static_cast<size_t>(chunkVertices));
+        for (int index = 0; index < chunkVertices; ++index) {
+            const VERTEX3D& source =
+                vertices[static_cast<size_t>(offset * 3 + index)];
+            VERTEX3DSHADER& destination =
+                g_reflectionConvertedVertices[
+                    static_cast<size_t>(index)];
+            destination = VERTEX3DSHADER{};
+            destination.pos = source.pos;
+            destination.norm = source.norm;
+            destination.dif = source.dif;
+            destination.spc = source.spc;
+            destination.uv.x = source.u;
+            destination.uv.y = source.v;
+            destination.suv.x = source.su;
+            destination.suv.y = source.sv;
+        }
+        SetUseVertexShader(g_reflectionVertexShaders[0]);
+        SetUsePixelShader(g_reflectionPixelShader);
+        DrawPolygon3DToShader(g_reflectionConvertedVertices.data(),
+                              chunkTriangles);
+    }
+    SetUseVertexShader(-1);
+    SetUsePixelShader(-1);
+    SetUseTextureToShader(1, -1);
+    // 呼び出し側が次の描画に合わせて設定し直す状態へ戻す。
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    SetWriteZBuffer3D(TRUE);
+    SetUseBackCulling(TRUE);
+}
+
+void DrawReflectionOverlayModel(int modelHandle, int alpha)
+{
+    if (!IsReflectionReady() || modelHandle == -1 || alpha <= 0 ||
+        g_reflectionMetalStrength <= 0.005f) {
+        return;
+    }
+    const int category = ToonVertexCategory(modelHandle);
+    if (category < 0 || category > 2 ||
+        g_reflectionVertexShaders[category + 1] == -1) {
+        // 頂点形式が混在するモデルは1つの頂点シェーダーで
+        // 描けないため、環境反射を重ねない。
+        if (!g_reflectionLoggedMixedModel) {
+            g_reflectionLoggedMixedModel = true;
+            DebugLog::Write(
+                "Reflection: 頂点形式が混在するモデルには"
+                "環境反射を重ねません\n");
+        }
+        return;
+    }
+    g_reflectionParameters.strength =
+        std::min(g_reflectionMetalStrength, 1.0f);
+    g_reflectionParameters.roughness =
+        std::clamp(g_reflectionBaseRoughness * 0.6f, 0.0f, 1.0f);
+    g_reflectionParameters.mode = 1.0f;
+    g_reflectionParameters.alpha =
+        std::clamp(alpha, 0, 255) / 255.0f;
+    g_reflectionParameters.useAlphaTexture = 1.0f;
+    if (!UploadReflectionParameters()) {
+        return;
+    }
+    SetUseZBuffer3D(TRUE);
+    SetWriteZBuffer3D(FALSE);
+    SetFogEnable(FALSE);
+    SetUseBackCulling(FALSE);
+    SetDrawBlendMode(DX_BLENDMODE_ALPHA, 255);
+    SetUseTextureToShader(1, g_reflectionTextureHandle);
+    SetUseVertexShader(g_reflectionVertexShaders[category + 1]);
+    SetUsePixelShader(g_reflectionPixelShader);
+    MV1SetUseOrigShader(TRUE);
+    MV1DrawModel(modelHandle);
+    MV1SetUseOrigShader(FALSE);
+    SetUseVertexShader(-1);
+    SetUsePixelShader(-1);
+    SetUseTextureToShader(0, -1);
+    SetUseTextureToShader(1, -1);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    SetWriteZBuffer3D(TRUE);
+    SetUseBackCulling(TRUE);
+}
+
 bool IsToonShaderAvailable(int modelHandle, const TuningValues& tuning)
 {
     if (!tuning.lights.toonEnabled || !tuning.lights.toonShaderEnabled ||
@@ -1722,6 +2218,7 @@ void OnScreenModeChanged()
     }
     g_shadowMapFailed = false;
     ReleaseSoftShadowResources();
+    ReleaseReflectionResources();
     for (int& handle : g_toonVertexShaders) {
         if (handle != -1) {
             DeleteShader(handle);
