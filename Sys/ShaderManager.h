@@ -95,6 +95,7 @@ private:
     int screenWidth_ = 0;
     int screenHeight_ = 0;
     int bloomWidth_ = 0;
+    int antiAliasingSamples_ = -1; ///< 現在の世界描画先のマルチサンプル数。
     int bloomHeight_ = 0;
     bool isFrameStarted_ = false;
     bool isComposited_ = false;

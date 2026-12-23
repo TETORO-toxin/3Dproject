@@ -625,7 +625,7 @@ def default_config():
             "dynamicLightingEnabled": True,
             "shadowEnabled": True,
             "shadowResolution": 2048,
-            "shadowAreaSize": 64.0,
+            "shadowAreaSize": 44.0,
             "pointLightIntensity": 0.85,
             "pointLightRange": 30.0,
             "brightness": 1.15,
@@ -766,6 +766,7 @@ def default_config():
             "motionBlurStrength": 0.5,
             "sharpenStrength": 0.35,
             "splitToneStrength": 0.35,
+            "antiAliasingSamples": 4,
         },
     }
 
@@ -3800,7 +3801,7 @@ class TunerApp:
         self._checkbox_row(shadow, "シャドウマップの影",
                            ("lights", "shadowEnabled"))
         self._number_row(shadow, "影の解像度",
-                         ("lights", "shadowResolution"), 512, 2048, 512)
+                         ("lights", "shadowResolution"), 512, 4096, 512)
         self._number_row(shadow, "影の範囲（m）",
                          ("lights", "shadowAreaSize"), 16, 90, 1)
         self._number_row(shadow, "点光源の強さ",
@@ -5279,6 +5280,12 @@ class TunerApp:
                          ("shader", "sharpenStrength"), 0, 2, 0.05)
         self._number_row(effects, "暗部寒色・明部暖色（分割色調）",
                          ("shader", "splitToneStrength"), 0, 2, 0.05)
+        self._number_row(effects, "アンチエイリアス（0／2／4／8）",
+                         ("shader", "antiAliasingSamples"), 0, 8, 2)
+        self._note(effects, "アンチエイリアスは世界描画先の"
+                             "マルチサンプルです。変更すると描画先を"
+                             "作り直して実行中に反映されます。"
+                             "重い場合は2か0へ下げてください。")
         self._color_row(effects, "色補正の色", ("shader", "tintColor"))
 
         events = self._section(parent, "演出連動")
