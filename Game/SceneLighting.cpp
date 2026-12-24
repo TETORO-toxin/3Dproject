@@ -1544,10 +1544,10 @@ void DrawSoftShadowGeometry(const VERTEX3D* vertices, int triangleCount,
             destination.norm = source.norm;
             destination.dif = source.dif;
             destination.spc = source.spc;
-            destination.uv.x = source.u;
-            destination.uv.y = source.v;
-            destination.suv.x = source.su;
-            destination.suv.y = source.sv;
+            destination.u = source.u;
+            destination.v = source.v;
+            destination.su = source.su;
+            destination.sv = source.sv;
         }
         SetUseVertexShader(g_softVertexShaders[0]);
         SetUsePixelShader(pixelShaderHandle);
@@ -2130,10 +2130,10 @@ void DrawReflectionOverlayGeometry(const VERTEX3D* vertices,
             destination.norm = source.norm;
             destination.dif = source.dif;
             destination.spc = source.spc;
-            destination.uv.x = source.u;
-            destination.uv.y = source.v;
-            destination.suv.x = source.su;
-            destination.suv.y = source.sv;
+            destination.u = source.u;
+            destination.v = source.v;
+            destination.su = source.su;
+            destination.sv = source.sv;
         }
         SetUseVertexShader(g_reflectionVertexShaders[0]);
         SetUsePixelShader(g_reflectionPixelShader);
@@ -2730,10 +2730,10 @@ void DrawVolumetricCasterGeometry(const VERTEX3D* vertices,
             destination.norm = source.norm;
             destination.dif = source.dif;
             destination.spc = source.spc;
-            destination.uv.x = source.u;
-            destination.uv.y = source.v;
-            destination.suv.x = source.su;
-            destination.suv.y = source.sv;
+            destination.u = source.u;
+            destination.v = source.v;
+            destination.su = source.su;
+            destination.sv = source.sv;
         }
         SetUseVertexShader(g_volumetricVertexShaders[0]);
         SetUsePixelShader(g_volumetricDepthPixelShader);
