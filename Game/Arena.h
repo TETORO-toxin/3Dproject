@@ -78,6 +78,20 @@ void DrawShadowCasters(const VECTOR& focusPosition, float areaSize);
 /// @param elapsedSeconds ネオンの明滅に使う経過秒。
 void Draw(float elapsedSeconds);
 
+/// @brief 反射テクスチャへ映すステージ形状を描く。
+/// @details 鏡像カメラでの描画中に呼ぶ。前フレームに組み立てた
+///          形状を使い、床面そのものと床の光だまり・暗がりは除く
+///          （床の下から見ると視界を塞ぐため）。初回フレームは
+///          形状が無いため何も描かない。
+void DrawReflection();
+
+/// @brief カメラ深度へ映すステージ形状を描く。
+/// @details ボリュメトリックの深度パス中に呼ぶ。前フレームに
+///          組み立てた不透明形状（床・壁・設備・遠景）をそのまま描き、
+///          発光・光だまり・空は含めない。初回フレームは形状が
+///          無いため何も描かない。
+void DrawVolumetricDepth();
+
 /// @brief 円柱状のキャラクターを柱・遮蔽物・境界壁の外へ押し出す。
 /// @param position キャラクターの足元位置。必要に応じて書き換える。
 /// @param radius キャラクターの水平方向の半径。

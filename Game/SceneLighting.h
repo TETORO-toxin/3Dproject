@@ -35,6 +35,137 @@ bool BeginShadowPass(const TuningValues& tuning,
 /// @brief シャドウマップへの描画を終了する。
 void EndShadowPass();
 
+/// @brief ソフトシャドウ（自前深度＋PCF）が現在有効か。
+/// @details 有効時は影パスで深度テクスチャへ描き、受影は
+///          DrawSoftShadowOverlay 系の乗算描画で行う。無効時は
+///          DxLib標準シャドウマップの従来描画になる。
+bool IsSoftShadowActive();
+
+/// @brief ソフトシャドウの深度パス中か。
+/// @details 深度テクスチャへは影を落とす物だけを描くため、
+///          発光や線などの描画を止める判定に使う。
+bool IsInSoftShadowDepthPass();
+
+/// @brief ステージ等の頂点列をソフトシャドウの深度へ描く。
+/// @details 深度パス中だけ呼ぶこと。頂点形式の変換と分割は
+///          内部で行う。
+void DrawSoftShadowCasterGeometry(const VERTEX3D* vertices,
+                                  int triangleCount);
+
+/// @brief モデル本体を影パスへ描く。
+/// @details ソフトシャドウ時は深度シェーダーで描き、頂点形式が
+///          混在するモデルは影を落とさない（色を深度へ書くと
+///          影が壊れるため）。従来時はそのまま MV1DrawModel する。
+void DrawShadowCasterModel(int modelHandle);
+
+/// @brief ステージ不透明面へソフトシャドウの乗算描画を重ねる。
+/// @details 本体を描いた直後、同じ頂点列で呼ぶ。ソフトシャドウが
+///          無効なときは何もしない。ブレンドと深度書き込みは戻す。
+void DrawSoftShadowOverlayGeometry(const VERTEX3D* vertices,
+                                   int triangleCount);
+
+/// @brief モデル本体へソフトシャドウの乗算描画を重ねる。
+/// @param alpha 本体の不透明度（0〜255）。フェード中は影も薄くする。
+/// @details 本体を描いた直後に呼ぶ。頂点形式が混在するモデルと
+///          ソフトシャドウ無効時は何もしない。
+void DrawSoftShadowOverlayModel(int modelHandle, int alpha);
+
+/// @brief 床の平面反射用に、鏡像カメラでの描画を開始する。
+/// @details 床面（y=0）でカメラを鏡像化し、ステージ・プレイヤー・
+///          敵を反射テクスチャへ描く。呼び出し側はこの間に反射へ
+///          映す物だけを描き、EndReflectionPass を呼ぶこと。描画先と
+///          カメラが切り替わるため、終了後は描画先を戻し、カメラを
+///          設定し直すこと。無効・シェーダー未コンパイル・描画先を
+///          作れない場合は false で、従来表示のままになる。
+/// @param cameraPosition 本描画のカメラ位置。
+/// @param cameraTarget 本描画の注視点。
+/// @param fieldOfViewRadians 本描画の画角（ラジアン）。
+bool BeginReflectionPass(const TuningValues& tuning,
+                         const VECTOR& cameraPosition,
+                         const VECTOR& cameraTarget,
+                         float fieldOfViewRadians);
+
+/// @brief 鏡像カメラでの描画を終了し、反射テクスチャを使える状態にする。
+void EndReflectionPass();
+
+/// @brief 鏡像カメラでの描画中か。
+/// @details 反射へ映さない物（遮蔽シルエット・攻撃軌跡・足元リング・
+///          デバッグ表示など）を止める判定に使う。
+bool IsInReflectionPass();
+
+/// @brief 今フレームの反射テクスチャが使えるか。
+bool IsReflectionReady();
+
+/// @brief 反射テクスチャを無効にする。
+/// @details 反射パスを描かない画面（プレビュー等）で、前の画面の
+///          反射が残らないようにするために呼ぶ。
+void InvalidateReflection();
+
+/// @brief ボリュメトリック用に、カメラから見た深度の描画を開始する。
+/// @details 呼び出し側はこの間にステージ不透明形状とモデル本体だけを
+///          描き、EndVolumetricDepthPass を呼ぶこと（影パスと同じ描き方）。
+///          深度はカメラからの実距離として浮動小数点テクスチャへ書く。
+///          無効・シェーダー未コンパイル・描画先を作れない場合は false
+///          で、従来の距離霧のままになる。描画先とカメラが切り替わる
+///          ため、終了後は描画先を戻し、カメラを設定し直すこと。
+/// @param cameraPosition 本描画のカメラ位置。
+/// @param cameraTarget 本描画の注視点。
+/// @param fieldOfViewRadians 本描画の画角（ラジアン）。
+bool BeginVolumetricDepthPass(const TuningValues& tuning,
+                              const VECTOR& cameraPosition,
+                              const VECTOR& cameraTarget,
+                              float fieldOfViewRadians);
+
+/// @brief カメラ深度の描画を終了し、積分に使える状態にする。
+void EndVolumetricDepthPass();
+
+/// @brief カメラ深度パス中か。
+/// @details 発光や線などの描画を止める判定に使う。モデル本体は
+///          DrawShadowCasterModel 経由で深度として描かれる。
+bool IsInVolumetricDepthPass();
+
+/// @brief 今フレームのカメラ深度が使えるか。
+/// @details 使える間は指数霧が距離の減衰を担うため、ステージ側は
+///          従来の距離霧を切って二重に霧を掛けない。
+bool IsVolumetricReady();
+
+/// @brief ボリュメトリックを無効にする。
+/// @details 深度パスを描かない画面（プレビュー等）で、前の画面の
+///          深度が残って霧が消えたままにならないように呼ぶ。
+void InvalidateVolumetric();
+
+/// @brief ステージ等の頂点列をカメラ深度へ描く。深度パス中だけ呼ぶ。
+void DrawVolumetricCasterGeometry(const VERTEX3D* vertices,
+                                  int triangleCount);
+
+/// @brief 霧と光の滲みを現在の描画先（世界像）へ合成する。
+/// @details 視線方向へレイマーチして散乱を積分し、指数霧の透過率で
+///          世界像を減衰させてから散乱光を加える。方向光の遮蔽は
+///          ソフトシャドウの深度で判定し、光の筋を作る。ポストプロセス
+///          合成の前に呼ぶこと。UIは合成の後に描くため影響を受けない。
+/// @param densityScale 濃さの倍率。WIPEOUT中など演出で薄める場合に使う。
+/// @param isMonochrome 散乱光をモノクロにするか（WIPEOUT用）。
+void DrawVolumetricOverlay(const TuningValues& tuning,
+                           float densityScale, bool isMonochrome);
+
+/// @brief ステージ等の頂点列へ反射を重ねる。
+/// @param isMetal false は床の平面反射（投影サンプリング）、
+///        true は金属の環境反射（法線と視線の反射方向でサンプリング）。
+/// @param strengthScale 材質ごとの強さ倍率。
+/// @param roughnessScale 材質ごとの粗さ倍率。
+/// @details 本体を描いた直後、同じ頂点列で呼ぶ。反射が使えない
+///          ときは何もしない。ブレンドと深度書き込みは戻す。
+void DrawReflectionOverlayGeometry(const VERTEX3D* vertices,
+                                   int triangleCount, bool isMetal,
+                                   float strengthScale,
+                                   float roughnessScale);
+
+/// @brief 金属モデル（銃等）へ環境反射を重ねる。
+/// @param alpha 本体の不透明度（0〜255）。
+/// @details 本体を描いた直後に呼ぶ。頂点形式が混在するモデルと
+///          反射が使えないときは何もしない。
+void DrawReflectionOverlayModel(int modelHandle, int alpha);
+
 /// @brief モデルのマテリアル環境光へ下限を付け、影の中でも質感を残す。
 /// @details VRM等から変換したモデルはマテリアルの環境光が黒いことが
 ///          多く、そのままだと影で拡散光が消えた部分が真っ黒になって

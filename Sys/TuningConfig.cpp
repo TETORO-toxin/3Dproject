@@ -1472,7 +1472,7 @@ TuningValues ValuesFromJson(const JsonValue& root)
         ReadBool(lights, "shadowEnabled", values.lights.shadowEnabled);
     values.lights.shadowResolution = static_cast<int>(ReadNumber(
         lights, "shadowResolution",
-        static_cast<float>(values.lights.shadowResolution), 512.0f, 2048.0f));
+        static_cast<float>(values.lights.shadowResolution), 512.0f, 4096.0f));
     values.lights.shadowAreaSize = ReadNumber(
         lights, "shadowAreaSize", values.lights.shadowAreaSize, 16.0f, 90.0f);
     values.lights.pointLightIntensity = ReadNumber(
@@ -1486,6 +1486,64 @@ TuningValues ValuesFromJson(const JsonValue& root)
         lights, "shadowStrength", values.lights.shadowStrength, 0.0f, 1.0f);
     values.lights.shadowFloor = ReadNumber(
         lights, "shadowFloor", values.lights.shadowFloor, 0.0f, 1.0f);
+    // ソフトシャドウ設定の正は tuning.json の lights だけに置く。
+    // options.json 側では上書きしないため、エディタの値がそのまま効く。
+    values.lights.softShadowEnabled = ReadBool(
+        lights, "softShadowEnabled", values.lights.softShadowEnabled);
+    values.lights.softShadowRadiusTexels = ReadNumber(
+        lights, "softShadowRadiusTexels",
+        values.lights.softShadowRadiusTexels, 0.0f, 4.0f);
+    values.lights.softShadowSampleCount = static_cast<int>(ReadNumber(
+        lights, "softShadowSampleCount",
+        static_cast<float>(values.lights.softShadowSampleCount),
+        4.0f, 25.0f));
+    values.lights.softShadowDarkness = ReadNumber(
+        lights, "softShadowDarkness", values.lights.softShadowDarkness,
+        0.0f, 0.9f);
+    values.lights.softShadowBiasTexels = ReadNumber(
+        lights, "softShadowBiasTexels",
+        values.lights.softShadowBiasTexels, 0.0f, 4.0f);
+    values.lights.reflectionEnabled = ReadBool(
+        lights, "reflectionEnabled", values.lights.reflectionEnabled);
+    values.lights.reflectionStrength = ReadNumber(
+        lights, "reflectionStrength", values.lights.reflectionStrength,
+        0.0f, 1.5f);
+    values.lights.reflectionMetalStrength = ReadNumber(
+        lights, "reflectionMetalStrength",
+        values.lights.reflectionMetalStrength, 0.0f, 1.5f);
+    values.lights.reflectionRoughness = ReadNumber(
+        lights, "reflectionRoughness", values.lights.reflectionRoughness,
+        0.0f, 1.0f);
+    values.lights.reflectionResolutionScale = ReadNumber(
+        lights, "reflectionResolutionScale",
+        values.lights.reflectionResolutionScale, 0.25f, 1.0f);
+    values.lights.volumetricEnabled = ReadBool(
+        lights, "volumetricEnabled", values.lights.volumetricEnabled);
+    values.lights.volumetricDensity = ReadNumber(
+        lights, "volumetricDensity", values.lights.volumetricDensity,
+        0.0f, 0.06f);
+    values.lights.volumetricScatteringStrength = ReadNumber(
+        lights, "volumetricScatteringStrength",
+        values.lights.volumetricScatteringStrength, 0.0f, 2.0f);
+    values.lights.volumetricAmbientStrength = ReadNumber(
+        lights, "volumetricAmbientStrength",
+        values.lights.volumetricAmbientStrength, 0.0f, 2.0f);
+    values.lights.volumetricAnisotropy = ReadNumber(
+        lights, "volumetricAnisotropy",
+        values.lights.volumetricAnisotropy, -0.8f, 0.8f);
+    values.lights.volumetricHeightScale = ReadNumber(
+        lights, "volumetricHeightScale",
+        values.lights.volumetricHeightScale, 1.0f, 40.0f);
+    values.lights.volumetricMaxDistance = ReadNumber(
+        lights, "volumetricMaxDistance",
+        values.lights.volumetricMaxDistance, 20.0f, 250.0f);
+    values.lights.volumetricStepCount = static_cast<int>(ReadNumber(
+        lights, "volumetricStepCount",
+        static_cast<float>(values.lights.volumetricStepCount),
+        8.0f, 64.0f));
+    values.lights.volumetricResolutionScale = ReadNumber(
+        lights, "volumetricResolutionScale",
+        values.lights.volumetricResolutionScale, 0.25f, 1.0f);
     values.lights.modelRimLightStrength = ReadNumber(
         lights, "modelRimLightStrength",
         values.lights.modelRimLightStrength, 0.0f, 1.5f);

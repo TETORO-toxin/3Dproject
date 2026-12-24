@@ -61,6 +61,25 @@ std::array<PointLightState, kPointLightCount> g_pointLightStates{};
 float g_lastApplyElapsedSeconds = -1.0f;
 std::array<int, kPointLightCount> g_pointLightHandles{{-1, -1}};
 
+/// @brief ボリュメトリックの散乱に使う光源の現在の状態。
+/// @details DxLibのライトは同時に3つまでだが、霧の中の散乱は
+///          シェーダー側で計算するため、非常灯・端末・反応炉・
+///          警告灯の5つ全てを渡せる。Apply が毎フレーム更新する。
+struct VolumetricLightData {
+    VECTOR directionToLight = VGet(0.0f, 1.0f, 0.0f);
+    float directionalIntensity = 0.0f;
+    float directionalRed = 1.0f;
+    float directionalGreen = 1.0f;
+    float directionalBlue = 1.0f;
+    std::array<VECTOR, kPointLights.size()> pointPositions{};
+    std::array<float, kPointLights.size()> pointRed{};
+    std::array<float, kPointLights.size()> pointGreen{};
+    std::array<float, kPointLights.size()> pointBlue{};
+    std::array<float, kPointLights.size()> pointIntensity{};
+    float pointRange = 30.0f;
+};
+VolumetricLightData g_volumetricLights;
+
 /// @brief マテリアルの元の色。影の下限と明るさ倍率を付け直すときに使う。
 /// @details 下限や倍率を変えたときにも追従できるよう、元の値を覚えておく。
 struct OriginalMaterialColors {
@@ -144,6 +163,24 @@ void DisablePointLights()
 
 namespace SceneLighting {
 
+namespace {
+
+// ソフトシャドウの内部処理。実装はファイル後半にある。
+bool TryBeginSoftShadowPass(const TuningValues& tuning,
+                            const VECTOR& focusPosition);
+void EndSoftShadowPass();
+bool SoftShadowIsActive();
+bool SoftShadowInDepthPass();
+void ResetSoftShadowFrameState();
+void ReleaseSoftShadowResources();
+
+// ボリュメトリックの内部処理。実装はファイル後半にある。
+bool VolumetricInDepthPass();
+void DrawVolumetricCasterModel(int modelHandle);
+void ReleaseVolumetricResources();
+
+} // namespace
+
 void Apply(const TuningValues& tuning, const VECTOR& focusPosition,
            float elapsedSeconds)
 {
@@ -165,6 +202,9 @@ void Apply(const TuningValues& tuning, const VECTOR& focusPosition,
         SetLightEnable(FALSE);
         DisablePointLights();
         g_isShadowActive = false;
+        // 光源が無い間も霧の環境散乱だけは残し、光の筋は消す。
+        g_volumetricLights.directionalIntensity = 0.0f;
+        g_volumetricLights.pointIntensity.fill(0.0f);
         return;
     }
 
@@ -237,6 +277,32 @@ void Apply(const TuningValues& tuning, const VECTOR& focusPosition,
                    0.0f, 1.0f),
         1.0f));
 
+    // ボリュメトリック用に、方向光と点光源5つ全ての状態を残す。
+    // 明滅は非常灯・警告灯だけに掛け、表面の点光源とそろえる。
+    {
+        const float pulse = 0.82f + 0.18f * std::sin(elapsedSeconds * 2.4f);
+        g_volumetricLights.directionToLight = toLight;
+        g_volumetricLights.directionalIntensity =
+            0.65f * lights.directionalIntensity * brightness;
+        g_volumetricLights.directionalRed =
+            lights.directionalColor.red / 255.0f;
+        g_volumetricLights.directionalGreen =
+            lights.directionalColor.green / 255.0f;
+        g_volumetricLights.directionalBlue =
+            lights.directionalColor.blue / 255.0f;
+        g_volumetricLights.pointRange =
+            std::max(lights.pointLightRange, 1.0f);
+        for (size_t i = 0; i < kPointLights.size(); ++i) {
+            const PointLightCandidate& candidate = kPointLights[i];
+            g_volumetricLights.pointPositions[i] = candidate.position;
+            g_volumetricLights.pointRed[i] = candidate.red;
+            g_volumetricLights.pointGreen[i] = candidate.green;
+            g_volumetricLights.pointBlue[i] = candidate.blue;
+            g_volumetricLights.pointIntensity[i] =
+                lights.pointLightIntensity * brightness *
+                (candidate.isPulsing ? pulse : 1.0f);
+        }
+    }
     if (!EnsurePointLightHandles()) {
         return;
     }
@@ -356,8 +422,16 @@ bool BeginShadowPass(const TuningValues& tuning,
     const LightsTuning& lights = tuning.lights;
     g_isShadowActive = false;
     g_isInShadowPass = false;
+    ResetSoftShadowFrameState();
     if (!lights.dynamicLightingEnabled || !lights.shadowEnabled) {
         return false;
+    }
+    // ソフトシャドウが使える環境では自前の深度テクスチャへ描く。
+    // シェーダーや描画先が用意できない場合は下の従来方式へ戻る。
+    if (TryBeginSoftShadowPass(tuning, focusPosition)) {
+        g_isShadowActive = true;
+        g_isInShadowPass = true;
+        return true;
     }
     const int resolution = NormalizeResolution(lights.shadowResolution);
     if (g_shadowMapHandle != -1 && resolution != g_shadowMapResolution) {
@@ -413,7 +487,9 @@ bool BeginShadowPass(const TuningValues& tuning,
 
 void EndShadowPass()
 {
-    if (g_isShadowActive) {
+    if (SoftShadowInDepthPass()) {
+        EndSoftShadowPass();
+    } else if (g_isShadowActive) {
         ShadowMap_DrawEnd();
     }
     g_isInShadowPass = false;
@@ -1115,6 +1191,1644 @@ void EndToonShader()
 
 } // namespace
 
+namespace {
+
+/// @brief ソフトシャドウ用定数。shaders/soft_shadow_depth_ps.hlsl と
+///        shaders/soft_shadow_receiver_ps.hlsl の register(b5) と
+///        並びを合わせる。トゥーン用 b4 と重ならないよう b5 に置く。
+struct SoftShadowParameters {
+    float rightX;
+    float rightY;
+    float rightZ;
+    float halfArea;
+    float upX;
+    float upY;
+    float upZ;
+    float depthHalf;
+    float forwardX;
+    float forwardY;
+    float forwardZ;
+    float texelSize;
+    float centerX;
+    float centerY;
+    float centerZ;
+    float radiusTexels;
+    float sampleCount;
+    float darkness;
+    float biasTexels;
+    float useAlphaTexture;
+    float alpha;
+    float fogStart;
+    float fogEnd;
+    float resolution;
+    float cameraX;
+    float cameraY;
+    float cameraZ;
+    float reserved;
+};
+
+/// @brief 頂点シェーダー。0はステージ用、1〜3はモデル用
+///        （剛体・4ボーン・8ボーン）。
+int g_softVertexShaders[4] = {-1, -1, -1, -1};
+int g_softDepthPixelShader = -1;
+int g_softReceiverPixelShader = -1;
+int g_softConstantBuffer = -1;
+bool g_softShaderLoadTried = false;
+bool g_softLoggedFallback = false;
+bool g_softLoggedMixedModel = false;
+int g_softDepthTextureHandle = -1;
+int g_softDepthResolution = 0;
+bool g_softDepthTextureFailed = false;
+bool g_softShadowActive = false;
+bool g_inSoftDepthPass = false;
+SoftShadowParameters g_softParameters{};
+SoftShadowParameters g_lastSoftParameters{};
+bool g_hasLastSoftParameters = false;
+std::vector<VERTEX3DSHADER> g_softConvertedVertices;
+
+void LoadSoftShadowShaders()
+{
+    if (g_softShaderLoadTried) {
+        return;
+    }
+    g_softShaderLoadTried = true;
+    // コンパイル済みバイナリが無い環境では読み込みが失敗し、
+    // 従来シャドウマップへ戻る。エディタ「Lights」→
+    // 「影と点光源」から fxc でコンパイルできる。
+    g_softVertexShaders[0] =
+        LoadVertexShader("shaders/soft_shadow_vs_polygon.vso");
+    g_softVertexShaders[1] =
+        LoadVertexShader("shaders/soft_shadow_vs_rigid.vso");
+    g_softVertexShaders[2] =
+        LoadVertexShader("shaders/soft_shadow_vs_skin4.vso");
+    g_softVertexShaders[3] =
+        LoadVertexShader("shaders/soft_shadow_vs_skin8.vso");
+    g_softDepthPixelShader =
+        LoadPixelShader("shaders/soft_shadow_depth_ps.pso");
+    g_softReceiverPixelShader =
+        LoadPixelShader("shaders/soft_shadow_receiver_ps.pso");
+    if (g_softDepthPixelShader != -1 &&
+        g_softReceiverPixelShader != -1) {
+        g_softConstantBuffer =
+            CreateShaderConstantBuffer(sizeof(SoftShadowParameters));
+    }
+}
+
+bool IsSoftShadowShaderReady()
+{
+    LoadSoftShadowShaders();
+    const bool isReady = g_softVertexShaders[0] != -1 &&
+                         g_softDepthPixelShader != -1 &&
+                         g_softReceiverPixelShader != -1 &&
+                         g_softConstantBuffer != -1;
+    if (!isReady && !g_softLoggedFallback) {
+        g_softLoggedFallback = true;
+        DebugLog::Write(
+            "SoftShadow: シェーダーを読み込めないため"
+            "従来シャドウマップで進みます\n");
+    }
+    return isReady;
+}
+
+/// @brief 深度テクスチャを用意する。浮動小数点の描画先にし、
+///        深度の精度を保つ。解像度はメモリを守るため2048まで。
+bool EnsureSoftDepthTexture(int resolution)
+{
+    resolution = std::min(resolution, 2048);
+    if (g_softDepthTextureHandle != -1 &&
+        resolution != g_softDepthResolution) {
+        DeleteGraph(g_softDepthTextureHandle);
+        g_softDepthTextureHandle = -1;
+        g_softDepthTextureFailed = false;
+    }
+    if (g_softDepthTextureHandle != -1) {
+        return true;
+    }
+    if (g_softDepthTextureFailed) {
+        return false;
+    }
+    SetCreateDrawValidGraphMultiSample(0, 0);
+    SetDrawValidFloatTypeGraphCreateFlag(TRUE);
+    g_softDepthTextureHandle = MakeScreen(resolution, resolution, FALSE);
+    SetDrawValidFloatTypeGraphCreateFlag(FALSE);
+    if (g_softDepthTextureHandle == -1) {
+        g_softDepthTextureFailed = true;
+        DebugLog::Write(
+            "SoftShadow: 深度テクスチャ作成に失敗したため"
+            "従来シャドウマップで進みます\n");
+        return false;
+    }
+    g_softDepthResolution = resolution;
+    return true;
+}
+
+/// @brief 定数をシェーダーへ渡す。変わっていない場合は送り直さない。
+bool UploadSoftShadowParameters()
+{
+    if (!g_hasLastSoftParameters ||
+        std::memcmp(&g_softParameters, &g_lastSoftParameters,
+                    sizeof(g_softParameters)) != 0) {
+        auto* buffer = static_cast<SoftShadowParameters*>(
+            GetBufferShaderConstantBuffer(g_softConstantBuffer));
+        if (buffer == nullptr) {
+            return false;
+        }
+        *buffer = g_softParameters;
+        UpdateShaderConstantBuffer(g_softConstantBuffer);
+        g_lastSoftParameters = g_softParameters;
+        g_hasLastSoftParameters = true;
+    }
+    SetShaderConstantBuffer(g_softConstantBuffer, DX_SHADERTYPE_PIXEL, 5);
+    return true;
+}
+
+/// @brief PCFサンプル数を4／9／16／25へ丸め、品質で上限を付ける。
+int SoftShadowSampleCount(const TuningValues& tuning)
+{
+    const int requested = tuning.lights.softShadowSampleCount;
+    int snapped = requested <= 4 ? 4
+                  : requested <= 9 ? 9
+                  : requested <= 16 ? 16
+                                    : 25;
+    const int qualityCap = tuning.shader.quality <= 0 ? 4
+                           : tuning.shader.quality == 1 ? 16
+                                                        : 25;
+    snapped = std::min(snapped, qualityCap);
+    // 半径0では全サンプルが同じ点になるため1回で済ませる。
+    if (tuning.lights.softShadowRadiusTexels < 0.01f) {
+        snapped = 1;
+    }
+    return snapped;
+}
+
+bool TryBeginSoftShadowPass(const TuningValues& tuning,
+                            const VECTOR& focusPosition)
+{
+    const LightsTuning& lights = tuning.lights;
+    if (!lights.softShadowEnabled || !IsSoftShadowShaderReady()) {
+        return false;
+    }
+    const int resolution = NormalizeResolution(lights.shadowResolution);
+    if (!EnsureSoftDepthTexture(resolution)) {
+        return false;
+    }
+
+    const VECTOR toLight = DirectionToLight(lights);
+    const VECTOR forward = VScale(toLight, -1.0f);
+    const VECTOR upHint = std::abs(forward.y) > 0.95f
+                              ? VGet(0.0f, 0.0f, 1.0f)
+                              : VGet(0.0f, 1.0f, 0.0f);
+    const VECTOR right = VNorm(VCross(upHint, forward));
+    const VECTOR up = VCross(forward, right);
+    const float halfArea =
+        std::clamp(lights.shadowAreaSize, 16.0f, 90.0f) * 0.5f;
+    const float texelSize =
+        (halfArea * 2.0f) / static_cast<float>(g_softDepthResolution);
+    // 中心を光源空間のテクセル単位へそろえ、移動のたびに
+    // 影の境界が跳んで点滅して見えるのを防ぐ。
+    VECTOR center = VGet(
+        std::clamp(focusPosition.x, -34.0f, 34.0f), 0.0f,
+        std::clamp(focusPosition.z, -34.0f, 34.0f));
+    const auto snapToTexel = [&center, texelSize](const VECTOR& axis) {
+        const float distance = VDot(center, axis);
+        const float snapped = std::floor(distance / texelSize) * texelSize;
+        center = VAdd(center, VScale(axis, snapped - distance));
+    };
+    snapToTexel(right);
+    snapToTexel(up);
+    const float depthHalf = halfArea * 1.6f + 30.0f;
+
+    g_softParameters = SoftShadowParameters{};
+    g_softParameters.rightX = right.x;
+    g_softParameters.rightY = right.y;
+    g_softParameters.rightZ = right.z;
+    g_softParameters.halfArea = halfArea;
+    g_softParameters.upX = up.x;
+    g_softParameters.upY = up.y;
+    g_softParameters.upZ = up.z;
+    g_softParameters.depthHalf = depthHalf;
+    g_softParameters.forwardX = forward.x;
+    g_softParameters.forwardY = forward.y;
+    g_softParameters.forwardZ = forward.z;
+    g_softParameters.texelSize = texelSize;
+    g_softParameters.centerX = center.x;
+    g_softParameters.centerY = center.y;
+    g_softParameters.centerZ = center.z;
+    g_softParameters.radiusTexels =
+        std::clamp(lights.softShadowRadiusTexels, 0.0f, 4.0f);
+    g_softParameters.sampleCount =
+        static_cast<float>(SoftShadowSampleCount(tuning));
+    g_softParameters.darkness =
+        std::clamp(lights.softShadowDarkness, 0.0f, 0.9f);
+    g_softParameters.biasTexels =
+        std::clamp(lights.softShadowBiasTexels, 0.0f, 4.0f);
+    g_softParameters.useAlphaTexture = 0.0f;
+    g_softParameters.alpha = 1.0f;
+    g_softParameters.fogStart = tuning.arena.fogStart;
+    g_softParameters.fogEnd =
+        std::max(tuning.arena.fogEnd, tuning.arena.fogStart + 1.0f);
+    g_softParameters.resolution =
+        static_cast<float>(g_softDepthResolution);
+    g_softParameters.cameraX = focusPosition.x;
+    g_softParameters.cameraY = focusPosition.y;
+    g_softParameters.cameraZ = focusPosition.z;
+    if (!UploadSoftShadowParameters()) {
+        return false;
+    }
+
+    if (SetDrawScreen(g_softDepthTextureHandle) != 0) {
+        return false;
+    }
+    // 深度の初期値は最遠（1）。背景色は元へ戻す。
+    SetBackgroundColor(255, 255, 255);
+    ClearDrawScreen();
+    SetBackgroundColor(0, 0, 0);
+    // 光源位置から影範囲を見る正射影カメラ。
+    SetCameraNearFar(0.1f, depthHalf * 2.0f);
+    // 深度テクスチャは正方形なので、垂直範囲と水平範囲は等しい。
+    SetupCamera_Ortho(halfArea * 2.0f);
+    SetCameraPositionAndTargetAndUpVec(
+        VAdd(center, VScale(toLight, depthHalf)), center, up);
+    SetFogEnable(FALSE);
+    SetUseLighting(FALSE);
+    SetUseShadowMap(0, -1);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    SetUseZBuffer3D(TRUE);
+    SetWriteZBuffer3D(TRUE);
+    SetUseBackCulling(FALSE);
+    g_softShadowActive = true;
+    g_inSoftDepthPass = true;
+    return true;
+}
+
+void EndSoftShadowPass()
+{
+    MV1SetUseOrigShader(FALSE);
+    SetUseVertexShader(-1);
+    SetUsePixelShader(-1);
+    SetUseTextureToShader(0, -1);
+    SetUseTextureToShader(1, -1);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    // 描画先とカメラは呼び出し側が戻す（従来方式と同じ約束）。
+    g_inSoftDepthPass = false;
+}
+
+bool SoftShadowIsActive()
+{
+    return g_softShadowActive;
+}
+
+bool SoftShadowInDepthPass()
+{
+    return g_inSoftDepthPass;
+}
+
+void ResetSoftShadowFrameState()
+{
+    g_softShadowActive = false;
+    g_inSoftDepthPass = false;
+}
+
+void ReleaseSoftShadowResources()
+{
+    ResetSoftShadowFrameState();
+    for (int& handle : g_softVertexShaders) {
+        if (handle != -1) {
+            DeleteShader(handle);
+            handle = -1;
+        }
+    }
+    if (g_softDepthPixelShader != -1) {
+        DeleteShader(g_softDepthPixelShader);
+        g_softDepthPixelShader = -1;
+    }
+    if (g_softReceiverPixelShader != -1) {
+        DeleteShader(g_softReceiverPixelShader);
+        g_softReceiverPixelShader = -1;
+    }
+    if (g_softConstantBuffer != -1) {
+        DeleteShaderConstantBuffer(g_softConstantBuffer);
+        g_softConstantBuffer = -1;
+    }
+    if (g_softDepthTextureHandle != -1) {
+        DeleteGraph(g_softDepthTextureHandle);
+        g_softDepthTextureHandle = -1;
+        g_softDepthResolution = 0;
+    }
+    g_softDepthTextureFailed = false;
+    g_softShaderLoadTried = false;
+    g_hasLastSoftParameters = false;
+}
+
+/// @brief VERTEX3D をシェーダー用頂点へ変換して描く。
+/// @details 大量のポリゴンを1回で送ると内部バッファ上限を超える
+///          ことがあるため、従来描画と同じ大きさへ分割する。
+void DrawSoftShadowGeometry(const VERTEX3D* vertices, int triangleCount,
+                            int pixelShaderHandle)
+{
+    constexpr int kMaxTrianglesPerDraw = 4096;
+    for (int offset = 0; offset < triangleCount;
+         offset += kMaxTrianglesPerDraw) {
+        const int chunkTriangles =
+            std::min(triangleCount - offset, kMaxTrianglesPerDraw);
+        const int chunkVertices = chunkTriangles * 3;
+        g_softConvertedVertices.resize(
+            static_cast<size_t>(chunkVertices));
+        for (int index = 0; index < chunkVertices; ++index) {
+            const VERTEX3D& source =
+                vertices[static_cast<size_t>(offset * 3 + index)];
+            VERTEX3DSHADER& destination =
+                g_softConvertedVertices[static_cast<size_t>(index)];
+            destination = VERTEX3DSHADER{};
+            destination.pos = source.pos;
+            destination.norm = source.norm;
+            destination.dif = source.dif;
+            destination.spc = source.spc;
+            destination.uv.x = source.u;
+            destination.uv.y = source.v;
+            destination.suv.x = source.su;
+            destination.suv.y = source.sv;
+        }
+        SetUseVertexShader(g_softVertexShaders[0]);
+        SetUsePixelShader(pixelShaderHandle);
+        DrawPolygon3DToShader(g_softConvertedVertices.data(),
+                              chunkTriangles);
+    }
+    SetUseVertexShader(-1);
+    SetUsePixelShader(-1);
+}
+
+} // namespace
+
+bool IsSoftShadowActive()
+{
+    return g_softShadowActive;
+}
+
+bool IsInSoftShadowDepthPass()
+{
+    return g_inSoftDepthPass;
+}
+
+void DrawSoftShadowCasterGeometry(const VERTEX3D* vertices,
+                                  int triangleCount)
+{
+    if (!g_inSoftDepthPass || vertices == nullptr ||
+        triangleCount <= 0) {
+        return;
+    }
+    g_softParameters.useAlphaTexture = 0.0f;
+    if (!UploadSoftShadowParameters()) {
+        return;
+    }
+    SetUseTextureToShader(0, -1);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    DrawSoftShadowGeometry(vertices, triangleCount,
+                           g_softDepthPixelShader);
+}
+
+void DrawShadowCasterModel(int modelHandle)
+{
+    if (VolumetricInDepthPass()) {
+        // カメラ深度パスでは色ではなく実距離を書く。
+        DrawVolumetricCasterModel(modelHandle);
+        return;
+    }
+    if (!g_inSoftDepthPass) {
+        MV1DrawModel(modelHandle);
+        return;
+    }
+    if (modelHandle == -1) {
+        return;
+    }
+    const int category = ToonVertexCategory(modelHandle);
+    if (category < 0 || category > 2 ||
+        g_softVertexShaders[category + 1] == -1) {
+        // 頂点形式が混在するモデルは1つの頂点シェーダーで
+        // 描けない。色を深度へ書くと影が壊れるため、
+        // このモデルは影を落とさない。
+        if (!g_softLoggedMixedModel) {
+            g_softLoggedMixedModel = true;
+            DebugLog::Write(
+                "SoftShadow: 頂点形式が混在するモデルは"
+                "影を落としません\n");
+        }
+        return;
+    }
+    g_softParameters.useAlphaTexture = 1.0f;
+    if (!UploadSoftShadowParameters()) {
+        return;
+    }
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    SetUseVertexShader(g_softVertexShaders[category + 1]);
+    SetUsePixelShader(g_softDepthPixelShader);
+    MV1SetUseOrigShader(TRUE);
+    MV1DrawModel(modelHandle);
+    MV1SetUseOrigShader(FALSE);
+    SetUseVertexShader(-1);
+    SetUsePixelShader(-1);
+    SetUseTextureToShader(0, -1);
+}
+
+void DrawSoftShadowOverlayGeometry(const VERTEX3D* vertices,
+                                   int triangleCount)
+{
+    if (!g_softShadowActive || g_inSoftDepthPass ||
+        vertices == nullptr || triangleCount <= 0) {
+        return;
+    }
+    const VECTOR cameraPosition = GetCameraPosition();
+    g_softParameters.useAlphaTexture = 0.0f;
+    g_softParameters.alpha = 1.0f;
+    g_softParameters.cameraX = cameraPosition.x;
+    g_softParameters.cameraY = cameraPosition.y;
+    g_softParameters.cameraZ = cameraPosition.z;
+    if (!UploadSoftShadowParameters()) {
+        return;
+    }
+    // 本体と同じ深度で重ねる。深度は書かず、後続の描画を
+    // 切り抜かない。材質面の重ね描きと同じく、等しい深度は通る。
+    SetUseZBuffer3D(TRUE);
+    SetWriteZBuffer3D(FALSE);
+    SetFogEnable(FALSE);
+    SetDrawBlendMode(DX_BLENDMODE_MUL, 255);
+    SetUseTextureToShader(0, -1);
+    SetUseTextureToShader(1, g_softDepthTextureHandle);
+    DrawSoftShadowGeometry(vertices, triangleCount,
+                           g_softReceiverPixelShader);
+    SetUseTextureToShader(1, -1);
+    // 呼び出し側（ステージ描画）の状態へ戻す。
+    SetDrawBlendMode(DX_BLENDMODE_ALPHA, 255);
+    SetWriteZBuffer3D(TRUE);
+    SetFogEnable(TRUE);
+}
+
+void DrawSoftShadowOverlayModel(int modelHandle, int alpha)
+{
+    if (!g_softShadowActive || g_inSoftDepthPass ||
+        modelHandle == -1 || alpha <= 0) {
+        return;
+    }
+    const int category = ToonVertexCategory(modelHandle);
+    if (category < 0 || category > 2 ||
+        g_softVertexShaders[category + 1] == -1) {
+        return;
+    }
+    const VECTOR cameraPosition = GetCameraPosition();
+    g_softParameters.useAlphaTexture = 1.0f;
+    g_softParameters.alpha = std::clamp(alpha, 0, 255) / 255.0f;
+    g_softParameters.cameraX = cameraPosition.x;
+    g_softParameters.cameraY = cameraPosition.y;
+    g_softParameters.cameraZ = cameraPosition.z;
+    if (!UploadSoftShadowParameters()) {
+        return;
+    }
+    SetUseZBuffer3D(TRUE);
+    SetWriteZBuffer3D(FALSE);
+    SetFogEnable(FALSE);
+    SetDrawBlendMode(DX_BLENDMODE_MUL, 255);
+    SetUseTextureToShader(1, g_softDepthTextureHandle);
+    SetUseVertexShader(g_softVertexShaders[category + 1]);
+    SetUsePixelShader(g_softReceiverPixelShader);
+    MV1SetUseOrigShader(TRUE);
+    MV1DrawModel(modelHandle);
+    MV1SetUseOrigShader(FALSE);
+    SetUseVertexShader(-1);
+    SetUsePixelShader(-1);
+    SetUseTextureToShader(0, -1);
+    SetUseTextureToShader(1, -1);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    SetWriteZBuffer3D(TRUE);
+    // 後続のモデル・演出描画が影・ライティングを受ける状態へ戻す。
+    SetReceiverEnabled(true);
+}
+
+namespace {
+
+/// @brief 反射用定数。shaders/reflection_ps.hlsl の register(b6) と
+///        並びを合わせる。トゥーン用 b4、ソフトシャドウ用 b5 と
+///        重ならないよう b6 に置く。
+struct ReflectionParameters {
+    float mirrorRightX;
+    float mirrorRightY;
+    float mirrorRightZ;
+    float projectionScaleX;
+    float mirrorUpX;
+    float mirrorUpY;
+    float mirrorUpZ;
+    float projectionScaleY;
+    float mirrorForwardX;
+    float mirrorForwardY;
+    float mirrorForwardZ;
+    float projectionCenterU;
+    float mirrorCameraX;
+    float mirrorCameraY;
+    float mirrorCameraZ;
+    float projectionCenterV;
+    float realCameraX;
+    float realCameraY;
+    float realCameraZ;
+    float strength;
+    float roughness;
+    float mode; ///< 0=床の平面反射、1=金属の環境反射。
+    float alpha;
+    float useAlphaTexture;
+    float texelWidth;
+    float texelHeight;
+    float sampleCount;
+    float fogEnd;
+};
+
+/// @brief 頂点シェーダー。0はステージ用、1〜3はモデル用
+///        （剛体・4ボーン・8ボーン）。
+int g_reflectionVertexShaders[4] = {-1, -1, -1, -1};
+int g_reflectionPixelShader = -1;
+int g_reflectionConstantBuffer = -1;
+bool g_reflectionShaderLoadTried = false;
+bool g_reflectionLoggedFallback = false;
+bool g_reflectionLoggedMixedModel = false;
+int g_reflectionTextureHandle = -1;
+int g_reflectionTextureWidth = 0;
+int g_reflectionTextureHeight = 0;
+bool g_reflectionTextureFailed = false;
+bool g_inReflectionPass = false;
+bool g_reflectionReady = false;
+ReflectionParameters g_reflectionParameters{};
+ReflectionParameters g_lastReflectionParameters{};
+bool g_hasLastReflectionParameters = false;
+float g_reflectionFloorStrength = 0.0f;
+float g_reflectionMetalStrength = 0.0f;
+float g_reflectionBaseRoughness = 0.0f;
+std::vector<VERTEX3DSHADER> g_reflectionConvertedVertices;
+
+void LoadReflectionShaders()
+{
+    if (g_reflectionShaderLoadTried) {
+        return;
+    }
+    g_reflectionShaderLoadTried = true;
+    // コンパイル済みバイナリが無い環境では読み込みが失敗し、
+    // 従来表示へ戻る。エディタ「Lights」→「反射」から
+    // fxc でコンパイルできる。
+    g_reflectionVertexShaders[0] =
+        LoadVertexShader("shaders/reflection_vs_polygon.vso");
+    g_reflectionVertexShaders[1] =
+        LoadVertexShader("shaders/reflection_vs_rigid.vso");
+    g_reflectionVertexShaders[2] =
+        LoadVertexShader("shaders/reflection_vs_skin4.vso");
+    g_reflectionVertexShaders[3] =
+        LoadVertexShader("shaders/reflection_vs_skin8.vso");
+    g_reflectionPixelShader =
+        LoadPixelShader("shaders/reflection_ps.pso");
+    if (g_reflectionPixelShader != -1) {
+        g_reflectionConstantBuffer =
+            CreateShaderConstantBuffer(sizeof(ReflectionParameters));
+    }
+}
+
+bool IsReflectionShaderReady()
+{
+    LoadReflectionShaders();
+    const bool isReady = g_reflectionVertexShaders[0] != -1 &&
+                         g_reflectionPixelShader != -1 &&
+                         g_reflectionConstantBuffer != -1;
+    if (!isReady && !g_reflectionLoggedFallback) {
+        g_reflectionLoggedFallback = true;
+        DebugLog::Write(
+            "Reflection: シェーダーを読み込めないため"
+            "従来表示で進みます\n");
+    }
+    return isReady;
+}
+
+/// @brief 反射テクスチャを用意する。解像度が変わったら作り直す。
+bool EnsureReflectionTexture(int width, int height)
+{
+    if (g_reflectionTextureHandle != -1 &&
+        (width != g_reflectionTextureWidth ||
+         height != g_reflectionTextureHeight)) {
+        DeleteGraph(g_reflectionTextureHandle);
+        g_reflectionTextureHandle = -1;
+        g_reflectionTextureFailed = false;
+    }
+    if (g_reflectionTextureHandle != -1) {
+        return true;
+    }
+    if (g_reflectionTextureFailed) {
+        return false;
+    }
+    SetCreateDrawValidGraphMultiSample(0, 0);
+    SetDrawValidFloatTypeGraphCreateFlag(FALSE);
+    g_reflectionTextureHandle = MakeScreen(width, height, FALSE);
+    if (g_reflectionTextureHandle == -1) {
+        g_reflectionTextureFailed = true;
+        DebugLog::Write(
+            "Reflection: 反射テクスチャ作成に失敗したため"
+            "従来表示で進みます\n");
+        return false;
+    }
+    g_reflectionTextureWidth = width;
+    g_reflectionTextureHeight = height;
+    return true;
+}
+
+/// @brief 定数をシェーダーへ渡す。変わっていない場合は送り直さない。
+bool UploadReflectionParameters()
+{
+    if (!g_hasLastReflectionParameters ||
+        std::memcmp(&g_reflectionParameters,
+                    &g_lastReflectionParameters,
+                    sizeof(g_reflectionParameters)) != 0) {
+        auto* buffer = static_cast<ReflectionParameters*>(
+            GetBufferShaderConstantBuffer(g_reflectionConstantBuffer));
+        if (buffer == nullptr) {
+            return false;
+        }
+        *buffer = g_reflectionParameters;
+        UpdateShaderConstantBuffer(g_reflectionConstantBuffer);
+        g_lastReflectionParameters = g_reflectionParameters;
+        g_hasLastReflectionParameters = true;
+    }
+    SetShaderConstantBuffer(g_reflectionConstantBuffer,
+                            DX_SHADERTYPE_PIXEL, 6);
+    return true;
+}
+
+void ReleaseReflectionResources()
+{
+    g_inReflectionPass = false;
+    g_reflectionReady = false;
+    for (int& handle : g_reflectionVertexShaders) {
+        if (handle != -1) {
+            DeleteShader(handle);
+            handle = -1;
+        }
+    }
+    if (g_reflectionPixelShader != -1) {
+        DeleteShader(g_reflectionPixelShader);
+        g_reflectionPixelShader = -1;
+    }
+    if (g_reflectionConstantBuffer != -1) {
+        DeleteShaderConstantBuffer(g_reflectionConstantBuffer);
+        g_reflectionConstantBuffer = -1;
+    }
+    if (g_reflectionTextureHandle != -1) {
+        DeleteGraph(g_reflectionTextureHandle);
+        g_reflectionTextureHandle = -1;
+        g_reflectionTextureWidth = 0;
+        g_reflectionTextureHeight = 0;
+    }
+    g_reflectionTextureFailed = false;
+    g_reflectionShaderLoadTried = false;
+    g_hasLastReflectionParameters = false;
+}
+
+} // namespace
+
+bool BeginReflectionPass(const TuningValues& tuning,
+                         const VECTOR& cameraPosition,
+                         const VECTOR& cameraTarget,
+                         float fieldOfViewRadians)
+{
+    // 前フレームの反射を今フレームの物として使わない。
+    g_reflectionReady = false;
+    g_inReflectionPass = false;
+    const LightsTuning& lights = tuning.lights;
+    g_reflectionFloorStrength =
+        std::clamp(lights.reflectionStrength, 0.0f, 1.5f) *
+        std::clamp(tuning.arena.wetness, 0.0f, 1.0f);
+    g_reflectionMetalStrength =
+        std::clamp(lights.reflectionMetalStrength, 0.0f, 1.5f);
+    g_reflectionBaseRoughness =
+        std::clamp(lights.reflectionRoughness, 0.0f, 1.0f);
+    if (!lights.reflectionEnabled ||
+        (g_reflectionFloorStrength <= 0.01f &&
+         g_reflectionMetalStrength <= 0.01f) ||
+        !IsReflectionShaderReady()) {
+        return false;
+    }
+    int screenWidth = 0;
+    int screenHeight = 0;
+    GetDrawScreenSize(&screenWidth, &screenHeight);
+    if (screenWidth <= 0 || screenHeight <= 0) {
+        return false;
+    }
+    // 解像度倍率はエディタ設定とシェーダー品質の両方で上限を付ける。
+    // 反射は粗さでぼけるため、落としても破綻しにくい。
+    const float qualityCap = tuning.shader.quality <= 0 ? 0.35f
+                             : tuning.shader.quality == 1 ? 0.65f
+                                                          : 1.0f;
+    const float resolutionScale =
+        std::min(std::clamp(lights.reflectionResolutionScale, 0.25f,
+                            1.0f),
+                 qualityCap);
+    const int textureWidth = std::clamp(
+        static_cast<int>(screenWidth * resolutionScale), 64, 1920);
+    const int textureHeight = std::clamp(
+        static_cast<int>(screenHeight * resolutionScale), 64, 1080);
+    if (!EnsureReflectionTexture(textureWidth, textureHeight)) {
+        return false;
+    }
+
+    // 本カメラの基底を求め、床面 y=0 で鏡像化する。鏡像カメラは
+    // 床の下から上向きにシーンを見るため、反射した光線が当たる物が
+    // そのまま反射テクスチャへ映る。
+    VECTOR forward = VSub(cameraTarget, cameraPosition);
+    const float forwardLength = VSize(forward);
+    if (forwardLength <= 0.0001f ||
+        !std::isfinite(fieldOfViewRadians)) {
+        return false;
+    }
+    forward = VScale(forward, 1.0f / forwardLength);
+    const VECTOR upHint = std::abs(forward.y) > 0.95f
+                              ? VGet(0.0f, 0.0f, 1.0f)
+                              : VGet(0.0f, 1.0f, 0.0f);
+    const VECTOR right = VNorm(VCross(upHint, forward));
+    const VECTOR up = VCross(forward, right);
+    const VECTOR mirrorCamera =
+        VGet(cameraPosition.x, -cameraPosition.y, cameraPosition.z);
+    const VECTOR mirrorTarget =
+        VGet(cameraTarget.x, -cameraTarget.y, cameraTarget.z);
+    const VECTOR mirrorForward =
+        VGet(forward.x, -forward.y, forward.z);
+    const VECTOR mirrorRight = VGet(right.x, -right.y, right.z);
+    // 鏡像化で左右が反転しないよう、上方向は鏡像化した上方向の
+    // 逆向きにする。これで投影サンプリングの左右が一致する。
+    const VECTOR mirrorUp = VGet(-up.x, up.y, -up.z);
+
+    if (SetDrawScreen(g_reflectionTextureHandle) != 0) {
+        return false;
+    }
+    // 反射の背景は霧の色にし、遠景が浮かないようにする。
+    SetBackgroundColor(tuning.arena.fogColor.red,
+                       tuning.arena.fogColor.green,
+                       tuning.arena.fogColor.blue);
+    ClearDrawScreen();
+    SetBackgroundColor(5, 8, 18);
+    SetCameraNearFar(0.1f, 600.0f);
+    SetupCamera_Perspective(
+        std::clamp(fieldOfViewRadians, 0.2f, 2.4f));
+    SetCameraPositionAndTargetAndUpVec(mirrorCamera, mirrorTarget,
+                                       mirrorUp);
+    // 投影倍率と中心は、鏡像カメラで実際に投影して測る。画角が
+    // 縦横どちら基準かや画面中心のずれに依存しないためである。
+    const VECTOR centerPoint =
+        VAdd(mirrorCamera, VScale(mirrorForward, 10.0f));
+    const VECTOR rightPoint =
+        VAdd(centerPoint, VScale(mirrorRight, 10.0f));
+    const VECTOR upPoint = VAdd(centerPoint, VScale(mirrorUp, 10.0f));
+    const VECTOR centerScreen = ConvWorldPosToScreenPos(centerPoint);
+    const VECTOR rightScreen = ConvWorldPosToScreenPos(rightPoint);
+    const VECTOR upScreen = ConvWorldPosToScreenPos(upPoint);
+    const float centerU =
+        centerScreen.x / static_cast<float>(textureWidth);
+    const float centerV =
+        centerScreen.y / static_cast<float>(textureHeight);
+    const float scaleX =
+        2.0f * (rightScreen.x / static_cast<float>(textureWidth) -
+                centerU);
+    const float scaleY =
+        2.0f * (centerV -
+                upScreen.y / static_cast<float>(textureHeight));
+    if (!std::isfinite(scaleX) || !std::isfinite(scaleY) ||
+        scaleX <= 0.1f || scaleX >= 10.0f || scaleY <= 0.1f ||
+        scaleY >= 10.0f) {
+        // 描画先は呼び出し側が戻す約束のため、ここでは触らない。
+        return false;
+    }
+
+    g_reflectionParameters = ReflectionParameters{};
+    g_reflectionParameters.mirrorRightX = mirrorRight.x;
+    g_reflectionParameters.mirrorRightY = mirrorRight.y;
+    g_reflectionParameters.mirrorRightZ = mirrorRight.z;
+    g_reflectionParameters.projectionScaleX = scaleX;
+    g_reflectionParameters.mirrorUpX = mirrorUp.x;
+    g_reflectionParameters.mirrorUpY = mirrorUp.y;
+    g_reflectionParameters.mirrorUpZ = mirrorUp.z;
+    g_reflectionParameters.projectionScaleY = scaleY;
+    g_reflectionParameters.mirrorForwardX = mirrorForward.x;
+    g_reflectionParameters.mirrorForwardY = mirrorForward.y;
+    g_reflectionParameters.mirrorForwardZ = mirrorForward.z;
+    g_reflectionParameters.projectionCenterU = centerU;
+    g_reflectionParameters.mirrorCameraX = mirrorCamera.x;
+    g_reflectionParameters.mirrorCameraY = mirrorCamera.y;
+    g_reflectionParameters.mirrorCameraZ = mirrorCamera.z;
+    g_reflectionParameters.projectionCenterV = centerV;
+    g_reflectionParameters.realCameraX = cameraPosition.x;
+    g_reflectionParameters.realCameraY = cameraPosition.y;
+    g_reflectionParameters.realCameraZ = cameraPosition.z;
+    g_reflectionParameters.texelWidth =
+        1.0f / static_cast<float>(textureWidth);
+    g_reflectionParameters.texelHeight =
+        1.0f / static_cast<float>(textureHeight);
+    g_reflectionParameters.sampleCount =
+        tuning.shader.quality <= 0 ? 4.0f
+        : tuning.shader.quality == 1 ? 9.0f
+                                     : 13.0f;
+    g_reflectionParameters.fogEnd =
+        std::max(tuning.arena.fogEnd, tuning.arena.fogStart + 1.0f);
+
+    SetFogEnable(FALSE);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    SetUseZBuffer3D(TRUE);
+    SetWriteZBuffer3D(TRUE);
+    // 床の下から見るため、面の裏側も描く。床自体は呼び出し側の
+    // ステージ描画で除くため、視界を塞ぐことはない。
+    SetUseBackCulling(FALSE);
+    SetDrawBright(255, 255, 255);
+    SetReceiverEnabled(false);
+    g_inReflectionPass = true;
+    return true;
+}
+
+void EndReflectionPass()
+{
+    MV1SetUseOrigShader(FALSE);
+    SetUseVertexShader(-1);
+    SetUsePixelShader(-1);
+    SetUseTextureToShader(0, -1);
+    SetUseTextureToShader(1, -1);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    SetFogEnable(FALSE);
+    SetUseZBuffer3D(TRUE);
+    SetWriteZBuffer3D(TRUE);
+    SetUseBackCulling(TRUE);
+    SetDrawBright(255, 255, 255);
+    SetReceiverEnabled(false);
+    // 描画先とカメラは呼び出し側が戻す（影パスと同じ約束）。
+    g_inReflectionPass = false;
+    g_reflectionReady = g_reflectionTextureHandle != -1;
+}
+
+bool IsInReflectionPass()
+{
+    return g_inReflectionPass;
+}
+
+bool IsReflectionReady()
+{
+    return g_reflectionReady && !g_inReflectionPass;
+}
+
+void InvalidateReflection()
+{
+    g_reflectionReady = false;
+}
+
+void DrawReflectionOverlayGeometry(const VERTEX3D* vertices,
+                                   int triangleCount, bool isMetal,
+                                   float strengthScale,
+                                   float roughnessScale)
+{
+    if (!IsReflectionReady() || vertices == nullptr ||
+        triangleCount <= 0) {
+        return;
+    }
+    const float strength =
+        (isMetal ? g_reflectionMetalStrength
+                 : g_reflectionFloorStrength) *
+        std::clamp(strengthScale, 0.0f, 2.0f);
+    if (strength <= 0.005f) {
+        return;
+    }
+    g_reflectionParameters.strength = std::min(strength, 1.0f);
+    g_reflectionParameters.roughness = std::clamp(
+        g_reflectionBaseRoughness *
+            std::clamp(roughnessScale, 0.0f, 3.0f),
+        0.0f, 1.0f);
+    g_reflectionParameters.mode = isMetal ? 1.0f : 0.0f;
+    g_reflectionParameters.alpha = 1.0f;
+    g_reflectionParameters.useAlphaTexture = 0.0f;
+    if (!UploadReflectionParameters()) {
+        return;
+    }
+    // 本体と同じ深度で重ねる。深度は書かず、後続の描画を
+    // 切り抜かない。
+    SetUseZBuffer3D(TRUE);
+    SetWriteZBuffer3D(FALSE);
+    SetFogEnable(FALSE);
+    SetUseBackCulling(FALSE);
+    SetDrawBlendMode(DX_BLENDMODE_ALPHA, 255);
+    SetUseTextureToShader(0, -1);
+    SetUseTextureToShader(1, g_reflectionTextureHandle);
+    constexpr int kMaxTrianglesPerDraw = 4096;
+    for (int offset = 0; offset < triangleCount;
+         offset += kMaxTrianglesPerDraw) {
+        const int chunkTriangles =
+            std::min(triangleCount - offset, kMaxTrianglesPerDraw);
+        const int chunkVertices = chunkTriangles * 3;
+        g_reflectionConvertedVertices.resize(
+            static_cast<size_t>(chunkVertices));
+        for (int index = 0; index < chunkVertices; ++index) {
+            const VERTEX3D& source =
+                vertices[static_cast<size_t>(offset * 3 + index)];
+            VERTEX3DSHADER& destination =
+                g_reflectionConvertedVertices[
+                    static_cast<size_t>(index)];
+            destination = VERTEX3DSHADER{};
+            destination.pos = source.pos;
+            destination.norm = source.norm;
+            destination.dif = source.dif;
+            destination.spc = source.spc;
+            destination.uv.x = source.u;
+            destination.uv.y = source.v;
+            destination.suv.x = source.su;
+            destination.suv.y = source.sv;
+        }
+        SetUseVertexShader(g_reflectionVertexShaders[0]);
+        SetUsePixelShader(g_reflectionPixelShader);
+        DrawPolygon3DToShader(g_reflectionConvertedVertices.data(),
+                              chunkTriangles);
+    }
+    SetUseVertexShader(-1);
+    SetUsePixelShader(-1);
+    SetUseTextureToShader(1, -1);
+    // 呼び出し側が次の描画に合わせて設定し直す状態へ戻す。
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    SetWriteZBuffer3D(TRUE);
+    SetUseBackCulling(TRUE);
+}
+
+void DrawReflectionOverlayModel(int modelHandle, int alpha)
+{
+    if (!IsReflectionReady() || modelHandle == -1 || alpha <= 0 ||
+        g_reflectionMetalStrength <= 0.005f) {
+        return;
+    }
+    const int category = ToonVertexCategory(modelHandle);
+    if (category < 0 || category > 2 ||
+        g_reflectionVertexShaders[category + 1] == -1) {
+        // 頂点形式が混在するモデルは1つの頂点シェーダーで
+        // 描けないため、環境反射を重ねない。
+        if (!g_reflectionLoggedMixedModel) {
+            g_reflectionLoggedMixedModel = true;
+            DebugLog::Write(
+                "Reflection: 頂点形式が混在するモデルには"
+                "環境反射を重ねません\n");
+        }
+        return;
+    }
+    g_reflectionParameters.strength =
+        std::min(g_reflectionMetalStrength, 1.0f);
+    g_reflectionParameters.roughness =
+        std::clamp(g_reflectionBaseRoughness * 0.6f, 0.0f, 1.0f);
+    g_reflectionParameters.mode = 1.0f;
+    g_reflectionParameters.alpha =
+        std::clamp(alpha, 0, 255) / 255.0f;
+    g_reflectionParameters.useAlphaTexture = 1.0f;
+    if (!UploadReflectionParameters()) {
+        return;
+    }
+    SetUseZBuffer3D(TRUE);
+    SetWriteZBuffer3D(FALSE);
+    SetFogEnable(FALSE);
+    SetUseBackCulling(FALSE);
+    SetDrawBlendMode(DX_BLENDMODE_ALPHA, 255);
+    SetUseTextureToShader(1, g_reflectionTextureHandle);
+    SetUseVertexShader(g_reflectionVertexShaders[category + 1]);
+    SetUsePixelShader(g_reflectionPixelShader);
+    MV1SetUseOrigShader(TRUE);
+    MV1DrawModel(modelHandle);
+    MV1SetUseOrigShader(FALSE);
+    SetUseVertexShader(-1);
+    SetUsePixelShader(-1);
+    SetUseTextureToShader(0, -1);
+    SetUseTextureToShader(1, -1);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    SetWriteZBuffer3D(TRUE);
+    SetUseBackCulling(TRUE);
+}
+
+namespace {
+
+/// @brief ボリュメトリック用定数。shaders/volumetric_depth_ps.hlsl、
+///        shaders/volumetric_raymarch_ps.hlsl、
+///        shaders/volumetric_combine_ps.hlsl の register(b7) と
+///        並びを合わせる。トゥーン b4、ソフトシャドウ b5、反射 b6 と
+///        重ならないよう b7 に置く。
+struct VolumetricParameters {
+    float cameraX;
+    float cameraY;
+    float cameraZ;
+    float maxDistance;
+    float rightX;
+    float rightY;
+    float rightZ;
+    float projectionScaleX;
+    float upX;
+    float upY;
+    float upZ;
+    float projectionScaleY;
+    float forwardX;
+    float forwardY;
+    float forwardZ;
+    float projectionCenterU;
+    float projectionCenterV;
+    float density;
+    float scatteringStrength;
+    float ambientStrength;
+    float anisotropy;
+    float heightScale;
+    float stepCount;
+    float shadowEnabled;
+    float fogRed;
+    float fogGreen;
+    float fogBlue;
+    float useAlphaTexture;
+    float directionToLightX;
+    float directionToLightY;
+    float directionToLightZ;
+    float directionalIntensity;
+    float directionalRed;
+    float directionalGreen;
+    float directionalBlue;
+    float combineMode; ///< 0=透過率の乗算、1=散乱光の加算。
+    float pointPosition[20]; ///< 点光源5つの位置と有効距離。
+    float pointColor[20];    ///< 点光源5つの色と強さ。
+    float texelWidth;
+    float texelHeight;
+    float monochrome;
+    float reserved;
+};
+
+/// @brief 頂点シェーダー。0はステージ用、1〜3はモデル用
+///        （剛体・4ボーン・8ボーン）。
+int g_volumetricVertexShaders[4] = {-1, -1, -1, -1};
+int g_volumetricDepthPixelShader = -1;
+int g_volumetricRaymarchPixelShader = -1;
+int g_volumetricCombinePixelShader = -1;
+int g_volumetricConstantBuffer = -1;
+bool g_volumetricShaderLoadTried = false;
+bool g_volumetricLoggedFallback = false;
+bool g_volumetricLoggedMixedModel = false;
+int g_volumetricDepthTextureHandle = -1;
+int g_volumetricBufferHandle = -1;
+int g_volumetricTextureWidth = 0;
+int g_volumetricTextureHeight = 0;
+bool g_volumetricTextureFailed = false;
+bool g_inVolumetricDepthPass = false;
+bool g_volumetricReady = false;
+bool g_volumetricComposited = false;
+float g_volumetricBaseDensity = 0.0f;
+VolumetricParameters g_volumetricParameters{};
+VolumetricParameters g_lastVolumetricParameters{};
+bool g_hasLastVolumetricParameters = false;
+std::vector<VERTEX3DSHADER> g_volumetricConvertedVertices;
+
+void LoadVolumetricShaders()
+{
+    if (g_volumetricShaderLoadTried) {
+        return;
+    }
+    g_volumetricShaderLoadTried = true;
+    // コンパイル済みバイナリが無い環境では読み込みが失敗し、
+    // 従来の距離霧へ戻る。エディタ「Lights」→「霧と光の滲み」
+    // から fxc でコンパイルできる。
+    g_volumetricVertexShaders[0] =
+        LoadVertexShader("shaders/volumetric_vs_polygon.vso");
+    g_volumetricVertexShaders[1] =
+        LoadVertexShader("shaders/volumetric_vs_rigid.vso");
+    g_volumetricVertexShaders[2] =
+        LoadVertexShader("shaders/volumetric_vs_skin4.vso");
+    g_volumetricVertexShaders[3] =
+        LoadVertexShader("shaders/volumetric_vs_skin8.vso");
+    g_volumetricDepthPixelShader =
+        LoadPixelShader("shaders/volumetric_depth_ps.pso");
+    g_volumetricRaymarchPixelShader =
+        LoadPixelShader("shaders/volumetric_raymarch_ps.pso");
+    g_volumetricCombinePixelShader =
+        LoadPixelShader("shaders/volumetric_combine_ps.pso");
+    if (g_volumetricDepthPixelShader != -1 &&
+        g_volumetricRaymarchPixelShader != -1 &&
+        g_volumetricCombinePixelShader != -1) {
+        g_volumetricConstantBuffer =
+            CreateShaderConstantBuffer(sizeof(VolumetricParameters));
+    }
+}
+
+bool IsVolumetricShaderReady()
+{
+    LoadVolumetricShaders();
+    const bool isReady = g_volumetricVertexShaders[0] != -1 &&
+                         g_volumetricDepthPixelShader != -1 &&
+                         g_volumetricRaymarchPixelShader != -1 &&
+                         g_volumetricCombinePixelShader != -1 &&
+                         g_volumetricConstantBuffer != -1;
+    if (!isReady && !g_volumetricLoggedFallback) {
+        g_volumetricLoggedFallback = true;
+        DebugLog::Write(
+            "Volumetric: シェーダーを読み込めないため"
+            "従来の距離霧で進みます\n");
+    }
+    return isReady;
+}
+
+/// @brief カメラ深度と積分結果の描画先を用意する。
+/// @details どちらも浮動小数点にし、距離と透過率の精度を保つ。
+bool EnsureVolumetricTextures(int width, int height)
+{
+    if (g_volumetricDepthTextureHandle != -1 &&
+        (width != g_volumetricTextureWidth ||
+         height != g_volumetricTextureHeight)) {
+        DeleteGraph(g_volumetricDepthTextureHandle);
+        g_volumetricDepthTextureHandle = -1;
+        if (g_volumetricBufferHandle != -1) {
+            DeleteGraph(g_volumetricBufferHandle);
+            g_volumetricBufferHandle = -1;
+        }
+        g_volumetricTextureFailed = false;
+    }
+    if (g_volumetricDepthTextureHandle != -1 &&
+        g_volumetricBufferHandle != -1) {
+        return true;
+    }
+    if (g_volumetricTextureFailed) {
+        return false;
+    }
+    SetCreateDrawValidGraphMultiSample(0, 0);
+    SetDrawValidFloatTypeGraphCreateFlag(TRUE);
+    if (g_volumetricDepthTextureHandle == -1) {
+        g_volumetricDepthTextureHandle = MakeScreen(width, height, FALSE);
+    }
+    if (g_volumetricBufferHandle == -1) {
+        g_volumetricBufferHandle = MakeScreen(width, height, FALSE);
+    }
+    SetDrawValidFloatTypeGraphCreateFlag(FALSE);
+    if (g_volumetricDepthTextureHandle == -1 ||
+        g_volumetricBufferHandle == -1) {
+        g_volumetricTextureFailed = true;
+        DebugLog::Write(
+            "Volumetric: 描画先作成に失敗したため"
+            "従来の距離霧で進みます\n");
+        return false;
+    }
+    g_volumetricTextureWidth = width;
+    g_volumetricTextureHeight = height;
+    return true;
+}
+
+/// @brief 定数をシェーダーへ渡す。変わっていない場合は送り直さない。
+bool UploadVolumetricParameters()
+{
+    if (!g_hasLastVolumetricParameters ||
+        std::memcmp(&g_volumetricParameters,
+                    &g_lastVolumetricParameters,
+                    sizeof(g_volumetricParameters)) != 0) {
+        auto* buffer = static_cast<VolumetricParameters*>(
+            GetBufferShaderConstantBuffer(g_volumetricConstantBuffer));
+        if (buffer == nullptr) {
+            return false;
+        }
+        *buffer = g_volumetricParameters;
+        UpdateShaderConstantBuffer(g_volumetricConstantBuffer);
+        g_lastVolumetricParameters = g_volumetricParameters;
+        g_hasLastVolumetricParameters = true;
+    }
+    SetShaderConstantBuffer(g_volumetricConstantBuffer,
+                            DX_SHADERTYPE_PIXEL, 7);
+    return true;
+}
+
+void ReleaseVolumetricResources()
+{
+    g_inVolumetricDepthPass = false;
+    g_volumetricReady = false;
+    g_volumetricComposited = false;
+    for (int& handle : g_volumetricVertexShaders) {
+        if (handle != -1) {
+            DeleteShader(handle);
+            handle = -1;
+        }
+    }
+    if (g_volumetricDepthPixelShader != -1) {
+        DeleteShader(g_volumetricDepthPixelShader);
+        g_volumetricDepthPixelShader = -1;
+    }
+    if (g_volumetricRaymarchPixelShader != -1) {
+        DeleteShader(g_volumetricRaymarchPixelShader);
+        g_volumetricRaymarchPixelShader = -1;
+    }
+    if (g_volumetricCombinePixelShader != -1) {
+        DeleteShader(g_volumetricCombinePixelShader);
+        g_volumetricCombinePixelShader = -1;
+    }
+    if (g_volumetricConstantBuffer != -1) {
+        DeleteShaderConstantBuffer(g_volumetricConstantBuffer);
+        g_volumetricConstantBuffer = -1;
+    }
+    if (g_volumetricDepthTextureHandle != -1) {
+        DeleteGraph(g_volumetricDepthTextureHandle);
+        g_volumetricDepthTextureHandle = -1;
+    }
+    if (g_volumetricBufferHandle != -1) {
+        DeleteGraph(g_volumetricBufferHandle);
+        g_volumetricBufferHandle = -1;
+    }
+    g_volumetricTextureWidth = 0;
+    g_volumetricTextureHeight = 0;
+    g_volumetricTextureFailed = false;
+    g_volumetricShaderLoadTried = false;
+    g_hasLastVolumetricParameters = false;
+}
+
+bool VolumetricInDepthPass()
+{
+    return g_inVolumetricDepthPass;
+}
+
+/// @brief モデル本体をカメラ深度へ描く。深度パス中だけ呼ぶ。
+void DrawVolumetricCasterModel(int modelHandle)
+{
+    if (!g_inVolumetricDepthPass || modelHandle == -1) {
+        return;
+    }
+    const int category = ToonVertexCategory(modelHandle);
+    if (category < 0 || category > 2 ||
+        g_volumetricVertexShaders[category + 1] == -1) {
+        // 頂点形式が混在するモデルは1つの頂点シェーダーで
+        // 描けない。色を深度へ書くと霧が壊れるため、
+        // このモデルではレイを止めない。
+        if (!g_volumetricLoggedMixedModel) {
+            g_volumetricLoggedMixedModel = true;
+            DebugLog::Write(
+                "Volumetric: 頂点形式が混在するモデルは"
+                "カメラ深度へ描きません\n");
+        }
+        return;
+    }
+    g_volumetricParameters.useAlphaTexture = 1.0f;
+    if (!UploadVolumetricParameters()) {
+        return;
+    }
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    SetUseVertexShader(g_volumetricVertexShaders[category + 1]);
+    SetUsePixelShader(g_volumetricDepthPixelShader);
+    MV1SetUseOrigShader(TRUE);
+    MV1DrawModel(modelHandle);
+    MV1SetUseOrigShader(FALSE);
+    SetUseVertexShader(-1);
+    SetUsePixelShader(-1);
+    SetUseTextureToShader(0, -1);
+}
+
+} // namespace
+
+bool BeginVolumetricDepthPass(const TuningValues& tuning,
+                              const VECTOR& cameraPosition,
+                              const VECTOR& cameraTarget,
+                              float fieldOfViewRadians)
+{
+    // 前フレームの深度を今フレームの物として使わない。
+    g_volumetricReady = false;
+    g_volumetricComposited = false;
+    g_inVolumetricDepthPass = false;
+    const LightsTuning& lights = tuning.lights;
+    g_volumetricBaseDensity =
+        std::clamp(lights.volumetricDensity, 0.0f, 0.06f);
+    if (!lights.volumetricEnabled ||
+        g_volumetricBaseDensity <= 0.00001f ||
+        !IsVolumetricShaderReady()) {
+        return false;
+    }
+    int screenWidth = 0;
+    int screenHeight = 0;
+    GetDrawScreenSize(&screenWidth, &screenHeight);
+    if (screenWidth <= 0 || screenHeight <= 0) {
+        return false;
+    }
+    // 解像度倍率と段数はエディタ設定とシェーダー品質の両方で
+    // 上限を付ける。積分結果は滑らかなため、落としても破綻しにくい。
+    const float qualityCap = tuning.shader.quality <= 0 ? 0.35f
+                             : tuning.shader.quality == 1 ? 0.65f
+                                                          : 1.0f;
+    const float resolutionScale =
+        std::min(std::clamp(lights.volumetricResolutionScale, 0.25f,
+                            1.0f),
+                 qualityCap);
+    const int textureWidth = std::clamp(
+        static_cast<int>(screenWidth * resolutionScale), 64, 1920);
+    const int textureHeight = std::clamp(
+        static_cast<int>(screenHeight * resolutionScale), 64, 1080);
+    if (!EnsureVolumetricTextures(textureWidth, textureHeight)) {
+        return false;
+    }
+
+    VECTOR forward = VSub(cameraTarget, cameraPosition);
+    const float forwardLength = VSize(forward);
+    if (forwardLength <= 0.0001f ||
+        !std::isfinite(fieldOfViewRadians)) {
+        return false;
+    }
+    forward = VScale(forward, 1.0f / forwardLength);
+    const VECTOR upHint = std::abs(forward.y) > 0.95f
+                              ? VGet(0.0f, 0.0f, 1.0f)
+                              : VGet(0.0f, 1.0f, 0.0f);
+    const VECTOR right = VNorm(VCross(upHint, forward));
+    const VECTOR up = VCross(forward, right);
+    const float maxDistance =
+        std::clamp(lights.volumetricMaxDistance, 20.0f, 250.0f);
+
+    if (SetDrawScreen(g_volumetricDepthTextureHandle) != 0) {
+        return false;
+    }
+    // 深度の初期値は最遠（1）。背景色は元へ戻す。
+    SetBackgroundColor(255, 255, 255);
+    ClearDrawScreen();
+    SetBackgroundColor(0, 0, 0);
+    SetCameraNearFar(0.1f, 400.0f);
+    SetupCamera_Perspective(
+        std::clamp(fieldOfViewRadians, 0.2f, 2.4f));
+    SetCameraPositionAndTargetAndUpVec(cameraPosition, cameraTarget, up);
+    // 投影倍率と中心は、本カメラで実際に投影して測る。画角が
+    // 縦横どちら基準かや画面中心のずれに依存しないためである。
+    const VECTOR centerPoint =
+        VAdd(cameraPosition, VScale(forward, 10.0f));
+    const VECTOR rightPoint =
+        VAdd(centerPoint, VScale(right, 10.0f));
+    const VECTOR upPoint = VAdd(centerPoint, VScale(up, 10.0f));
+    const VECTOR centerScreen = ConvWorldPosToScreenPos(centerPoint);
+    const VECTOR rightScreen = ConvWorldPosToScreenPos(rightPoint);
+    const VECTOR upScreen = ConvWorldPosToScreenPos(upPoint);
+    const float centerU =
+        centerScreen.x / static_cast<float>(textureWidth);
+    const float centerV =
+        centerScreen.y / static_cast<float>(textureHeight);
+    const float scaleX =
+        2.0f * (rightScreen.x / static_cast<float>(textureWidth) -
+                centerU);
+    const float scaleY =
+        2.0f * (centerV -
+                upScreen.y / static_cast<float>(textureHeight));
+    if (!std::isfinite(scaleX) || !std::isfinite(scaleY) ||
+        scaleX <= 0.1f || scaleX >= 10.0f || scaleY <= 0.1f ||
+        scaleY >= 10.0f) {
+        // 描画先は呼び出し側が戻す約束のため、ここでは触らない。
+        return false;
+    }
+
+    const int stepCap = tuning.shader.quality <= 0 ? 16
+                        : tuning.shader.quality == 1 ? 32
+                                                     : 64;
+    g_volumetricParameters = VolumetricParameters{};
+    g_volumetricParameters.cameraX = cameraPosition.x;
+    g_volumetricParameters.cameraY = cameraPosition.y;
+    g_volumetricParameters.cameraZ = cameraPosition.z;
+    g_volumetricParameters.maxDistance = maxDistance;
+    g_volumetricParameters.rightX = right.x;
+    g_volumetricParameters.rightY = right.y;
+    g_volumetricParameters.rightZ = right.z;
+    g_volumetricParameters.projectionScaleX = scaleX;
+    g_volumetricParameters.upX = up.x;
+    g_volumetricParameters.upY = up.y;
+    g_volumetricParameters.upZ = up.z;
+    g_volumetricParameters.projectionScaleY = scaleY;
+    g_volumetricParameters.forwardX = forward.x;
+    g_volumetricParameters.forwardY = forward.y;
+    g_volumetricParameters.forwardZ = forward.z;
+    g_volumetricParameters.projectionCenterU = centerU;
+    g_volumetricParameters.projectionCenterV = centerV;
+    g_volumetricParameters.density = g_volumetricBaseDensity;
+    g_volumetricParameters.scatteringStrength =
+        std::clamp(lights.volumetricScatteringStrength, 0.0f, 2.0f);
+    g_volumetricParameters.ambientStrength =
+        std::clamp(lights.volumetricAmbientStrength, 0.0f, 2.0f);
+    g_volumetricParameters.anisotropy =
+        std::clamp(lights.volumetricAnisotropy, -0.8f, 0.8f);
+    g_volumetricParameters.heightScale =
+        std::clamp(lights.volumetricHeightScale, 1.0f, 40.0f);
+    g_volumetricParameters.stepCount = static_cast<float>(
+        std::min(std::clamp(lights.volumetricStepCount, 8, 64),
+                 stepCap));
+    // 方向光の遮蔽はソフトシャドウの深度で判定する。ソフト
+    // シャドウが使えないフレームでは遮蔽なしの散乱になる。
+    g_volumetricParameters.shadowEnabled =
+        SoftShadowIsActive() ? 1.0f : 0.0f;
+    g_volumetricParameters.fogRed = tuning.arena.fogColor.red / 255.0f;
+    g_volumetricParameters.fogGreen =
+        tuning.arena.fogColor.green / 255.0f;
+    g_volumetricParameters.fogBlue = tuning.arena.fogColor.blue / 255.0f;
+    g_volumetricParameters.directionToLightX =
+        g_volumetricLights.directionToLight.x;
+    g_volumetricParameters.directionToLightY =
+        g_volumetricLights.directionToLight.y;
+    g_volumetricParameters.directionToLightZ =
+        g_volumetricLights.directionToLight.z;
+    g_volumetricParameters.directionalIntensity =
+        g_volumetricLights.directionalIntensity;
+    g_volumetricParameters.directionalRed =
+        g_volumetricLights.directionalRed;
+    g_volumetricParameters.directionalGreen =
+        g_volumetricLights.directionalGreen;
+    g_volumetricParameters.directionalBlue =
+        g_volumetricLights.directionalBlue;
+    for (size_t i = 0; i < kPointLights.size(); ++i) {
+        g_volumetricParameters.pointPosition[i * 4] =
+            g_volumetricLights.pointPositions[i].x;
+        g_volumetricParameters.pointPosition[i * 4 + 1] =
+            g_volumetricLights.pointPositions[i].y;
+        g_volumetricParameters.pointPosition[i * 4 + 2] =
+            g_volumetricLights.pointPositions[i].z;
+        g_volumetricParameters.pointPosition[i * 4 + 3] =
+            g_volumetricLights.pointRange;
+        g_volumetricParameters.pointColor[i * 4] =
+            g_volumetricLights.pointRed[i];
+        g_volumetricParameters.pointColor[i * 4 + 1] =
+            g_volumetricLights.pointGreen[i];
+        g_volumetricParameters.pointColor[i * 4 + 2] =
+            g_volumetricLights.pointBlue[i];
+        g_volumetricParameters.pointColor[i * 4 + 3] =
+            g_volumetricLights.pointIntensity[i];
+    }
+    g_volumetricParameters.texelWidth =
+        1.0f / static_cast<float>(textureWidth);
+    g_volumetricParameters.texelHeight =
+        1.0f / static_cast<float>(textureHeight);
+    if (!UploadVolumetricParameters()) {
+        return false;
+    }
+
+    SetFogEnable(FALSE);
+    SetUseLighting(FALSE);
+    SetUseShadowMap(0, -1);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    SetUseZBuffer3D(TRUE);
+    SetWriteZBuffer3D(TRUE);
+    SetUseBackCulling(FALSE);
+    SetDrawBright(255, 255, 255);
+    // モデル側は影パスと同じく本体だけを描く経路へ入れる。
+    // 深度への描き分けは DrawShadowCasterModel が行う。
+    g_isInShadowPass = true;
+    g_inVolumetricDepthPass = true;
+    return true;
+}
+
+void EndVolumetricDepthPass()
+{
+    MV1SetUseOrigShader(FALSE);
+    SetUseVertexShader(-1);
+    SetUsePixelShader(-1);
+    SetUseTextureToShader(0, -1);
+    SetUseTextureToShader(1, -1);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    SetFogEnable(FALSE);
+    SetUseZBuffer3D(TRUE);
+    SetWriteZBuffer3D(TRUE);
+    SetUseBackCulling(TRUE);
+    SetDrawBright(255, 255, 255);
+    // 描画先とカメラは呼び出し側が戻す（影パスと同じ約束）。
+    g_isInShadowPass = false;
+    g_inVolumetricDepthPass = false;
+    g_volumetricReady = g_volumetricDepthTextureHandle != -1 &&
+                        g_volumetricBufferHandle != -1;
+}
+
+bool IsInVolumetricDepthPass()
+{
+    return g_inVolumetricDepthPass;
+}
+
+bool IsVolumetricReady()
+{
+    return g_volumetricReady && !g_inVolumetricDepthPass;
+}
+
+void InvalidateVolumetric()
+{
+    g_volumetricReady = false;
+    g_volumetricComposited = false;
+}
+
+void DrawVolumetricCasterGeometry(const VERTEX3D* vertices,
+                                  int triangleCount)
+{
+    if (!g_inVolumetricDepthPass || vertices == nullptr ||
+        triangleCount <= 0) {
+        return;
+    }
+    g_volumetricParameters.useAlphaTexture = 0.0f;
+    if (!UploadVolumetricParameters()) {
+        return;
+    }
+    SetUseTextureToShader(0, -1);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    constexpr int kMaxTrianglesPerDraw = 4096;
+    for (int offset = 0; offset < triangleCount;
+         offset += kMaxTrianglesPerDraw) {
+        const int chunkTriangles =
+            std::min(triangleCount - offset, kMaxTrianglesPerDraw);
+        const int chunkVertices = chunkTriangles * 3;
+        g_volumetricConvertedVertices.resize(
+            static_cast<size_t>(chunkVertices));
+        for (int index = 0; index < chunkVertices; ++index) {
+            const VERTEX3D& source =
+                vertices[static_cast<size_t>(offset * 3 + index)];
+            VERTEX3DSHADER& destination =
+                g_volumetricConvertedVertices[
+                    static_cast<size_t>(index)];
+            destination = VERTEX3DSHADER{};
+            destination.pos = source.pos;
+            destination.norm = source.norm;
+            destination.dif = source.dif;
+            destination.spc = source.spc;
+            destination.uv.x = source.u;
+            destination.uv.y = source.v;
+            destination.suv.x = source.su;
+            destination.suv.y = source.sv;
+        }
+        SetUseVertexShader(g_volumetricVertexShaders[0]);
+        SetUsePixelShader(g_volumetricDepthPixelShader);
+        DrawPolygon3DToShader(g_volumetricConvertedVertices.data(),
+                              chunkTriangles);
+    }
+    SetUseVertexShader(-1);
+    SetUsePixelShader(-1);
+}
+
+void DrawVolumetricOverlay(const TuningValues& tuning,
+                           float densityScale, bool isMonochrome)
+{
+    if (!IsVolumetricReady() || g_volumetricComposited) {
+        return;
+    }
+    const int previousDrawScreen = GetDrawScreen();
+    int screenWidth = 0;
+    int screenHeight = 0;
+    GetDrawScreenSize(&screenWidth, &screenHeight);
+    if (screenWidth <= 0 || screenHeight <= 0 ||
+        g_volumetricTextureWidth <= 0 ||
+        g_volumetricTextureHeight <= 0) {
+        return;
+    }
+    g_volumetricParameters.density =
+        g_volumetricBaseDensity *
+        std::clamp(densityScale, 0.0f, 2.0f);
+    g_volumetricParameters.monochrome = isMonochrome ? 1.0f : 0.0f;
+    g_volumetricParameters.combineMode = 0.0f;
+    if (!UploadVolumetricParameters()) {
+        return;
+    }
+
+    // 低解像度バッファへレイマーチして、散乱光と透過率を積分する。
+    if (SetDrawScreen(g_volumetricBufferHandle) != 0) {
+        SetDrawScreen(previousDrawScreen);
+        return;
+    }
+    SetBackgroundColor(0, 0, 0);
+    ClearDrawScreen();
+    SetFogEnable(FALSE);
+    SetUseLighting(FALSE);
+    SetUseShadowMap(0, -1);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    SetUseZBuffer3D(FALSE);
+    SetWriteZBuffer3D(FALSE);
+    SetDrawBright(255, 255, 255);
+    if (g_volumetricParameters.shadowEnabled > 0.5f) {
+        // 方向光の遮蔽判定に使うソフトシャドウ定数と深度を渡す。
+        UploadSoftShadowParameters();
+        SetUseTextureToShader(1, g_softDepthTextureHandle);
+    } else {
+        SetUseTextureToShader(1, -1);
+    }
+    SetUsePixelShader(g_volumetricRaymarchPixelShader);
+    DrawExtendGraph(0, 0, g_volumetricTextureWidth,
+                    g_volumetricTextureHeight,
+                    g_volumetricDepthTextureHandle, FALSE);
+    SetUsePixelShader(-1);
+    SetUseTextureToShader(0, -1);
+    SetUseTextureToShader(1, -1);
+
+    // 世界像へ戻し、透過率の乗算と散乱光の加算で合成する。
+    // ブルームと分割色調はこの後のポストプロセスで掛かるため、
+    // 光の筋も発光として滲み、二重に霧を掛けることはない。
+    SetDrawScreen(previousDrawScreen);
+    SetFogEnable(FALSE);
+    SetUseZBuffer3D(FALSE);
+    SetWriteZBuffer3D(FALSE);
+    SetDrawMode(DX_DRAWMODE_BILINEAR);
+    SetUsePixelShader(g_volumetricCombinePixelShader);
+    SetDrawBlendMode(DX_BLENDMODE_MUL, 255);
+    DrawExtendGraph(0, 0, screenWidth, screenHeight,
+                    g_volumetricBufferHandle, FALSE);
+    g_volumetricParameters.combineMode = 1.0f;
+    if (UploadVolumetricParameters()) {
+        SetDrawBlendMode(DX_BLENDMODE_ADD, 255);
+        DrawExtendGraph(0, 0, screenWidth, screenHeight,
+                        g_volumetricBufferHandle, FALSE);
+    }
+    SetUsePixelShader(-1);
+    SetUseTextureToShader(0, -1);
+    SetUseTextureToShader(1, -1);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    SetDrawBright(255, 255, 255);
+    SetDrawMode(tuning.lights.textureFilterEnabled
+                    ? DX_DRAWMODE_BILINEAR
+                    : DX_DRAWMODE_NEAREST);
+    SetUseZBuffer3D(TRUE);
+    SetWriteZBuffer3D(TRUE);
+    SetUseBackCulling(TRUE);
+    g_volumetricComposited = true;
+}
+
 bool IsToonShaderAvailable(int modelHandle, const TuningValues& tuning)
 {
     if (!tuning.lights.toonEnabled || !tuning.lights.toonShaderEnabled ||
@@ -1160,7 +2874,11 @@ void SetReceiverEnabled(bool isEnabled)
 {
     if (isEnabled && g_isDynamicLightingActive) {
         SetUseLighting(TRUE);
-        SetUseShadowMap(0, g_isShadowActive ? g_shadowMapHandle : -1);
+        // ソフトシャドウ時は乗算描画で影を重ねるため、
+        // DxLib標準シャドウマップは使わない（二重の影を防ぐ）。
+        SetUseShadowMap(0, !SoftShadowIsActive() && g_isShadowActive
+                               ? g_shadowMapHandle
+                               : -1);
     } else {
         SetUseShadowMap(0, -1);
         SetUseLighting(FALSE);
@@ -1187,6 +2905,9 @@ void OnScreenModeChanged()
         g_shadowMapResolution = 0;
     }
     g_shadowMapFailed = false;
+    ReleaseSoftShadowResources();
+    ReleaseReflectionResources();
+    ReleaseVolumetricResources();
     for (int& handle : g_toonVertexShaders) {
         if (handle != -1) {
             DeleteShader(handle);

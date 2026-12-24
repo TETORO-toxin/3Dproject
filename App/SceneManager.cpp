@@ -1294,6 +1294,32 @@ void SceneManager::UpdateTitle(const InputState& input, float deltaTime)
         SceneLighting::EndShadowPass();
         shaderManager_.RestoreWorldDrawScreen();
     }
+    // 床の平面反射用に、鏡像カメラでステージとプレイヤーを描く。
+    // 反射パスは描画先とカメラを切り替えるため、終了後に描画先を
+    // 戻し、この後のカメラ設定で上書きする。開始に失敗した場合も
+    // 描画先を戻すため、復帰は無条件に行う。
+    if (SceneLighting::BeginReflectionPass(
+            tuning, titleScene_->GetCameraPosition(),
+            titleScene_->GetCameraTarget(),
+            tuning.camera.normalFieldOfViewDegrees * DX_PI_F / 180.0f)) {
+        Arena::DrawReflection();
+        SceneLighting::SetReceiverEnabled(true);
+        player_->Draw();
+        SceneLighting::SetReceiverEnabled(false);
+        SceneLighting::EndReflectionPass();
+    }
+    // ボリュメトリック用に、本カメラから見た深度を描く。ステージは
+    // 前フレームの形状、プレイヤーは今の姿勢で描く。開始に失敗した
+    // 場合も描画先を戻すため、復帰は無条件に行う。
+    if (SceneLighting::BeginVolumetricDepthPass(
+            tuning, titleScene_->GetCameraPosition(),
+            titleScene_->GetCameraTarget(),
+            tuning.camera.normalFieldOfViewDegrees * DX_PI_F / 180.0f)) {
+        Arena::DrawVolumetricDepth();
+        player_->Draw();
+        SceneLighting::EndVolumetricDepthPass();
+    }
+    shaderManager_.RestoreWorldDrawScreen();
     SetCameraNearFar(0.1f, 400.0f);
     SetupCamera_Perspective(
         tuning.camera.normalFieldOfViewDegrees * DX_PI_F / 180.0f);
@@ -1309,6 +1335,8 @@ void SceneManager::UpdateTitle(const InputState& input, float deltaTime)
     titleScene_->DrawWorldEffects();
     effectManager_.Update();
     effectManager_.Draw();
+    // 霧と光の滲みは世界像へ合成し、ロゴとメニューは影響を受けない。
+    SceneLighting::DrawVolumetricOverlay(tuning, 1.0f, false);
     // ロゴとメニューはポストプロセスの後に描き、読みやすさを保つ。
     shaderManager_.CompositeWorld();
     titleScene_->DrawOverlay();
@@ -3558,6 +3586,59 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
                         false, input, rawDeltaTime, aimFrame);
     }
 
+    // 床の平面反射用に、鏡像カメラでステージ・敵・プレイヤーを描く。
+    // 敵の姿勢は前フレーム分になるが、影パスと同じく1フレームの
+    // 遅れは見えない。WIPEOUT中はモデルをモノクロで映す。
+    {
+        const TuningValues& tuning = tuningConfig_.GetValues();
+        const bool isMonochrome = currentScene_ == Scene::Wipeout;
+        const VECTOR reflectionCameraPosition =
+            camera_->GetDrawPosition();
+        if (SceneLighting::BeginReflectionPass(
+                tuning, reflectionCameraPosition,
+                VAdd(reflectionCameraPosition,
+                     camera_->GetForwardVector()),
+                camera_->GetFieldOfView())) {
+            Arena::DrawReflection();
+            SceneLighting::SetReceiverEnabled(true);
+            for (const std::unique_ptr<Enemy>& enemy : enemies_) {
+                enemy->Draw(isMonochrome);
+            }
+            player_->Draw(isMonochrome);
+            SceneLighting::SetReceiverEnabled(false);
+            player_->DrawCoins();
+            player_->DrawCombatEffects(isMonochrome);
+            SceneLighting::EndReflectionPass();
+        }
+        // 開始に失敗した場合も描画先を戻す。カメラは直後に反映し直す。
+        shaderManager_.RestoreWorldDrawScreen();
+        camera_->ApplyCamera();
+    }
+    // ボリュメトリック用に、本カメラから見た深度を描く。敵と
+    // プレイヤーの姿勢は前フレーム分になるが、影・反射パスと同じく
+    // 1フレームの遅れは霧の止まる位置には見えない。チュートリアル
+    // 練習場でも同じ経路で描く。
+    {
+        const TuningValues& tuning = tuningConfig_.GetValues();
+        const VECTOR volumetricCameraPosition =
+            camera_->GetDrawPosition();
+        if (SceneLighting::BeginVolumetricDepthPass(
+                tuning, volumetricCameraPosition,
+                VAdd(volumetricCameraPosition,
+                     camera_->GetForwardVector()),
+                camera_->GetFieldOfView())) {
+            Arena::DrawVolumetricDepth();
+            // 死亡モーション中の敵も画面では霧を止めるため含める。
+            for (const std::unique_ptr<Enemy>& enemy : enemies_) {
+                enemy->Draw();
+            }
+            player_->Draw();
+            SceneLighting::EndVolumetricDepthPass();
+        }
+        shaderManager_.RestoreWorldDrawScreen();
+        camera_->ApplyCamera();
+    }
+
     // カメラを確定してからステージを描く。更新前に描くと前フレームや
     // タイトルのカメラで描かれ、戦闘でステージだけ消えたように見える。
     Arena::Draw(battleTimeSeconds_);
@@ -3722,6 +3803,14 @@ void SceneManager::UpdateBattle(const InputState& input, float rawDeltaTime)
     DrawDebugColliders();
     effectManager_.Update();
     effectManager_.Draw();
+    // 霧と光の滲みは世界像へ合成する。WIPEOUT中は濃さを落として
+    // 散乱光をモノクロにし、文字のレイヤーと脱色を壊さない。
+    // 盾のもや・遮蔽シルエット・攻撃軌跡は世界側の表示のため
+    // 霧の影響を受けるが、HUDは合成の後で影響を受けない。
+    SceneLighting::DrawVolumetricOverlay(
+        tuningConfig_.GetValues(),
+        currentScene_ == Scene::Wipeout ? 0.35f : 1.0f,
+        currentScene_ == Scene::Wipeout);
     // HUDはポストプロセスの後に描き、文字の読みやすさを保つ。
     shaderManager_.CompositeWorld();
     // SetDrawScreen はカメラ設定をリセットするため、合成後に投影する
@@ -5484,6 +5573,10 @@ void SceneManager::UpdatePreview(const InputState& input, float rawDeltaTime)
         tuning.camera.normalFieldOfViewDegrees * DX_PI_F / 180.0f);
     SetCameraPositionAndTarget_UpVecY(cameraPosition, target);
 
+    // プレビューでは反射・ボリュメトリックのパスを描かないため、
+    // 前の画面の反射と深度を消し、従来の距離霧へ戻す。
+    SceneLighting::InvalidateReflection();
+    SceneLighting::InvalidateVolumetric();
     Arena::Draw(battleTimeSeconds_);
     for (const std::unique_ptr<Enemy>& enemy : enemies_) {
         enemy->Draw();
@@ -5832,6 +5925,10 @@ void SceneManager::UpdateAnimationPreview(const InputState& input,
         tuning.camera.normalFieldOfViewDegrees * DX_PI_F / 180.0f);
     SetCameraPositionAndTarget_UpVecY(cameraPosition, cameraTarget);
 
+    // プレビューでは反射・ボリュメトリックのパスを描かないため、
+    // 前の画面の反射と深度を消し、従来の距離霧へ戻す。
+    SceneLighting::InvalidateReflection();
+    SceneLighting::InvalidateVolumetric();
     Arena::Draw(battleTimeSeconds_);
     for (const std::unique_ptr<Enemy>& enemy : enemies_) {
         enemy->Draw();

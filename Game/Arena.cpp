@@ -89,6 +89,15 @@ constexpr float kTutorialPostHeight = 2.4f;
 ///          使う。ステージは静的なので1フレーム遅れても見た目は変わらない。
 std::vector<VERTEX3D> g_shadowCasterGeometry;
 
+/// @brief 前フレームの空・発光・暗がり形状。反射描画で再利用する。
+/// @details 反射パスは本描画より前に走るため、組み立て直さず
+///          前フレーム分を使う。ネオンの明滅が1フレーム遅れるだけ
+///          で、鏡像の位置は今フレームのカメラで決まる。
+std::vector<VERTEX3D> g_skyGeometry;
+std::vector<VERTEX3D> g_skyGlowGeometry;
+std::vector<VERTEX3D> g_glowGeometry;
+std::vector<VERTEX3D> g_arenaShadowGeometry;
+
 /// @brief 設定から柱・遮蔽物一覧を作る。変更が無ければキャッシュを使う。
 const std::vector<Obstacle>& Obstacles()
 {
@@ -2749,6 +2758,9 @@ enum class MaterialKind {
 };
 
 constexpr int kMaterialCount = static_cast<int>(MaterialKind::Count);
+
+/// @brief 前フレームの材質面。反射描画と反射の重ね描画で使う。
+std::array<std::vector<VERTEX3D>, kMaterialCount> g_materialGeometry;
 constexpr int kDefaultTextureSize = 512;
 int g_materialTextureSize = kDefaultTextureSize;
 float g_materialRoughnessVariation = 1.0f;
@@ -3873,9 +3885,166 @@ void DrawGeometry(std::vector<VERTEX3D>& geometry)
         const std::size_t remaining = geometry.size() - offset;
         const std::size_t chunkVertices =
             std::min(remaining, kMaxTrianglesPerDraw * 3);
-        DrawPolygon3D(geometry.data() + offset,
-                      static_cast<int>(chunkVertices / 3), DX_NONE_GRAPH,
-                      FALSE);
+        if (SceneLighting::IsInSoftShadowDepthPass()) {
+            // ソフトシャドウの深度パスでは、色ではなく光源からの
+            // 深度を書くシェーダーで同じ三角形を描く。
+            SceneLighting::DrawSoftShadowCasterGeometry(
+                geometry.data() + offset,
+                static_cast<int>(chunkVertices / 3));
+        } else if (SceneLighting::IsInVolumetricDepthPass()) {
+            // ボリュメトリックの深度パスでは、カメラからの実距離を
+            // 書くシェーダーで同じ三角形を描く。
+            SceneLighting::DrawVolumetricCasterGeometry(
+                geometry.data() + offset,
+                static_cast<int>(chunkVertices / 3));
+        } else {
+            DrawPolygon3D(geometry.data() + offset,
+                          static_cast<int>(chunkVertices / 3),
+                          DX_NONE_GRAPH, FALSE);
+        }
+    }
+}
+
+/// @brief 床面（y=0付近の水平面）の三角形か。
+/// @details 平面反射の対象と、反射描画から除く対象の判定に使う。
+///          材質面の床は0.012〜0.032mだけ浮かせてあるため、
+///          その範囲を含める。台の上面（0.4m以上）は含めない。
+bool IsFloorTriangle(const VERTEX3D& vertex0, const VERTEX3D& vertex1,
+                     const VERTEX3D& vertex2)
+{
+    const float maximumY =
+        std::max({vertex0.pos.y, vertex1.pos.y, vertex2.pos.y});
+    const float minimumY =
+        std::min({vertex0.pos.y, vertex1.pos.y, vertex2.pos.y});
+    return maximumY <= 0.06f && minimumY >= -0.05f &&
+           vertex0.norm.y > 0.9f && vertex1.norm.y > 0.9f &&
+           vertex2.norm.y > 0.9f;
+}
+
+/// @brief 床面の三角形だけ、または床面以外の三角形だけを集める。
+void CollectTriangles(const std::vector<VERTEX3D>& source,
+                      bool collectFloor,
+                      std::vector<VERTEX3D>& destination)
+{
+    destination.clear();
+    for (size_t offset = 0; offset + 2 < source.size(); offset += 3) {
+        const bool isFloor = IsFloorTriangle(
+            source[offset], source[offset + 1], source[offset + 2]);
+        if (isFloor == collectFloor) {
+            destination.push_back(source[offset]);
+            destination.push_back(source[offset + 1]);
+            destination.push_back(source[offset + 2]);
+        }
+    }
+}
+
+/// @brief 床面を除いて頂点列を描く。反射描画用。
+void DrawGeometryWithoutFloor(std::vector<VERTEX3D>& geometry)
+{
+    static std::vector<VERTEX3D> filtered;
+    CollectTriangles(geometry, false, filtered);
+    DrawGeometry(filtered);
+}
+
+/// @brief 床面を除いて材質面を描く。反射描画用。
+void DrawMaterialSurfacesWithoutFloor(
+    std::array<std::vector<VERTEX3D>, kMaterialCount>& surfaces,
+    float reliefScale, int textureSize, float roughnessVariation)
+{
+    const std::array<int, kMaterialCount>& textures =
+        MaterialTextures(reliefScale, textureSize, roughnessVariation);
+    static std::vector<VERTEX3D> filtered;
+    for (int material = 0; material < kMaterialCount; ++material) {
+        const int handle = textures[static_cast<size_t>(material)];
+        if (handle == -1) {
+            continue;
+        }
+        CollectTriangles(surfaces[static_cast<size_t>(material)],
+                         false, filtered);
+        constexpr std::size_t kMaxTrianglesPerDraw = 4096;
+        for (std::size_t offset = 0; offset < filtered.size();
+             offset += kMaxTrianglesPerDraw * 3) {
+            const std::size_t chunkVertices =
+                std::min(filtered.size() - offset,
+                         kMaxTrianglesPerDraw * 3);
+            DrawPolygon3D(filtered.data() + offset,
+                          static_cast<int>(chunkVertices / 3), handle,
+                          FALSE);
+        }
+    }
+}
+
+/// @brief 材質ごとの反射の強さと粗さ。床と金属で分ける。
+struct ReflectionMaterialRate {
+    float floorStrength;
+    float floorRoughness;
+    float metalStrength;
+    float metalRoughness;
+};
+
+ReflectionMaterialRate ReflectionRateFor(MaterialKind kind)
+{
+    switch (kind) {
+    case MaterialKind::Concrete:
+        // 濡れたコンクリートは弱く、大きくぼけて映る。
+        return {0.35f, 1.6f, 0.0f, 1.0f};
+    case MaterialKind::FloorPlate:
+        return {1.0f, 0.8f, 0.7f, 0.9f};
+    case MaterialKind::RustMetal:
+        return {0.45f, 1.4f, 0.5f, 1.4f};
+    case MaterialKind::DarkMetal:
+        return {1.0f, 0.6f, 0.9f, 0.7f};
+    case MaterialKind::Grate:
+        return {0.6f, 1.1f, 0.6f, 1.1f};
+    case MaterialKind::Hazard:
+    case MaterialKind::Count:
+        return {0.0f, 1.0f, 0.0f, 1.0f};
+    }
+    return {0.0f, 1.0f, 0.0f, 1.0f};
+}
+
+/// @brief 床の平面反射と金属の環境反射を材質面へ重ねる。
+/// @details 床面は投影サンプリングの平面反射、床以外の金属面
+///          （台の上面・設備・配管等）は法線と視線の反射方向で
+///          読む環境反射にする。材質面が無い場合（テクスチャ無効時）
+///          は不透明面の床へ平面反射を重ねる。
+void DrawReflectionOverlays(
+    std::array<std::vector<VERTEX3D>, kMaterialCount>& surfaces,
+    std::vector<VERTEX3D>& opaqueGeometry)
+{
+    if (!SceneLighting::IsReflectionReady()) {
+        return;
+    }
+    static std::vector<VERTEX3D> filtered;
+    bool hasMaterialSurface = false;
+    for (int material = 0; material < kMaterialCount; ++material) {
+        const MaterialKind kind = static_cast<MaterialKind>(material);
+        const ReflectionMaterialRate rate = ReflectionRateFor(kind);
+        std::vector<VERTEX3D>& geometry =
+            surfaces[static_cast<size_t>(material)];
+        if (!geometry.empty()) {
+            hasMaterialSurface = true;
+        }
+        if (rate.floorStrength > 0.0f) {
+            CollectTriangles(geometry, true, filtered);
+            SceneLighting::DrawReflectionOverlayGeometry(
+                filtered.data(),
+                static_cast<int>(filtered.size() / 3), false,
+                rate.floorStrength, rate.floorRoughness);
+        }
+        if (rate.metalStrength > 0.0f) {
+            CollectTriangles(geometry, false, filtered);
+            SceneLighting::DrawReflectionOverlayGeometry(
+                filtered.data(),
+                static_cast<int>(filtered.size() / 3), true,
+                rate.metalStrength, rate.metalRoughness);
+        }
+    }
+    if (!hasMaterialSurface) {
+        CollectTriangles(opaqueGeometry, true, filtered);
+        SceneLighting::DrawReflectionOverlayGeometry(
+            filtered.data(), static_cast<int>(filtered.size() / 3),
+            false, 0.7f, 1.0f);
     }
 }
 
@@ -4007,12 +4176,14 @@ void DrawShadowCasters(const VECTOR& focusPosition, float areaSize)
 void Draw(float elapsedSeconds)
 {
     // 毎フレームの確保を避けるため、用途別のジオメトリ用バッファを使い回す。
-    static std::vector<VERTEX3D> skyGeometry;
-    static std::vector<VERTEX3D> skyGlowGeometry;
+    // 反射パスでも前フレーム分を使うため、バッファはファイル側で持つ。
+    std::vector<VERTEX3D>& skyGeometry = g_skyGeometry;
+    std::vector<VERTEX3D>& skyGlowGeometry = g_skyGlowGeometry;
     std::vector<VERTEX3D>& opaqueGeometry = g_shadowCasterGeometry;
-    static std::vector<VERTEX3D> glowGeometry;
-    static std::array<std::vector<VERTEX3D>, kMaterialCount> materialGeometry;
-    static std::vector<VERTEX3D> shadowGeometry;
+    std::vector<VERTEX3D>& glowGeometry = g_glowGeometry;
+    std::array<std::vector<VERTEX3D>, kMaterialCount>& materialGeometry =
+        g_materialGeometry;
+    std::vector<VERTEX3D>& shadowGeometry = g_arenaShadowGeometry;
     skyGeometry.clear();
     skyGlowGeometry.clear();
     opaqueGeometry.clear();
@@ -4108,7 +4279,10 @@ void Draw(float elapsedSeconds)
     SetWriteZBuffer3D(TRUE);
 
     // 霧は遠景だけを沈める範囲にし、アリーナ内の敵の視認性を落とさない。
-    SetFogEnable(TRUE);
+    // ボリュメトリックが使えるフレームでは、指数霧の透過率が距離の
+    // 減衰を担うため従来の距離霧を切り、二重に霧を掛けない。
+    // 反射テクスチャ側は従来どおり距離霧で遠景を沈める。
+    SetFogEnable(SceneLighting::IsVolumetricReady() ? FALSE : TRUE);
     SetFogColor(arenaTuning.fogColor.red, arenaTuning.fogColor.green,
                 arenaTuning.fogColor.blue);
     SetFogStartEnd(arenaTuning.fogStart, arenaTuning.fogEnd);
@@ -4124,7 +4298,17 @@ void Draw(float elapsedSeconds)
                             arenaTuning.materialReliefStrength,
                             arenaTuning.materialTextureSize,
                             arenaTuning.roughnessVariationStrength);
+    // ソフトシャドウは材質面まで描いた上へ乗算で重ねる。
+    // 不透明面と同じ形を1回だけ重ね、材質面と二重に暗くしない。
+    SceneLighting::DrawSoftShadowOverlayGeometry(
+        opaqueGeometry.data(),
+        static_cast<int>(opaqueGeometry.size() / 3));
+    // 床の平面反射と金属の環境反射を重ねる。暗がりと光だまりは
+    // この後で描くため、反射の上へ接地感と発光が残る。
+    DrawReflectionOverlays(materialGeometry, opaqueGeometry);
     SceneLighting::SetReceiverEnabled(false);
+    SetDrawBlendMode(DX_BLENDMODE_ALPHA, 255);
+    SetFogEnable(SceneLighting::IsVolumetricReady() ? FALSE : TRUE);
     SetWriteZBuffer3D(FALSE);
     DrawGeometry(shadowGeometry);
     SetWriteZBuffer3D(TRUE);
@@ -4138,6 +4322,75 @@ void Draw(float elapsedSeconds)
     SetUseZBuffer3D(TRUE);
     SetFogEnable(FALSE);
     SetDrawBright(255, 255, 255);
+    SetUseBackCulling(TRUE);
+}
+
+void DrawReflection()
+{
+    // 前フレームの形状が無い初回は、背景色だけの反射になる。
+    if (g_shadowCasterGeometry.empty() && g_skyGeometry.empty()) {
+        return;
+    }
+    const TuningValues defaults;
+    const TuningValues& tuning =
+        g_tuningConfig != nullptr ? g_tuningConfig->GetValues() : defaults;
+    const ArenaTuning& arenaTuning = tuning.arena;
+
+    SetUseBackCulling(FALSE);
+    SetUseZBuffer3D(TRUE);
+    SetWriteZBuffer3D(TRUE);
+    SetDrawBright(255, 255, 255);
+
+    // 空とその発光。床の下から見るため、空の下半分も映る。
+    SetFogEnable(FALSE);
+    DrawGeometry(g_skyGeometry);
+    SetDrawBlendMode(DX_BLENDMODE_ADD, 255);
+    SetWriteZBuffer3D(FALSE);
+    DrawGeometry(g_skyGlowGeometry);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    SetWriteZBuffer3D(TRUE);
+
+    SetFogEnable(TRUE);
+    SetFogColor(arenaTuning.fogColor.red, arenaTuning.fogColor.green,
+                arenaTuning.fogColor.blue);
+    SetFogStartEnd(arenaTuning.fogStart, arenaTuning.fogEnd);
+    // 床面そのものは除く。床の下から見ると視界を塞ぎ、反射へ
+    // 映る物が見えなくなるためである。台や設備の上面は残す。
+    SceneLighting::SetReceiverEnabled(true);
+    DrawGeometryWithoutFloor(g_shadowCasterGeometry);
+    SetDrawBlendMode(DX_BLENDMODE_ALPHA, 255);
+    DrawMaterialSurfacesWithoutFloor(
+        g_materialGeometry, arenaTuning.materialReliefStrength,
+        arenaTuning.materialTextureSize,
+        arenaTuning.roughnessVariationStrength);
+    SceneLighting::SetReceiverEnabled(false);
+    // ネオン等の発光は反射へ映す。床の光だまりは床面判定で除かれる。
+    SetDrawBlendMode(DX_BLENDMODE_ADD, 255);
+    SetWriteZBuffer3D(FALSE);
+    DrawGeometryWithoutFloor(g_glowGeometry);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    SetWriteZBuffer3D(TRUE);
+    SetUseZBuffer3D(TRUE);
+    SetFogEnable(FALSE);
+    SetDrawBright(255, 255, 255);
+    SetUseBackCulling(TRUE);
+}
+
+void DrawVolumetricDepth()
+{
+    // 前フレームの形状が無い初回は、深度が最遠のままになる。
+    if (g_shadowCasterGeometry.empty()) {
+        return;
+    }
+    SetUseBackCulling(FALSE);
+    SetUseZBuffer3D(TRUE);
+    SetWriteZBuffer3D(TRUE);
+    SetFogEnable(FALSE);
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    // 不透明形状だけを深度へ描く。空・発光・光だまり・暗がりは
+    // 霧の手前にある物ではないため含めない。床も含めることで、
+    // 床面でレイが止まり、床下へ霧が積もらない。
+    DrawGeometry(g_shadowCasterGeometry);
     SetUseBackCulling(TRUE);
 }
 

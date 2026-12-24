@@ -1118,7 +1118,10 @@ void Enemy::Draw(bool isMonochrome) const
     const EnemyStats stats = CurrentStats();
     // 影パスではモデル本体だけを描く。輪郭光・盾・予兆・軌跡・
     // 足元の輪まで描くと、影に余分な形が入るうえ描画も二重になる。
-    const bool isShadowCaster = SceneLighting::IsInShadowPass();
+    // 反射パスでも、足元の輪・予兆・状態表示はゲーム用マーカーの
+    // ため映さない（本体・輪郭線は映す）。
+    const bool isShadowCaster = SceneLighting::IsInShadowPass() ||
+                                SceneLighting::IsInReflectionPass();
     // 足元の色リングで役割を判別できるようにする。
     const unsigned int typeColor =
         isMonochrome ? GetColor(190, 190, 190)
@@ -1782,7 +1785,8 @@ void Enemy::Draw(bool isMonochrome) const
     // 出なかった。WIPEOUT中と死亡時は出さない。
     const auto& uiTuning = tuningConfig_->GetValues().ui;
     const float occludedRate =
-        (!isMonochrome && !SceneLighting::IsInShadowPass() && !isDead_ &&
+        (!isMonochrome && !SceneLighting::IsInShadowPass() &&
+         !SceneLighting::IsInReflectionPass() && !isDead_ &&
          uiTuning.showOccludedOutline &&
          uiTuning.occludedOutlineStrength > 0.01f)
             ? Arena::OccludedRateFromCamera(GetCameraPosition(),
@@ -1849,13 +1853,18 @@ void Enemy::Draw(bool isMonochrome) const
             setModelMatrix(modelScale);
         }
         if (isMonochrome || SceneLighting::IsInShadowPass()) {
-            MV1DrawModel(handle);
+            // ソフトシャドウの深度パスでは深度シェーダーで描く。
+            // それ以外は通常のモデル描画になる。
+            SceneLighting::DrawShadowCasterModel(handle);
         } else {
             SceneLighting::DrawToonModel(handle,
                                          tuningConfig_->GetValues(),
                                          modelBrightness, 255);
             SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
         }
+        // 本体の上へソフトシャドウを乗算で重ねる。盾のもやと
+        // 攻撃軌跡はこの後で従来どおり描く。
+        SceneLighting::DrawSoftShadowOverlayModel(handle, 255);
         // 遮蔽率は9点サンプルの離散値のため、閾値で二値に切り替える
         // と境界付近でシルエットが点滅して見える。遮蔽率に応じて
         // 滑らかに濃くし、境界でも明るさが跳ねないようにする。
@@ -1896,7 +1905,8 @@ void Enemy::Draw(bool isMonochrome) const
     };
     if (directAnimationModelHandle_ != -1) {
         drawWithRim(directAnimationModelHandle_, 0.0f);
-        if (!SceneLighting::IsInShadowPass()) {
+        if (!SceneLighting::IsInShadowPass() &&
+            !SceneLighting::IsInReflectionPass()) {
             drawShield();
             DrawAttackTrail(directAnimationModelHandle_, isMonochrome);
         }
@@ -1917,7 +1927,8 @@ void Enemy::Draw(bool isMonochrome) const
         }
         // 薄い板ポリゴンの両面表示のため裏面カリングを切る。
         drawWithRim(modelHandle_, pitch);
-        if (!SceneLighting::IsInShadowPass()) {
+        if (!SceneLighting::IsInShadowPass() &&
+            !SceneLighting::IsInReflectionPass()) {
             drawShield();
             DrawAttackTrail(modelHandle_, isMonochrome);
         }
@@ -1943,10 +1954,15 @@ void Enemy::Draw(bool isMonochrome) const
     constexpr int kEdges[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0},
                                    {4, 5}, {5, 6}, {6, 7}, {7, 4},
                                    {0, 4}, {1, 5}, {2, 6}, {3, 7}};
-    for (const auto& edge : kEdges) {
-        DrawLine3D(corners[edge[0]], corners[edge[1]], color);
-    }
+    // 代替の線描画を深度テクスチャへ書くと影が壊れるため、
+    // 影パスでは描かない。
     if (!SceneLighting::IsInShadowPass()) {
+        for (const auto& edge : kEdges) {
+            DrawLine3D(corners[edge[0]], corners[edge[1]], color);
+        }
+    }
+    if (!SceneLighting::IsInShadowPass() &&
+        !SceneLighting::IsInReflectionPass()) {
         drawShield();
         DrawAttackTrail(-1, isMonochrome);
     }

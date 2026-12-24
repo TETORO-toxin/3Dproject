@@ -630,6 +630,25 @@ def default_config():
             "shadowEnabled": True,
             "shadowResolution": 2048,
             "shadowAreaSize": 44.0,
+            "softShadowEnabled": True,
+            "softShadowRadiusTexels": 1.5,
+            "softShadowSampleCount": 9,
+            "softShadowDarkness": 0.5,
+            "softShadowBiasTexels": 1.0,
+            "reflectionEnabled": True,
+            "reflectionStrength": 0.85,
+            "reflectionMetalStrength": 0.35,
+            "reflectionRoughness": 0.35,
+            "reflectionResolutionScale": 0.5,
+            "volumetricEnabled": True,
+            "volumetricDensity": 0.01,
+            "volumetricScatteringStrength": 1.0,
+            "volumetricAmbientStrength": 1.0,
+            "volumetricAnisotropy": 0.35,
+            "volumetricHeightScale": 7.0,
+            "volumetricMaxDistance": 110.0,
+            "volumetricStepCount": 32,
+            "volumetricResolutionScale": 0.5,
             "pointLightIntensity": 0.85,
             "pointLightRange": 30.0,
             "brightness": 1.15,
@@ -3840,6 +3859,31 @@ class TunerApp:
                          ("lights", "shadowResolution"), 512, 4096, 512)
         self._number_row(shadow, "影の範囲（m）",
                          ("lights", "shadowAreaSize"), 16, 90, 1)
+        self._checkbox_row(shadow, "ソフトシャドウ（PCF）を使う",
+                           ("lights", "softShadowEnabled"))
+        self._number_row(shadow, "影の柔らかさ（半径・テクセル）",
+                         ("lights", "softShadowRadiusTexels"), 0, 4, 0.1)
+        self._number_row(shadow, "PCFサンプル数（4／9／16／25）",
+                         ("lights", "softShadowSampleCount"), 4, 25, 1)
+        self._number_row(shadow, "ソフトシャドウの濃さ",
+                         ("lights", "softShadowDarkness"), 0, 0.9, 0.01)
+        self._number_row(shadow, "影の縞・浮き補正（テクセル）",
+                         ("lights", "softShadowBiasTexels"), 0, 4, 0.1)
+        ttk.Button(shadow, text="ソフトシャドウ用シェーダーをコンパイル",
+                   command=self.compile_soft_shadow_shaders).pack(
+                       anchor=tk.W, pady=3)
+        self._note(shadow, "ソフトシャドウの数値は自動保存され、"
+                           "実行中のゲームへ約0.5秒で反映されます。"
+                           "半径0は硬い影です。サンプル数が多いほど"
+                           "滑らかですが重くなり、シェーダー品質で"
+                           "上限が付きます。コンパイル済みシェーダーが"
+                           "無い間は従来シャドウマップで描き、"
+                           "コンパイル後はゲームの再起動で"
+                           "ソフトシャドウになります。チェックを外すと"
+                           "従来シャドウマップへ戻ります。深度"
+                           "テクスチャは解像度設定が4096でも2048まで"
+                           "です。縞が出る場合は補正を上げ、影が浮く"
+                           "場合は下げてください。")
         self._number_row(shadow, "点光源の強さ",
                          ("lights", "pointLightIntensity"), 0, 3, 0.05)
         self._number_row(shadow, "点光源の有効距離（m）",
@@ -3857,6 +3901,80 @@ class TunerApp:
                          ("lights", "modelRimLightStrength"), 0, 1.5, 0.05)
         self._checkbox_row(shadow, "テクスチャ補間を滑らかにする",
                            ("lights", "textureFilterEnabled"))
+        reflection = self._section(parent, "反射")
+        self._checkbox_row(reflection, "床と金属の反射を使う",
+                           ("lights", "reflectionEnabled"))
+        self._number_row(reflection, "床の反射の強さ",
+                         ("lights", "reflectionStrength"), 0, 1.5, 0.05)
+        self._number_row(reflection, "金属・銃の反射の強さ",
+                         ("lights", "reflectionMetalStrength"),
+                         0, 1.5, 0.05)
+        self._number_row(reflection, "反射の粗さ（ぼけ）",
+                         ("lights", "reflectionRoughness"), 0, 1, 0.05)
+        self._number_row(reflection, "反射の解像度倍率",
+                         ("lights", "reflectionResolutionScale"),
+                         0.25, 1, 0.05)
+        ttk.Button(reflection, text="反射用シェーダーをコンパイル",
+                   command=self.compile_reflection_shaders).pack(
+                       anchor=tk.W, pady=3)
+        self._note(reflection, "床は鏡像カメラで描いた反射テクスチャ"
+                               "を投影して映す平面反射、金属面と銃は"
+                               "法線と視線の反射方向で読む環境反射"
+                               "です。数値は自動保存され、実行中の"
+                               "ゲームへ約0.5秒で反映されます。床の"
+                               "強さは Arena の「濡れた床の反射」と"
+                               "掛け合います。粗さを上げるほどぼけ、"
+                               "解像度倍率を下げるほど軽くなります"
+                               "（シェーダー品質でも上限が付きます）。"
+                               "コンパイル済みシェーダーが無い間は"
+                               "従来表示で描き、コンパイル後はゲーム"
+                               "の再起動で反射になります。チェックを"
+                               "外すと従来表示へ戻ります。")
+        volumetric = self._section(parent, "霧と光の滲み")
+        self._checkbox_row(volumetric, "霧と光の滲みを使う",
+                           ("lights", "volumetricEnabled"))
+        self._number_row(volumetric, "霧の濃さ（消散係数）",
+                         ("lights", "volumetricDensity"), 0, 0.06, 0.002)
+        self._number_row(volumetric, "光の筋・滲みの強さ",
+                         ("lights", "volumetricScatteringStrength"),
+                         0, 2, 0.05)
+        self._number_row(volumetric, "霧色の環境散乱",
+                         ("lights", "volumetricAmbientStrength"),
+                         0, 2, 0.05)
+        self._number_row(volumetric, "前方散乱の寄り",
+                         ("lights", "volumetricAnisotropy"),
+                         -0.8, 0.8, 0.05)
+        self._number_row(volumetric, "霧が薄くなる高さ（m）",
+                         ("lights", "volumetricHeightScale"), 1, 40, 0.5)
+        self._number_row(volumetric, "積分する最大距離（m）",
+                         ("lights", "volumetricMaxDistance"), 20, 250, 5)
+        self._number_row(volumetric, "レイマーチ段数",
+                         ("lights", "volumetricStepCount"), 8, 64, 1)
+        self._number_row(volumetric, "積分バッファの解像度倍率",
+                         ("lights", "volumetricResolutionScale"),
+                         0.25, 1, 0.05)
+        ttk.Button(volumetric,
+                   text="霧と光の滲み用シェーダーをコンパイル",
+                   command=self.compile_volumetric_shaders).pack(
+                       anchor=tk.W, pady=3)
+        self._note(volumetric, "視線方向へレイマーチして霧の中の"
+                               "散乱を積分し、指数霧の透過率と"
+                               "合わせて合成します。方向光の光の筋は"
+                               "ソフトシャドウの深度で遮蔽を判定"
+                               "するため、ソフトシャドウが使える"
+                               "ときに最もはっきり出ます。非常灯・"
+                               "端末・反応炉・警告灯の滲みは点光源"
+                               "5つ全てから計算しますが、点光源には"
+                               "影マップが無いため壁の向こうへも"
+                               "少し滲みます。数値は自動保存され、"
+                               "実行中のゲームへ約0.5秒で反映"
+                               "されます。段数と解像度倍率を下げる"
+                               "ほど軽くなり、シェーダー品質でも"
+                               "上限が付きます。コンパイル済み"
+                               "シェーダーが無い間は従来の距離霧で"
+                               "描き、コンパイル後はゲームの再起動で"
+                               "霧と光の滲みになります。チェックを"
+                               "外すと従来の距離霧へ戻ります。")
         shader_lighting = self._section(parent, "シェーダーライティング")
         self._checkbox_row(shader_lighting,
                            "ピクセル単位のライティングを使う",
@@ -8885,6 +9003,162 @@ class TunerApp:
                          "error")
                 return
         self.log("段階シェーディング用シェーダーをコンパイルしました。"
+                 "ゲームを再起動すると反映されます。", "ok")
+
+    def compile_soft_shadow_shaders(self):
+        """ソフトシャドウ用シェーダー6種を fxc で変換する。"""
+        fxc = self._find_fxc()
+        if fxc is None:
+            self.log("fxc.exe が見つかりません。Windows SDKを入れるか、"
+                     "従来シャドウマップのまま使えます。", "warning")
+            return
+        shaders_dir = self.repository_root / "shaders"
+        jobs = [
+            (["/T", "vs_5_0", "/E", "main", "/D", "POLYGON=1",
+              "/Fo", str(shaders_dir / "soft_shadow_vs_polygon.vso"),
+              str(shaders_dir / "soft_shadow_vs.hlsl")],
+             "soft_shadow_vs_polygon.vso"),
+            (["/T", "vs_5_0", "/E", "main",
+              "/Fo", str(shaders_dir / "soft_shadow_vs_rigid.vso"),
+              str(shaders_dir / "soft_shadow_vs.hlsl")],
+             "soft_shadow_vs_rigid.vso"),
+            (["/T", "vs_5_0", "/E", "main", "/D", "SKIN4=1",
+              "/Fo", str(shaders_dir / "soft_shadow_vs_skin4.vso"),
+              str(shaders_dir / "soft_shadow_vs.hlsl")],
+             "soft_shadow_vs_skin4.vso"),
+            (["/T", "vs_5_0", "/E", "main", "/D", "SKIN8=1",
+              "/Fo", str(shaders_dir / "soft_shadow_vs_skin8.vso"),
+              str(shaders_dir / "soft_shadow_vs.hlsl")],
+             "soft_shadow_vs_skin8.vso"),
+            (["/T", "ps_5_0", "/E", "main",
+              "/Fo", str(shaders_dir / "soft_shadow_depth_ps.pso"),
+              str(shaders_dir / "soft_shadow_depth_ps.hlsl")],
+             "soft_shadow_depth_ps.pso"),
+            (["/T", "ps_5_0", "/E", "main",
+              "/Fo", str(shaders_dir / "soft_shadow_receiver_ps.pso"),
+              str(shaders_dir / "soft_shadow_receiver_ps.hlsl")],
+             "soft_shadow_receiver_ps.pso"),
+        ]
+        for arguments, name in jobs:
+            try:
+                result = subprocess.run(
+                    [str(fxc)] + arguments, capture_output=True,
+                    text=True, timeout=60,
+                    **self._hidden_subprocess_kwargs())
+            except (OSError, subprocess.TimeoutExpired) as error:
+                self.log(f"{name} のコンパイルに失敗しました: {error}",
+                         "error")
+                return
+            if result.returncode != 0:
+                detail = (result.stdout or result.stderr or "").strip()
+                self.log(f"{name} のコンパイルに失敗しました: {detail}",
+                         "error")
+                return
+        self.log("ソフトシャドウ用シェーダーをコンパイルしました。"
+                 "ゲームを再起動すると反映されます。", "ok")
+
+    def compile_reflection_shaders(self):
+        """反射用シェーダー5種を fxc で変換する。"""
+        fxc = self._find_fxc()
+        if fxc is None:
+            self.log("fxc.exe が見つかりません。Windows SDKを入れるか、"
+                     "従来表示のまま使えます。", "warning")
+            return
+        shaders_dir = self.repository_root / "shaders"
+        jobs = [
+            (["/T", "vs_5_0", "/E", "main", "/D", "POLYGON=1",
+              "/Fo", str(shaders_dir / "reflection_vs_polygon.vso"),
+              str(shaders_dir / "reflection_vs.hlsl")],
+             "reflection_vs_polygon.vso"),
+            (["/T", "vs_5_0", "/E", "main",
+              "/Fo", str(shaders_dir / "reflection_vs_rigid.vso"),
+              str(shaders_dir / "reflection_vs.hlsl")],
+             "reflection_vs_rigid.vso"),
+            (["/T", "vs_5_0", "/E", "main", "/D", "SKIN4=1",
+              "/Fo", str(shaders_dir / "reflection_vs_skin4.vso"),
+              str(shaders_dir / "reflection_vs.hlsl")],
+             "reflection_vs_skin4.vso"),
+            (["/T", "vs_5_0", "/E", "main", "/D", "SKIN8=1",
+              "/Fo", str(shaders_dir / "reflection_vs_skin8.vso"),
+              str(shaders_dir / "reflection_vs.hlsl")],
+             "reflection_vs_skin8.vso"),
+            (["/T", "ps_5_0", "/E", "main",
+              "/Fo", str(shaders_dir / "reflection_ps.pso"),
+              str(shaders_dir / "reflection_ps.hlsl")],
+             "reflection_ps.pso"),
+        ]
+        for arguments, name in jobs:
+            try:
+                result = subprocess.run(
+                    [str(fxc)] + arguments, capture_output=True,
+                    text=True, timeout=60,
+                    **self._hidden_subprocess_kwargs())
+            except (OSError, subprocess.TimeoutExpired) as error:
+                self.log(f"{name} のコンパイルに失敗しました: {error}",
+                         "error")
+                return
+            if result.returncode != 0:
+                detail = (result.stdout or result.stderr or "").strip()
+                self.log(f"{name} のコンパイルに失敗しました: {detail}",
+                         "error")
+                return
+        self.log("反射用シェーダーをコンパイルしました。"
+                 "ゲームを再起動すると反映されます。", "ok")
+
+    def compile_volumetric_shaders(self):
+        """霧と光の滲み用シェーダー7種を fxc で変換する。"""
+        fxc = self._find_fxc()
+        if fxc is None:
+            self.log("fxc.exe が見つかりません。Windows SDKを入れるか、"
+                     "従来の距離霧のまま使えます。", "warning")
+            return
+        shaders_dir = self.repository_root / "shaders"
+        jobs = [
+            (["/T", "vs_5_0", "/E", "main", "/D", "POLYGON=1",
+              "/Fo", str(shaders_dir / "volumetric_vs_polygon.vso"),
+              str(shaders_dir / "volumetric_vs.hlsl")],
+             "volumetric_vs_polygon.vso"),
+            (["/T", "vs_5_0", "/E", "main",
+              "/Fo", str(shaders_dir / "volumetric_vs_rigid.vso"),
+              str(shaders_dir / "volumetric_vs.hlsl")],
+             "volumetric_vs_rigid.vso"),
+            (["/T", "vs_5_0", "/E", "main", "/D", "SKIN4=1",
+              "/Fo", str(shaders_dir / "volumetric_vs_skin4.vso"),
+              str(shaders_dir / "volumetric_vs.hlsl")],
+             "volumetric_vs_skin4.vso"),
+            (["/T", "vs_5_0", "/E", "main", "/D", "SKIN8=1",
+              "/Fo", str(shaders_dir / "volumetric_vs_skin8.vso"),
+              str(shaders_dir / "volumetric_vs.hlsl")],
+             "volumetric_vs_skin8.vso"),
+            (["/T", "ps_5_0", "/E", "main",
+              "/Fo", str(shaders_dir / "volumetric_depth_ps.pso"),
+              str(shaders_dir / "volumetric_depth_ps.hlsl")],
+             "volumetric_depth_ps.pso"),
+            (["/T", "ps_5_0", "/E", "main",
+              "/Fo", str(shaders_dir / "volumetric_raymarch_ps.pso"),
+              str(shaders_dir / "volumetric_raymarch_ps.hlsl")],
+             "volumetric_raymarch_ps.pso"),
+            (["/T", "ps_5_0", "/E", "main",
+              "/Fo", str(shaders_dir / "volumetric_combine_ps.pso"),
+              str(shaders_dir / "volumetric_combine_ps.hlsl")],
+             "volumetric_combine_ps.pso"),
+        ]
+        for arguments, name in jobs:
+            try:
+                result = subprocess.run(
+                    [str(fxc)] + arguments, capture_output=True,
+                    text=True, timeout=60,
+                    **self._hidden_subprocess_kwargs())
+            except (OSError, subprocess.TimeoutExpired) as error:
+                self.log(f"{name} のコンパイルに失敗しました: {error}",
+                         "error")
+                return
+            if result.returncode != 0:
+                detail = (result.stdout or result.stderr or "").strip()
+                self.log(f"{name} のコンパイルに失敗しました: {detail}",
+                         "error")
+                return
+        self.log("霧と光の滲み用シェーダーをコンパイルしました。"
                  "ゲームを再起動すると反映されます。", "ok")
 
     def log_shader_compile_steps(self):

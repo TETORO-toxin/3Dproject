@@ -663,6 +663,33 @@ struct LightsTuning {
     float brightness = 1.15f; ///< 方向光・環境光・点光源へ掛ける全体の明るさ。
     float shadowStrength = 0.30f; ///< 影の濃さ。0で薄く、1で濃い。
     float shadowFloor = 0.45f; ///< 影の中でも残す最小の明るさ。テクスチャを塗りつぶさない下限。
+    /// 自前の深度テクスチャ＋PCFによるソフトシャドウを使うか。
+    /// コンパイル済みシェーダーが無い環境では従来シャドウマップへ戻る。
+    bool softShadowEnabled = true;
+    float softShadowRadiusTexels = 1.5f; ///< PCFカーネル半径（テクセル）。0で硬い影。
+    int softShadowSampleCount = 9; ///< PCFサンプル数。4／9／16／25へ丸める。
+    float softShadowDarkness = 0.5f; ///< ソフトシャドウの濃さ。0で影なし、0.9で最も濃い。
+    float softShadowBiasTexels = 1.0f; ///< 縞と浮きの補正（テクセル）。大きいほど浮く。
+    /// 床の平面反射と金属の環境反射を使うか。鏡像カメラで描いた
+    /// 反射テクスチャを実際にサンプリングする。コンパイル済み
+    /// シェーダーが無い環境では従来表示へ戻る。
+    bool reflectionEnabled = true;
+    float reflectionStrength = 0.85f; ///< 床の平面反射の強さ。濡れ具合（arena.wetness）と掛け合う。
+    float reflectionMetalStrength = 0.35f; ///< 金属面・銃の環境反射の強さ。
+    float reflectionRoughness = 0.35f; ///< 反射の粗さ。大きいほどぼける。
+    float reflectionResolutionScale = 0.5f; ///< 反射テクスチャの解像度倍率。品質で上限が付く。
+    /// 霧と光の滲み（ボリュメトリック）を使うか。視線方向へレイマーチ
+    /// して散乱を積分し、指数霧の透過率と合わせて合成する。
+    /// コンパイル済みシェーダーが無い環境では従来の距離霧へ戻る。
+    bool volumetricEnabled = true;
+    float volumetricDensity = 0.010f; ///< 霧の消散係数（1/m）。大きいほど濃い。
+    float volumetricScatteringStrength = 1.0f; ///< 光源からの散乱（光の筋・滲み）の強さ。
+    float volumetricAmbientStrength = 1.0f; ///< 霧色の環境散乱の強さ。遠景が霧色へ寄る量。
+    float volumetricAnisotropy = 0.35f; ///< 散乱の前方寄り（-0.8〜0.8）。正で光源方向が明るい。
+    float volumetricHeightScale = 7.0f; ///< 霧が薄くなる高さの目安（m）。低い所ほど濃い。
+    float volumetricMaxDistance = 110.0f; ///< レイマーチする最大距離（m）。
+    int volumetricStepCount = 32; ///< レイマーチ段数。品質で上限が付く。
+    float volumetricResolutionScale = 0.5f; ///< 積分バッファの解像度倍率。品質で上限が付く。
     float modelRimLightStrength = 0.35f; ///< モデル輪郭光の強さ。0で無効。
     bool textureFilterEnabled = true; ///< バイリニア補間で質感を滑らかにする。
     float materialSpecularStrength = 0.45f; ///< 金属感の鏡面反射の強さ（PBR寄り近似）。
